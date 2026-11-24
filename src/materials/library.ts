@@ -43,6 +43,11 @@ const TUNING: Record<TexturedName, Tuning> = {
   railSteel: { color: 0x9a8f86, roughness: 0.9, metalness: 1, normalScale: 0.8 },
   // Raw stratified rock for the Meridian Deep void; metro/materials.ts clones and tints it.
   strata: { color: 0xffffff, roughness: 1.0, metalness: 0, normalScale: 1.2 },
+  // Flagship (warm grand-hotel interior): honed (matte-ish), never polished.
+  flagshipWalnut: { color: 0xccb8ad, roughness: 0.85, metalness: 0, normalScale: 0.5 },
+  flagshipTravertine: { color: 0xf8eedd, roughness: 0.9, metalness: 0, normalScale: 0.5 },
+  flagshipPlaster: { color: 0xfff6ea, roughness: 1.0, metalness: 0, normalScale: 0.3 },
+  flagshipBoucle: { color: 0xfff4e6, roughness: 1.0, metalness: 0, normalScale: 1.0 },
 };
 
 /** Tile size (meters) for the procedural materials (no manifest entry). */

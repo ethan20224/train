@@ -28,10 +28,12 @@ import {
   STAIR,
   START_POSE,
   TRACKS,
+  flagshipDeckY,
   type Vec3,
 } from '../layout';
 import { BOARDWALK, STREAM, halcyonPoint } from '../layoutMetro';
 import { boardwalkPlan } from '../metro/walks';
+import { LAB } from '../flagship/lab/labRoom';
 
 /**
  * Camera presets for `?cam=<name>` (fixed camera, no pointer lock). All coordinates derive from layout.ts.
@@ -60,6 +62,7 @@ export const PRESET_NAMES = [
   'throat',
   'throatbridge',
   'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'disc', 'lifts', 'lift', 'twin', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
+  'labroom', 'labgallery', 'labwindow',
 ] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
@@ -289,6 +292,25 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     })(),
     fov: 60,
     intent: 'From the forest boardwalk over the dark koi pond: stepping stones in the foreground, slow koi under the surface, lily pads and lotus, the stream winding in from the transept beyond.',
+  },
+  // Flagship phase-0 lab (local z 0..14 runs south to north from LAB.zMin; the stair is at the far end).
+  labroom: {
+    position: [-0.1, EYE, LAB.zMin + 0.9],
+    target: [0.5, 2.2, LAB.zMin + 13],
+    fov: 74,
+    intent: 'Flagship lab, Deck 1: standing at the near end looking along the double-height void to the stair, gallery and landing.',
+  },
+  labgallery: {
+    position: [-1.8, flagshipDeckY(2) + LAB.floorLift + EYE, LAB.zMin + 12.6],
+    target: [0.6, 0.6, LAB.zMin + 2.5],
+    fov: 74,
+    intent: 'Flagship lab: on the Deck-2 gallery behind the glass balustrade, looking down into the void.',
+  },
+  labwindow: {
+    position: [-4.5, 1.5, LAB.zMin + 1.6],
+    target: [0, 1.25, LAB.zMin + 7.4],
+    fov: 62,
+    intent: 'Flagship lab: on island B outside the west window ribbon, looking in through the glass.',
   },
 };
 

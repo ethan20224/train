@@ -15,6 +15,10 @@ Maps used: diffuse (`diff.jpg`, sRGB), OpenGL normal (`nor.jpg`), packed ARM (`a
 | trackBallast | [gravel_floor_03](https://polyhaven.com/a/gravel_floor_03) (Gravel Floor 03) | 1k | Charlotte Baglioni | CC0 | dark grey ballast |
 | sleeperWood | [weathered_planks](https://polyhaven.com/a/weathered_planks) (Weathered Planks) | 1k | Dario Barresi, Dimitrios Savva | CC0 | dark weathered timber |
 | railSteel | [rust_coarse_01](https://polyhaven.com/a/rust_coarse_01) (Rust Coarse 01) | 1k | Dimitrios Savva, Rico Cilliers | CC0 | rusted steel, darkened in library |
+| flagshipWalnut | [black_walnut_veneer_02](https://polyhaven.com/a/black_walnut_veneer_02) (Black Walnut Veneer 02) | 2k | Jenelle van Heerden | CC0 | Flagship: warm mid-brown walnut veneer, straight horizontal grain (chosen over european_walnut_veneer_04 (too orange/plain) and natural_walnut_veneer (cathedral figure)) |
+| flagshipTravertine | [floor_tiles_04](https://polyhaven.com/a/floor_tiles_04) (Floor Tiles 04) | 2k | Rob Tuytel | CC0 | Flagship: honed honey-cream stone slabs with fine joints, tinted cream in library (no travertine set exists on Poly Haven; floor_tiles_02 is grey and dirty, sandstone_blocks_08 is khaki) |
+| flagshipPlaster | [beige_wall_001](https://polyhaven.com/a/beige_wall_001) (Beige Wall 001) | 1k | Dimitrios Savva, Rico Cilliers | CC0 | Flagship: smooth warm off-white painted plaster, lightened in library |
+| flagshipBoucle | [curly_teddy_natural](https://polyhaven.com/a/curly_teddy_natural) (Curly Teddy Natural) | 1k | colormass, Rico Cilliers | CC0 | Flagship: cream bouclé-like loop fabric for upholstery (Task 5 furniture) |
 | strata | [dark_rock_02](https://polyhaven.com/a/dark_rock_02) (Dark Rock 02) | 1k | Amal Kumar | CC0 | Meridian Deep void strata: stratified/striated fractured rock (Poly Haven tags stratified, striated, fissured), cool dark grey; chosen over rock_06 (yellow) and marble_cliff_* (drone scale 4-20 m tiles). No clean pale limestone/plaster set exists (plastered_stone_wall is crumbling), so honedLimestone reuses wallStone desaturated |
 
 Brass, trainPaint, trainGold and glass are procedural (no downloaded textures).

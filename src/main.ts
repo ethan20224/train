@@ -34,6 +34,7 @@ import { buildShops } from './world/shops';
 import { buildTracks } from './world/tracks';
 import { buildTrackDetails } from './world/trackDetails';
 import { buildTrains } from './trains/scheduler';
+import { buildFlagshipLab } from './flagship/lab/labModule';
 
 /**
  * Bootstrap: renderer, scene, camera, module wiring, loop, intro. See core/types.ts for the module
@@ -81,6 +82,8 @@ const search = window.location.search;
 const params = new URLSearchParams(search);
 const camPreset = parsePreset(search);
 const autostart = params.get('autostart') === '1';
+/** Flagship phase-0 lab: `?lab=flagship` or any `?cam=lab*` preset. */
+const labOn = params.get('lab') === 'flagship' || (camPreset?.startsWith('lab') ?? false);
 const debugOn = params.get('debug') === '1';
 /** Debug-only simulation speed (`?timescale=N`, 0.1..60). Scales module/audio time, not rendering or the player. */
 const timescale = Math.min(60, Math.max(0.1, Number(params.get('timescale')) || 1));
@@ -191,6 +194,7 @@ async function boot(): Promise<void> {
     buildTrackDetails(ctx),
     buildTrains(ctx),
     buildMetro(ctx),
+    ...(labOn ? [buildFlagshipLab(ctx)] : []),
   ]);
   setProgress(0.85);
   for (const m of modules) scene.add(m.object);

@@ -77,6 +77,10 @@ export type MaterialName =
   | 'sleeperWood'
   | 'railSteel'
   | 'strata'
+  | 'flagshipWalnut'
+  | 'flagshipTravertine'
+  | 'flagshipPlaster'
+  | 'flagshipBoucle'
   | 'trainPaint'
   | 'trainGold'
   | 'glass';
