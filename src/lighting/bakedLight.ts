@@ -29,6 +29,12 @@ export function stripSceneLights(chunk: string): string {
   return out.replace(AMBIENT_LINE, 'vec3 irradiance = vec3( 0.0 );');
 }
 
+/** `text.replace(target, with)` that throws when `target` is absent (a silent no-op would mean black or lit output). */
+function replaceOnce(text: string, target: string, replacement: string): string {
+  if (!text.includes(target)) throw new Error(`bakedLight: shader target not found: ${target}`);
+  return text.replace(target, () => replacement);
+}
+
 export type BakedSource = { lightMap: THREE.Texture; intensity?: number } | { vertexIrradiance: true };
 
 /**
@@ -47,17 +53,18 @@ export function makeBaked(src: THREE.MeshStandardMaterial, irr: BakedSource): TH
   const prev = src.onBeforeCompile;
   const prevKey = src.customProgramCacheKey();
   m.onBeforeCompile = (shader, renderer) => {
+    // Strip first: a chained hook that also inlines lights_fragment_begin (excludeDirectionalLight) then finds no
+    // include and leaves our fully stripped text alone, instead of us finding nothing to strip.
+    shader.fragmentShader = replaceOnce(shader.fragmentShader, '#include <lights_fragment_begin>', stripSceneLights(THREE.ShaderChunk.lights_fragment_begin));
     prev.call(m, shader, renderer);
-    let fs = shader.fragmentShader.replace('#include <lights_fragment_begin>', stripSceneLights(THREE.ShaderChunk.lights_fragment_begin));
     if (vertex) {
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 bakedIrr;\nvarying vec3 vBakedIrr;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBakedIrr = bakedIrr;');
-      fs = fs
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBakedIrr;')
-        .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n#if defined( RE_IndirectDiffuse )\n\tirradiance += vBakedIrr;\n#endif');
+      shader.vertexShader = replaceOnce(
+        replaceOnce(shader.vertexShader, '#include <common>', '#include <common>\nattribute vec3 bakedIrr;\nvarying vec3 vBakedIrr;'),
+        '#include <begin_vertex>', '#include <begin_vertex>\nvBakedIrr = bakedIrr;');
+      shader.fragmentShader = replaceOnce(
+        replaceOnce(shader.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vBakedIrr;'),
+        '#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n#if defined( RE_IndirectDiffuse )\n\tirradiance += vBakedIrr;\n#endif');
     }
-    shader.fragmentShader = fs;
   };
   m.customProgramCacheKey = () => `${prevKey}|baked:${vertex ? 'vertex' : 'lightmap'}`;
   return m;

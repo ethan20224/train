@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ShaderChunk, MeshStandardMaterial, Texture } from 'three';
 import type { WebGLProgramParametersWithUniforms, WebGLRenderer } from 'three';
 import { stripSceneLights, makeBaked } from '../src/lighting/bakedLight';
-import { stripBlock } from '../src/lighting/sunMask';
+import { stripBlock, excludeDirectionalLight } from '../src/lighting/sunMask';
 
 let passed = 0;
 const test = (n: string, fn: () => void): void => { fn(); passed++; console.log(`ok   ${n}`); };
@@ -77,5 +77,21 @@ test('existing onBeforeCompile on the source is chained, not lost', () => {
   const sh = compile(makeBaked(s, { lightMap: new Texture() }), VS, FS);
   assert.equal(called, 1); assert.ok(sh.fragmentShader.startsWith('// marker'));
   assert.ok(!sh.fragmentShader.includes('NUM_POINT_LIGHTS'));
+});
+test('regression: makeBaked over a sun-masked source still strips every light', () => {
+  const s = new MeshStandardMaterial(); excludeDirectionalLight(s);
+  for (const irr of [{ lightMap: new Texture() }, { vertexIrradiance: true as const }]) {
+    const sh = compile(makeBaked(s, irr), VS, FS);
+    for (const t of ['NUM_POINT_LIGHTS', 'NUM_SPOT_LIGHTS', 'NUM_DIR_LIGHTS', 'NUM_HEMI_LIGHTS', 'getAmbientLightIrradiance', 'getLightProbeIrradiance'])
+      assert.ok(!sh.fragmentShader.includes(t), `${t} (${Object.keys(irr)[0]})`);
+    assert.ok(sh.fragmentShader.includes('#include <lights_fragment_maps>'));
+  }
+  assert.ok(s.customProgramCacheKey().includes('noDirLight') && makeBaked(s, { lightMap: new Texture() }).customProgramCacheKey().includes('noDirLight'));
+});
+test('missing injection targets throw instead of silently no-oping', () => {
+  const m = makeBaked(new MeshStandardMaterial(), { vertexIrradiance: true });
+  assert.throws(() => compile(m, VS, 'void main() {}'), /not found/);
+  assert.throws(() => compile(m, 'void main() {}', FS), /not found/);
+  assert.throws(() => compile(m, VS, FS.replace('#include <lights_fragment_maps>\n', '')), /not found/);
 });
 console.log(`\n${passed} flagship lighting checks passed`);
