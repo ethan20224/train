@@ -34,7 +34,6 @@ import { buildShops } from './world/shops';
 import { buildTracks } from './world/tracks';
 import { buildTrackDetails } from './world/trackDetails';
 import { buildTrains } from './trains/scheduler';
-import { buildFlagshipLab } from './flagship/lab/labModule';
 
 /**
  * Bootstrap: renderer, scene, camera, module wiring, loop, intro. See core/types.ts for the module
@@ -194,7 +193,8 @@ async function boot(): Promise<void> {
     buildTrackDetails(ctx),
     buildTrains(ctx),
     buildMetro(ctx),
-    ...(labOn ? [buildFlagshipLab(ctx)] : []),
+    // dynamic import: the lab's loaders (GLTF, KTX2, exporter) stay out of the main bundle for normal sessions
+    ...(labOn ? [import('./flagship/lab/labModule').then((m) => m.buildFlagshipLab(ctx))] : []),
   ]);
   setProgress(0.85);
   for (const m of modules) scene.add(m.object);

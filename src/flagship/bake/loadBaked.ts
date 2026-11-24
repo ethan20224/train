@@ -23,16 +23,45 @@ export interface BakedManifest {
  * The one place the baked light is exposed against the scene. Cycles' Diffuse pass (no Color) returns the radiance of a
  * white Lambertian surface, i.e. irradiance / PI, while three's lightmap / `irradiance` terms are irradiance (the
  * Lambert BRDF divides by PI again), so the physical conversion is PI (3.14). Compared by eye under the scene's
- * post-processing exposure (0.78, ACES), PI reads slightly blown (plaster near the lamps clips yellow) and 1.6 too
- * dim, so 2.4 is used: ~PI x 0.76. Scales the lightmap (`lightMapIntensity`) and the vertex irradiance (applied to
+ * post-processing exposure (0.78, ACES), PI reads blown. With the white balance below the final value is 2.25
+ * (~PI x 0.72): plaster stays off-white, the walnut floor is not washed out, only the lamp pools clip. Scales the lightmap (`lightMapIntensity`) and the vertex irradiance (applied to
  * the attribute data at load); this is the only exposure knob (debug override `?labexp=`).
  */
-export const BAKE_EXPOSURE_DEFAULT = 2.4;
+export const BAKE_EXPOSURE_DEFAULT = 2.25;
 
 /** `BAKE_EXPOSURE_DEFAULT`, overridable for tuning shots with `?labexp=<number>`. */
 export function bakeExposure(): number {
   const v = Number(new URLSearchParams(window.location.search).get('labexp'));
   return Number.isFinite(v) && v > 0 ? v : BAKE_EXPOSURE_DEFAULT;
+}
+
+/**
+ * White balance of ALL baked irradiance (lightmap and vertex), an RGB multiplier applied on top of `bakeExposure()`.
+ * The bake carries a golden sun (3600 K), 2700 K lamps and cove, and the station's post grade (highlight tint, saturation)
+ * warms the result again, so the raw bake drenches everything orange. This pulls it back to warm neutrals (plaster warm
+ * off-white, walnut brown, travertine cream) while the lamp pools stay visibly warmer than the ambient. Debug override:
+ * `?labwb=r,g,b`. Lightmap materials apply it in the shader (`tintLightmap`), vertex-baked meshes in the attribute data.
+ */
+export const BAKE_WHITE_BALANCE_DEFAULT: readonly [number, number, number] = [0.95, 2.6, 5.4];
+
+export function bakeWhiteBalance(): [number, number, number] {
+  const v = (new URLSearchParams(window.location.search).get('labwb') ?? '').split(',').map(Number);
+  if (v.length === 3 && v.every((n) => Number.isFinite(n) && n > 0)) return [v[0]!, v[1]!, v[2]!];
+  return [...BAKE_WHITE_BALANCE_DEFAULT];
+}
+
+/** Multiplies the lightmap irradiance (the only thing in `irradiance` once scene lights are stripped) by `wb`. */
+function tintLightmap(m: THREE.MeshStandardMaterial, wb: readonly [number, number, number]): void {
+  const prev = m.onBeforeCompile;
+  const prevKey = m.customProgramCacheKey();
+  const lit = `vec3( ${wb.map((n) => n.toFixed(5)).join(', ')} )`;
+  const target = '#include <lights_fragment_maps>';
+  m.onBeforeCompile = (shader, renderer) => {
+    prev.call(m, shader, renderer);
+    if (!shader.fragmentShader.includes(target)) throw new Error('loadBaked: lights_fragment_maps include not found');
+    shader.fragmentShader = shader.fragmentShader.replace(target, () => `${target}\n#if defined( RE_IndirectDiffuse )\n\tirradiance *= ${lit};\n#endif`);
+  };
+  m.customProgramCacheKey = () => `${prevKey}|wb:${lit}`;
 }
 
 /** Validates the manifest (a missing file on the Vite dev server answers 200 with index.html, so parse defensively). */
@@ -51,14 +80,14 @@ export async function loadManifest(baseUrl: string): Promise<BakedManifest> {
 }
 
 /** Renames glTF COLOR_0 (`color`) to the shader's `bakedIrr` (vec3), scaled; the glTF loader's own `color` attribute is dropped. */
-function colorToBakedIrr(geo: THREE.BufferGeometry, scale: number): boolean {
+function colorToBakedIrr(geo: THREE.BufferGeometry, scale: number, wb: readonly [number, number, number] = [1, 1, 1]): boolean {
   const c = geo.getAttribute('color');
   if (!c) return false;
   const out = new Float32Array(c.count * 3);
   for (let i = 0; i < c.count; i++) {
-    out[i * 3] = c.getX(i) * scale;
-    out[i * 3 + 1] = c.getY(i) * scale;
-    out[i * 3 + 2] = c.getZ(i) * scale;
+    out[i * 3] = c.getX(i) * scale * wb[0];
+    out[i * 3 + 1] = c.getY(i) * scale * wb[1];
+    out[i * 3 + 2] = c.getZ(i) * scale * wb[2];
   }
   geo.setAttribute('bakedIrr', new THREE.BufferAttribute(out, 3));
   geo.deleteAttribute('color');
@@ -104,6 +133,7 @@ export async function loadBakedRoom(ctx: BuildContext, baseUrl: string, opts: { 
     group.name = 'flagshipLabBaked';
     const materials: THREE.MeshStandardMaterial[] = [];
     const envMaterials: THREE.MeshStandardMaterial[] = [];
+    const wb = bakeWhiteBalance();
     const intensity = bakeExposure() * (opts.ldr ? manifest.ldrScale : 1);
     for (const mesh of meshesOf(room.scene)) {
       const name = String(mesh.userData.mat ?? '') as MaterialName;
@@ -119,12 +149,17 @@ export async function loadBakedRoom(ctx: BuildContext, baseUrl: string, opts: { 
       if (bake === 'lightmap') {
         if (!mesh.geometry.getAttribute('uv1')) throw new Error(`baked room mesh ${mesh.name}: lightmap mesh without uv1`);
         material = makeBaked(src, { lightMap: lightmap, intensity });
+        // The exterior shell (train paint, seen from the station) keeps the raw bake: the interior white balance would turn
+        // its sky-lit shade navy blue.
+        if (name !== 'trainPaint') tintLightmap(material, wb);
       } else {
         // Glass: irradiance is irrelevant (it would only add a milky diffuse haze), so its `bakedIrr` is zeroed; the glass keeps
         // the library look (transparent, double-sided, specular from the environment) and loses only the scene lights.
-        if (!colorToBakedIrr(mesh.geometry, name === 'glass' ? 0 : manifest.vertexScale * bakeExposure())) throw new Error(`baked room mesh ${mesh.name}: vertex mesh without COLOR_0`);
+        if (!colorToBakedIrr(mesh.geometry, name === 'glass' ? 0 : manifest.vertexScale * bakeExposure(), wb)) throw new Error(`baked room mesh ${mesh.name}: vertex mesh without COLOR_0`);
         material = makeBaked(src, { vertexIrradiance: true });
       }
+      const trim = ALBEDO_TRIM[name];
+      if (trim) material.color.multiply(trim);
       material.name = `baked:${name}`;
       mesh.material = material;
       mesh.castShadow = false;
@@ -143,6 +178,17 @@ export async function loadBakedRoom(ctx: BuildContext, baseUrl: string, opts: { 
   }
 }
 
+const LEAF_TINT = new THREE.Color(1.0, 0.5, 0.45); // deep red with the texture's own variation
+const BARK_TINT = new THREE.Color(1.0, 0.72, 0.5); // blue-grey bark -> warm grey-brown
+
+/**
+ * Lab-only albedo trims on the cloned materials (the library materials are untouched). After the white balance the
+ * lab's walnut veneer is lit like the plaster and reads pale and mauve-grey; this takes it to a mid-dark warm brown.
+ */
+const ALBEDO_TRIM: Partial<Record<string, THREE.Color>> = {
+  flagshipWalnut: new THREE.Color(0.72, 0.55, 0.42),
+};
+
 /** A baked soft asset (sofa, tree): per-vertex irradiance only. Already in world space (the bake placed it at its anchor). */
 export async function loadBakedAsset(ctx: BuildContext, url: string, opts: { vertexScale?: number } = {}): Promise<THREE.Group> {
   const gltf = await new GLTFLoader().loadAsync(url);
@@ -156,14 +202,19 @@ export async function loadBakedAsset(ctx: BuildContext, url: string, opts: { ver
     const lib = name && !name.startsWith('asset:') ? (ctx.materials.get(name as MaterialName) as THREE.MeshStandardMaterial) : undefined;
     // library material when `mat` names one, else the GLB's own (asset:bark / asset:leaf, embedded textures)
     const src = lib ?? (mesh.material as THREE.MeshStandardMaterial);
-    if (!colorToBakedIrr(mesh.geometry, scale)) throw new Error(`asset mesh ${mesh.name}: no COLOR_0`);
+    if (!colorToBakedIrr(mesh.geometry, scale, bakeWhiteBalance())) throw new Error(`asset mesh ${mesh.name}: no COLOR_0`);
     const m = makeBaked(src, { vertexIrradiance: true });
     m.vertexColors = false; // COLOR_0 is irradiance, not albedo: the glTF loader's vertexColors would multiply it into the base colour
+    // Albedo trims after the white balance (the global WB pulls the bark texture blue and the leaves orange-yellow).
+    if (name === 'asset:bark') m.color.multiply(BARK_TINT);
     if (name === 'asset:leaf') {
+      m.color.multiply(LEAF_TINT);
       m.alphaTest = 0.5;
       m.side = THREE.DoubleSide;
       m.transparent = false;
     }
+    const trim = ALBEDO_TRIM[name];
+    if (trim) m.color.multiply(trim);
     m.name = `baked:${name || mesh.name}`;
     mesh.material = m;
     mesh.castShadow = false;
@@ -173,10 +224,11 @@ export async function loadBakedAsset(ctx: BuildContext, url: string, opts: { ver
 }
 
 /** Readable name + byte estimate of a transcoded KTX2 texture's actual GPU format. */
-export function describeTexture(tex: THREE.Texture): { format: string; mb: number; width: number; height: number } {
-  const img = tex.mipmaps && tex.mipmaps.length > 0 ? tex.mipmaps[0]! : (tex.image as { width: number; height: number });
-  const width = img.width;
-  const height = img.height;
+export function describeTexture(tex: THREE.Texture): { format: string; mb: number; width: number; height: number; levels: number } {
+  const levels: { width: number; height: number }[] = tex.mipmaps && tex.mipmaps.length > 0 ? (tex.mipmaps as { width: number; height: number }[]) : [tex.image as { width: number; height: number }];
+  const width = levels[0]!.width;
+  const height = levels[0]!.height;
+  const texels = levels.reduce((n, l) => n + l.width * l.height, 0); // every mip level present (the lightmap ships with none)
   const T = THREE;
   const F = tex.format as number;
   const half = tex.type === T.HalfFloatType;
@@ -203,5 +255,5 @@ export function describeTexture(tex: THREE.Texture): { format: string; mb: numbe
   } else {
     [name, bpt] = [`format ${F} type ${tex.type}`, 4];
   }
-  return { format: name, mb: (width * height * bpt) / (1024 * 1024), width, height };
+  return { format: name, mb: (texels * bpt) / (1024 * 1024), width, height, levels: levels.length };
 }

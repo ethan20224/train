@@ -13,6 +13,8 @@ import type { LabAnchors } from '../lab/labRoom';
 const EMISSIVE = new THREE.Color(3.0, 1.35, 0.42);
 /** Floor-lamp light centre above the anchor (matches LAMP_HEIGHT in scripts/blender/bake_lab.py). */
 export const LAMP_HEIGHT = 1.45;
+/** Floor lamp proportions: 1.55 m overall, 0.42 m drum shade, slim stem. */
+const LAMP = { shadeH: 0.28, shadeR: 0.21, shadeTopR: 0.17, stemR: 0.008, baseR: 0.12 } as const;
 
 function brassMaterial(ctx: BuildContext): THREE.MeshStandardMaterial {
   // constant warm irradiance per vertex (small hardware, no bake)
@@ -39,16 +41,18 @@ export function buildLightSources(ctx: BuildContext, anchors: LabAnchors): { gro
     const lamp = new THREE.Group();
     lamp.name = `lab:lamp${i}`;
     lamp.position.set(p[0], p[1], p[2]);
-    const base = new THREE.Mesh(withIrr(new THREE.CylinderGeometry(0.15, 0.17, 0.025, 32), irr), brass);
-    base.position.y = 0.0125;
-    const pole = new THREE.Mesh(withIrr(new THREE.CylinderGeometry(0.011, 0.011, LAMP_HEIGHT - 0.2, 12), irr), brass);
-    pole.position.y = (LAMP_HEIGHT - 0.2) / 2 + 0.025;
-    // drum diffuser, open at both ends
-    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.3, 48, 1, true), glow);
-    shade.position.y = LAMP_HEIGHT;
-    const cap = new THREE.Mesh(withIrr(new THREE.TorusGeometry(0.15, 0.006, 8, 48), irr), brass);
+    const top = LAMP_HEIGHT + 0.1; // 1.55 m overall: the shade is centred on the light, top rim 0.1 m above it
+    const shadeY = top - LAMP.shadeH / 2;
+    const base = new THREE.Mesh(withIrr(new THREE.CylinderGeometry(LAMP.baseR - 0.01, LAMP.baseR, 0.02, 32), irr), brass);
+    base.position.y = 0.01;
+    const pole = new THREE.Mesh(withIrr(new THREE.CylinderGeometry(LAMP.stemR, LAMP.stemR, shadeY - 0.02, 12), irr), brass);
+    pole.position.y = 0.02 + (shadeY - 0.02) / 2;
+    // drum diffuser, open at both ends (0.42 m across the bottom rim)
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(LAMP.shadeTopR, LAMP.shadeR, LAMP.shadeH, 48, 1, true), glow);
+    shade.position.y = shadeY;
+    const cap = new THREE.Mesh(withIrr(new THREE.TorusGeometry(LAMP.shadeTopR, 0.004, 8, 48), irr), brass);
     cap.rotation.x = Math.PI / 2;
-    cap.position.y = LAMP_HEIGHT + 0.15;
+    cap.position.y = top;
     lamp.add(base, pole, shade, cap);
     g.add(lamp);
   });

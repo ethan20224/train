@@ -19,7 +19,7 @@ export interface FlagshipLabHandle {
   /** Binary glTF (base64) of the opaque station meshes around the lab (instances expanded), for bounce context. Triangles whose centroid lies inside the lab's interior volume + 0.3 m are dropped (`insideLabExclusion`). */
   exportContextGLB(): Promise<string>;
   anchors(): LabAnchors;
-  stats(): { lightmapFormat: string; lightmapMB: number; meshes: number; lightmapSize?: string; lightmapColorSpace?: string; variant?: 'hdr' | 'ldr' };
+  stats(): { lightmapFormat: string; lightmapMB: number; meshes: number; lightmapSize?: string; lightmapMipLevels?: number; lightmapColorSpace?: string; variant?: 'hdr' | 'ldr' };
 }
 
 declare global {
@@ -62,6 +62,38 @@ async function exportGroup(root: THREE.Object3D): Promise<string> {
   return toBase64(buf);
 }
 
+/** Crown / height limits for the lab (the room is 5.6 m wide, the Deck-2 soffit at `cove y - 0.1`). */
+const TREE_FIT = { maxCrown: 4.6, maxHeight: 5.2, maxAbsX: 2.6 } as const;
+
+/**
+ * The baked maple is ~6 m wide: it would push through the window wall. Scales it uniformly about its root (the asset's
+ * origin, placed at the tree anchor) to the limits above, then slides it in x so no branch or leaf reaches |x| >= maxAbsX,
+ * and checks the ceiling. Spike simplification: the vertex-baked irradiance stays valid enough at uniform scale and a
+ * small shift; a production tree would be re-baked at its final size and position.
+ */
+function fitTreeToRoom(tree: THREE.Object3D, anchors: LabAnchors): void {
+  tree.scale.setScalar(1);
+  tree.position.set(...anchors.tree);
+  tree.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(tree);
+  const w = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+  const h = box.max.y - anchors.tree[1];
+  const s = Math.min(1, TREE_FIT.maxCrown / w, TREE_FIT.maxHeight / h);
+  tree.scale.setScalar(s);
+  tree.updateMatrixWorld(true);
+  box.setFromObject(tree);
+  const lim = TREE_FIT.maxAbsX - 0.05;
+  const dx = Math.min(Math.max(0, -lim - box.min.x), lim - box.max.x);
+  tree.position.x += dx;
+  tree.updateMatrixWorld(true);
+  box.setFromObject(tree);
+  const ceiling = anchors.cove[0]![0][1] - 0.1;
+  if (box.min.x <= -TREE_FIT.maxAbsX || box.max.x >= TREE_FIT.maxAbsX || box.max.y >= ceiling) {
+    throw new Error(`tree does not fit the lab: x ${box.min.x.toFixed(2)}..${box.max.x.toFixed(2)}, top ${box.max.y.toFixed(2)} (ceiling ${ceiling.toFixed(2)})`);
+  }
+  tree.userData.fit = { scale: s, dx, box: [box.min.toArray(), box.max.toArray()] };
+}
+
 export async function buildFlagshipLab(ctx: BuildContext): Promise<WorldModule> {
   const { group, meshes, anchors } = buildLabRoomSkeleton(ctx.materials);
   const query = new URLSearchParams(window.location.search);
@@ -87,7 +119,7 @@ export async function buildFlagshipLab(ctx: BuildContext): Promise<WorldModule> 
       // Blender rotates about +Z (up) by yaw, which is a rotation about three's +Y by the same angle.
       sofa.position.set(...anchors.sofa);
       sofa.rotation.y = anchors.sofaYaw;
-      tree.position.set(...anchors.tree);
+      fitTreeToRoom(tree, anchors);
       const lights = buildLightSources(ctx, anchors);
       const root = new THREE.Group();
       root.name = 'flagshipLabBakedRoot';
@@ -221,12 +253,15 @@ export async function buildFlagshipLab(ctx: BuildContext): Promise<WorldModule> 
     anchors: () => anchors,
     stats: () => {
       if (!baked) return { lightmapFormat: 'none', lightmapMB: 0, meshes: meshes.length };
+      let bakedMeshes = 0;
+      baked.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) bakedMeshes++; });
       const d = describeTexture(baked.lightmap);
       return {
         lightmapFormat: d.format,
         lightmapMB: Math.round(d.mb * 100) / 100,
-        meshes: meshes.length,
+        meshes: bakedMeshes,
         lightmapSize: `${d.width}x${d.height}`,
+        lightmapMipLevels: d.levels,
         lightmapColorSpace: baked.lightmap.colorSpace || 'none',
         variant: ldr ? 'ldr' : 'hdr',
       };
