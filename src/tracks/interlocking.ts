@@ -98,11 +98,14 @@ export class Interlocking {
     this.reservations.delete(train);
   }
 
-  /** Release every resource of `train` except the edge it stands on (dwell / stabled). */
-  releaseExcept(train: number, keepEdge: number): void {
-    for (let i = 0; i < this.edgeOwner.length; i++) if (this.edgeOwner[i] === train && i !== keepEdge) this.edgeOwner[i] = -1;
+  /**
+   * Release every resource of `train` except the edge it stands on (dwell / stabled), plus optionally more edges /
+   * nodes its body still covers (a train longer than its platform edge stands across the throat points; those stay locked).
+   */
+  releaseExcept(train: number, keepEdge: number, also?: { edges: readonly number[]; nodes: readonly number[] }): void {
+    for (let i = 0; i < this.edgeOwner.length; i++) if (this.edgeOwner[i] === train && i !== keepEdge && !also?.edges.includes(i)) this.edgeOwner[i] = -1;
     for (let i = 0; i < this.nodeOwner.length; i++) {
-      if (this.nodeOwner[i] === train) {
+      if (this.nodeOwner[i] === train && !also?.nodes.includes(i)) {
         this.nodeOwner[i] = -1;
         this.points[i]!.locked = false;
       }

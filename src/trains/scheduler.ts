@@ -3,7 +3,7 @@ import type { BuildContext, FrameInfo, TrainVoice, WorldModule } from '../core/t
 import { RAIL, TRACKS } from '../layout';
 import { interlocking, network } from '../tracks/network';
 import { buildTrainModel, poseTrain, setLivery, LIVERY_COUNT, VEHICLES } from './trainModel';
-import { Traffic, TRAIN_L, type Train, type TrackStateOut, type TPhase } from './traffic';
+import { Traffic, type TrafficOptions, type Train, type TrackStateOut, type TPhase } from './traffic';
 
 /**
  * Three.js glue for the traffic simulation (src/trains/traffic.ts): pooled articulated train models, voices,
@@ -65,6 +65,8 @@ interface Slot {
 }
 
 const seedRandom = (): (() => number) => Math.random;
+/** Today's traffic: 154 m stock on all six platforms with the yard in use. */
+const TRAFFIC_OPTIONS: TrafficOptions = { trainLength: () => 154, activePlatforms: TRACKS.map((_, i) => i), maxActive: 6, yard: true };
 
 export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   const root = new THREE.Group();
@@ -113,7 +115,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     onDepart(t) {
       slots[t.id]!.voice?.depart();
     },
-  }, interlocking);
+  }, interlocking, TRAFFIC_OPTIONS);
 
   // Yard stock: two stabled sets visible in the sidings from the start.
   traffic.stable('Y2', 30);
@@ -211,7 +213,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     for (const t of traffic.trains) {
       if (!t.active || !t.route) continue;
       if (!Number.isFinite(t.u) || !Number.isFinite(t.v)) nan = true;
-      const rear = Math.max(0, t.u - TRAIN_L);
+      const rear = Math.max(0, t.u - t.length);
       const claim = (key: string): void => {
         const o = owner.get(key);
         if (o !== undefined && o !== t.id) conflicts.push(`${key} train ${o} & ${t.id}`);
@@ -223,7 +225,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
           if (pc.u1 > rear + 0.01 && pc.u0 < t.u - 0.01) claim(`e${pc.edge}`);
           if (pc.nodeEnd >= 0 && pc.u1 > rear + 0.01 && pc.u1 <= t.u + 0.01) claim(`n${pc.nodeEnd}`);
         }
-        const zs = [traffic.noseZ(t), t.route.outwardPose(t.orient > 0 ? t.u - TRAIN_L : t.u).z];
+        const zs = [traffic.noseZ(t), t.route.outwardPose(t.orient > 0 ? t.u - t.length : t.u).z];
         if (!t.waiting && t.v > 0.01 && zs.some((z) => z > 392 && z < 870)) throatMaxV = Math.max(throatMaxV, t.v);
       }
     }
@@ -242,7 +244,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     const orient = t.orient;
     const u = t.u;
     poseTrain(s.model, (d, out) => {
-      const ud = orient > 0 ? u - d : u - TRAIN_L + d;
+      const ud = orient > 0 ? u - d : u - t.length + d;
       route.outwardPose(ud, pose);
       out.x = pose.x;
       out.z = pose.z;
@@ -260,10 +262,10 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
       poseOne(t, s);
       s.voice?.setSpeed(t.v);
       // per-train frustum culling (the skinned meshes themselves are never culled)
-      const un = t.orient > 0 ? t.u - TRAIN_L / 2 : t.u - TRAIN_L / 2;
+      const un = t.orient > 0 ? t.u - t.length / 2 : t.u - t.length / 2;
       t.route.outwardPose(un, pose);
       sphere.center.set(pose.x, 2, pose.z);
-      sphere.radius = TRAIN_L / 2 + 6;
+      sphere.radius = t.length / 2 + 6;
       const vis = frustum.intersectsSphere(sphere);
       for (const m of s.meshes) m.visible = vis;
     }

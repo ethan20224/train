@@ -17,25 +17,37 @@ import { type RoutePath, type Step, RoutePath as RP } from '../tracks/graph';
 import { Interlocking, CLEAR_MARGIN } from '../tracks/interlocking';
 import { network } from '../tracks/network';
 import { type LimitInterval, type Profile, buildProfile } from '../tracks/motion';
-import { PLATFORM_STOP_S, V_CRUISE } from '../tracks/topology';
+import { platformStopS, V_CRUISE } from '../tracks/topology';
 
-export const TRAIN_L = PLATFORM_SAFETY.consist.locoLength + PLATFORM_SAFETY.consist.carCount * (PLATFORM_SAFETY.consist.carLength + PLATFORM_SAFETY.consist.gap);
-export const MAX_ACTIVE = 6;
 export const RESERVED_DWELL = 90;
 export const POOL = 7;
-const PLAN_START = TRAIN_L + 2;
-const DEP_U0 = PLATFORM_STOP_S + TRAIN_L;
-const SIDING_U0 = 2.5 + TRAIN_L;
 const DEPART_LEAD = 14; // s before the end of the dwell the departure route is reserved
+/** While a platform is held, at least this long always remains before the train could depart (doors reclose, then a margin). */
+const HOLD_REMAIN = PLATFORM_SAFETY.closedBeforeDeparture + 2;
 const SPAWN_DIST = 700;
 const REQUEST_SPAWN_DIST = 600;
 const SIDING_PATHS = ['Y1', 'Y2', 'Y3', 'Y4', 'Y0'] as const;
+
+export interface TrafficOptions {
+  /** Length (m) of the train serving platform k (stock kept in the yard keeps the length it was created with). */
+  trainLength(k: number): number;
+  /** Platform (TRACKS index) allow-list: no train is ever sent to, or appears on, any other platform. */
+  activePlatforms: readonly number[];
+  /** Cap on simultaneously active trains the director starts. */
+  maxActive: number;
+  /** false: no yard shunting (trains never go to / come from sidings). */
+  yard: boolean;
+  /** Platform k holds a dwelling train from t = 0 (nose at the stop, full normal dwell). */
+  startDocked?: number;
+}
 
 export type Kind = 'arrival' | 'dwell' | 'departure' | 'shuntIn' | 'stabled' | 'shuntOut';
 export type TPhase = 'cruiseIn' | 'brake' | 'dwell' | 'accel' | 'cruiseOut';
 
 export interface Train {
   id: number;
+  /** Length (m) of this train. */
+  length: number;
   active: boolean;
   kind: Kind;
   platform: number | null;
@@ -107,11 +119,19 @@ export class Traffic {
   /** Sim time already spent for the very first arrival logic. */
   firstArrival = true;
 
+  readonly opts: TrafficOptions;
+  private readonly allowed: Set<number>;
+  private readonly holds: boolean[];
+
   constructor(
     private readonly rnd: () => number = Math.random,
     private readonly hooks: TrafficHooks = {},
     il?: Interlocking,
+    opts: TrafficOptions = { trainLength: () => 154, activePlatforms: TRACKS.map((_, i) => i), maxActive: 6, yard: true },
   ) {
+    this.opts = opts;
+    this.allowed = new Set(opts.activePlatforms);
+    this.holds = TRACKS.map(() => false);
     this.il = il ?? new Interlocking(network.graph);
     for (let i = 0; i < POOL; i++) this.trains.push(this.blank(i));
     this.platformPath = TRACKS.map((t) => this.g.indexOfPath(t.id));
@@ -122,11 +142,18 @@ export class Traffic {
       this.lastEdge.set(d.id, es[es.length - 1]!);
     }
     this.farIdx = network.farPaths.slice();
+    if (opts.startDocked !== undefined) this.startDock(opts.startDocked);
+  }
+
+  /** Length of the train that serves platform k. */
+  private lengthFor(k: number): number {
+    return this.opts.trainLength(k);
   }
 
   private blank(id: number): Train {
     return {
       id,
+      length: 0,
       active: false,
       kind: 'arrival',
       platform: null,
@@ -165,7 +192,7 @@ export class Traffic {
     const steps = this.g.findRoute({ edge: fe, dir: -1 }, { edge: this.firstEdge[k]!, dir: -1 }, this.rnd, jitter);
     if (!steps) return null;
     const farLen = this.g.paths[this.g.indexOfPath(far)]!.path.length;
-    return this.makeRoute(steps, farLen, PLATFORM_STOP_S);
+    return this.makeRoute(steps, farLen, platformStopS(k));
   }
   /** Departure route: platform k -> far path end. */
   departureRoute(k: number, far: string, jitter = 0.35): RoutePath | null {
@@ -184,10 +211,10 @@ export class Traffic {
     const fe = this.lastEdge.get(siding)!;
     const steps = this.g.findRoute({ edge: fe, dir: -1 }, { edge: this.firstEdge[k]!, dir: -1 }, this.rnd, jitter);
     if (!steps) return null;
-    return this.makeRoute(steps, this.g.paths[this.g.indexOfPath(siding)]!.path.length, PLATFORM_STOP_S);
+    return this.makeRoute(steps, this.g.paths[this.g.indexOfPath(siding)]!.path.length, platformStopS(k));
   }
 
-  private limits(route: RoutePath, cruise: number): LimitInterval[] {
+  private limits(route: RoutePath, cruise: number, length: number): LimitInterval[] {
     const out: LimitInterval[] = [];
     let cur: LimitInterval | null = null;
     for (let u = 0; u <= route.length + 4; u += 4) {
@@ -201,7 +228,7 @@ export class Traffic {
       } else cur = null;
     }
     // the whole train must obey: extend by the train length
-    for (const l of out) l.u1 += TRAIN_L;
+    for (const l of out) l.u1 += length;
     // zones start where the leader's own position enters (u0 is exact to 4 m: pull earlier by 4 m for safety)
     for (const l of out) l.u0 = Math.max(0, l.u0 - 4);
     return out;
@@ -228,13 +255,14 @@ export class Traffic {
     return this.trains.some((x) => x.active && x.platform === k);
   }
   freePlatforms(): number[] {
-    return TRACKS.map((_, i) => i).filter((i) => !this.platformBusy(i));
+    return TRACKS.map((_, i) => i).filter((i) => this.allowed.has(i) && !this.platformBusy(i));
   }
   stabledCount(): number {
     return this.trains.filter((x) => x.active && x.kind === 'stabled').length;
   }
 
-  private activate(tr: Train, kind: Kind): void {
+  private activate(tr: Train, kind: Kind, length: number): void {
+    tr.length = length;
     tr.active = true;
     tr.kind = kind;
     tr.age = 0;
@@ -261,19 +289,20 @@ export class Traffic {
   spawnArrival(k: number, opts: { far?: string; spawnDist?: number; noseZ?: number; dwell?: number; reserved?: boolean; force?: boolean } = {}): Train | null {
     const tr = this.freeSlot();
     if (!tr) return null;
-    if (!opts.force && this.activeCount() >= MAX_ACTIVE) return null;
-    if (this.platformBusy(k)) return null;
+    if (!opts.force && this.activeCount() >= this.opts.maxActive) return null;
+    if (!this.allowed.has(k) || this.platformBusy(k)) return null;
+    const length = this.lengthFor(k);
     const fars = opts.far ? [opts.far] : this.shuffled(this.farIdx);
     for (const far of fars.slice(0, 6)) {
       const route = this.arrivalRoute(far, k);
       if (!route) continue;
       const uEnd = route.length;
-      let u0 = Math.max(PLAN_START, uEnd - (opts.spawnDist ?? SPAWN_DIST));
+      let u0 = Math.max(length + 2, uEnd - (opts.spawnDist ?? SPAWN_DIST));
       if (opts.noseZ !== undefined) {
         // find the leader distance whose nose z matches
         let best = u0;
         let bd = 1e9;
-        for (let u = PLAN_START; u <= uEnd; u += 1) {
+        for (let u = length + 2; u <= uEnd; u += 1) {
           const dz = Math.abs(route.outwardPose(u).z - opts.noseZ);
           if (dz < bd) {
             bd = dz;
@@ -282,16 +311,16 @@ export class Traffic {
         }
         u0 = best;
       }
-      const startPiece = route.pieceIndex(Math.max(0, u0 - TRAIN_L));
+      const startPiece = route.pieceIndex(Math.max(0, u0 - length));
       if (!this.il.reserve(tr.id, route, startPiece)) continue;
-      this.activate(tr, 'arrival');
+      this.activate(tr, 'arrival', length);
       tr.platform = k;
       tr.dwell = opts.dwell ?? rand(this.rnd, 25, 40);
       tr.dwellT = 0;
       tr.reserved = !!opts.reserved;
       tr.cruise = rand(this.rnd, 21, 23.5);
-      const lim = this.limits(route, tr.cruise);
-      const prof = buildProfile(PLAN_START, tr.cruise, uEnd, 0, tr.cruise, lim);
+      const lim = this.limits(route, tr.cruise, length);
+      const prof = buildProfile(length + 2, tr.cruise, uEnd, 0, tr.cruise, lim);
       tr.route = route;
       tr.routeName = `${far}>${TRACKS[k]!.id}`;
       tr.orient = 1;
@@ -330,11 +359,11 @@ export class Traffic {
     // route from the buffer (u = 0 at the buffer end, outward-reversed) with the nose standing at u = 2.5 + L
     const route = this.stub(siding);
     this.il.edgeOwner[edge] = tr.id;
-    this.activate(tr, 'stabled');
+    this.activate(tr, 'stabled', this.lengthFor(this.opts.activePlatforms[0] ?? 0));
     tr.route = route;
     tr.routeName = `${siding}`;
     tr.orient = 1;
-    tr.u = SIDING_U0;
+    tr.u = 2.5 + tr.length;
     tr.v = 0;
     tr.profile = null;
     tr.stableT = 0;
@@ -348,6 +377,7 @@ export class Traffic {
     return this.trains.find((x) => x.active && x.platform === k) ?? null;
   }
   requestTrain(k: number): boolean {
+    if (!this.allowed.has(k)) return false;
     for (const s of this.trains) if (s.reserved && s.platform !== k) s.reserved = false;
     const tr = this.trainOnPlatform(k);
     if (tr) {
@@ -405,7 +435,7 @@ export class Traffic {
   // -------------------------------------------------------------------------------------------- queries
   noseZ(tr: Train): number {
     if (!tr.route) return 0;
-    const un = tr.orient > 0 ? tr.u : tr.u - TRAIN_L;
+    const un = tr.orient > 0 ? tr.u : tr.u - tr.length;
     return tr.route.outwardPose(un).z;
   }
 
@@ -432,12 +462,12 @@ export class Traffic {
     const stabled = this.trains.filter((x) => x.active && x.kind === 'stabled' && x.stableT >= x.stableFor);
     const free = this.freePlatforms().filter((k) => k !== this.lastPlatform);
     const pool = free.length > 0 ? free : this.freePlatforms();
-    if (this.activeCount() >= MAX_ACTIVE || pool.length === 0) {
+    if (this.activeCount() >= this.opts.maxActive || pool.length === 0) {
       this.nextArrival = 4;
       return;
     }
     const k = pool[Math.floor(this.rnd() * pool.length)]!;
-    if (stabled.length > 0 && this.rnd() < 0.7) {
+    if (this.opts.yard && stabled.length > 0 && this.rnd() < 0.7) {
       const tr = stabled[0]!;
       const sid = tr.routeName;
       for (const kk of this.shuffled(pool)) {
@@ -448,14 +478,14 @@ export class Traffic {
         tr.dwell = rand(this.rnd, 25, 40);
         tr.dwellT = 0;
         tr.cruise = rand(this.rnd, 21, 23.5);
-        const lim = this.limits(route, tr.cruise);
+        const lim = this.limits(route, tr.cruise, tr.length);
         tr.route = route;
         tr.routeName = `${sid}>${TRACKS[kk]!.id}`;
         tr.kind = 'shuntOut';
         tr.orient = 1;
-        tr.profile = buildProfile(SIDING_U0, 0, route.length, 0, tr.cruise, lim);
+        tr.profile = buildProfile(2.5 + tr.length, 0, route.length, 0, tr.cruise, lim);
         tr.t = 0;
-        tr.u = SIDING_U0;
+        tr.u = 2.5 + tr.length;
         tr.v = 0;
         tr.waiting = true;
         tr.piece0 = 0;
@@ -485,8 +515,7 @@ export class Traffic {
           tr.u = tr.route!.length;
           tr.v = 0;
           tr.age = 0;
-          this.il.releaseExcept(tr.id, this.firstEdge[tr.platform!]!);
-          this.il.edgeOwner[this.firstEdge[tr.platform!]!] = tr.id;
+          this.dockClaim(tr);
           tr.profile = null;
         } else if (tr.profile && !tr.voiceBraked && tr.t >= tr.profile.finalBrakeStart()) {
           tr.voiceBraked = true;
@@ -522,7 +551,7 @@ export class Traffic {
             const sid = tr.routeName;
             tr.route = this.stub(sid);
             tr.orient = 1;
-            tr.u = SIDING_U0;
+            tr.u = 2.5 + tr.length;
             tr.v = 0;
             tr.profile = null;
           }
@@ -538,7 +567,7 @@ export class Traffic {
   /** Both ends of the train are far enough away (fog) to remove it. */
   private hidden(tr: Train): boolean {
     if (!tr.route) return false;
-    const a = tr.route.outwardPose(tr.u - TRAIN_L);
+    const a = tr.route.outwardPose(tr.u - tr.length);
     return Math.hypot(a.x, a.z - 300) > 900;
   }
 
@@ -555,18 +584,93 @@ export class Traffic {
     const [u, v] = tr.profile.at(tr.t);
     tr.u = Math.min(u, tr.profile.uEnd + 400);
     tr.v = v;
-    this.il.releaseBehind(tr.id, tr.u - TRAIN_L);
+    this.il.releaseBehind(tr.id, tr.u - tr.length);
     void CLEAR_MARGIN;
+  }
+
+  /**
+   * Docked: the train owns the platform edge plus every edge / node its body still covers (a train longer than the
+   * platform edge stands across the throat points, which stay locked); everything else is released.
+   */
+  private dockClaim(tr: Train): void {
+    const first = this.firstEdge[tr.platform!]!;
+    const route = tr.route!;
+    const rear = Math.max(0, route.length - tr.length);
+    const edges: number[] = [];
+    const nodes: number[] = [];
+    for (const pc of route.pieces) {
+      if (pc.u1 > rear + 0.01 && pc.u0 < route.length - 0.01) edges.push(pc.edge);
+      if (pc.nodeEnd >= 0 && pc.u1 > rear + 0.01 && pc.u1 <= route.length + 0.01) nodes.push(pc.nodeEnd);
+    }
+    this.il.releaseExcept(tr.id, first, { edges, nodes });
+    this.il.edgeOwner[first] = tr.id;
+  }
+
+  /** Boot-time: a dwelling train stands on platform k (nose at the stop) with a full normal dwell. */
+  private startDock(k: number): void {
+    const tr = this.freeSlot();
+    if (!tr || !this.allowed.has(k)) return;
+    const length = this.lengthFor(k);
+    for (const far of this.shuffled(this.farIdx)) {
+      const route = this.arrivalRoute(far, k);
+      if (!route) continue;
+      if (!this.il.reserve(tr.id, route, route.pieceIndex(Math.max(0, route.length - length)))) continue;
+      this.activate(tr, 'dwell', length);
+      tr.platform = k;
+      tr.dwell = rand(this.rnd, 25, 40);
+      tr.dwellT = 0;
+      tr.route = route;
+      tr.routeName = `${far}>${TRACKS[k]!.id}`;
+      tr.orient = 1;
+      tr.profile = null;
+      tr.u = route.length;
+      tr.v = 0;
+      tr.waiting = false;
+      tr.age = 0;
+      this.lastPlatform = k;
+      this.stats.arrivals++;
+      this.dockClaim(tr);
+      return;
+    }
+  }
+
+  /**
+   * Hold platform k: while on, the train dwelling there never starts departing (its dwell extends and no departure
+   * route is reserved); releasing resumes the normal countdown with at least doors-closed + 2 s still to run.
+   */
+  setHold(k: number, on: boolean): void {
+    this.holds[k] = on;
+  }
+  isHeld(k: number): boolean {
+    return !!this.holds[k];
+  }
+
+  /** A departure route is compatible when it does not throw points the standing body (a long train) sits on. */
+  private compatibleWithBody(tr: Train, route: RoutePath): boolean {
+    for (const pc of route.pieces) {
+      if (pc.nodeEnd >= 0 && pc.state >= 0 && this.il.nodeOwner[pc.nodeEnd] === tr.id && this.il.points[pc.nodeEnd]!.target !== pc.state) return false;
+    }
+    return true;
   }
 
   private stepDwell(tr: Train): void {
     const k = tr.platform!;
+    if (this.holds[k]) {
+      // held: no departure route may stay reserved; the dwell keeps at least HOLD_REMAIN ahead
+      if (tr.nextRoute) {
+        tr.nextRoute = null;
+        this.dockClaim(tr);
+      }
+      tr.dwell = Math.max(tr.dwell, tr.dwellT + HOLD_REMAIN);
+      tr.held = true;
+      return;
+    }
     if (!tr.nextRoute && tr.dwellT >= tr.dwell - DEPART_LEAD) {
       // choose a destination and reserve the route; if blocked, extend the dwell and retry
-      const toYard = this.stabledCount() < 2 && this.rnd() < 0.25;
+      const toYard = this.opts.yard && this.stabledCount() < 2 && this.rnd() < 0.25;
       let found = false;
       const tryRoute = (route: RoutePath | null, name: string, kind: Kind): boolean => {
-        if (!route) return false;
+        if (!route || !this.compatibleWithBody(tr, route)) return false;
         const sp = route.pieceIndex(0);
         if (!this.il.reserve(tr.id, route, sp)) return false;
         this.il.edgeOwner[this.firstEdge[k]!] = tr.id;
@@ -607,14 +711,15 @@ export class Traffic {
       tr.reserved = false;
       tr.cruise = rand(this.rnd, 21, 23.5);
       const uEnd = route.length;
-      const lim = this.limits(route, tr.cruise);
+      const lim = this.limits(route, tr.cruise, tr.length);
+      const depU0 = platformStopS(k) + tr.length;
       tr.route = route;
       tr.routeName = tr.nextName;
       tr.kind = kind;
       tr.orient = -1;
-      tr.profile = buildProfile(DEP_U0, 0, uEnd, kind === 'departure' ? tr.cruise : 0, tr.cruise, lim);
+      tr.profile = buildProfile(depU0, 0, uEnd, kind === 'departure' ? tr.cruise : 0, tr.cruise, lim);
       tr.t = 0;
-      tr.u = DEP_U0;
+      tr.u = depU0;
       tr.v = 0;
       tr.waiting = false;
       tr.piece0 = 0;

@@ -33,8 +33,8 @@ export const THROAT_Z0 = 392;
 export const THROAT_Z1 = 870;
 
 export const TRACK_START_Z = 108.4;
-/** Path arc length at which a train's nose stops on a platform track (nose z = RAIL.trainStopNoseZ). */
-export const PLATFORM_STOP_S = RAIL.trainStopNoseZ - TRACK_START_Z;
+/** Path arc length at which a train's nose stops on platform k's track (nose z = RAIL.trainStopNoseZ). Per platform so a track can differ. */
+export const platformStopS = (_k: number): number => RAIL.trainStopNoseZ - TRACK_START_Z;
 
 const sAtZ = (p: TrackPath, z: number): number => {
   let lo = 0;
