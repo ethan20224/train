@@ -1,0 +1,14 @@
+{
+  "lightmap": "lightmap.ktx2",
+  "lightmapLdr": "lightmap-ldr.ktx2",
+  "ldrScale": 6.844352722167969,
+  "atlasSize": 2048,
+  "samples": 256,
+  "vertexSamples": 512,
+  "bakeSeconds": 1058,
+  "maxRssMB": 2078,
+  "bakedAt": "2026-11-24T13:12:37.824Z",
+  "vertexScale": 1,
+  "device": "Metal GPU (Apple M2 (GPU - 10 cores))",
+  "denoised": true
+}
