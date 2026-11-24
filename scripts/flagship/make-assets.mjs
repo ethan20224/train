@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// Builds the scripted soft assets (sofa, maple study) with headless Blender.
+//   node scripts/flagship/make-assets.mjs [--blender=/path/to/Blender] [--out=build/flagship/assets] [--samples=128] [sofa|tree ...]
+// Exit code is non-zero if any Blender run fails or an expected output is missing. Triangle counts are parsed from the
+// `TRIS <name> <count>` lines the asset scripts print.
+import { spawn } from 'node:child_process';
+import { existsSync, statSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const argv = process.argv.slice(2);
+const opt = (name, fallback) => {
+  const hit = argv.find((a) => a.startsWith(`--${name}=`));
+  return hit ? hit.slice(name.length + 3) : fallback;
+};
+const blender = opt('blender', '/Applications/Blender.app/Contents/MacOS/Blender');
+const outDir = resolve(root, opt('out', 'build/flagship/assets'));
+const samples = opt('samples', '128');
+const only = argv.filter((a) => !a.startsWith('--'));
+
+const LIMITS = { 'asset:sofa': 40000, 'asset:tree': 150000 };
+const ASSETS = [
+  { name: 'sofa', script: 'scripts/blender/assets/sofa.py', outputs: ['sofa.glb', 'sofa-preview.png'], tris: 'asset:sofa' },
+  { name: 'tree', script: 'scripts/blender/assets/tree.py', outputs: ['tree.glb', 'tree-preview.png'], tris: 'asset:tree' },
+].filter((a) => only.length === 0 || only.includes(a.name));
+
+if (!existsSync(blender)) {
+  console.error(`Blender not found at ${blender} (pass --blender=/path/to/Blender)`);
+  process.exit(1);
+}
+mkdirSync(outDir, { recursive: true });
+
+function run(asset) {
+  return new Promise((resolveRun) => {
+    const t0 = Date.now();
+    const args = ['-b', '--factory-startup', '--python-exit-code', '1', '--python', join(root, asset.script), '--', '--out', outDir, '--samples', samples];
+    const child = spawn(blender, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    const counts = {};
+    const onLine = (line) => {
+      const m = /^TRIS (\S+) (\d+)/.exec(line);
+      if (m) counts[m[1]] = Number(m[2]);
+      process.stdout.write(`[${asset.name}] ${line}\n`);
+    };
+    for (const stream of [child.stdout, child.stderr]) {
+      let buf = '';
+      stream.on('data', (d) => {
+        buf += d.toString();
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          onLine(buf.slice(0, i));
+          buf = buf.slice(i + 1);
+        }
+      });
+      stream.on('end', () => buf && onLine(buf));
+    }
+    child.on('error', (e) => resolveRun({ asset, ok: false, why: `spawn failed: ${e.message}`, counts, sec: 0 }));
+    child.on('close', (code) => {
+      const sec = (Date.now() - t0) / 1000;
+      if (code !== 0) return resolveRun({ asset, ok: false, why: `Blender exited with code ${code}`, counts, sec });
+      const missing = asset.outputs.filter((f) => !existsSync(join(outDir, f)) || statSync(join(outDir, f)).size === 0);
+      if (missing.length) return resolveRun({ asset, ok: false, why: `missing outputs: ${missing.join(', ')}`, counts, sec });
+      const t = counts[asset.tris];
+      if (t === undefined) return resolveRun({ asset, ok: false, why: `no "TRIS ${asset.tris}" line printed`, counts, sec });
+      if (t > LIMITS[asset.tris]) return resolveRun({ asset, ok: false, why: `${t} triangles exceeds ${LIMITS[asset.tris]}`, counts, sec });
+      resolveRun({ asset, ok: true, counts, sec });
+    });
+  });
+}
+
+let failed = false;
+for (const asset of ASSETS) {
+  const r = await run(asset);
+  if (!r.ok) {
+    failed = true;
+    console.error(`FAIL ${asset.name}: ${r.why}`);
+  }
+  r.asset.result = r;
+}
+console.log('\n=== make-assets summary ===');
+for (const a of ASSETS) {
+  const r = a.result;
+  const sizes = a.outputs.map((f) => (existsSync(join(outDir, f)) ? `${f} ${(statSync(join(outDir, f)).size / 1024).toFixed(0)} KB` : `${f} MISSING`)).join(', ');
+  console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${a.name}: ${r.counts[a.tris] ?? '?'} / ${LIMITS[a.tris]} triangles, ${r.sec.toFixed(0)} s (${sizes})`);
+}
+process.exit(failed ? 1 : 0);
