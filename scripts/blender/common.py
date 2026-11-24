@@ -37,6 +37,14 @@ def out_dir():
     return d
 
 
+def remove_outputs(directory, names):
+    """Delete expected outputs up front so a stale file can never stand in for a failed run."""
+    for n in names:
+        f = os.path.join(directory, n)
+        if os.path.isfile(f):
+            os.remove(f)
+
+
 def has_flag(name):
     return name in script_args()
 

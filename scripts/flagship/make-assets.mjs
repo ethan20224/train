@@ -4,7 +4,7 @@
 // Exit code is non-zero if any Blender run fails or an expected output is missing. Triangle counts are parsed from the
 // `TRIS <name> <count>` lines the asset scripts print.
 import { spawn } from 'node:child_process';
-import { existsSync, statSync, mkdirSync } from 'node:fs';
+import { existsSync, statSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,12 +18,19 @@ const blender = opt('blender', '/Applications/Blender.app/Contents/MacOS/Blender
 const outDir = resolve(root, opt('out', 'build/flagship/assets'));
 const samples = opt('samples', '128');
 const only = argv.filter((a) => !a.startsWith('--'));
+const timeoutMs = Number(opt('timeout-min', '20')) * 60_000;
 
 const LIMITS = { 'asset:sofa': 40000, 'asset:tree': 150000 };
-const ASSETS = [
+const ALL_ASSETS = [
   { name: 'sofa', script: 'scripts/blender/assets/sofa.py', outputs: ['sofa.glb', 'sofa-preview.png'], tris: 'asset:sofa' },
   { name: 'tree', script: 'scripts/blender/assets/tree.py', outputs: ['tree.glb', 'tree-preview.png'], tris: 'asset:tree' },
-].filter((a) => only.length === 0 || only.includes(a.name));
+];
+const unknown = only.filter((n) => !ALL_ASSETS.some((a) => a.name === n));
+if (unknown.length) {
+  console.error(`Unknown asset name(s): ${unknown.join(', ')}. Valid: ${ALL_ASSETS.map((a) => a.name).join(', ')}`);
+  process.exit(1);
+}
+const ASSETS = ALL_ASSETS.filter((a) => only.length === 0 || only.includes(a.name));
 
 if (!existsSync(blender)) {
   console.error(`Blender not found at ${blender} (pass --blender=/path/to/Blender)`);
@@ -35,8 +42,14 @@ function run(asset) {
   return new Promise((resolveRun) => {
     const t0 = Date.now();
     const args = ['-b', '--factory-startup', '--python-exit-code', '1', '--python', join(root, asset.script), '--', '--out', outDir, '--samples', samples];
+    for (const f of asset.outputs) rmSync(join(outDir, f), { force: true });
     const child = spawn(blender, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
     const counts = {};
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, timeoutMs);
     const onLine = (line) => {
       const m = /^TRIS (\S+) (\d+)/.exec(line);
       if (m) counts[m[1]] = Number(m[2]);
@@ -54,9 +67,11 @@ function run(asset) {
       });
       stream.on('end', () => buf && onLine(buf));
     }
-    child.on('error', (e) => resolveRun({ asset, ok: false, why: `spawn failed: ${e.message}`, counts, sec: 0 }));
+    child.on('error', (e) => clearTimeout(timer) || resolveRun({ asset, ok: false, why: `spawn failed: ${e.message}`, counts, sec: 0 }));
     child.on('close', (code) => {
+      clearTimeout(timer);
       const sec = (Date.now() - t0) / 1000;
+      if (timedOut) return resolveRun({ asset, ok: false, why: `Blender timed out after ${timeoutMs / 60000} min and was killed`, counts, sec });
       if (code !== 0) return resolveRun({ asset, ok: false, why: `Blender exited with code ${code}`, counts, sec });
       const missing = asset.outputs.filter((f) => !existsSync(join(outDir, f)) || statSync(join(outDir, f)).size === 0);
       if (missing.length) return resolveRun({ asset, ok: false, why: `missing outputs: ${missing.join(', ')}`, counts, sec });

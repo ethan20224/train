@@ -712,6 +712,7 @@ def bake_bark():
     tn2.image = img_n
     nt2.nodes.active = tn2
 
+    saved = (scene.cycles.samples, scene.cycles.use_denoising, scene.render.bake.margin)
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = 8
     scene.cycles.use_denoising = False
@@ -730,6 +731,7 @@ def bake_bark():
         im.save()
         im.pack()
     bpy.data.objects.remove(plane)
+    scene.cycles.samples, scene.cycles.use_denoising, scene.render.bake.margin = saved
     C.log('bark textures baked (albedo + normal, 1024^2)')
     return img_c, img_n
 
@@ -811,6 +813,7 @@ def preview_leaf_material(img_leaf):
 def main():
     t0 = time.time()
     out = C.out_dir()
+    C.remove_outputs(out, ['tree.glb', 'tree-preview.png'])
     C.reset_scene()
     C.setup_cycles(samples=int(C.arg_value('--samples', 96)), w=1200, h=1600)
     leaf_target = int(C.arg_value('--leaves', 16000))
@@ -899,6 +902,7 @@ def main():
         s.render.resolution_x, s.render.resolution_y = 1200, 1600
         s.camera = bpy.data.objects['cam']
     C.render_still(os.path.join(out, 'tree-preview.png'))
+    C.log(f"preview settings: {s.cycles.samples} spp, denoise={s.cycles.use_denoising}")
     C.log(f'tree done in {time.time() - t0:.0f}s')
 
 

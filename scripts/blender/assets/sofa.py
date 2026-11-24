@@ -329,6 +329,7 @@ def build_body():
 
 def main():
     out = C.out_dir()
+    C.remove_outputs(out, ['sofa.glb', 'sofa-preview.png'])
     C.reset_scene()
     C.log('building sofa')
     bm_body = build_body()
@@ -380,6 +381,7 @@ def main():
         C.render_still(os.path.join(out, 'sofa-detail.png'))
         bpy.context.scene.camera = cam
     C.render_still(os.path.join(out, 'sofa-preview.png'))
+    C.log(f"preview settings: {scene.cycles.samples} spp, denoise={scene.cycles.use_denoising}")
     C.log('sofa done')
 
 
