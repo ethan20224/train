@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { BuildContext, WorldModule } from '../../core/types';
-import { LAB, buildLabRoomSkeleton, type LabAnchors } from './labRoom';
+import { LAB, buildLabRoomSkeleton, insideLabExclusion, type LabAnchors } from './labRoom';
 
 /**
  * Flagship lab module (phase-0 spike). Enabled by `?lab=flagship` or any `?cam=lab*` preset; `&labraw=1` forces the
@@ -12,7 +12,7 @@ export interface FlagshipLabHandle {
   mode: 'raw' | 'baked';
   /** Binary glTF (base64) of the lab group only; every mesh keeps `userData.mat` in its node `extras`. */
   exportGLB(): Promise<string>;
-  /** Binary glTF (base64) of the opaque station meshes around the lab (instances expanded), for bounce context. */
+  /** Binary glTF (base64) of the opaque station meshes around the lab (instances expanded), for bounce context. Triangles whose centroid lies inside the lab's interior volume + 0.3 m are dropped (`insideLabExclusion`). */
   exportContextGLB(): Promise<string>;
   anchors(): LabAnchors;
   stats(): { lightmapFormat: string; lightmapMB: number; meshes: number };
@@ -44,6 +44,7 @@ function plainMaterial(m: THREE.Material, tag: string): THREE.MeshStandardMateri
     roughness: typeof src.roughness === 'number' ? src.roughness : 1,
     metalness: typeof src.metalness === 'number' ? src.metalness : 0,
   });
+  out.side = src.side;
   if (src.transparent) {
     out.transparent = true;
     out.opacity = src.opacity;
@@ -121,6 +122,10 @@ export async function buildFlagshipLab(ctx: BuildContext): Promise<WorldModule> 
           triBox.makeEmpty().expandByPoint(va).expandByPoint(vb).expandByPoint(vc);
           if (!triBox.intersectsBox(bounds)) continue;
         }
+        // Exclusion volume: station geometry that intrudes into the lab (lamp arms through the walls...) must not
+        // occlude the bake. Nothing is hidden at runtime; huge ground/roof triangles are kept (their centroid says
+        // nothing about where their area is).
+        if (insideLabExclusion((va.x + vb.x + vc.x) / 3, (va.y + vb.y + vc.y) / 3, (va.z + vb.z + vc.z) / 3) && Math.max(va.distanceTo(vb), vb.distanceTo(vc), vc.distanceTo(va)) < 20) continue;
         for (const [v, k] of [[va, ia], [vb, ib], [vc, ic]] as const) {
           op.push(v.x, v.y, v.z);
           if (nor) {

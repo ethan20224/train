@@ -12,7 +12,18 @@ import { FLAGSHIP, RAIL, SUN_DIRECTION, flagshipDeckY, flagshipSectionZ, type Ve
  * the far end. Side walls are vertical to the waist (Deck-2 floor + waistHeight) and then curve (tumblehome) in to
  * `roofInnerWidth` under the roof.
  *
- * One mesh per (surface group, material), named `lab:<part>`, tagged `userData.mat`.
+ * One mesh per (surface group, material), named `lab:<part>`, tagged `userData.mat` (library material) and
+ * `userData.bake` (how Task 6 bakes light into it):
+ *   - 'lightmap': large surfaces (floors, walls, ceiling, gallery, stair, large panels, exterior shell). These are
+ *     lightmap-unwrapped (second UV set) and baked to a texture.
+ *   - 'vertex': small trim and hardware (brass, skirting/architraves) plus glass. These are baked to a per-vertex
+ *     colour attribute; their faces are subdivided so no edge exceeds ~0.25 m, which keeps vertex light smooth.
+ *
+ * Geometry hygiene (the bake needs it): no faces hidden behind other surfaces (trim and panels omit the faces that sit
+ * against a wall or floor, slab bottoms and caps that rest on something are dropped), no coplanar overlaps, no sliver
+ * triangles (long thin faces are subdivided), each glass pane is a single polygon on a double-sided material. The only
+ * overhang is the exterior shell, which extends 2 cm past both ends so its caps never share a plane with the interior
+ * end walls.
  */
 
 export const LAB = {
@@ -55,6 +66,23 @@ const WAIST = D2 + LAB.waistHeight;
 const L = LAB.length;
 const GAL_Z0 = LAB.voidLength; // gallery starts here (local z)
 const GAL_X1 = -HW + LAB.galleryWidth; // gallery east edge (x)
+const SHELL_OVERHANG = 0.02;
+
+/**
+ * Exclusion volume for the context export: the lab's interior volume expanded by 0.3 m. Station triangles whose
+ * centroid lies inside it (e.g. the lamp arms that poke through the walls) must not occlude the bake.
+ */
+export const LAB_EXCLUSION = {
+  xMax: FLAGSHIP.bodyWidth / 2 + 0.3,
+  yMin: D1,
+  yMax: ROOF + 0.3,
+  zMin: LAB.zMin - 0.3,
+  zMax: LAB.zMin + LAB.length + 0.3,
+} as const;
+export function insideLabExclusion(x: number, y: number, z: number): boolean {
+  const e = LAB_EXCLUSION;
+  return Math.abs(x) <= e.xMax && y >= e.yMin && y <= e.yMax && z >= e.zMin && z <= e.zMax;
+}
 
 // Stair: straight flight on the east wall, from the void floor up to the landing across the far end.
 const STAIR_W = 1.4;
@@ -110,6 +138,7 @@ const vcross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a
 const vlen = (a: V3): number => Math.hypot(a[0], a[1], a[2]);
 const vnorm = (a: V3): V3 => vscale(a, 1 / (vlen(a) || 1));
 const vavg = (pts: V3[]): V3 => vscale(pts.reduce((s, p) => vadd(s, p), [0, 0, 0] as V3), 1 / pts.length);
+const vlerp = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 /** World point from (x, y, local z). */
 const P = (x: number, y: number, zl: number): V3 => [x, y, LAB.zMin + zl];
 const Z = (zl: number): number => LAB.zMin + zl;
@@ -117,18 +146,33 @@ const UP: V3 = [0, 1, 0];
 const DOWN: V3 = [0, -1, 0];
 
 const MIN_AREA = 1e-8;
+/** Minimum triangle aspect we aim for (height / longest edge); the test requires 1e-3. */
+const MAX_STRIP_RATIO = 400;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Triangle accumulator. Two channels: `flat` (UVs assigned by the material library's world projection) and
-// `explicit` (analytic UVs, for curved walls and grain-aligned floors). Every polygon is oriented from a hint so
-// winding and normals can never disagree.
+// `explicit` (analytic UVs: curved walls, grain-aligned floors and panels). Every polygon is oriented from a hint so
+// winding and normals can never disagree. Quads are subdivided so thin strips never produce sliver triangles and,
+// for vertex-baked parts, so no edge exceeds `maxEdge`.
 // ---------------------------------------------------------------------------------------------------------------
+interface Vtx {
+  p: V3;
+  n: V3;
+  uv?: V2;
+}
+
 class Acc {
   readonly fp: number[] = [];
   readonly fn: number[] = [];
   readonly ep: number[] = [];
   readonly en: number[] = [];
   readonly eu: number[] = [];
+  /** Longest allowed edge (vertex-baked parts). */
+  maxEdge = Infinity;
+  /** Flat faces get vertical-grain UVs (grain along y) instead of the library's world projection. */
+  vertical = false;
+
+  constructor(readonly tile: number) {}
 
   private static normalOf(pts: V3[]): V3 | null {
     let best: V3 | null = null;
@@ -139,65 +183,123 @@ class Acc {
     return best && vlen(best) > 1e-12 ? vnorm(best) : null;
   }
 
-  private static area(a: V3, b: V3, c: V3): number {
-    return vlen(vcross(vsub(b, a), vsub(c, a))) / 2;
+  /** Vertical-grain projection: grain direction (texture u) follows world y on walls. */
+  private vgUV(p: V3, n: V3): V2 {
+    const t = this.tile;
+    const ax = Math.abs(n[0]);
+    const ay = Math.abs(n[1]);
+    const az = Math.abs(n[2]);
+    if (ay >= ax && ay >= az) return [p[0] / t, p[2] / t];
+    if (ax >= az) return [p[1] / t, p[2] / t];
+    return [p[1] / t, p[0] / t];
+  }
+
+  private push(a: Vtx, b: Vtx, c: Vtx, explicit: boolean): void {
+    if (vlen(vcross(vsub(b.p, a.p), vsub(c.p, a.p))) / 2 < MIN_AREA) return;
+    if (this.maxEdge < Infinity) {
+      const eab = vlen(vsub(a.p, b.p));
+      const ebc = vlen(vsub(b.p, c.p));
+      const eca = vlen(vsub(c.p, a.p));
+      const m = Math.max(eab, ebc, eca);
+      if (m > this.maxEdge * 1.0001) {
+        const mid = (u: Vtx, v: Vtx): Vtx => ({
+          p: vlerp(u.p, v.p, 0.5),
+          n: vnorm(vlerp(u.n, v.n, 0.5)),
+          uv: u.uv && v.uv ? [(u.uv[0] + v.uv[0]) / 2, (u.uv[1] + v.uv[1]) / 2] : undefined,
+        });
+        if (m === eab) {
+          const x = mid(a, b);
+          this.push(a, x, c, explicit);
+          this.push(x, b, c, explicit);
+        } else if (m === ebc) {
+          const x = mid(b, c);
+          this.push(a, b, x, explicit);
+          this.push(a, x, c, explicit);
+        } else {
+          const x = mid(c, a);
+          this.push(a, b, x, explicit);
+          this.push(x, b, c, explicit);
+        }
+        return;
+      }
+    }
+    for (const v of [a, b, c]) {
+      if (explicit) {
+        this.ep.push(v.p[0], v.p[1], v.p[2]);
+        this.en.push(v.n[0], v.n[1], v.n[2]);
+        this.eu.push(v.uv![0], v.uv![1]);
+      } else {
+        this.fp.push(v.p[0], v.p[1], v.p[2]);
+        this.fn.push(v.n[0], v.n[1], v.n[2]);
+      }
+    }
+  }
+
+  /** Orients, subdivides (quads) and emits a convex planar polygon. */
+  private fill(input: Vtx[], hint: V3, explicit: boolean, keepNormals: boolean): void {
+    const n0 = Acc.normalOf(input.map((v) => v.p));
+    if (!n0) return;
+    const flip = vdot(n0, hint) < 0;
+    const fn = flip ? vscale(n0, -1) : n0;
+    const vs = (flip ? [...input].reverse() : [...input]).map((v) => ({ p: v.p, n: keepNormals ? v.n : fn, uv: v.uv }));
+    if (this.vertical && !explicit) {
+      explicit = true;
+      for (const v of vs) v.uv = this.vgUV(v.p, fn);
+    }
+    if (vs.length !== 4) {
+      for (let i = 1; i < vs.length - 1; i++) this.push(vs[0]!, vs[i]!, vs[i + 1]!, explicit);
+      return;
+    }
+    const [a, b, c, d] = vs as [Vtx, Vtx, Vtx, Vtx];
+    const la = (vlen(vsub(b.p, a.p)) + vlen(vsub(c.p, d.p))) / 2;
+    const lb = (vlen(vsub(d.p, a.p)) + vlen(vsub(c.p, b.p))) / 2;
+    if (la < 1e-9 || lb < 1e-9) {
+      this.push(a, b, c, explicit);
+      this.push(a, c, d, explicit);
+      return;
+    }
+    let na = Math.max(1, Math.ceil(la / this.maxEdge - 1e-9));
+    let nb = Math.max(1, Math.ceil(lb / this.maxEdge - 1e-9));
+    while (la / na / (lb / nb) > MAX_STRIP_RATIO) na++;
+    while (lb / nb / (la / na) > MAX_STRIP_RATIO) nb++;
+    if (na === 1 && nb === 1) {
+      this.push(a, b, c, explicit);
+      this.push(a, c, d, explicit);
+      return;
+    }
+    const at = (s: number, t: number): Vtx => {
+      const ab = vlerp(a.p, b.p, s);
+      const dc = vlerp(d.p, c.p, s);
+      const nab = vlerp(a.n, b.n, s);
+      const ndc = vlerp(d.n, c.n, s);
+      let uv: V2 | undefined;
+      if (a.uv && b.uv && c.uv && d.uv) {
+        const u0: V2 = [a.uv[0] + (b.uv[0] - a.uv[0]) * s, a.uv[1] + (b.uv[1] - a.uv[1]) * s];
+        const u1: V2 = [d.uv[0] + (c.uv[0] - d.uv[0]) * s, d.uv[1] + (c.uv[1] - d.uv[1]) * s];
+        uv = [u0[0] + (u1[0] - u0[0]) * t, u0[1] + (u1[1] - u0[1]) * t];
+      }
+      return { p: vlerp(ab, dc, t), n: vnorm(vlerp(nab, ndc, t)), uv };
+    };
+    for (let i = 0; i < na; i++) {
+      for (let j = 0; j < nb; j++) {
+        const v00 = at(i / na, j / nb);
+        const v10 = at((i + 1) / na, j / nb);
+        const v11 = at((i + 1) / na, (j + 1) / nb);
+        const v01 = at(i / na, (j + 1) / nb);
+        this.push(v00, v10, v11, explicit);
+        this.push(v00, v11, v01, explicit);
+      }
+    }
   }
 
   /** Flat-shaded convex planar polygon whose normal has a positive dot with `hint`. */
   poly(pts: V3[], hint: V3): void {
-    const n = Acc.normalOf(pts);
-    if (!n) return;
-    const flip = vdot(n, hint) < 0;
-    const o = flip ? [...pts].reverse() : pts;
-    const nn = flip ? vscale(n, -1) : n;
-    for (let i = 1; i < o.length - 1; i++) {
-      const a = o[0]!;
-      const b = o[i]!;
-      const c = o[i + 1]!;
-      if (Acc.area(a, b, c) < MIN_AREA) continue;
-      for (const p of [a, b, c]) {
-        this.fp.push(p[0], p[1], p[2]);
-        this.fn.push(nn[0], nn[1], nn[2]);
-      }
-    }
+    this.fill(pts.map((p) => ({ p, n: UP })), hint, false, false);
   }
 
   /** Polygon with explicit UVs (and optional per-vertex normals), oriented from `hint`. */
   uvPoly(pts: V3[], uvs: V2[], hint: V3, nors?: V3[]): void {
-    const n = Acc.normalOf(pts);
-    if (!n) return;
-    const flip = vdot(n, hint) < 0;
-    const idx = pts.map((_, i) => i);
-    if (flip) idx.reverse();
-    for (let i = 1; i < idx.length - 1; i++) {
-      const tri = [idx[0]!, idx[i]!, idx[i + 1]!];
-      if (Acc.area(pts[tri[0]!]!, pts[tri[1]!]!, pts[tri[2]!]!) < MIN_AREA) continue;
-      for (const k of tri) {
-        const p = pts[k]!;
-        const nv = nors ? nors[k]! : flip ? vscale(n, -1) : n;
-        this.ep.push(p[0], p[1], p[2]);
-        this.en.push(nv[0], nv[1], nv[2]);
-        this.eu.push(uvs[k]![0], uvs[k]![1]);
-      }
-    }
-  }
-
-  /** Imports a non-indexed THREE geometry into the flat channel (normals recomputed from winding). */
-  addGeometry(geo: THREE.BufferGeometry): void {
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    const pos = g.getAttribute('position');
-    for (let i = 0; i + 2 < pos.count; i += 3) {
-      const a: V3 = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-      const b: V3 = [pos.getX(i + 1), pos.getY(i + 1), pos.getZ(i + 1)];
-      const c: V3 = [pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2)];
-      if (Acc.area(a, b, c) < MIN_AREA) continue;
-      const n = vnorm(vcross(vsub(b, a), vsub(c, a)));
-      for (const p of [a, b, c]) {
-        this.fp.push(p[0], p[1], p[2]);
-        this.fn.push(n[0], n[1], n[2]);
-      }
-    }
-    geo.dispose();
+    this.fill(pts.map((p, i) => ({ p, n: nors ? nors[i]! : UP, uv: uvs[i]! })), hint, true, !!nors);
   }
 
   build(lib: MaterialLibrary, mat: MaterialName): THREE.BufferGeometry | null {
@@ -223,10 +325,13 @@ class Acc {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Solid primitives
+// Solid primitives. `omit` lists faces that rest against something (wall, floor, neighbouring bar) and are therefore
+// never emitted: 'x-', 'x+', 'y-', 'y+', 'z-', 'z+'.
 // ---------------------------------------------------------------------------------------------------------------
+type Face = 'x-' | 'x+' | 'y-' | 'y+' | 'z-' | 'z+';
+
 /** Hexahedron from 8 points: bottom 0..3 (cyclic), top 4..7 above them. Faces are oriented away from the centre. */
-function hexa(acc: Acc, p: V3[]): void {
+function hexa(acc: Acc, p: V3[], omitIdx: number[] = []): void {
   const c = vavg(p);
   const faces = [
     [0, 1, 2, 3],
@@ -236,25 +341,46 @@ function hexa(acc: Acc, p: V3[]): void {
     [2, 3, 7, 6],
     [3, 0, 4, 7],
   ];
-  for (const f of faces) {
+  faces.forEach((f, k) => {
+    if (omitIdx.includes(k)) return;
     const pts = f.map((i) => p[i]!);
     acc.poly(pts, vsub(vavg(pts), c));
-  }
+  });
 }
 
 /** Axis-aligned box in world coordinates. */
-function box(acc: Acc, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void {
-  hexa(acc, [
-    [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1],
-    [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1],
-  ]);
+function box(acc: Acc, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, omit: Face[] = []): void {
+  const omitIdx: number[] = [];
+  if (omit.includes('y-')) omitIdx.push(0);
+  if (omit.includes('y+')) omitIdx.push(1);
+  if (omit.includes('z-')) omitIdx.push(2);
+  if (omit.includes('x+')) omitIdx.push(3);
+  if (omit.includes('z+')) omitIdx.push(4);
+  if (omit.includes('x-')) omitIdx.push(5);
+  hexa(
+    acc,
+    [
+      [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1],
+      [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1],
+    ],
+    omitIdx,
+  );
 }
 
-/** Axis-aligned box with every edge chamfered by `c` (44 triangles). */
-function cbox(acc: Acc, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, c: number): void {
+/**
+ * Axis-aligned box with every edge chamfered by `c` (44 triangles). Faces in `omit` are not emitted and the box is
+ * extended by `c` toward them first, so the remaining faces run exactly up to the original bounds without any
+ * chamfer geometry on the hidden side.
+ */
+function cbox(acc: Acc, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, c: number, omit: Face[] = []): void {
   const lo = [Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)];
   const hi = [Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)];
   const cc = Math.min(c, (hi[0]! - lo[0]!) / 2.2, (hi[1]! - lo[1]!) / 2.2, (hi[2]! - lo[2]!) / 2.2);
+  const om = (a: number, s: number): boolean => omit.includes(`${'xyz'[a]}${s ? '+' : '-'}` as Face);
+  for (let a = 0; a < 3; a++) {
+    if (om(a, 0)) lo[a] = lo[a]! - cc;
+    if (om(a, 1)) hi[a] = hi[a]! + cc;
+  }
   const pt = (s: number[], a: number): V3 => {
     const p: number[] = [0, 0, 0];
     for (let k = 0; k < 3; k++) {
@@ -272,6 +398,7 @@ function cbox(acc: Acc, x0: number, x1: number, y0: number, y1: number, z0: numb
     const b = (a + 1) % 3;
     const d = (a + 2) % 3;
     for (let sa = 0; sa < 2; sa++) {
+      if (om(a, sa)) continue;
       const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([sb, sd]) => {
         const s = [0, 0, 0];
         s[a] = sa;
@@ -287,6 +414,7 @@ function cbox(acc: Acc, x0: number, x1: number, y0: number, y1: number, z0: numb
       const t = 3 - a - b;
       for (let sa = 0; sa < 2; sa++) {
         for (let sb = 0; sb < 2; sb++) {
+          if (om(a, sa) || om(b, sb)) continue;
           const s0 = [0, 0, 0];
           s0[a] = sa;
           s0[b] = sb;
@@ -301,6 +429,7 @@ function cbox(acc: Acc, x0: number, x1: number, y0: number, y1: number, z0: numb
   for (let sx = 0; sx < 2; sx++) {
     for (let sy = 0; sy < 2; sy++) {
       for (let sz = 0; sz < 2; sz++) {
+        if (om(0, sx) || om(1, sy) || om(2, sz)) continue;
         const s = [sx, sy, sz];
         acc.poly([pt(s, 0), pt(s, 1), pt(s, 2)], [sx ? 1 : -1, sy ? 1 : -1, sz ? 1 : -1]);
       }
@@ -309,7 +438,7 @@ function cbox(acc: Acc, x0: number, x1: number, y0: number, y1: number, z0: numb
 }
 
 /** Rectangular-section bar between two points (handrails, sloped glazing shoes). */
-function bar(acc: Acc, a: V3, b: V3, w: number, h: number): void {
+function bar(acc: Acc, a: V3, b: V3, w: number, h: number, omitIdx: number[] = []): void {
   const dir = vnorm(vsub(b, a));
   let side = vcross(UP, dir);
   if (vlen(side) < 1e-6) side = [1, 0, 0];
@@ -321,7 +450,47 @@ function bar(acc: Acc, a: V3, b: V3, w: number, h: number): void {
     vadd(o, vadd(vscale(side, w / 2), vscale(up, h / 2))),
     vadd(o, vadd(vscale(side, -w / 2), vscale(up, h / 2))),
   ];
-  hexa(acc, [...sec(a), ...sec(b)]);
+  hexa(acc, [...sec(a), ...sec(b)], omitIdx);
+}
+
+/**
+ * Rectangular ring (frame) in a plane perpendicular to `axis`, standing proud of `base` by `depth` (signed). No back
+ * face (it sits on a wall or floor). u/v are the two other axes: axis 1 -> (x, z), axis 0 -> (y, z), axis 2 -> (x, y).
+ * `outer` is [u0, u1, v0, v1]; the border is `w` wide.
+ */
+function rectRing(acc: Acc, axis: 0 | 1 | 2, base: number, depth: number, outer: [number, number, number, number], w: number): void {
+  const pt = (u: number, v: number, a: number): V3 => (axis === 1 ? [u, a, v] : axis === 0 ? [a, u, v] : [u, v, a]);
+  const front = base + depth;
+  const [u0, u1, v0, v1] = outer;
+  const iu0 = u0 + w;
+  const iu1 = u1 - w;
+  const iv0 = v0 + w;
+  const iv1 = v1 - w;
+  const dirA = pt(0, 0, Math.sign(depth));
+  const dirO = pt(0, 0, 0);
+  const hintFront = vsub(dirA, dirO);
+  const rect = (a0: number, a1: number, b0: number, b1: number): void =>
+    acc.poly([pt(a0, b0, front), pt(a1, b0, front), pt(a1, b1, front), pt(a0, b1, front)], hintFront);
+  rect(u0, u1, v0, iv0);
+  rect(u0, u1, iv1, v1);
+  rect(u0, iu0, iv0, iv1);
+  rect(iu1, u1, iv0, iv1);
+  const cen = pt((u0 + u1) / 2, (v0 + v1) / 2, base);
+  const side = (a: V3, b: V3, c: V3, d: V3, outward: boolean): void => {
+    const mid = vavg([a, b, c, d]);
+    const h = vsub(mid, cen);
+    acc.poly([a, b, c, d], outward ? h : vscale(h, -1));
+  };
+  // outer sides
+  side(pt(u0, v0, base), pt(u1, v0, base), pt(u1, v0, front), pt(u0, v0, front), true);
+  side(pt(u0, v1, base), pt(u1, v1, base), pt(u1, v1, front), pt(u0, v1, front), true);
+  side(pt(u0, v0, base), pt(u0, v1, base), pt(u0, v1, front), pt(u0, v0, front), true);
+  side(pt(u1, v0, base), pt(u1, v1, base), pt(u1, v1, front), pt(u1, v0, front), true);
+  // inner sides (face the hole)
+  side(pt(iu0, iv0, base), pt(iu1, iv0, base), pt(iu1, iv0, front), pt(iu0, iv0, front), false);
+  side(pt(iu0, iv1, base), pt(iu1, iv1, base), pt(iu1, iv1, front), pt(iu0, iv1, front), false);
+  side(pt(iu0, iv0, base), pt(iu0, iv1, base), pt(iu0, iv1, front), pt(iu0, iv0, front), false);
+  side(pt(iu1, iv0, base), pt(iu1, iv1, base), pt(iu1, iv1, front), pt(iu1, iv0, front), false);
 }
 
 function dropCollinear(pts: V2[]): V2[] {
@@ -335,29 +504,46 @@ function dropCollinear(pts: V2[]): V2[] {
   }
   return out;
 }
-const shapeOf = (pts: V2[]): THREE.Shape => new THREE.Shape(dropCollinear(pts).map(([x, y]) => new THREE.Vector2(x, y)));
 
-/** Profile (world x, y) extruded along world z from z0 to z1. */
-function extrudeZ(acc: Acc, profile: V2[], z0: number, z1: number): void {
-  const g = new THREE.ExtrudeGeometry(shapeOf(profile), { depth: z1 - z0, bevelEnabled: false, steps: 1 });
-  g.translate(0, 0, z0);
-  acc.addGeometry(g);
-}
-const M_X = new THREE.Matrix4().set(0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1);
-/** Profile (world z, y) extruded along world x from x0 to x1. */
-function extrudeX(acc: Acc, profile: V2[], x0: number, x1: number): void {
-  const g = new THREE.ExtrudeGeometry(shapeOf(profile.map(([z, y]) => [-z, y] as V2)), { depth: x1 - x0, bevelEnabled: false, steps: 1 });
-  g.applyMatrix4(M_X);
-  g.translate(x0, 0, 0);
-  acc.addGeometry(g);
-}
-const M_Y = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1);
-/** Plan polygon (world x, z) extruded up from y0 to y1. */
-function prismY(acc: Acc, plan: V2[], y0: number, y1: number): void {
-  const g = new THREE.ExtrudeGeometry(shapeOf(plan.map(([x, z]) => [x, -z] as V2)), { depth: y1 - y0, bevelEnabled: false, steps: 1 });
-  g.applyMatrix4(M_Y);
-  g.translate(0, y0, 0);
-  acc.addGeometry(g);
+type Keep = (centroid: V3, normal: V3) => boolean;
+/**
+ * Extrudes a 2D profile along a third axis. `map(u, v, t)` places a profile point (u, v) at extrusion parameter t in
+ * world space. Side faces are quads (so long runs subdivide cleanly); caps are triangulated. Any face for which `keep`
+ * returns false is dropped (the back against a wall, the bottom on a floor, caps that butt another surface).
+ */
+function extrude(acc: Acc, profile: V2[], map: (u: number, v: number, t: number) => V3, t0: number, t1: number, keep: Keep = () => true): void {
+  const pts = dropCollinear(profile);
+  let area2 = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]!;
+    const b = pts[(i + 1) % pts.length]!;
+    area2 += a[0] * b[1] - b[0] * a[1];
+  }
+  const ccw = area2 > 0;
+  const o = map(0, 0, 0);
+  const dirT = vnorm(vsub(map(0, 0, 1), o));
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]!;
+    const b = pts[(i + 1) % pts.length]!;
+    let nu = b[1] - a[1];
+    let nv = -(b[0] - a[0]);
+    if (!ccw) {
+      nu = -nu;
+      nv = -nv;
+    }
+    const hint = vnorm(vsub(map(nu, nv, 0), o));
+    const quad = [map(a[0], a[1], t0), map(b[0], b[1], t0), map(b[0], b[1], t1), map(a[0], a[1], t1)];
+    if (keep(vavg(quad), hint)) acc.poly(quad, hint);
+  }
+  const contour = pts.map(([u, v]) => new THREE.Vector2(u, v));
+  const idx = THREE.ShapeUtils.triangulateShape(contour, []);
+  for (const [tt, sign] of [[t0, -1], [t1, 1]] as const) {
+    const hint = vscale(dirT, sign);
+    for (const tri of idx) {
+      const q = tri.map((k) => map(pts[k]![0], pts[k]![1], tt));
+      if (keep(vavg(q), hint)) acc.poly(q, hint);
+    }
+  }
 }
 
 const uniqSorted = (v: number[]): number[] => {
@@ -390,27 +576,32 @@ function openings(): Opening[] {
   return out;
 }
 
+type BakeTag = 'lightmap' | 'vertex';
+
 export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group; meshes: THREE.Mesh[]; anchors: LabAnchors } {
-  const parts = new Map<string, { mat: MaterialName; acc: Acc }>();
-  const part = (name: string, mat: MaterialName): Acc => {
+  const parts = new Map<string, { mat: MaterialName; acc: Acc; bake: BakeTag }>();
+  const part = (name: string, mat: MaterialName, bake: BakeTag): Acc => {
     let p = parts.get(name);
     if (!p) {
-      p = { mat, acc: new Acc() };
+      const acc = new Acc(lib.tileSize(mat));
+      if (bake === 'vertex') acc.maxEdge = 0.25;
+      p = { mat, acc, bake };
       parts.set(name, p);
     }
     return p.acc;
   };
-  const floor1 = part('lab:floor1', 'flagshipTravertine');
-  const stair = part('lab:stair', 'flagshipTravertine');
-  const gallery = part('lab:gallery', 'flagshipWalnut');
-  const galleryUnder = part('lab:galleryUnder', 'flagshipPlaster');
-  const wallsWalnut = part('lab:wallsWalnut', 'flagshipWalnut');
-  const wallsPlaster = part('lab:wallsPlaster', 'flagshipPlaster');
-  const joinery = part('lab:joinery', 'flagshipWalnut');
-  const ceiling = part('lab:ceiling', 'flagshipPlaster');
-  const brass = part('lab:brass', 'brass');
-  const glass = part('lab:glass', 'glass');
-  const shell = part('lab:shell', 'trainPaint');
+  const floor1 = part('lab:floor1', 'flagshipTravertine', 'lightmap');
+  const stair = part('lab:stair', 'flagshipTravertine', 'lightmap');
+  const gallery = part('lab:gallery', 'flagshipWalnut', 'lightmap');
+  const galleryUnder = part('lab:galleryUnder', 'flagshipPlaster', 'lightmap');
+  const wallsWalnut = part('lab:wallsWalnut', 'flagshipWalnut', 'lightmap');
+  const wallsPlaster = part('lab:wallsPlaster', 'flagshipPlaster', 'lightmap');
+  const panels = part('lab:panels', 'flagshipWalnut', 'lightmap');
+  const trim = part('lab:trim', 'flagshipWalnut', 'vertex');
+  const ceiling = part('lab:ceiling', 'flagshipPlaster', 'lightmap');
+  const brass = part('lab:brass', 'brass', 'vertex');
+  const glass = part('lab:glass', 'glass', 'vertex');
+  const shell = part('lab:shell', 'trainPaint', 'lightmap');
 
   const ops = openings();
   const curveRows: number[] = [];
@@ -425,40 +616,48 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
   floor1.poly([P(-HW, Y1, 0), P(HW, Y1, 0), P(HW, Y1, L), P(-HW, Y1, L)], UP);
 
   // Inlaid brass border panel in the void (two fine lines), clear of the stair foot.
-  {
-    const lineRect = (x: number, z0: number, z1: number, w: number): void => {
-      const h = 0.004;
-      box(brass, -x, -x + w, Y1, Y1 + h, Z(z0), Z(z1)); // west side
-      box(brass, x - w, x, Y1, Y1 + h, Z(z0), Z(z1)); // east side
-      box(brass, -x + w, x - w, Y1, Y1 + h, Z(z0), Z(z0 + w)); // south end
-      box(brass, -x + w, x - w, Y1, Y1 + h, Z(z1 - w), Z(z1)); // north end
-    };
-    lineRect(2.25, 0.5, 8.0, 0.018);
-    lineRect(2.25 - 0.07, 0.5 + 0.07, 8.0 - 0.07, 0.006);
-  }
+  rectRing(brass, 1, Y1, 0.004, [-2.25, 2.25, Z(0.5), Z(8.0)], 0.018);
+  rectRing(brass, 1, Y1, 0.004, [-2.18, 2.18, Z(0.57), Z(7.93)], 0.006);
 
-  // --- stair mass + nosings ----------------------------------------------------------------------------------
+  // --- stair: treads, risers and the open (west) side as columns; the back, east side and bottom are hidden ------
   {
-    const prof: V2[] = [[Z(STAIR_Z0), Y1]];
+    const topOf = (i: number): number => Y1 + i * STAIR_RISE;
+    const tread = (i: number): [number, number] => [STAIR_Z0 + (i - 1) * STAIR_GOING, STAIR_Z0 + i * STAIR_GOING];
     for (let i = 1; i < STAIR_RISERS; i++) {
-      prof.push([Z(STAIR_Z0 + (i - 1) * STAIR_GOING), Y1 + i * STAIR_RISE]);
-      prof.push([Z(STAIR_Z0 + i * STAIR_GOING), Y1 + i * STAIR_RISE]);
+      const [za, zb] = tread(i);
+      stair.poly([P(STAIR_X0, topOf(i), za), P(HW, topOf(i), za), P(HW, topOf(i), zb), P(STAIR_X0, topOf(i), zb)], UP); // tread
+      stair.poly([P(STAIR_X0, topOf(i - 1), za), P(HW, topOf(i - 1), za), P(HW, topOf(i), za), P(STAIR_X0, topOf(i), za)], [0, 0, -1]); // riser
+      stair.poly([P(STAIR_X0, Y1, za), P(STAIR_X0, Y1, zb), P(STAIR_X0, topOf(i), zb), P(STAIR_X0, topOf(i), za)], [-1, 0, 0]); // open side
+      box(brass, STAIR_X0 + 0.02, HW - 0.02, topOf(i), topOf(i) + 0.004, Z(za + 0.012), Z(za + 0.04), ['y-']);
     }
-    prof.push([Z(STAIR_Z1), Y2], [Z(L), Y2], [Z(L), Y1]);
-    extrudeX(stair, prof, STAIR_X0, HW);
-    for (let i = 1; i < STAIR_RISERS; i++) {
-      const zn = STAIR_Z0 + (i - 1) * STAIR_GOING;
-      box(brass, STAIR_X0 + 0.02, HW - 0.02, Y1 + i * STAIR_RISE, Y1 + i * STAIR_RISE + 0.004, Z(zn + 0.012), Z(zn + 0.04));
-    }
+    // last riser up to the landing, the landing top, and the side of the landing block
+    stair.poly([P(STAIR_X0, topOf(STAIR_RISERS - 1), STAIR_Z1), P(HW, topOf(STAIR_RISERS - 1), STAIR_Z1), P(HW, Y2, STAIR_Z1), P(STAIR_X0, Y2, STAIR_Z1)], [0, 0, -1]);
+    stair.poly([P(STAIR_X0, Y2, STAIR_Z1), P(HW, Y2, STAIR_Z1), P(HW, Y2, L), P(STAIR_X0, Y2, L)], UP);
+    stair.poly([P(STAIR_X0, Y1, STAIR_Z1), P(STAIR_X0, Y1, L), P(STAIR_X0, Y2, L), P(STAIR_X0, Y2, STAIR_Z1)], [-1, 0, 0]);
   }
 
   // --- gallery slab (plaster structure + walnut finish) and landing ------------------------------------------
   const galPlan: V2[] = [
-    [-HW, Z(GAL_Z0)], [GAL_X1, Z(GAL_Z0)], [GAL_X1, Z(STAIR_Z1)], [STAIR_X0, Z(STAIR_Z1)], [STAIR_X0, Z(L)], [-HW, Z(L)],
+    [-HW, GAL_Z0], [GAL_X1, GAL_Z0], [GAL_X1, STAIR_Z1], [STAIR_X0, STAIR_Z1], [STAIR_X0, L], [-HW, L],
   ];
   {
     const finishT = 0.05;
-    prismY(galleryUnder, galPlan, SLAB_BOTTOM, Y2 - finishT);
+    // Underside and the edges facing the void; the faces against the walls and the stair block, and the top (covered
+    // by the walnut finish), are never emitted.
+    extrude(
+      galleryUnder,
+      galPlan,
+      (u, v, t) => [u, t, Z(v)],
+      SLAB_BOTTOM,
+      Y2 - finishT,
+      (c, n) => {
+        if (n[1] > 0.5) return false;
+        if (n[0] < -0.5 && Math.abs(c[0] + HW) < 1e-6) return false;
+        if (n[2] > 0.5 && Math.abs(c[2] - Z(L)) < 1e-6) return false;
+        if (n[0] > 0.5 && Math.abs(c[0] - STAIR_X0) < 1e-6) return false;
+        return true;
+      },
+    );
     // finish top, boards running along z (u = z, v = x)
     const top = (x0: number, x1: number, z0: number, z1: number): void =>
       gallery.uvPoly(
@@ -470,25 +669,26 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
     top(-HW, STAIR_X0, STAIR_Z1, L);
     // finish edge (5 cm nosing) on the edges that face the void
     const edge = (a: V2, b: V2, out: V3): void => {
-      gallery.poly([[a[0], Y2 - finishT, a[1]], [b[0], Y2 - finishT, b[1]], [b[0], Y2, b[1]], [a[0], Y2, a[1]]], out);
+      gallery.poly([[a[0], Y2 - finishT, Z(a[1])], [b[0], Y2 - finishT, Z(b[1])], [b[0], Y2, Z(b[1])], [a[0], Y2, Z(a[1])]], out);
     };
-    edge([-HW, Z(GAL_Z0)], [GAL_X1, Z(GAL_Z0)], [0, 0, -1]);
-    edge([GAL_X1, Z(GAL_Z0)], [GAL_X1, Z(STAIR_Z1)], [1, 0, 0]);
-    edge([GAL_X1, Z(STAIR_Z1)], [STAIR_X0, Z(STAIR_Z1)], [0, 0, -1]);
+    edge([-HW, GAL_Z0], [GAL_X1, GAL_Z0], [0, 0, -1]);
+    edge([GAL_X1, GAL_Z0], [GAL_X1, STAIR_Z1], [1, 0, 0]);
+    edge([GAL_X1, STAIR_Z1], [STAIR_X0, STAIR_Z1], [0, 0, -1]);
   }
 
   // --- side walls (inner skin, exterior shell, reveals, glazing, frames) ---------------------------------------
-  const smoothWallQuad = (acc: Acc, tile: number, s: number, offset: number, outward: boolean, zA: number, zB: number, yB: number, yT: number): void => {
+  /** Wall quad on a tumblehome wall. `vertGrain` swaps the UVs so the texture's grain runs vertically. */
+  const smoothWallQuad = (
+    acc: Acc, tile: number, vertGrain: boolean, s: number, offset: number, outward: boolean, zA: number, zB: number, yB: number, yT: number,
+  ): void => {
     const xy = (y: number): number => s * (wIn(y) + offset);
     const nor = (y: number): V3 => {
-      const d = dwIn(y);
-      const n = vnorm([-s, d, 0]);
+      const n = vnorm([-s, dwIn(y), 0]);
       return outward ? vscale(n, -1) : n;
     };
     const pts: V3[] = [P(xy(yB), yB, zA), P(xy(yB), yB, zB), P(xy(yT), yT, zB), P(xy(yT), yT, zA)];
-    const uvs: V2[] = [
-      [Z(zA) / tile, arcLen(yB) / tile], [Z(zB) / tile, arcLen(yB) / tile], [Z(zB) / tile, arcLen(yT) / tile], [Z(zA) / tile, arcLen(yT) / tile],
-    ];
+    const uv = (z: number, y: number): V2 => (vertGrain ? [arcLen(y) / tile, Z(z) / tile] : [Z(z) / tile, arcLen(y) / tile]);
+    const uvs: V2[] = [uv(zA, yB), uv(zB, yB), uv(zB, yT), uv(zA, yT)];
     const nors = [nor(yB), nor(yB), nor(yT), nor(yT)];
     acc.uvPoly(pts, uvs, vavg(nors), nors);
   };
@@ -502,8 +702,11 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
         const yc = (ROWS[j]! + ROWS[j + 1]!) / 2;
         if (wallOps.some((o) => zc > o.z0 && zc < o.z1 && yc > o.y0 && yc < o.y1)) continue;
         const isWalnut = yc < WALNUT_TOP;
-        smoothWallQuad(isWalnut ? wallsWalnut : wallsPlaster, isWalnut ? tileWalnut : tilePlaster, s, 0, false, cols[i]!, cols[i + 1]!, ROWS[j]!, ROWS[j + 1]!);
-        smoothWallQuad(shell, tilePaint, s, WALL_T, true, cols[i]!, cols[i + 1]!, ROWS[j]!, ROWS[j + 1]!);
+        smoothWallQuad(isWalnut ? wallsWalnut : wallsPlaster, isWalnut ? tileWalnut : tilePlaster, isWalnut, s, 0, false, cols[i]!, cols[i + 1]!, ROWS[j]!, ROWS[j + 1]!);
+        // exterior skin overhangs both ends by 2 cm so its end caps never share a plane with the interior end walls
+        const zA = i === 0 ? -SHELL_OVERHANG : cols[i]!;
+        const zB = i + 2 === cols.length ? L + SHELL_OVERHANG : cols[i + 1]!;
+        smoothWallQuad(shell, tilePaint, false, s, WALL_T, true, zA, zB, ROWS[j]!, ROWS[j + 1]!);
       }
     }
   }
@@ -513,7 +716,6 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
     const xout = (y: number): number => o.s * (wIn(y) + WALL_T);
     const sillAcc = wallsWalnut;
     const headAcc = o.kind === 'ribbon' ? wallsWalnut : wallsPlaster;
-    const jambAcc = headAcc;
     sillAcc.poly([P(xin(o.y0), o.y0, o.z0), P(xout(o.y0), o.y0, o.z0), P(xout(o.y0), o.y0, o.z1), P(xin(o.y0), o.y0, o.z1)], UP);
     headAcc.poly([P(xin(o.y1), o.y1, o.z0), P(xout(o.y1), o.y1, o.z0), P(xout(o.y1), o.y1, o.z1), P(xin(o.y1), o.y1, o.z1)], DOWN);
     const rows = ROWS.filter((y) => y >= o.y0 - 1e-6 && y <= o.y1 + 1e-6);
@@ -521,39 +723,42 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
       const yb = rows[j]!;
       const yt = rows[j + 1]!;
       for (const [z, dir] of [[o.z0, 1], [o.z1, -1]] as const) {
-        jambAcc.poly([P(xin(yb), yb, z), P(xout(yb), yb, z), P(xout(yt), yt, z), P(xin(yt), yt, z)], [0, 0, dir]);
+        headAcc.poly([P(xin(yb), yb, z), P(xout(yb), yb, z), P(xout(yt), yt, z), P(xin(yt), yt, z)], [0, 0, dir]);
       }
     }
-    // glazing plane through the head/sill chord, sitting in the reveal
+    // glazing plane through the head/sill chord, sitting in the reveal: one polygon, double-sided material
     const gx = (y: number): number => o.s * (wIn(o.y0) + ((wIn(o.y1) - wIn(o.y0)) * (y - o.y0)) / (o.y1 - o.y0) + 0.1);
     const gp = (y: number, z: number, d = 0): V3 => P(gx(y) + o.s * d, y, z);
-    const pane = [gp(o.y0, o.z0), gp(o.y0, o.z1), gp(o.y1, o.z1), gp(o.y1, o.z0)];
-    glass.poly(pane, [-o.s, 0, 0]);
-    glass.poly(pane, [o.s, 0, 0]);
-    // brass frame: perimeter + mullions
+    glass.poly([gp(o.y0, o.z0), gp(o.y0, o.z1), gp(o.y1, o.z1), gp(o.y1, o.z0)], [-o.s, 0, 0]);
+    // brass frame: perimeter + mullions. Faces resting on the reveal or on a neighbouring bar are omitted.
     const fw = o.kind === 'ribbon' ? 0.04 : 0.05;
     const mw = 0.028;
     const th = 0.02;
-    const frameBar = (za: number, zb: number, ya: number, yb: number): void => {
+    // hexa face indices: 0 bottom (y0), 1 top (y1), 3 z = zb end, 5 z = za end
+    const frameBar = (za: number, zb: number, ya: number, yb: number, omitIdx: number[]): void => {
       const c = (y: number, z: number, d: number): V3 => gp(y, z, d);
-      hexa(brass, [
-        c(ya, za, -th), c(ya, zb, -th), c(ya, zb, th), c(ya, za, th),
-        c(yb, za, -th), c(yb, zb, -th), c(yb, zb, th), c(yb, za, th),
-      ]);
+      hexa(
+        brass,
+        [
+          c(ya, za, -th), c(ya, zb, -th), c(ya, zb, th), c(ya, za, th),
+          c(yb, za, -th), c(yb, zb, -th), c(yb, zb, th), c(yb, za, th),
+        ],
+        omitIdx,
+      );
     };
-    frameBar(o.z0, o.z0 + fw, o.y0, o.y1);
-    frameBar(o.z1 - fw, o.z1, o.y0, o.y1);
-    frameBar(o.z0 + fw, o.z1 - fw, o.y0, o.y0 + fw);
-    frameBar(o.z0 + fw, o.z1 - fw, o.y1 - fw, o.y1);
+    frameBar(o.z0, o.z0 + fw, o.y0, o.y1, [5, 0, 1]);
+    frameBar(o.z1 - fw, o.z1, o.y0, o.y1, [3, 0, 1]);
+    frameBar(o.z0 + fw, o.z1 - fw, o.y0, o.y0 + fw, [5, 3, 0]);
+    frameBar(o.z0 + fw, o.z1 - fw, o.y1 - fw, o.y1, [5, 3, 1]);
     const inner = o.z1 - o.z0 - 2 * fw;
     const nMul = o.kind === 'ribbon' ? Math.max(0, Math.round(inner / 1.25) - 1) : 1;
     for (let m = 1; m <= nMul; m++) {
       const zm = o.z0 + fw + (inner * m) / (nMul + 1);
-      frameBar(zm - mw / 2, zm + mw / 2, o.y0 + fw, o.y1 - fw);
+      frameBar(zm - mw / 2, zm + mw / 2, o.y0 + fw, o.y1 - fw, [0, 1]);
     }
   }
 
-  // --- end walls (z = 0 faces +z, z = L faces -z) -------------------------------------------------------------
+  // --- end walls (z = 0 faces +z, z = L faces -z); walnut grain runs vertically ---------------------------------
   for (const [zl, dir] of [[0, 1], [L, -1]] as const) {
     for (let j = 0; j + 1 < ROWS.length; j++) {
       const yb = ROWS[j]!;
@@ -562,7 +767,7 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
       const tile = isWalnut ? tileWalnut : tilePlaster;
       const acc = isWalnut ? wallsWalnut : wallsPlaster;
       const pts = [P(-wIn(yb), yb, zl), P(wIn(yb), yb, zl), P(wIn(yt), yt, zl), P(-wIn(yt), yt, zl)];
-      const uvs: V2[] = pts.map((p) => [p[0] / tile, p[1] / tile] as V2);
+      const uvs: V2[] = pts.map((p) => (isWalnut ? [p[1] / tile, p[0] / tile] : [p[0] / tile, p[1] / tile]) as V2);
       acc.uvPoly(pts, uvs, [0, 0, dir]);
     }
   }
@@ -581,31 +786,35 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
   const WELL_TOP_Y = ROOF - 0.1;
   const WELL_TOP_Z0 = 0.7;
   const WELL_TOP_Z1 = 8.3;
+  const ZS0 = -SHELL_OVERHANG;
+  const ZS1 = L + SHELL_OVERHANG;
   for (const s of [-1, 1] as const) {
     for (let j = 0; j < 6; j++) {
       const a = crownPts[j]!;
       const b = crownPts[j + 1]!;
-      const mid = (j + 0.5) / 6 * (Math.PI / 2);
-      shell.poly([P(s * a[0], a[1], 0), P(s * a[0], a[1], L), P(s * b[0], b[1], L), P(s * b[0], b[1], 0)], [s * Math.cos(mid) / 0.8, Math.sin(mid) / (ROOF - CEIL), 0]);
+      const mid = ((j + 0.5) / 6) * (Math.PI / 2);
+      shell.poly([P(s * a[0], a[1], ZS0), P(s * a[0], a[1], ZS1), P(s * b[0], b[1], ZS1), P(s * b[0], b[1], ZS0)], [(s * Math.cos(mid)) / 0.8, Math.sin(mid) / (ROOF - CEIL), 0]);
     }
     // crown top strip beside the hole
-    shell.poly([P(s * WELL_TOP_HX, ROOF, 0), P(s * CROWN_X, ROOF, 0), P(s * CROWN_X, ROOF, L), P(s * WELL_TOP_HX, ROOF, L)], UP);
+    shell.poly([P(s * WELL_TOP_HX, ROOF, ZS0), P(s * CROWN_X, ROOF, ZS0), P(s * CROWN_X, ROOF, ZS1), P(s * WELL_TOP_HX, ROOF, ZS1)], UP);
     // hole rim (vertical, facing the opening)
     shell.poly([P(s * WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z0), P(s * WELL_TOP_HX, ROOF, WELL_TOP_Z0), P(s * WELL_TOP_HX, ROOF, WELL_TOP_Z1), P(s * WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z1)], [-s, 0, 0]);
   }
-  shell.poly([P(-WELL_TOP_HX, ROOF, 0), P(WELL_TOP_HX, ROOF, 0), P(WELL_TOP_HX, ROOF, WELL_TOP_Z0), P(-WELL_TOP_HX, ROOF, WELL_TOP_Z0)], UP);
-  shell.poly([P(-WELL_TOP_HX, ROOF, WELL_TOP_Z1), P(WELL_TOP_HX, ROOF, WELL_TOP_Z1), P(WELL_TOP_HX, ROOF, L), P(-WELL_TOP_HX, ROOF, L)], UP);
+  shell.poly([P(-WELL_TOP_HX, ROOF, ZS0), P(WELL_TOP_HX, ROOF, ZS0), P(WELL_TOP_HX, ROOF, WELL_TOP_Z0), P(-WELL_TOP_HX, ROOF, WELL_TOP_Z0)], UP);
+  shell.poly([P(-WELL_TOP_HX, ROOF, WELL_TOP_Z1), P(WELL_TOP_HX, ROOF, WELL_TOP_Z1), P(WELL_TOP_HX, ROOF, ZS1), P(-WELL_TOP_HX, ROOF, ZS1)], UP);
   shell.poly([P(-WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z0), P(WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z0), P(WELL_TOP_HX, ROOF, WELL_TOP_Z0), P(-WELL_TOP_HX, ROOF, WELL_TOP_Z0)], [0, 0, 1]);
   shell.poly([P(-WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z1), P(WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z1), P(WELL_TOP_HX, ROOF, WELL_TOP_Z1), P(-WELL_TOP_HX, ROOF, WELL_TOP_Z1)], [0, 0, -1]);
-  // end caps close the body at both ends (outward faces)
-  for (const [zl, dir] of [[0, -1], [L, 1]] as const) {
-    const outline: V3[] = [];
-    const wallYs = ROWS.filter((y) => y <= CEIL);
-    for (const y of wallYs) outline.push(P(-(wIn(y) + WALL_T), y, zl));
-    for (let j = 0; j <= 6; j++) outline.push(P(-crownPts[j]![0], crownPts[j]![1], zl));
-    for (let j = 6; j >= 0; j--) outline.push(P(crownPts[j]![0], crownPts[j]![1], zl));
-    for (let k = wallYs.length - 1; k >= 0; k--) outline.push(P(wIn(wallYs[k]!) + WALL_T, wallYs[k]!, zl));
-    shell.poly(outline, [0, 0, dir]);
+  // end caps close the body at both ends (outward faces), as quads between matching left/right profile rows
+  {
+    const rowsCap: [number, number][] = ROWS.filter((y) => y <= CEIL).map((y) => [y, wIn(y) + WALL_T] as [number, number]);
+    for (let j = 1; j <= 6; j++) rowsCap.push([crownPts[j]![1], crownPts[j]![0]]);
+    for (const [zl, dir] of [[ZS0, -1], [ZS1, 1]] as const) {
+      for (let j = 0; j + 1 < rowsCap.length; j++) {
+        const [yb, xb] = rowsCap[j]!;
+        const [yt, xt] = rowsCap[j + 1]!;
+        shell.poly([P(-xb, yb, zl), P(xb, yb, zl), P(xt, yt, zl), P(-xt, yt, zl)], [0, 0, dir]);
+      }
+    }
   }
 
   // --- ceiling: soffit, cove recess, glass-roof light well -----------------------------------------------------
@@ -636,117 +845,137 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
     splay([P(WELL_BOT_HX, CEIL, WELL_Z0), P(WELL_BOT_HX, CEIL, WELL_Z1), P(WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z1), P(WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z0)]);
     splay([P(-WELL_BOT_HX, CEIL, WELL_Z0), P(WELL_BOT_HX, CEIL, WELL_Z0), P(WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z0), P(-WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z0)]);
     splay([P(-WELL_BOT_HX, CEIL, WELL_Z1), P(WELL_BOT_HX, CEIL, WELL_Z1), P(WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z1), P(-WELL_TOP_HX, WELL_TOP_Y, WELL_TOP_Z1)]);
-    // roof glass + brass glazing bars
+    // roof glass (one polygon, double-sided material) + brass glazing bars
     const gy = WELL_TOP_Y + 0.02;
-    const roofGlass = [P(-WELL_TOP_HX, gy, WELL_TOP_Z0), P(WELL_TOP_HX, gy, WELL_TOP_Z0), P(WELL_TOP_HX, gy, WELL_TOP_Z1), P(-WELL_TOP_HX, gy, WELL_TOP_Z1)];
-    glass.poly(roofGlass, UP);
-    glass.poly(roofGlass, DOWN);
+    glass.poly([P(-WELL_TOP_HX, gy, WELL_TOP_Z0), P(WELL_TOP_HX, gy, WELL_TOP_Z0), P(WELL_TOP_HX, gy, WELL_TOP_Z1), P(-WELL_TOP_HX, gy, WELL_TOP_Z1)], UP);
     const nBars = 6;
-    for (let b = 0; b <= nBars; b++) {
-      const zb = WELL_TOP_Z0 + ((WELL_TOP_Z1 - WELL_TOP_Z0) * b) / nBars;
-      cbox(brass, -WELL_TOP_HX, WELL_TOP_HX, gy - 0.02, gy + 0.012, Z(zb - 0.02), Z(zb + 0.02), 0.004);
+    const zb = (b: number): number => WELL_TOP_Z0 + ((WELL_TOP_Z1 - WELL_TOP_Z0) * b) / nBars;
+    for (let b = 1; b < nBars; b++) {
+      cbox(brass, -WELL_TOP_HX, WELL_TOP_HX, gy - 0.02, gy + 0.012, Z(zb(b) - 0.02), Z(zb(b) + 0.02), 0.004, ['x-', 'x+']);
     }
-    cbox(brass, -0.015, 0.015, gy - 0.02, gy + 0.012, Z(WELL_TOP_Z0), Z(WELL_TOP_Z1), 0.004);
+    for (let b = 0; b < nBars; b++) {
+      const za = b === 0 ? WELL_TOP_Z0 : zb(b) + 0.02;
+      const zz = b === nBars - 1 ? WELL_TOP_Z1 : zb(b + 1) - 0.02;
+      cbox(brass, -0.015, 0.015, gy - 0.02, gy + 0.012, Z(za), Z(zz), 0.004, ['z-', 'z+']);
+    }
   }
 
   // --- joinery: skirting, panelling, picture rail, doors -------------------------------------------------------
   {
-    const skirtProfile = (s: number, y0: number): V2[] =>
-      ([[0, 0], [0.026, 0], [0.026, 0.105], [0.019, 0.118], [0.019, 0.135], [0.01, 0.146], [0, 0.146]] as V2[]).map(([p, h]) => [s * (HW - p), y0 + h] as V2);
-    // Deck-1 long walls; the east skirting stops at the stair foot.
-    extrudeZ(joinery, skirtProfile(-1, Y1), Z(0), Z(L));
-    extrudeZ(joinery, skirtProfile(1, Y1), Z(0), Z(STAIR_Z0 + 0.15));
-    // Deck-1 end walls (between the long skirtings)
-    const endSkirt = (zl: number, dir: number, x0: number, x1: number, y0: number): void => {
-      const prof = ([[0, 0], [0.026, 0], [0.026, 0.105], [0.019, 0.118], [0.019, 0.135], [0.01, 0.146], [0, 0.146]] as V2[]).map(([p, h]) => [Z(zl) + dir * p, y0 + h] as V2);
-      extrudeX(joinery, prof, x0, x1);
-    };
-    endSkirt(0, 1, -HW + 0.026, HW - 0.026, Y1);
-    endSkirt(L, -1, -HW + 0.026, STAIR_X0, Y1);
-    // Deck-2 (gallery side, landing)
-    extrudeZ(joinery, skirtProfile(-1, Y2), Z(GAL_Z0), Z(L));
-    extrudeZ(joinery, skirtProfile(1, Y2), Z(STAIR_Z1), Z(L));
-    endSkirt(L, -1, -HW + 0.026, HW - 0.026, Y2);
+    const SK = [[0, 0], [0.026, 0], [0.026, 0.105], [0.019, 0.118], [0.019, 0.135], [0.01, 0.146], [0, 0.146]] as V2[];
+    const eps = 1e-6;
+    /** Long skirting along z on wall side `s` (profile coordinate u = world x). Drops the wall plane and the floor. */
+    const skirtZ = (s: number, y0: number, za: number, zb: number): void =>
+      extrude(
+        trim,
+        SK.map(([p, h]) => [s * (HW - p), y0 + h] as V2),
+        (u, v, t) => [u, v, Z(t)],
+        za,
+        zb,
+        (c, n) => !(Math.abs(Math.abs(c[0]) - HW) < eps && n[0] * s > 0.5) && !(Math.abs(c[1] - y0) < eps && n[1] < -0.5) && !(Math.abs(c[2] - Z(0)) < eps && n[2] < -0.5) && !(Math.abs(c[2] - Z(L - 0.026)) < eps && n[2] > 0.5) && !(Math.abs(c[2] - Z(0.026)) < eps && n[2] < -0.5),
+      );
+    /** End skirting along x at end wall z = zl (dir = +1 faces +z). */
+    const skirtX = (zl: number, dir: number, x0: number, x1: number, y0: number, dropEastCap: boolean): void =>
+      extrude(
+        trim,
+        SK.map(([p, h]) => [Z(zl) + dir * p, y0 + h] as V2),
+        (u, v, t) => [t, v, u],
+        x0,
+        x1,
+        (c, n) => !(Math.abs(c[2] - Z(zl)) < eps && n[2] * dir < -0.5) && !(Math.abs(c[1] - y0) < eps && n[1] < -0.5) && !(Math.abs(Math.abs(c[0]) - HW) < eps && Math.abs(n[0]) > 0.5) && !(dropEastCap && Math.abs(c[0] - STAIR_X0) < eps && n[0] > 0.5),
+      );
+    // Deck 1: west wall runs between the end skirtings, east stops at the stair foot
+    skirtZ(-1, Y1, 0.026, L - 0.026);
+    skirtZ(1, Y1, 0.026, STAIR_Z0 + 0.15);
+    skirtX(0, 1, -HW, HW, Y1, false);
+    skirtX(L, -1, -HW, STAIR_X0, Y1, true);
+    // Deck 2: gallery west wall, landing east wall, landing end wall
+    skirtZ(-1, Y2, GAL_Z0, L - 0.026);
+    skirtZ(1, Y2, STAIR_Z1, L - 0.026);
+    skirtX(L, -1, -HW, HW, Y2, false);
 
-    // Raised panels on the walls
+    // Raised panels on the walls (walnut, backs omitted) framed by a brass bead
     const PT = 0.022;
     const PC = 0.006;
-    /** Fine brass bead framing a raised panel (rectangle in a vertical plane, proud of the wall). */
     const BEAD_GAP = 0.035;
     const BEAD_W = 0.009;
-    const beadFrame = (xa: number, xb: number, ya: number, yb: number, za: number, zb: number): void => {
-      // exactly one of (xa..xb) / (za..zb) is the thin axis; the frame lies in the other two.
-      const g = BEAD_GAP;
-      const w = BEAD_W;
-      if (Math.abs(xb - xa) < Math.abs(zb - za)) {
-        const [y0, y1, z0, z1] = [ya - g, yb + g, za - g, zb + g];
-        box(brass, xa, xb, y0 - w, y0, z0 - w, z1 + w);
-        box(brass, xa, xb, y1, y1 + w, z0 - w, z1 + w);
-        box(brass, xa, xb, y0, y1, z0 - w, z0);
-        box(brass, xa, xb, y0, y1, z1, z1 + w);
-      } else {
-        const [y0, y1, x0, x1] = [ya - g, yb + g, xa - g, xb + g];
-        box(brass, x0 - w, x1 + w, y0 - w, y0, za, zb);
-        box(brass, x0 - w, x1 + w, y1, y1 + w, za, zb);
-        box(brass, x0 - w, x0, y0, y1, za, zb);
-        box(brass, x1, x1 + w, y0, y1, za, zb);
-      }
-    };
-    const sidePanel = (s: number, z0: number, z1: number, y0: number, y1: number): void => {
+    const sidePanel = (s: number, z0: number, z1: number, y0: number, y1: number, vertGrain: boolean): void => {
       if (z1 - z0 < 0.25 || y1 - y0 < 0.18) return;
-      cbox(joinery, s * (HW - PT), s * HW, y0, y1, Z(z0), Z(z1), PC);
-      beadFrame(s * (HW - 0.008), s * HW, y0, y1, Z(z0), Z(z1));
+      panels.vertical = vertGrain;
+      cbox(panels, s * (HW - PT), s * HW, y0, y1, Z(z0), Z(z1), PC, [s > 0 ? 'x+' : 'x-']);
+      panels.vertical = false;
+      const g = BEAD_GAP;
+      rectRing(brass, 0, s * HW, -s * 0.008, [y0 - g - BEAD_W, y1 + g + BEAD_W, Z(z0) - g - BEAD_W, Z(z1) + g + BEAD_W], BEAD_W);
     };
     const PITCH = 1.4;
     const INS = 0.06;
-    for (const s of [-1, 1] as const) {
-      const ribbonEnd = s < 0 ? 12.4 : 8.0;
-      for (let k = 0; k * PITCH < L - 0.1; k++) {
+    for (let k = 0; k * PITCH < L - 0.1; k++) {
+      for (const s of [-1, 1] as const) {
+        const ribbonEnd = s < 0 ? 12.4 : 8.0;
         const z0 = k * PITCH + INS;
         const z1 = (k + 1) * PITCH - INS;
-        // wainscot under the ribbon
-        if (!(s > 0 && z0 >= STAIR_Z0 + 1.3)) sidePanel(s, z0, z1, Y1 + 0.21, RIBBON.y0 - 0.08);
-        // transom above the ribbon / tall panel where no ribbon
-        if (z0 < ribbonEnd - 0.01) sidePanel(s, z0, z1, RIBBON.y1 + 0.08, SLAB_BOTTOM - 0.08);
-        else {
+        if (z0 < ribbonEnd - 0.01) {
+          // wainscot (dado) under the ribbon: horizontal grain; transom above it: vertical grain
+          if (!(s > 0 && z0 >= STAIR_Z0 + 1.3)) sidePanel(s, z0, z1, Y1 + 0.21, RIBBON.y0 - 0.08, false);
+          sidePanel(s, z0, z1, RIBBON.y1 + 0.08, SLAB_BOTTOM - 0.08, true);
+        } else {
+          // no ribbon here: one tall panel (clear of the stair on the east wall), vertical grain
           const lo = s > 0 ? Math.max(Y1 + 0.21, stairTopAt(z1) + 0.15) : Y1 + 0.21;
-          sidePanel(s, z0, z1, lo, SLAB_BOTTOM - 0.08);
+          sidePanel(s, z0, z1, lo, SLAB_BOTTOM - 0.08, true);
         }
         // upper band under the Deck-2 sills, clear of the gallery floor and the stair landing
         const bandOk = s < 0 ? z1 <= GAL_Z0 - 0.1 : z0 < STAIR_Z1 - 1.5;
-        if (bandOk) sidePanel(s, z0, z1, SLAB_BOTTOM + 0.08, WALNUT_TOP - 0.08);
+        if (bandOk) sidePanel(s, z0, z1, SLAB_BOTTOM + 0.08, WALNUT_TOP - 0.08, true);
       }
-      // brass picture rail on the Deck-1 datum
+    }
+    // brass picture rail on the Deck-1 datum
+    for (const s of [-1, 1] as const) {
       const railZ1 = s < 0 ? GAL_Z0 : STAIR_Z1 - 0.8;
-      cbox(brass, s * (HW - 0.012), s * HW, SLAB_BOTTOM + 0.005, SLAB_BOTTOM + 0.03, Z(0), Z(railZ1), 0.003);
+      cbox(brass, s * (HW - 0.012), s * HW, SLAB_BOTTOM + 0.005, SLAB_BOTTOM + 0.03, Z(0), Z(railZ1), 0.003, [s > 0 ? 'x+' : 'x-', 'z-', ...(s < 0 ? (['z+'] as Face[]) : [])]);
     }
 
     // End walls: panel columns, with a door pair centred on each
-    const endPanel = (zl: number, dir: number, x0: number, x1: number, y0: number, y1: number): void => {
+    const endPanel = (zl: number, dir: number, x0: number, x1: number, y0: number, y1: number, vertGrain: boolean): void => {
       if (x1 - x0 < 0.25 || y1 - y0 < 0.18) return;
-      cbox(joinery, x0, x1, y0, y1, Z(zl), Z(zl) + dir * PT, PC);
-      beadFrame(x0, x1, y0, y1, Z(zl), Z(zl) + dir * 0.008);
+      panels.vertical = vertGrain;
+      cbox(panels, x0, x1, y0, y1, Z(zl), Z(zl) + dir * PT, PC, [dir > 0 ? 'z-' : 'z+']);
+      panels.vertical = false;
+      const g = BEAD_GAP;
+      rectRing(brass, 2, Z(zl), dir * 0.008, [x0 - g - BEAD_W, x1 + g + BEAD_W, y0 - g - BEAD_W, y1 + g + BEAD_W], BEAD_W);
     };
     const doorPair = (zl: number, dir: number, cx: number): void => {
       const w = 1.7;
       const h = 2.3;
       const z = Z(zl);
-      const dp = (x0: number, x1: number, y0: number, y1: number, t: number, c: number): void => cbox(joinery, x0, x1, y0, y1, z, z + dir * t, c);
-      // architrave
-      dp(cx - w / 2 - 0.14, cx - w / 2, Y1, Y1 + h + 0.14, 0.05, 0.008);
-      dp(cx + w / 2, cx + w / 2 + 0.14, Y1, Y1 + h + 0.14, 0.05, 0.008);
-      dp(cx - w / 2 - 0.14, cx + w / 2 + 0.14, Y1 + h, Y1 + h + 0.14, 0.05, 0.008);
-      // leaves with raised panels
+      const back: Face = dir > 0 ? 'z-' : 'z+';
+      // architrave: one inverted-U extrusion, back and floor faces dropped
+      const xo0 = cx - w / 2 - 0.14;
+      const xo1 = cx + w / 2 + 0.14;
+      const xi0 = cx - w / 2;
+      const xi1 = cx + w / 2;
+      extrude(
+        trim,
+        [[xo0, Y1], [xi0, Y1], [xi0, Y1 + h], [xi1, Y1 + h], [xi1, Y1], [xo1, Y1], [xo1, Y1 + h + 0.14], [xo0, Y1 + h + 0.14]],
+        (u, v, t) => [u, v, z + dir * t],
+        0,
+        0.05,
+        (c, n) => !(Math.abs(c[2] - z) < 1e-6) && !(Math.abs(c[1] - Y1) < 1e-6 && n[1] < -0.5),
+      );
+      // leaves: vertical grain, resting on the floor, the wall and the architrave
+      panels.vertical = true;
       for (const sgn of [-1, 1]) {
         const xa = sgn < 0 ? cx - w / 2 : cx + 0.004;
         const xb = sgn < 0 ? cx - 0.004 : cx + w / 2;
-        dp(xa, xb, Y1, Y1 + h, 0.032, 0.006);
-        dp(xa + 0.1, xb - 0.1, Y1 + 0.12, Y1 + 0.95, 0.05, 0.008);
-        dp(xa + 0.1, xb - 0.1, Y1 + 1.07, Y1 + h - 0.12, 0.05, 0.008);
+        const outer: Face = sgn < 0 ? 'x-' : 'x+';
+        cbox(panels, xa, xb, Y1, Y1 + h, z, z + dir * 0.032, 0.006, [back, 'y-', 'y+', outer]);
+        const f0 = z + dir * 0.032;
+        const f1 = z + dir * 0.05;
+        cbox(panels, xa + 0.1, xb - 0.1, Y1 + 0.12, Y1 + 0.95, f0, f1, 0.008, [back]);
+        cbox(panels, xa + 0.1, xb - 0.1, Y1 + 1.07, Y1 + h - 0.12, f0, f1, 0.008, [back]);
         const px = sgn < 0 ? xb - 0.07 : xa + 0.07;
-        cbox(brass, px - 0.012, px + 0.012, Y1 + 0.9, Y1 + 1.4, z + dir * 0.05, z + dir * 0.09, 0.004);
+        cbox(brass, px - 0.012, px + 0.012, Y1 + 0.9, Y1 + 1.4, f1, z + dir * 0.09, 0.004, [back]);
       }
-      cbox(brass, cx - w / 2 - 0.14, cx + w / 2 + 0.14, Y1 + h + 0.14, Y1 + h + 0.16, z, z + dir * 0.058, 0.003);
+      panels.vertical = false;
     };
     const endColumns = (zl: number, dir: number, xa: number, xb: number, doorCx: number): void => {
       const n = Math.round((xb - xa) / 1.4);
@@ -757,13 +986,9 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
         const x0 = xa + k * pitch + 0.07;
         const x1 = xa + (k + 1) * pitch - 0.07;
         const hitsDoor = x1 > doorLo - 0.05 && x0 < doorHi + 0.05;
-        if (!hitsDoor) {
-          endPanel(zl, dir, x0, x1, Y1 + 0.21, RIBBON.y0 - 0.08);
-          endPanel(zl, dir, x0, x1, RIBBON.y0 + 0.08, SLAB_BOTTOM - 0.08);
-        } else {
-          endPanel(zl, dir, x0, x1, Y1 + 0.21, RIBBON.y0 - 0.08);
-        }
-        endPanel(zl, dir, x0, x1, SLAB_BOTTOM + 0.08, WALNUT_TOP - 0.08);
+        endPanel(zl, dir, x0, x1, Y1 + 0.21, RIBBON.y0 - 0.08, false);
+        if (!hitsDoor) endPanel(zl, dir, x0, x1, RIBBON.y0 + 0.08, SLAB_BOTTOM - 0.08, true);
+        endPanel(zl, dir, x0, x1, SLAB_BOTTOM + 0.08, WALNUT_TOP - 0.08, true);
       }
     };
     endColumns(0, 1, -HW, HW, 0);
@@ -774,55 +999,95 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
 
   // --- balustrades (bronze-capped glass) -----------------------------------------------------------------------
   {
-    const balRun = (xa: number, za: number, xb: number, zb: number, y: number): void => {
-      const len = Math.hypot(xb - xa, zb - za);
-      const n = Math.max(1, Math.ceil(len / 1.3));
-      const along: V3 = vnorm([xb - xa, 0, zb - za]);
-      const perp: V3 = [along[2], 0, -along[0]];
-      const at = (t: number): [number, number] => [xa + (xb - xa) * t, za + (zb - za) * t];
-      const hx = Math.abs(along[0]) > 0.5;
-      const post = (t: number): void => {
-        const [px, pz] = at(t);
-        cbox(brass, px - 0.0225, px + 0.0225, y, y + 1.0, Z(pz - 0.0225), Z(pz + 0.0225), 0.006);
-      };
-      for (let i = 0; i <= n; i++) post(i / n);
-      for (let i = 0; i < n; i++) {
-        const [ax, az] = at(i / n);
-        const [bx, bz] = at((i + 1) / n);
-        const g0: V3 = P(ax + along[0] * 0.03, y + 0.07, az + along[2] * 0.03);
-        const g1: V3 = P(bx - along[0] * 0.03, y + 0.07, bz - along[2] * 0.03);
-        const pane = [g0, g1, [g1[0], y + 0.94, g1[2]] as V3, [g0[0], y + 0.94, g0[2]] as V3];
-        glass.poly(pane, perp);
-        glass.poly(pane, vscale(perp, -1));
+    const CAP_HW = 0.035;
+    const SHOE_HW = 0.03;
+    const POST_HW = 0.0225;
+    /** Axis-aligned polyline balustrade: pts are (x, local z); every segment runs along x or z. */
+    const balustrade = (pts: [number, number][], y: number): void => {
+      const n = pts.length;
+      const postAt = (px: number, pz: number): void =>
+        cbox(brass, px - POST_HW, px + POST_HW, y + 0.07, y + 0.95, Z(pz - POST_HW), Z(pz + POST_HW), 0.006, ['y-', 'y+']);
+      for (let k = 0; k + 1 < n; k++) {
+        const [xa, za] = pts[k]!;
+        const [xb, zb] = pts[k + 1]!;
+        const alongX = Math.abs(xb - xa) > Math.abs(zb - za);
+        const len = Math.hypot(xb - xa, zb - za);
+        const d = alongX ? Math.sign(xb - xa) : Math.sign(zb - za);
+        const startCorner = k > 0;
+        const endCorner = k + 2 < n;
+        const a0 = alongX ? xa : za;
+        const a1 = alongX ? xb : zb;
+        const across = alongX ? za : xa;
+        // cap and shoe: run between the corner blocks (or past the end posts by half a post)
+        const run = (hw: number, y0: number, y1: number, c: number, withBottom: boolean): void => {
+          const s0 = a0 + d * (startCorner ? hw : -POST_HW);
+          const s1 = a1 - d * (endCorner ? hw : -POST_HW);
+          const lo = Math.min(s0, s1);
+          const hi = Math.max(s0, s1);
+          const omit: Face[] = [];
+          if (!withBottom) omit.push('y-');
+          const loIsStart = s0 < s1;
+          if (startCorner) omit.push(`${alongX ? 'x' : 'z'}${loIsStart ? '-' : '+'}` as Face);
+          if (endCorner) omit.push(`${alongX ? 'x' : 'z'}${loIsStart ? '+' : '-'}` as Face);
+          if (alongX) cbox(brass, lo, hi, y0, y1, Z(across - hw), Z(across + hw), c, omit);
+          else cbox(brass, across - hw, across + hw, y0, y1, Z(lo), Z(hi), c, omit);
+        };
+        run(CAP_HW, y + 0.95, y + 0.995, 0.008, true);
+        run(SHOE_HW, y, y + 0.07, 0.006, false);
+        // posts and glass between them
+        const panes = Math.max(1, Math.ceil(len / 1.3));
+        const at = (t: number): [number, number] => [xa + (xb - xa) * t, za + (zb - za) * t];
+        for (let i = 0; i <= panes; i++) {
+          if ((i === 0 || i === panes) && (i === 0 ? startCorner : endCorner)) continue; // the corner block carries it
+          const [px, pz] = at(i / panes);
+          postAt(px, pz);
+        }
+        const along: V3 = alongX ? [d, 0, 0] : [0, 0, d];
+        const perp: V3 = [along[2], 0, -along[0]];
+        for (let i = 0; i < panes; i++) {
+          const [ax, az] = at(i / panes);
+          const [bx, bz] = at((i + 1) / panes);
+          const g0: V3 = P(ax + along[0] * (POST_HW + 0.01), y + 0.07, az + along[2] * (POST_HW + 0.01));
+          const g1: V3 = P(bx - along[0] * (POST_HW + 0.01), y + 0.07, bz - along[2] * (POST_HW + 0.01));
+          glass.poly([g0, g1, [g1[0], y + 0.95, g1[2]], [g0[0], y + 0.95, g0[2]]], perp);
+        }
       }
-      const mn = (a: number, b: number): number => Math.min(a, b);
-      const mx = (a: number, b: number): number => Math.max(a, b);
-      if (hx) {
-        cbox(brass, mn(xa, xb) - 0.0225, mx(xa, xb) + 0.0225, y + 0.95, y + 0.995, Z(za - 0.035), Z(za + 0.035), 0.008);
-        cbox(brass, mn(xa, xb) - 0.0225, mx(xa, xb) + 0.0225, y, y + 0.07, Z(za - 0.03), Z(za + 0.03), 0.006);
-      } else {
-        cbox(brass, xa - 0.035, xa + 0.035, y + 0.95, y + 0.995, Z(mn(za, zb) - 0.0225), Z(mx(za, zb) + 0.0225), 0.008);
-        cbox(brass, xa - 0.03, xa + 0.03, y, y + 0.07, Z(mn(za, zb) - 0.0225), Z(mx(za, zb) + 0.0225), 0.006);
+      // corner blocks (cap + shoe + post) at interior vertices, open toward the two runs they join
+      for (let k = 1; k + 1 < n; k++) {
+        const [px, pz] = pts[k]!;
+        const [pxa, pza] = pts[k - 1]!;
+        const [pxb, pzb] = pts[k + 1]!;
+        const inX = Math.abs(px - pxa) > Math.abs(pz - pza);
+        const outX = Math.abs(pxb - px) > Math.abs(pzb - pz);
+        const inFace = (inX ? `x${Math.sign(px - pxa) > 0 ? '-' : '+'}` : `z${Math.sign(pz - pza) > 0 ? '-' : '+'}`) as Face;
+        const outFace = (outX ? `x${Math.sign(pxb - px) > 0 ? '+' : '-'}` : `z${Math.sign(pzb - pz) > 0 ? '+' : '-'}`) as Face;
+        cbox(brass, px - CAP_HW, px + CAP_HW, y + 0.95, y + 0.995, Z(pz - CAP_HW), Z(pz + CAP_HW), 0.008, [inFace, outFace]);
+        cbox(brass, px - SHOE_HW, px + SHOE_HW, y, y + 0.07, Z(pz - SHOE_HW), Z(pz + SHOE_HW), 0.006, ['y-', inFace, outFace]);
+        postAt(px, pz);
       }
     };
     const edgeIn = 0.075;
-    balRun(-HW + 0.03, GAL_Z0 + edgeIn, GAL_X1 - edgeIn, GAL_Z0 + edgeIn, Y2);
-    balRun(GAL_X1 - edgeIn, GAL_Z0 + edgeIn, GAL_X1 - edgeIn, STAIR_Z1 - edgeIn, Y2);
-    balRun(GAL_X1 - edgeIn, STAIR_Z1 - edgeIn, STAIR_X0 + 0.03, STAIR_Z1 - edgeIn, Y2);
+    balustrade(
+      [
+        [-HW + 0.03, GAL_Z0 + edgeIn],
+        [GAL_X1 - edgeIn, GAL_Z0 + edgeIn],
+        [GAL_X1 - edgeIn, STAIR_Z1 - edgeIn],
+        [STAIR_X0 + 0.045, STAIR_Z1 - edgeIn],
+      ],
+      Y2,
+    );
 
-    // Stair flight rail on the open (west) edge
+    // Stair flight rail on the open (west) edge: posts, single-polygon glass panes, sloped handrail and shoe
     const rx = STAIR_X0 + 0.045;
     const nose = (zl: number): number => stairNoseY(zl);
     const posts: number[] = [];
     for (let i = 0; i <= STAIR_RISERS - 1; i += 3) posts.push(STAIR_Z0 + i * STAIR_GOING + 0.04);
     posts.push(STAIR_Z1 - 0.04);
-    for (const zp of posts) cbox(brass, rx - 0.0225, rx + 0.0225, nose(zp), nose(zp) + 0.99, Z(zp - 0.0225), Z(zp + 0.0225), 0.006);
+    for (const zp of posts) cbox(brass, rx - POST_HW, rx + POST_HW, nose(zp), nose(zp) + 0.97, Z(zp - POST_HW), Z(zp + POST_HW), 0.006, ['y-', 'y+']);
     for (let i = 0; i + 1 < posts.length; i++) {
-      const za = posts[i]! + 0.03;
-      const zb = posts[i + 1]! - 0.03;
-      const pane = [P(rx, nose(za) + 0.07, za), P(rx, nose(zb) + 0.07, zb), P(rx, nose(zb) + 0.94, zb), P(rx, nose(za) + 0.94, za)];
-      glass.poly(pane, [1, 0, 0]);
-      glass.poly(pane, [-1, 0, 0]);
+      const za = posts[i]! + POST_HW + 0.01;
+      const zb = posts[i + 1]! - POST_HW - 0.01;
+      glass.poly([P(rx, nose(za) + 0.07, za), P(rx, nose(zb) + 0.07, zb), P(rx, nose(zb) + 0.95, zb), P(rx, nose(za) + 0.95, za)], [1, 0, 0]);
     }
     const ra = posts[0]!;
     const rb = posts[posts.length - 1]!;
@@ -834,12 +1099,19 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
   const group = new THREE.Group();
   group.name = 'flagshipLab';
   const meshes: THREE.Mesh[] = [];
-  for (const [name, { mat, acc }] of parts) {
+  for (const [name, { mat, acc, bake }] of parts) {
     const geo = acc.build(lib, mat);
     if (!geo) continue;
-    const mesh = new THREE.Mesh(geo, lib.get(mat));
+    let material = lib.get(mat);
+    if (mat === 'glass') {
+      // each pane is a single polygon: the lab's own glass material is double-sided (the shared one is untouched)
+      material = material.clone();
+      material.side = THREE.DoubleSide;
+    }
+    const mesh = new THREE.Mesh(geo, material);
     mesh.name = name;
     mesh.userData.mat = mat;
+    mesh.userData.bake = bake;
     group.add(mesh);
     meshes.push(mesh);
   }

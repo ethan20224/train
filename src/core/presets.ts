@@ -307,8 +307,8 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'Flagship lab: on the Deck-2 gallery behind the glass balustrade, looking down into the void.',
   },
   labwindow: {
-    position: [-4.5, 1.5, LAB.zMin + 1.6],
-    target: [0, 1.25, LAB.zMin + 7.4],
+    position: [-4.5, EYE, LAB.zMin + 7.6],
+    target: [0.8, 1.3, LAB.zMin + 12.0],
     fov: 62,
     intent: 'Flagship lab: on island B outside the west window ribbon, looking in through the glass.',
   },
