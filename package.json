@@ -18,6 +18,7 @@
     "nav-metro-test": "tsx scripts/nav-metro-test.ts",
     "escalator-phase-test": "tsx scripts/escalator-phase-test.ts",
     "zones-test": "tsx scripts/zones-test.ts",
+    "flagship-test": "tsx scripts/flagship-layout-test.ts",
     "metro-train-test": "tsx scripts/metro-train-test.ts",
     "metro-trainmodel-test": "tsx scripts/metro-trainmodel-test.ts",
     "metro-choreography-test": "tsx scripts/metro-choreography-test.ts",

@@ -214,6 +214,69 @@ export const TRAIN_ROUTE = {
 } as const;
 
 // ---------------------------------------------------------------------------
+// Flagship: the walkable mega-train (spec 2026-11-24-flagship-train-design §6.2-6.3)
+// ---------------------------------------------------------------------------
+/** Section order nose to tail (spec §6.3). Index in this tuple is the section's slot along the train. */
+export const FLAGSHIP_SECTION_IDS = [
+  'bow', 'library', 'grandSuites1', 'grandSuites2', 'spa', 'grove', 'atrium', 'dining1',
+  'dining2', 'cinema', 'racquet', 'nightLounge', 'suites1', 'suites2', 'stern',
+] as const;
+export type FlagshipSectionId = (typeof FLAGSHIP_SECTION_IDS)[number];
+
+/** Decks per section, aligned with FLAGSHIP_SECTION_IDS (spec §6.3). Seven three-deck towers, rest two-deck. */
+const FLAGSHIP_DECKS: readonly (2 | 3)[] = [3, 2, 3, 3, 2, 3, 3, 2, 2, 2, 3, 2, 2, 2, 3];
+
+/**
+ * The Flagship envelope and section map (spec §6.2-6.3). All heights are relative to the rail top
+ * (RAIL.topY) unless stated; deck 1 floor is flush with the platform top (y = 0).
+ */
+export const FLAGSHIP = {
+  /** Track gauge of the Flagship's own wide rails (m). */
+  gauge: 3.0,
+  /** Outer body width (m). */
+  bodyWidth: 6.0,
+  /** Walkable interior width (m); narrower than the body by the wall build-up. */
+  interiorWidth: 5.6,
+  /** Deck floor-top heights above the rail top: decks 1, 2, 3. */
+  deckFloorAboveRail: [1.1, 4.1, 7.1],
+  /** Clear floor-to-ceiling height inside a deck (m). */
+  clearCeiling: 2.7,
+  /** Roof height above the rail top by section profile. */
+  roofAboveRail: { twoDeck: 7.4, tower: 10.4, dome: 11.8 },
+  /** Length of one section (m). */
+  sectionLength: 28,
+  /** Gap between consecutive sections (m). */
+  jointLength: 0.6,
+  /** The bow docks at the standard train stop. */
+  noseZ: RAIL.trainStopNoseZ,
+  sections: FLAGSHIP_SECTION_IDS.map((id, i) => ({
+    id,
+    decks: FLAGSHIP_DECKS[i],
+    ...(id === 'nightLounge' ? { dome: true as const } : {}),
+  })) as readonly { id: FlagshipSectionId; decks: 2 | 3; dome?: true }[],
+} as const;
+
+/** Total train length: sections plus joints (m). Integer arithmetic in decimetres avoids float drift. */
+export function flagshipLength(): number {
+  const n = FLAGSHIP.sections.length;
+  return (n * FLAGSHIP.sectionLength * 10 + (n - 1) * FLAGSHIP.jointLength * 10) / 10;
+}
+
+/** World y of the given deck's floor top (deck 1 is flush with the platform at y = 0). */
+export function flagshipDeckY(deck: 1 | 2 | 3): number {
+  // Round to mm so -1.1 + 4.1 style sums are exact decimals.
+  return Math.round((RAIL.topY + FLAGSHIP.deckFloorAboveRail[(deck - 1) as 0 | 1 | 2]) * 1000) / 1000;
+}
+
+/** World z extent of a section: section i starts at noseZ + i * (sectionLength + jointLength). */
+export function flagshipSectionZ(id: FlagshipSectionId): { zMin: number; zMax: number } {
+  const i = FLAGSHIP_SECTION_IDS.indexOf(id);
+  const pitch10 = FLAGSHIP.sectionLength * 10 + FLAGSHIP.jointLength * 10;
+  const zMin = FLAGSHIP.noseZ + (i * pitch10) / 10;
+  return { zMin, zMax: zMin + FLAGSHIP.sectionLength };
+}
+
+// ---------------------------------------------------------------------------
 // Sun & atmosphere
 // ---------------------------------------------------------------------------
 const SUN_RAW: Vec3 = [-0.912, 0.242, -0.332];
