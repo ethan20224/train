@@ -2,10 +2,14 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { BuildContext, WorldModule } from '../../core/types';
 import { LAB, buildLabRoomSkeleton, insideLabExclusion, type LabAnchors } from './labRoom';
+import { describeTexture, loadBakedAsset, loadBakedRoom, loadManifest, type BakedRoom } from '../bake/loadBaked';
+import { buildLightSources } from '../bake/lightSources';
 
 /**
- * Flagship lab module (phase-0 spike). Enabled by `?lab=flagship` or any `?cam=lab*` preset; `&labraw=1` forces the
- * code skeleton with live light (the only mode so far). Debug / pipeline handle: `window.__flagshipLab`.
+ * Flagship lab module (phase-0 spike). Enabled by `?lab=flagship` or any `?cam=lab*` preset. Baked mode (default when
+ * `public/flagship/lab/manifest.json` loads): the Blender-baked room + sofa + tree, lit only by baked light, with its own
+ * environment map. `&labldr=1` selects the LDR lightmap; `&labraw=1` forces the code skeleton with live light (the bake
+ * pipeline and the raw reference shots). Debug / pipeline handle: `window.__flagshipLab`.
  */
 
 export interface FlagshipLabHandle {
@@ -15,7 +19,7 @@ export interface FlagshipLabHandle {
   /** Binary glTF (base64) of the opaque station meshes around the lab (instances expanded), for bounce context. Triangles whose centroid lies inside the lab's interior volume + 0.3 m are dropped (`insideLabExclusion`). */
   exportContextGLB(): Promise<string>;
   anchors(): LabAnchors;
-  stats(): { lightmapFormat: string; lightmapMB: number; meshes: number };
+  stats(): { lightmapFormat: string; lightmapMB: number; meshes: number; lightmapSize?: string; lightmapColorSpace?: string; variant?: 'hdr' | 'ldr' };
 }
 
 declare global {
@@ -60,6 +64,40 @@ async function exportGroup(root: THREE.Object3D): Promise<string> {
 
 export async function buildFlagshipLab(ctx: BuildContext): Promise<WorldModule> {
   const { group, meshes, anchors } = buildLabRoomSkeleton(ctx.materials);
+  const query = new URLSearchParams(window.location.search);
+  const ldr = query.get('labldr') === '1';
+  const baseUrl = `${import.meta.env.BASE_URL}flagship/lab/`;
+  // Baked mode needs a valid manifest (a missing file on the dev server answers 200 with index.html, hence the parse check);
+  // once the manifest is valid, any load failure is a real error and propagates.
+  let baked: (BakedRoom & { root: THREE.Group }) | null = null;
+  if (query.get('labraw') !== '1') {
+    let manifest = null;
+    try {
+      manifest = await loadManifest(baseUrl);
+    } catch (e) {
+      console.warn('flagship lab: no baked manifest, using the raw skeleton:', e);
+    }
+    if (manifest) {
+      const room = await loadBakedRoom(ctx, baseUrl, { ldr, manifest });
+      const [sofa, tree] = await Promise.all([
+        loadBakedAsset(ctx, `${baseUrl}sofa.glb`, { vertexScale: manifest.vertexScale }),
+        loadBakedAsset(ctx, `${baseUrl}tree.glb`, { vertexScale: manifest.vertexScale }),
+      ]);
+      // The bake exports the assets at the origin (irradiance baked in the placed pose): place them at the anchors again.
+      // Blender rotates about +Z (up) by yaw, which is a rotation about three's +Y by the same angle.
+      sofa.position.set(...anchors.sofa);
+      sofa.rotation.y = anchors.sofaYaw;
+      tree.position.set(...anchors.tree);
+      const lights = buildLightSources(ctx, anchors);
+      const root = new THREE.Group();
+      root.name = 'flagshipLabBakedRoot';
+      root.add(room.group, sofa, tree, lights.group);
+      const envMaterials = [...room.envMaterials, ...lights.materials];
+      sofa.traverse((o) => { if ((o as THREE.Mesh).isMesh) envMaterials.push((o as THREE.Mesh).material as THREE.MeshStandardMaterial); });
+      tree.traverse((o) => { if ((o as THREE.Mesh).isMesh) envMaterials.push((o as THREE.Mesh).material as THREE.MeshStandardMaterial); });
+      baked = { ...room, root, envMaterials };
+    }
+  }
   for (const m of meshes) {
     const glassy = m.userData.mat === 'glass';
     m.castShadow = !glassy;
@@ -152,7 +190,7 @@ export async function buildFlagshipLab(ctx: BuildContext): Promise<WorldModule> 
     };
     ctx.scene.traverse((o) => {
       if (o === group) return;
-      for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === group) return;
+      for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === group || p === baked?.root) return;
       const mesh = o as THREE.Mesh;
       if (!(mesh as { isMesh?: boolean }).isMesh || (mesh as unknown as { isSkinnedMesh?: boolean }).isSkinnedMesh) return;
       if (!visibleChain(o) || !opaque(mesh.material) || backSided(mesh.material)) return;
@@ -181,9 +219,46 @@ export async function buildFlagshipLab(ctx: BuildContext): Promise<WorldModule> 
     exportGLB: () => exportGroup(labExportGroup()),
     exportContextGLB: () => exportGroup(contextGroup()),
     anchors: () => anchors,
-    stats: () => ({ lightmapFormat: 'none', lightmapMB: 0, meshes: meshes.length }),
+    stats: () => {
+      if (!baked) return { lightmapFormat: 'none', lightmapMB: 0, meshes: meshes.length };
+      const d = describeTexture(baked.lightmap);
+      return {
+        lightmapFormat: d.format,
+        lightmapMB: Math.round(d.mb * 100) / 100,
+        meshes: meshes.length,
+        lightmapSize: `${d.width}x${d.height}`,
+        lightmapColorSpace: baked.lightmap.colorSpace || 'none',
+        variant: ldr ? 'ldr' : 'hdr',
+      };
+    },
   };
+  if (baked) handle.mode = 'baked';
   window.__flagshipLab = handle;
 
-  return { name: 'flagshipLab', object: group };
+  /** One CubeCamera capture at the void centre -> PMREM -> `envMap` on the lab's baked materials only (never scene.environment). */
+  const finalize = (c: BuildContext): void => {
+    if (!baked) return;
+    const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, generateMipmaps: false, minFilter: THREE.LinearFilter });
+    const cam = new THREE.CubeCamera(0.1, 400, rt);
+    cam.position.set(0, anchors.sofa[1] + 2.0, LAB.zMin + 4.5);
+    c.scene.add(cam);
+    cam.updateMatrixWorld(true);
+    const pmrem = new THREE.PMREMGenerator(c.renderer);
+    let env: THREE.WebGLRenderTarget | null = null;
+    // two passes = one bounce: the second capture already reflects the first environment on the room's own surfaces
+    for (let pass = 0; pass < 2; pass++) {
+      cam.update(c.renderer, c.scene);
+      env?.dispose();
+      env = pmrem.fromCubemap(rt.texture);
+      for (const m of baked.envMaterials) {
+        m.envMap = env.texture;
+        m.needsUpdate = true;
+      }
+    }
+    c.scene.remove(cam);
+    rt.dispose();
+    pmrem.dispose();
+  };
+
+  return { name: 'flagshipLab', object: baked ? baked.root : group, finalize: baked ? finalize : undefined };
 }
