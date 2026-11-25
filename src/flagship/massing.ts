@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { MaterialLibrary } from '../core/types';
+import type { FlagshipExteriorMaterials } from './exterior/materials';
 import { FLAGSHIP, FLAGSHIP_DOORS, RAIL, flagshipLength, flagshipSectionZ } from '../layout';
 
 /**
@@ -222,7 +222,7 @@ export function flagshipVehicles(): VehicleDef[] {
   });
 }
 
-export function buildFlagshipMassing(lib: MaterialLibrary): { group: THREE.Group; vehicles: readonly VehicleDef[] } {
+export function buildFlagshipMassing(fm: FlagshipExteriorMaterials): { group: THREE.Group; vehicles: readonly VehicleDef[] } {
   const L = flagshipLength();
   const out: Record<Bucket, THREE.BufferGeometry[]> = { brass: [], bronze: [], gold: [], backing: [], glass: [] };
   const vehicles = flagshipVehicles();
@@ -475,20 +475,12 @@ export function buildFlagshipMassing(lib: MaterialLibrary): { group: THREE.Group
   });
 
   // ---------------------------------------------------------------- materials + meshes (5 draw calls)
-  const brass = lib.get('brass');
-  const bronze = brass.clone();
-  bronze.name = 'flagshipBronze';
-  bronze.color.set(0x6a4a2a);
-  bronze.roughness = 0.5;
-  const gold = lib.get('trainGold');
-  const backing = new THREE.MeshBasicMaterial({ name: 'flagshipInteriorGlow', vertexColors: true, fog: true });
-  const glass = lib.get('glass').clone();
-  glass.name = 'flagshipGlass';
-  // A reflector, not a lit surface: a dark warm tint (no diffuse glow) so the lit interior reads through it and the
-  // reflections carry the "glass" (the library glass's pale tint turned the bands cream in the low sun).
-  glass.color.set(0x1a120a);
-  glass.opacity = 0.32;
-  glass.envMapIntensity = 0.9;
+  // Phase 2 Task 1: the exterior palette on the massing (skin bronze, skirt, champagne trim, walnut glass).
+  const brass = fm.bronze;
+  const bronze = fm.skirt;
+  const gold = fm.champagne;
+  const backing = fm.interior;
+  const glass = fm.glass;
 
   const group = new THREE.Group();
   group.name = 'flagshipMassing';

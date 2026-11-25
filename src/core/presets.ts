@@ -61,6 +61,9 @@ export const PRESET_NAMES = [
   'platformend',
   'boarding',
   'flagshipend',
+  'flagshipbow',
+  'flagshipside',
+  'flagshipbridge',
   'shops',
   'shopseast',
   'throat',
@@ -190,6 +193,27 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     position: [islandFW.xMax - 0.9, EYE, islandFW.zMax - 22],
     target: [islandFW.centerX - 0.5, 0.7, islandFW.zMax + 4],
     intent: 'Toward the far end of FW (z 545): end railing with its centre pier and lamps, the wide-gauge F track running on into the haze.',
+  },
+  flagshipbow: {
+    // Cross platform on the track axis, 6.5 m in front of the docked nose (z 111): the Bow's raked glass face fills the view.
+    position: [0, EYE, 104.5],
+    target: [0, 4.4, FLAGSHIP.noseZ + 14],
+    fov: 72,
+    intent: 'On the cross platform at the buffer end, face to face with the Bow: the curved, raked three-storey glass prow in its bronze frame.',
+  },
+  flagshipside: {
+    // FE, a little aft of the nose, looking north-west along the flank: tumblehome, ribbon glazing, pinstripes, skyline.
+    position: [6.5, EYE, 125],
+    target: [-1.2, 3.6, 175],
+    fov: 62,
+    intent: 'Standing on FE beside the Bow, three-quarter view north-west along the body: one seamless bronze skin stepping down from the Bow tower.',
+  },
+  flagshipbridge: {
+    // On the footbridge deck over the Grove, looking down the roofline north: glass roofs, Promenade strip, towers, the Dome.
+    position: [2.2, FOOTBRIDGE.deckTopY + EYE, FOOTBRIDGE.centerZ + 1.2],
+    target: [0, 6.2, FOOTBRIDGE.centerZ + 60],
+    fov: 60,
+    intent: 'From the footbridge deck looking north along the Flagship roof: the Grove and Atrium glass roofs, the skyline stepping, the Dome beyond.',
   },
   platformend: {
     position: [islandC.centerX + 2.5, EYE, PLATFORM_END.endZ - 14],

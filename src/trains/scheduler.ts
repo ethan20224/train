@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { BuildContext, FrameInfo, TrainVoice, WorldModule } from '../core/types';
-import { FLAGSHIP_TRACK, RAIL, TRACKS } from '../layout';
+import { FLAGSHIP_TRACK, ISLANDS, RAIL, TRACKS, flagshipLength } from '../layout';
 import { interlocking, network } from '../tracks/network';
+import { applyFlagshipEnv, captureFlagshipEnv, createFlagshipExteriorMaterials } from '../flagship/exterior/materials';
 import { buildFlagshipMassing, poseVehicles, type VehicleDef } from '../flagship/massing';
 import { Traffic, stationTrafficOptions, type TrafficOptions, type Train, type TrackStateOut, type TPhase } from './traffic';
 
@@ -73,7 +74,8 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   const trafficOptions: TrafficOptions = { ...stationTrafficOptions(), startDocked: FLAGSHIP_TRACK };
 
   const stats = { voicesCreated: 0, voicesDisposed: 0 };
-  const { group: model, vehicles } = buildFlagshipMassing(ctx.materials);
+  const exteriorMats = createFlagshipExteriorMaterials(ctx.materials, null);
+  const { group: model, vehicles } = buildFlagshipMassing(exteriorMats);
   model.visible = false;
   root.add(model);
   const anchor = new THREE.Object3D();
@@ -239,9 +241,21 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     if (t && t.active && t.route) poseOne(t, vehicles);
   }
 
+  /** One environment capture on FE beside the docked train (mid-length, y 3) for the exterior metals only. */
+  const finalize = (c: BuildContext): void => {
+    const fe = ISLANDS.find((i) => i.id === 'FE')!;
+    const at = new THREE.Vector3(fe.centerX, 3, RAIL.trainStopNoseZ + flagshipLength() / 2);
+    const wasVisible = model.visible;
+    model.visible = false; // the train must not reflect itself
+    const env = captureFlagshipEnv(c.renderer, c.scene, at);
+    model.visible = wasVisible;
+    applyFlagshipEnv(exteriorMats, env);
+  };
+
   return {
     name: 'trains',
     object: root,
     update,
+    finalize,
   };
 }
