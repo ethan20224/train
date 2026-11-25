@@ -164,6 +164,31 @@ function stripHole(buf: Buf, h: HalfProfile, rows: readonly number[], hl: Hole, 
   }
 }
 
+/** The hole shrunk by d (rounded corners shrink with it). */
+const insetHole = (hl: Hole, d: number): Hole => ({ ...hl, s0: hl.s0 + d, s1: hl.s1 - d, z0: hl.z0 + d, z1: hl.z1 - d, r: Math.max(0, hl.r - d) });
+
+/** The band of a hole between insets d0 and d1 (d0 < d1): gasket and reveal rings round the glass. */
+function stripRing(buf: Buf, h: HalfProfile, base: readonly number[], hl: Hole, d0: number, d1: number, steps: number, o: StripOpts): void {
+  const outer = insetHole(hl, d0);
+  const inner = insetHole(hl, d1);
+  const rows = uniq([...holeRows(outer, steps), ...holeRows(inner, steps), ...base.filter((s) => s > outer.s0 && s < outer.s1)]);
+  for (let k = 0; k < rows.length - 1; k++) {
+    const sa = rows[k]!;
+    const sb = rows[k + 1]!;
+    const [oa0, oa1] = holeSpan(outer, sa);
+    const [ob0, ob1] = holeSpan(outer, sb);
+    const quad = (a0: number, a1: number, b0: number, b1: number): void => {
+      buf.quad(vtx(buf, h, sa, a0, o), vtx(buf, h, sa, a1, o), vtx(buf, h, sb, b1, o), vtx(buf, h, sb, b0, o));
+    };
+    if (inner.s0 <= sa + 1e-7 && sb <= inner.s1 + 1e-7) {
+      const [ia0, ia1] = holeSpan(inner, sa);
+      const [ib0, ib1] = holeSpan(inner, sb);
+      quad(oa0, ia0, ob0, ib0);
+      quad(ia1, oa1, ib1, ob1);
+    } else quad(oa0, oa1, ob0, ob1);
+  }
+}
+
 /** Returns round a hole's edge, from `d0` to `depth` inside the skin (rubber gaskets, or the walls of a lit box). */
 function holeReturns(buf: Buf, h: HalfProfile, rows: readonly number[], hl: Hole, depth: number, d0 = 0, color?: (p: V3) => RGB): void {
   const rs = rows.filter((s) => s >= hl.s0 - 1e-7 && s <= hl.s1 + 1e-7);
@@ -377,16 +402,26 @@ export function sectionBuckets(i: number, lodIdx: 0 | 1 | 2): Buckets {
       } else stripHole(bk.get('bronze'), h, rows, hl, { off: -0.002 });
       continue;
     }
-    // a lit box behind each opening (back wall + side walls), so the hollow body never shows through the glass
+    // a lit box behind each opening (back wall + side walls), so the hollow body never shows through the glass; in the
+    // Bow, openings in front of the observation room's bulkhead look into the room itself
+    const inBowRoom = i === 0 && o.side !== 'roof' && o.z1 <= E.bowRoomDepth + 0.35;
     const depth = o.kind === 'curtain' ? 1.6 : o.side === 'roof' ? 1.2 : 1.1;
-    stripHole(bk.get('glass'), h, rows, hl, { off: -0.012 });
-    stripHole(bk.get('interior'), h, rows, hl, { off: -depth, color: glow });
+    // flush glazing (4 mm behind the skin) inside a fine champagne reveal and a 25 mm black gasket
+    const REVEAL = 0.008;
+    const GASKET = 0.025;
+    if (lod.gaskets) {
+      stripRing(bk.get('champagne'), h, rows, hl, 0, REVEAL, lod.cornerSteps, { off: -0.002 });
+      stripRing(bk.get('rubber'), h, rows, hl, REVEAL, REVEAL + GASKET, lod.cornerSteps, { off: -0.003 });
+      const g = insetHole(hl, REVEAL + GASKET);
+      stripHole(bk.get('glass'), h, uniq([...rows, ...holeRows(g, lod.cornerSteps)]), g, { off: -0.004 });
+    } else stripHole(bk.get('glass'), h, rows, hl, { off: -0.004 });
+    if (!inBowRoom) stripHole(bk.get('interior'), h, rows, hl, { off: -depth, color: glow });
     // box walls: one even, dimmer tone (no bright edge that could read as a light strip)
     const mid = glow([0, deckY ? deckY[0] + (deckY[1] - deckY[0]) * 0.45 : 7, (o.z0 + o.z1) / 2]);
     const wallC: RGB = [mid[0] * 0.5, mid[1] * 0.5, mid[2] * 0.5];
     const wallGlow = (): RGB => wallC;
-    holeReturns(bk.get('interior'), h, rows, hl, depth, lod.gaskets ? 0.022 : 0.004, wallGlow);
-    if (lod.gaskets) holeReturns(bk.get('rubber'), h, rows, hl, 0.022);
+    if (!inBowRoom) holeReturns(bk.get('interior'), h, rows, hl, depth, 0.006, wallGlow);
+    if (lod.gaskets) holeReturns(bk.get('rubber'), h, rows, hl, 0.006);
     if (!lod.lines) continue;
     const ch = bk.get('champagne');
     if (o.kind === 'door') {
@@ -394,34 +429,69 @@ export function sectionBuckets(i: number, lodIdx: 0 | 1 | 2): Buckets {
       const fw = 0.08;
       const inner: Hole = { s0: hl.s0 + fw, s1: hl.s1 - fw, z0: hl.z0 + fw, z1: hl.z1 - fw, r: 0, op: o };
       const fr = uniq([...rows.filter((s) => s >= hl.s0 && s <= hl.s1), inner.s0, inner.s1]);
-      stripSolid(ch, h, fr, hl.z0, hl.z1, [inner], { off: -0.006 });
+      stripSolid(ch, h, fr, hl.z0, hl.z1, [inner], { off: -0.0015 });
       const zc = (o.z0 + o.z1) / 2;
-      stripHole(ch, h, fr, { ...inner, z0: zc - 0.03, z1: zc + 0.03 }, { off: -0.006 });
+      stripHole(ch, h, fr, { ...inner, z0: zc - 0.03, z1: zc + 0.03 }, { off: -0.0015 });
       const sw = sigmaAtY(h, E.waistLineY) * Math.sign(hl.s0 + hl.s1);
-      stripHole(ch, h, fr, { ...inner, s0: sw - 0.035, s1: sw + 0.035 }, { off: -0.006 });
+      stripHole(ch, h, fr, { ...inner, s0: sw - 0.035, s1: sw + 0.035 }, { off: -0.0015 });
     } else if (o.kind === 'curtain' || o.kind === 'roofGlass') {
       // slim champagne mullions / glazing bars dividing the glass into ~2 m bays
       const n = Math.max(1, Math.round((o.z1 - o.z0) / 2.0));
       const w = o.kind === 'curtain' ? 0.035 : 0.03;
       for (let k = 1; k < n; k++) {
         const zm = o.z0 + ((o.z1 - o.z0) * k) / n;
-        stripHole(ch, h, rows, { ...hl, z0: zm - w, z1: zm + w, r: 0 }, { off: -0.005 });
+        stripHole(ch, h, rows, { ...hl, z0: zm - w, z1: zm + w, r: 0 }, { off: -0.0015 });
       }
     }
   }
   if (sec.dome) dome(bk, h.roofY, (z0 + z1) / 2, lod);
 
-  // ---- joint cover plate to the next section (champagne, flush, 2 mm reveals), on the lower of the two profiles
+  // ---- joint cover plate to the next section (champagne, flush, 2 mm reveals). Between a tower and a two-deck
+  // section the flank below the two-deck shoulder is lofted from one width to the other, so the skin (and the shoulder
+  // pinstripe) runs on without a sideways jump; the tower end wall only carries the step above the two-deck shoulder.
   if (jointEnd !== null) {
+    const step = sec.decks !== decksOf(i + 1);
     const hn = halfProfile(Math.min(sec.decks, decksOf(i + 1)) as 2 | 3);
-    const sbn = sigmaBody(hn);
-    const jr = baseRows(hn, -sbn, sbn, lod, [sigmaAtY(hn, E.waistY), -sigmaAtY(hn, E.waistY)]);
     const rev = E.jointRevealWidth;
-    if (lod.glazing === 'bands') stripSolid(bk.get('bronze'), hn, jr, z1, jointEnd, []);
-    else if (lod.gaskets) {
-      stripSolid(bk.get('champagne'), hn, jr, z1 + rev, jointEnd - rev, []);
-      stripSolid(bk.get('rubber'), hn, jr, z1 - 0.008, jointEnd + 0.008, [], { off: -0.008 });
-    } else stripSolid(bk.get('champagne'), hn, jr, z1, jointEnd, []);
+    const plateB = lod.glazing === 'bands' ? bk.get('bronze') : bk.get('champagne');
+    const za = lod.gaskets ? z1 + rev : z1;
+    const zb = lod.gaskets ? jointEnd - rev : jointEnd;
+    const sbn = sigmaBody(hn);
+    const sTop = step ? sigmaAtY(hn, hn.upper.shoulderY) : sbn;
+    const jr = baseRows(hn, -sTop, sTop, lod, [sigmaAtY(hn, E.waistY), -sigmaAtY(hn, E.waistY)].filter((v) => Math.abs(v) <= sTop));
+    stripSolid(plateB, hn, jr, za, zb, []);
+    if (lod.gaskets) stripSolid(bk.get('rubber'), hn, jr, z1 - 0.008, jointEnd + 0.008, [], { off: -0.008 });
+    if (step) {
+      const hT = halfProfile(3);
+      const towerFirst = sec.decks === 3;
+      const yS = hn.upper.shoulderY;
+      const ys = [E.bodyBottomY, ...span(E.waistY, yS, lod.maxLen / 2)];
+      const xAt = (y: number, u: number): number => {
+        const xT = hT.halfWidthAt(y);
+        const x2 = hn.halfWidthAt(y);
+        const w = towerFirst ? u : 1 - u;
+        return xT + (x2 - xT) * w;
+      };
+      for (const sx of [1, -1] as const) {
+        const S = (y: number, u: number): V3 => [sx * xAt(y, u), y, za + (zb - za) * u];
+        paramGrid(plateB, ys, [0, 1], S, () => [sx, 0, 0], { around: (_q, y) => y });
+        if (lod.gaskets) paramGrid(bk.get('rubber'), ys, [0, 1], (y, u) => [sx * (xAt(y, u) - 0.008), y, z1 - 0.008 + (jointEnd + 0.016 - z1) * u], () => [sx, 0, 0]);
+        // little horizontal cap where the lofted flank meets the two-deck shoulder
+        const pl = plateB;
+        const x2 = hn.halfWidthAt(yS);
+        const c0 = pl.vertex([sx * x2, yS, za], [0, 1, 0], 0, 0);
+        const c1 = pl.vertex([sx * xAt(yS, 0), yS, za], [0, 1, 0], 0, 0);
+        const c2 = pl.vertex([sx * xAt(yS, 1), yS, zb], [0, 1, 0], 0, 0);
+        const c3 = pl.vertex([sx * x2, yS, zb], [0, 1, 0], 0, 0);
+        pl.quad(c0, c1, c2, c3);
+        if (lod.lines) {
+          // the shoulder pinstripe follows the loft
+          const brass = bk.get('brass');
+          const w = E.pinstripeWidth / 2;
+          paramGrid(brass, [yS - 2.2 * w, yS - 0.2 * w], [0, 1], (y, u) => [sx * (xAt(y, u) + 0.0015), y, za + (zb - za) * u], () => [sx, 0, 0]);
+        }
+      }
+    }
   }
 
   // ---- tower end walls where the next / previous section is lower
@@ -429,29 +499,31 @@ export function sectionBuckets(i: number, lodIdx: 0 | 1 | 2): Buckets {
     for (const [nb, zW, dirZ] of [[i + 1, z1, 1], [i - 1, z0, -1]] as const) {
       if (nb < 0 || nb >= N || decksOf(nb) === 3) continue;
       const lo = halfProfile(2);
-      const sT = rows.filter((s) => s >= 0 && s <= sigmaAtY(h, E.waistY) + 1e-9); // tower edge rows (crown -> waist, east)
-      const loRows = baseRows(lo, 0, sigmaAtY(lo, E.waistY), lod);
+      const yS = lo.upper.shoulderY;
+      const sTop = sigmaAtY(h, yS);
+      // tower edge from the east shoulder line over the crown to the west, then back along the two-deck roof
+      const sT = uniq([...rows.filter((r) => r >= 0 && r <= sTop), sTop]);
       const outer: [number, number][] = [];
-      // east waist -> crown -> west waist along the tower edge
-      for (const s of [...sT].reverse()) {
-        const p = atSigma(h, s);
+      for (const r of [...sT].reverse()) {
+        const p = atSigma(h, r);
         outer.push([p.x, p.y]);
       }
-      const westT = sT.filter((s) => s > 0).map((s) => atSigma(h, -s));
-      for (const p of westT) outer.push([p.x, p.y]);
-      // west waist -> crown -> east waist along the lower profile, back inside
+      for (const r of sT.filter((v) => v > 0)) {
+        const p = atSigma(h, -r);
+        outer.push([p.x, p.y]);
+      }
+      const loRows = baseRows(lo, 0, sigmaAtY(lo, yS), lod);
       const innerPts: [number, number][] = [];
-      for (const s of [...loRows].reverse()) {
-        if (s <= 1e-9) continue;
-        const p = atSigma(lo, -s);
+      for (const r of [...loRows].reverse()) {
+        if (r <= 1e-9) continue;
+        const p = atSigma(lo, -r);
         innerPts.push([p.x, p.y]);
       }
-      for (const s of loRows) {
-        const p = atSigma(lo, s);
+      for (const r of loRows) {
+        const p = atSigma(lo, r);
         innerPts.push([p.x, p.y]);
       }
-      // drop the coincident waist points at the joins
-      const poly = [...outer, ...innerPts.slice(1, -1)];
+      const poly = [...outer, ...innerPts];
       const tris = THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), []);
       const b = bk.get('bronze');
       const base = b.count;
@@ -484,7 +556,7 @@ export function sectionBuckets(i: number, lodIdx: 0 | 1 | 2): Buckets {
     for (const sx of [1, -1] as const) flankRibbon(brass, h, sx, path);
     if (jointEnd !== null) {
       const hn = halfProfile(Math.min(sec.decks, decksOf(i + 1)) as 2 | 3);
-      for (const sx of [1, -1] as const) flankRibbon(brass, hn, sx, [[z1, hn.upper.shoulderY], [jointEnd, hn.upper.shoulderY]]);
+      if (sec.decks === decksOf(i + 1)) for (const sx of [1, -1] as const) flankRibbon(brass, hn, sx, [[z1, hn.upper.shoulderY], [jointEnd, hn.upper.shoulderY]]);
     }
   }
 

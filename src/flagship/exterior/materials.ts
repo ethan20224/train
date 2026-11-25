@@ -30,7 +30,7 @@ export interface FlagshipExteriorMaterials {
 /** Metres of skin covered by one repeat of the brushing texture. */
 export const BRUSH_TILE = 0.6;
 /** Environment intensity on the exterior metals (the platform capture is already exposure-matched to the scene). */
-const ENV_INTENSITY = 1.0;
+const ENV_INTENSITY = 1.15;
 
 /** Deterministic 32-bit hash -> [0, 1). */
 function hash(n: number): number {
@@ -102,13 +102,14 @@ export function createFlagshipExteriorMaterials(_lib: MaterialLibrary, env: THRE
     name: 'flagshipBronze',
     color: linear(0.37, 0.215, 0.108),
     metalness: 1,
-    roughness: 0.28,
+    roughness: 0.27, // satin metal base under a polished lacquer
     normalMap: brush,
-    normalScale: new THREE.Vector2(1, 1),
-    anisotropy: 0.45,
+    normalScale: new THREE.Vector2(0.8, 0.8),
+    anisotropy: 0.5,
     anisotropyRotation: 0, // along u = the train axis
-    clearcoat: 0.6,
-    clearcoatRoughness: 0.12,
+    clearcoat: 0.75,
+    clearcoatRoughness: 0.06,
+    clearcoatNormalScale: new THREE.Vector2(0, 0), // the lacquer itself is mirror-smooth over the brushed metal
     envMapIntensity: ENV_INTENSITY,
   });
 
@@ -116,12 +117,12 @@ export function createFlagshipExteriorMaterials(_lib: MaterialLibrary, env: THRE
     name: 'flagshipChampagne',
     color: linear(0.72, 0.56, 0.36),
     metalness: 1,
-    roughness: 0.22,
+    roughness: 0.18,
     normalMap: brush,
     normalScale: new THREE.Vector2(0.5, 0.5),
-    anisotropy: 0.3,
-    clearcoat: 0.4,
-    clearcoatRoughness: 0.1,
+    anisotropy: 0.4,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
     envMapIntensity: ENV_INTENSITY,
   });
 
@@ -135,15 +136,16 @@ export function createFlagshipExteriorMaterials(_lib: MaterialLibrary, env: THRE
 
   const glass = new THREE.MeshPhysicalMaterial({
     name: 'flagshipGlass',
-    color: linear(0.035, 0.02, 0.01), // walnut: a warm dark tint, no milky diffuse
+    color: linear(0.03, 0.02, 0.012), // low-iron, warm: almost no diffuse of its own
     metalness: 0,
-    roughness: 0.02,
+    roughness: 0.015,
     transparent: true,
-    opacity: 0.4,
+    opacity: GLASS_BASE_ALPHA,
     depthWrite: false,
     specularIntensity: 1,
-    envMapIntensity: ENV_INTENSITY * 1.6,
+    envMapIntensity: ENV_INTENSITY * 1.5,
   });
+  fresnelGlass(glass);
 
   const skirt = new THREE.MeshPhysicalMaterial({
     name: 'flagshipSkirt',
@@ -179,6 +181,30 @@ export function applyFlagshipEnv(mats: FlagshipExteriorMaterials, env: THREE.Tex
 }
 
 const CAPTURE_SIZE = 512;
+
+/** Glass coverage looking straight in (the rest of the Fresnel curve rises to GLASS_GRAZING_ALPHA at grazing). */
+export const GLASS_BASE_ALPHA = 0.14;
+const GLASS_GRAZING_ALPHA = 0.92;
+
+/**
+ * Fresnel-weighted coverage for transparent glass: three.js multiplies the reflection by the material alpha, so a
+ * constant alpha either hides the room or kills the reflections. Here alpha follows Schlick's curve: the glass is
+ * nearly clear looking straight in (the lit interior reads) and turns into a mirror of the shed and sky at grazing.
+ */
+export function fresnelGlass(m: THREE.MeshPhysicalMaterial): void {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `#include <opaque_fragment>
+      {
+        float nv = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+        float fr = pow(1.0 - nv, 5.0);
+        gl_FragColor.a = mix(${GLASS_BASE_ALPHA.toFixed(3)}, ${GLASS_GRAZING_ALPHA.toFixed(3)}, fr);
+      }`,
+    );
+  };
+  m.customProgramCacheKey = () => 'flagshipFresnelGlass';
+}
 
 /**
  * One CubeCamera capture at `at` (the platform beside the docked train: FE, mid-length, y 3) once the world is built

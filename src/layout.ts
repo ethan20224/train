@@ -278,6 +278,8 @@ export const FLAGSHIP_EXTERIOR = {
   sternTerraceInset: 1.2,
   /** Length of the prow zone at each end (the plain section skin starts / stops this far from the end face). */
   prowZone: 3.2,
+  /** The Bow's observation room runs this far back from the nose (a pier in the Deck-1 ribbon marks its bulkhead). */
+  bowRoomDepth: 10.5,
 } as const;
 
 /** Where a Flagship opening is cut: a flank, the roof (symmetric about x = 0) or an end face. */
@@ -392,7 +394,7 @@ export function flagshipOpenings(id: FlagshipSectionId): readonly Opening[] {
     const s0 = za + (zb - za - used) / 2;
     for (let k = 0; k < n; k++) {
       const w0 = r9(s0 + k * G.pitch);
-      both({ deck, z0: w0, z1: r9(w0 + G.paneWidth), y0: y[0], y1: y[1], kind: 'window', r: 0.2 });
+      both({ deck, z0: w0, z1: r9(w0 + G.paneWidth), y0: y[0], y1: y[1], kind: 'window', r: 0.35 });
     }
   };
   if (id === 'grove' || id === 'atrium') {
@@ -405,7 +407,8 @@ export function flagshipOpenings(id: FlagshipSectionId): readonly Opening[] {
     });
     out.push({ side: 'roof', deck: 3, z0: r9(z0 + 1.2), z1: r9(z1 - 1.2), y0: crownYAt(roofY, G.glassRoofHalf), y1: roofY, kind: 'roofGlass', r: 0.3 });
   } else {
-    for (const [p, q] of cutGaps(a, b, doorGaps)) both({ deck: 1, z0: r9(p), z1: r9(q), y0: G.ribbon[0], y1: G.ribbon[1], kind: 'ribbon', r: 0.3 });
+    const roomGap = bow ? [[E.bowRoomDepth - 0.3, E.bowRoomDepth + 0.3] as const] : [];
+    for (const [p, q] of cutGaps(a, b, [...doorGaps, ...roomGap])) both({ deck: 1, z0: r9(p), z1: r9(q), y0: G.ribbon[0], y1: G.ribbon[1], kind: 'ribbon', r: 0.3 });
     rhythm(a, b, G.deck2, 2);
     if (tower) rhythm(aUp, bUp, G.deck3, 3);
     if (sec.dome) {

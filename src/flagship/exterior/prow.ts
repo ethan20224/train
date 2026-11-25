@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FLAGSHIP, FLAGSHIP_EXTERIOR as E, flagshipLength, flagshipOpenings } from '../../layout';
 import type { FlagshipExteriorMaterials } from './materials';
 import { halfProfile, type HalfProfile } from './profile';
-import { Buckets, LODS, bucketsToGroup, deckGlow, merged, offsetSurface, paramGrid, span, type Buf, type LodSpec, type RGB, type V3 } from './geom';
+import { Buckets, LODS, bucketsToGroup, deckGlow, offsetSurface, paramGrid, span, type Buf, type LodSpec, type RGB, type V3 } from './geom';
 
 /**
  * The two ends of the Flagship (spec §6.1): no cab, no lights — each end belongs to passengers. An upright, softly
@@ -268,12 +268,19 @@ class EndBuilder {
    * skin (flank strips and fillets), a bulkhead at zFlank, the floor at yFloor and double-sided deck slabs, so the glass
    * never shows through the hollow body and the storeys read with real parallax.
    */
-  room(p: EndPart, ts: readonly number[], yFloor: number, slabs: readonly number[], yTop: number): void {
+  room(p: EndPart, ts: readonly number[], yFloor: number, slabs: readonly number[], yTop: number, opt: { zBack?: number; ceil?: number | null; floor?: boolean; tall?: boolean } = {}): void {
     if (this.lod.glazing !== 'glass') return;
     const o = p.o;
     const LIN = 0.3;
     const ib = this.bk.get('interior');
-    const wall = deckGlow(2.6);
+    // storey rooms: lit per deck; a tall room (the Bow): warm walnut rising to a glowing plaster ceiling
+    const wall = opt.tall
+      ? (q: V3): RGB => {
+          const t = Math.min(1, Math.max(0, (q[1] - yFloor) / (yTop - yFloor)));
+          const e = 0.2 + 0.3 * t * t; // walnut panelling, warmer toward the lit ceiling
+          return [0.85 * e, 0.42 * e, 0.17 * e];
+        }
+      : deckGlow(2.6);
     const rows = ts.filter((t) => p.A(t).y >= yFloor - 1e-6 && p.A(t).y <= yTop + 1e-6);
     if (rows.length < 2) return;
     const inward = (q: V3): V3 => [-q[0], -(q[1] - 5) * 0.3, -o.dir];
@@ -285,9 +292,17 @@ class EndBuilder {
         const a = p.A(t);
         return [a.x - LIN * a.nx, a.y - LIN * a.ny, o.zFlank + (p.zA(t) - o.zFlank) * l];
       }, sx), (q) => [-q[0], -(q[1] - 5) * 0.3, 0], { color: wall });
+      if (opt.zBack !== undefined) {
+        // the room runs on into the section: the same liner back to the bulkhead
+        paramGrid(ib, rows, [0, 1], mirror((t, l) => {
+          const a = p.A(t);
+          return [a.x - LIN * a.nx, a.y - LIN * a.ny, o.zFlank + (opt.zBack! - o.zFlank) * l];
+        }, sx), (q) => [-q[0], -(q[1] - 5) * 0.3, 0], { color: wall });
+      }
     }
-    // bulkhead across the inner profile at zFlank, facing the glass
+    // bulkhead across the inner profile at the back of the room, facing the glass
     {
+      const zB = opt.zBack ?? o.zFlank;
       const right = rows.map((t) => {
         const a = p.A(t);
         return [Math.max(0, a.x - LIN * a.nx), a.y - LIN * a.ny] as [number, number];
@@ -295,7 +310,7 @@ class EndBuilder {
       const poly = [...right, ...right.slice(0, -1).reverse().map(([x, y]) => [-x, y] as [number, number])];
       const tris = THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), []);
       const base = ib.count;
-      for (const [x, y] of poly) ib.vertex([x, y, o.zFlank], [0, 0, o.dir], 0, 0, wall([x, y, o.zFlank]));
+      for (const [x, y] of poly) ib.vertex([x, y, zB], [0, 0, o.dir], 0, 0, wall([x, y, zB]));
       for (const [a, b, c] of tris) ib.tri(base + a!, base + b!, base + c!);
     }
     // floor and slabs: plan outline = the inside of the glass at that height, set in by the liner
@@ -339,15 +354,104 @@ class EndBuilder {
     };
     const floorC: RGB = [0.24, 0.14, 0.07];
     const ceilC: RGB = [0.85, 0.47, 0.18];
-    slab(yFloor, true, floorC);
+    if (opt.floor !== false) slab(yFloor, true, floorC);
     for (const y of slabs) {
       slab(y, true, floorC);
       slab(y - 0.3, false, ceilC);
     }
     // the top storey's lit ceiling, under the roof
     const topFloor = slabs.length ? slabs[slabs.length - 1]! : yFloor;
-    const ceilY = topFloor + FLAGSHIP.clearCeiling;
-    if (ceilY <= yTop - 0.05) slab(ceilY, false, ceilC);
+    const ceilY = opt.ceil === undefined ? topFloor + FLAGSHIP.clearCeiling : opt.ceil;
+    if (ceilY !== null && ceilY <= yTop - 0.05) {
+      slab(ceilY, false, ceilC);
+      if (opt.zBack !== undefined) {
+        // ceiling over the part of the room inside the section
+        const hw = o.h.halfWidthAt(ceilY) - LIN;
+        const zs = [o.zFlank, opt.zBack];
+        const base = ib.count;
+        for (const z of zs) for (const x of [-hw, hw]) ib.vertex([x, ceilY, z], [0, -1, 0], 0, 0, ceilC);
+        ib.quad(base, base + 1, base + 3, base + 2);
+      }
+    }
+    this.lastPlan = plan;
+  }
+
+  /** The plan outline of the last room (inside of the glass at height y, set in by the liner). */
+  lastPlan: ((y: number) => [number, number][]) | null = null;
+
+  /**
+   * The Bow's observation amphitheatre (spec §6.3), code-built for the exterior view until Phase 4 furnishes it: a
+   * sunken conversation pit at the glass with a cognac banquette, three travertine terraces stepping up away from the
+   * nose with seating on each, and a warm glowing cove under every tier nosing. Vertex-coloured, unlit (it glows).
+   */
+  amphitheatre(p: EndPart, zBack: number): void {
+    if (this.lod.glazing !== 'glass' || !this.lastPlan) return;
+    const ib = this.bk.get('interior');
+    const LIN = 0.3;
+    const hw = E.halfWidth - LIN - 0.05;
+    const trav: RGB = [0.66, 0.52, 0.36];
+    const travDark: RGB = [0.36, 0.27, 0.18];
+    const cognac: RGB = [0.5, 0.2, 0.075];
+    const cove: RGB = [1.6, 1.0, 0.48];
+    const rug: RGB = [0.42, 0.24, 0.12];
+    const mul = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
+    const quad = (a: V3, b: V3, c: V3, d: V3, n: V3, col: RGB): void => {
+      const base = ib.count;
+      for (const q of [a, b, c, d]) ib.vertex(q, n, 0, 0, col);
+      ib.quad(base, base + 1, base + 2, base + 3);
+    };
+    /** Box with shaded faces (top lit, front a little darker, sides darker); the face toward the glass is -z. */
+    const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, c: RGB): void => {
+      quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [0, 1, 0], c);
+      quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [0, 0, -1], mul(c, 0.78));
+      quad([x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [-1, 0, 0], mul(c, 0.62));
+      quad([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], [1, 0, 0], mul(c, 0.62));
+      quad([x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1], [0, 0, 1], mul(c, 0.5));
+    };
+    // pit floor: the inside of the glass at deck-1 level, then a rectangle back to the first riser
+    const pitY = 0.8;
+    const zPit = 4.3;
+    {
+      const poly = this.lastPlan(Y1);
+      const tris = THREE.ShapeUtils.triangulateShape(poly.map(([x, z]) => new THREE.Vector2(x, z)), []);
+      const base = ib.count;
+      for (const [x, z] of poly) ib.vertex([x, pitY, z], [0, 1, 0], 0, 0, trav);
+      for (const [a, b, c] of tris) ib.tri(base + a!, base + b!, base + c!);
+      box(-hw, hw, pitY - 0.01, pitY, p.o.zFlank, zPit, trav);
+      box(-1.5, 1.5, pitY, pitY + 0.012, 1.9, 3.6, rug); // a rug in the pit
+    }
+    // banquette round the pit: two sides and a long back, facing the glass
+    box(-2.35, -1.75, pitY, pitY + 0.45, 2.3, zPit - 0.05, cognac);
+    box(1.75, 2.35, pitY, pitY + 0.45, 2.3, zPit - 0.05, cognac);
+    box(-1.75, 1.75, pitY, pitY + 0.42, zPit - 0.75, zPit - 0.05, cognac);
+    box(-1.75, 1.75, pitY + 0.42, pitY + 0.85, zPit - 0.25, zPit - 0.05, mul(cognac, 0.85));
+    // three terraces stepping up toward the back, each with a glowing cove under its nosing and a row of chairs
+    const tiers = [
+      { y: 1.6, z0: zPit, z1: 6.3 },
+      { y: 2.4, z0: 6.3, z1: 8.3 },
+      { y: 3.2, z0: 8.3, z1: zBack },
+    ];
+    let yPrev = pitY;
+    for (const t of tiers) {
+      box(-hw, hw, yPrev, t.y, t.z0, t.z1, trav);
+      quad([-hw, yPrev, t.z0 - 0.002], [hw, yPrev, t.z0 - 0.002], [hw, t.y - 0.06, t.z0 - 0.002], [-hw, t.y - 0.06, t.z0 - 0.002], [0, 0, -1], travDark);
+      quad([-hw, t.y - 0.09, t.z0 - 0.004], [hw, t.y - 0.09, t.z0 - 0.004], [hw, t.y - 0.03, t.z0 - 0.004], [-hw, t.y - 0.03, t.z0 - 0.004], [0, 0, -1], cove);
+      for (let k = -2; k <= 2; k++) {
+        if (t.z1 - t.z0 < 1.2) continue;
+        const xc = k * 1.05;
+        const zc = t.z0 + 0.45;
+        box(xc - 0.38, xc + 0.38, t.y, t.y + 0.42, zc, zc + 0.75, cognac);
+        box(xc - 0.38, xc + 0.38, t.y + 0.42, t.y + 0.85, zc + 0.6, zc + 0.75, mul(cognac, 0.85));
+      }
+      yPrev = t.y;
+    }
+    // a Deck-3 gallery across the back of the room, its edge lit by a cove
+    const gz0 = 7.6;
+    box(-hw, hw, 6.8, 7.1, gz0, zBack, [0.55, 0.36, 0.2]);
+    quad([-hw, 6.82, gz0 - 0.004], [hw, 6.82, gz0 - 0.004], [hw, 6.9, gz0 - 0.004], [-hw, 6.9, gz0 - 0.004], [0, 0, -1], cove);
+    quad([-hw, 6.8, gz0], [hw, 6.8, gz0], [hw, 6.8, zBack], [-hw, 6.8, zBack], [0, -1, 0], [0.8, 0.5, 0.22]);
+    // glass balustrade line (champagne rail) on the gallery edge
+    box(-hw, hw, 8.1, 8.14, gz0 + 0.05, gz0 + 0.1, [0.9, 0.7, 0.4]);
   }
 
   /**
@@ -428,7 +532,8 @@ function buildBow(bk: Buckets, lod: LodSpec): void {
   } else {
     eb.faceFill(p, above, R, cols, 'glass', 0);
     eb.filletPatch(p, above, BOW_WRAP, 1, 'glass', 0);
-    eb.room(p, ts, Y1, [4.1, 7.1], h.roofY);
+    eb.room(p, ts, Y1, [], h.roofY, { zBack: E.bowRoomDepth, ceil: 9.85, floor: false, tall: true });
+    eb.amphitheatre(p, E.bowRoomDepth);
   }
   // champagne mullions at the deck lines only, right round the wrap
   for (const y of [E.waistLineY, 7.07]) {
@@ -438,6 +543,9 @@ function buildBow(bk: Buckets, lod: LodSpec): void {
     eb.hMullion(p, above, y, R, 2 * mw);
     eb.filletPatch(p, [t0, t1], BOW_WRAP, 1, 'champagne', 0.004);
   }
+  // two slim verticals following the curve of the face
+  const vRows = above.filter((t) => p.inset(t, R)[1] <= h.roofY - R - 0.3);
+  for (const c of [-0.5, 0.5]) eb.vMullion(p, vRows, c, R, 0.045);
   eb.line(p, E.waistLineY, null, BOW_WRAP);
   eb.line(p, shoulderY, null, BOW_WRAP);
   eb.skirt(p);
@@ -459,42 +567,43 @@ function buildStern(bk: Buckets, lod: LodSpec): void {
   const cur = ends.find((x) => x.deck === 2)!;
   const cols = span(-1, 1, 2 / lod.faceCols);
 
-  // ---- lower part: bronze end with one framed window band
+  // ---- lower part: a glazed band that wraps round the corner radius (the same family as the Bow), so the Deck-1 end
+  // reads as a soft rounded storey rather than a box; bronze above and below the band
   {
     const p = low;
     const ts = eb.ts(p, [win.y0, win.y1, E.waistLineY]);
-    eb.shell(p, ts);
-    eb.frameRing(p, ts, p.o.frame);
-    const d = R + p.o.frame;
-    const cw = 0.9; // a wide framed window across most of the Deck-1 end
-    const wcols = merged(cols, [-cw, cw]);
     const i0 = ts.findIndex((t) => p.A(t).y >= win.y0 - 1e-6);
     const i1 = ts.findIndex((t) => p.A(t).y >= win.y1 - 1e-6);
-    eb.faceFill(p, ts.slice(0, i0 + 1), d, cols, 'bronze', 0);
-    eb.faceFill(p, ts.slice(i1), d, cols, 'bronze', 0);
+    const below = ts.slice(0, i0 + 1);
     const band = ts.slice(i0, i1 + 1);
-    eb.faceFill(p, band, d, wcols.filter((c) => c <= -cw + 1e-9), 'bronze', 0);
-    eb.faceFill(p, band, d, wcols.filter((c) => c >= cw - 1e-9), 'bronze', 0);
-    const mid = wcols.filter((c) => c >= -cw - 1e-9 && c <= cw + 1e-9);
-    eb.glazing(p, band, d, mid);
-    eb.room(p, ts, Y1, [], W);
-    if (lod.gaskets) {
-      // returns around the window rectangle
-      for (const c of [-cw, cw]) {
-        paramGrid(bk.get('rubber'), band, [0, 1], (t, k) => {
-          const g = p.inset(t, d);
+    const above = ts.slice(i1);
+    eb.shell(p, ts, BOW_WRAP);
+    eb.filletPatch(p, below, BOW_WRAP, 1, 'bronze');
+    eb.filletPatch(p, above, BOW_WRAP, 1, 'bronze');
+    eb.faceFill(p, below, R, cols, 'bronze', 0);
+    eb.faceFill(p, above, R, cols, 'bronze', 0);
+    if (lod.glazing === 'bands') {
+      eb.faceFill(p, band, R, cols, 'interior', 0, deckGlow(0.55));
+      eb.filletPatch(p, band, BOW_WRAP, 1, 'interior', 0, deckGlow(0.55));
+    } else {
+      eb.faceFill(p, band, R, cols, 'glass', 0);
+      eb.filletPatch(p, band, BOW_WRAP, 1, 'glass', 0);
+    }
+    if (lod.lines) {
+      // fine champagne frame lines along the top and bottom of the band, right round the end
+      for (const [y0, y1] of [[win.y0 - 0.03, win.y0], [win.y1, win.y1 + 0.03]] as const) {
+        const t0 = h.tAtY(y0);
+        const t1 = h.tAtY(y1);
+        const S = (t: number, c: number): V3 => {
+          const g = p.inset(t, R);
           const x = c * g[0];
-          return [x, g[1], p.zf(x, g[1]) - 0.022 * k];
-        }, () => [-c, 0, 0]);
-      }
-      for (const t of [band[0]!, band[band.length - 1]!]) {
-        paramGrid(bk.get('rubber'), mid, [0, 1], (c, k) => {
-          const g = p.inset(t, d);
-          const x = c * g[0];
-          return [x, g[1], p.zf(x, g[1]) - 0.022 * k];
-        }, () => [0, 1, 0]);
+          return [x, g[1], p.zf(x, g[1]) + 0.003];
+        };
+        paramGrid(bk.get('champagne'), [t0, t1], cols, S, () => [0, 0, 1]);
+        eb.filletPatch(p, [t0, t1], BOW_WRAP, 1, 'champagne', 0.003);
       }
     }
+    eb.room(p, ts, Y1, [], W);
     // the waist line runs right round the Stern just below the terrace edge
     eb.line(p, E.waistLineY, 0);
     eb.skirt(p);

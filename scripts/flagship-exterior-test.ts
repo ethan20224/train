@@ -143,7 +143,12 @@ FLAGSHIP_SECTION_IDS.forEach((id, i) => {
       const inDome = !!sec.dome && Math.abs(v.z - (z0 + z1) / 2) <= 10.2 && v.y >= h.roofY - 0.5;
       let ok = v.z >= z0 - 0.01 && v.z <= zMax + 0.01 && v.y >= FLAGSHIP_EXTERIOR.skirtBottomY - 0.01;
       if (inDome) ok &&= v.y <= FLAGSHIP_EXTERIOR.roofAboveRail.dome + 1e-3 && Math.abs(v.x) <= 2.6;
-      else if (v.y <= h.roofY + 0.03) ok &&= Math.abs(v.x) <= Math.max(h.halfWidthAt(Math.max(FLAGSHIP_EXTERIOR.bodyBottomY, v.y)), 0) + 0.03;
+      else if (v.y <= h.roofY + 0.03) {
+        // over the joint plate after the section the flank may loft to the next section's width
+        const nextDecks = FLAGSHIP.sections[i + 1]?.decks ?? sec.decks;
+        const hh = v.z > z1 + 1e-3 && nextDecks > sec.decks ? halfProfile(3) : h;
+        ok &&= Math.abs(v.x) <= Math.max(hh.halfWidthAt(Math.max(FLAGSHIP_EXTERIOR.bodyBottomY, v.y)), 0) + 0.03;
+      }
       else ok = false;
       if (!ok) {
         bad++;

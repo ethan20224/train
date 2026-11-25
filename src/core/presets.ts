@@ -62,6 +62,7 @@ export const PRESET_NAMES = [
   'boarding',
   'flagshipend',
   'flagshipbow',
+  'flagshipbow34',
   'flagshipside',
   'flagshipbridge',
   'shops',
@@ -87,6 +88,8 @@ const islandA = ISLANDS.find((i) => i.id === 'A')!;
 const islandFW = ISLANDS.find((i) => i.id === 'FW')!;
 const trackF = TRACKS.find((t) => t.id === 'F')!;
 const islandC = ISLANDS.find((i) => i.id === 'C')!;
+/** Back edge of the cross platform (just clear of the arch wall): the farthest point in front of the Bow. */
+const CROSS_PLATFORM_Z = 102.6;
 const atriumZ = FLAGSHIP.noseZ + FLAGSHIP_DOORS.find((d) => d.id === 'atrium')!.offset;
 
 const startPos: Vec3 = [START_POSE.position[0], START_POSE.position[1] + EYE, START_POSE.position[2]];
@@ -195,11 +198,18 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'Toward the far end of FW (z 545): end railing with its centre pier and lamps, the wide-gauge F track running on into the haze.',
   },
   flagshipbow: {
-    // Cross platform on the track axis, 6.5 m in front of the docked nose (z 111): the Bow's raked glass face fills the view.
-    position: [0, EYE, 104.5],
-    target: [0, 4.4, FLAGSHIP.noseZ + 14],
-    fov: 72,
-    intent: 'On the cross platform at the buffer end, face to face with the Bow: the curved, raked three-storey glass prow in its bronze frame.',
+    // Cross platform on the track axis, stepped back and raised a little so the buffer railing clears the whole face.
+    position: [0, 2.6, 98],
+    target: [0, 4.6, FLAGSHIP.noseZ + 14],
+    fov: 66,
+    intent: 'From the cross platform at the buffer end, face to face with the Bow: the sheer, curved, raked three-storey glass prow in its slim bronze frame, the amphitheatre glowing inside.',
+  },
+  flagshipbow34: {
+    // On the cross platform off the FE corner, ~16 m from the nose (the farthest spot in front of it): the Bow three-quarter, face and flank together.
+    position: [7.2, EYE + 0.6, CROSS_PLATFORM_Z],
+    target: [0.5, 4.4, FLAGSHIP.noseZ + 9],
+    fov: 58,
+    intent: 'Three-quarter view of the Bow from the FE end of the cross platform: the glass face wrapping its radiused corners into the tumblehome, terraces visible through it.',
   },
   flagshipside: {
     // FE, a little aft of the nose, looking north-west along the flank: tumblehome, ribbon glazing, pinstripes, skyline.
