@@ -3,7 +3,8 @@
 //  - without a ticket the F doors stay shut through the dwell;
 //  - with a Flagship ticket they open during the dwell (~openDelay after the ticket, slide time later fully open);
 //  - while the player stands in the atrium opening, they stay open past the dwell's end (the train is held);
-//  - once the player steps away they shut >= 5 s before the train departs and never open outside the dwell;
+//  - holds are reason-keyed: an extra 'aboard' hold keeps the train after the player leaves the doorway;
+//  - once every hold clears they shut >= 5 s before the train departs and never open outside the dwell;
 //  - the sister-track doors (islands A / C) never open; the F edge light rises on departure; no console errors.
 import { launch, open } from './lib.mjs';
 const arg = (n, d) => process.argv.find((a) => a.startsWith(`--${n}=`))?.split('=')[1] ?? d;
@@ -74,12 +75,21 @@ check(c.every((x) => x[1] === 'dwell'), 'train left while the player stood in th
 check(Math.min(...c.map((x) => x[4])) >= 0.999, 'doors closed on the player standing in the opening');
 check(cLate.every((x) => x[7] === 1), 'safety did not hold the train while the player stood in the opening');
 
-// D: step away -> doors shut, then the train departs
+// D: holds are reason-keyed: a second reason ('aboard') set while the player is in the doorway keeps the train after the
+// player steps away (the 'doorway' reason clears, 'aboard' stays); clearing it lets the train go.
+await page.evaluate((F) => window.__meridian.traffic.setHold(F, 'aboard', true), F);
 await page.evaluate(() => window.__meridian.feet.set(-6.5, 0, 111 + 185.6));
+await waitSim(12);
+const held2 = await page.evaluate((F) => { const t = window.__meridian.traffic.trainOnPlatform(F); return { kind: t?.kind, reasons: window.__meridian.traffic.holdReasons(F), holding: window.__meridian.safety().holding }; }, F);
+console.log(`stepped off with 'aboard' held: ${JSON.stringify(held2)}`);
+check(held2.kind === 'dwell', `train left while 'aboard' was still held (${held2.kind})`);
+check(held2.reasons.length === 1 && held2.reasons[0] === 'aboard' && held2.holding === false, `hold reasons after stepping off: ${held2.reasons}`);
+await mark('release');
+await page.evaluate((F) => window.__meridian.traffic.setHold(F, 'aboard', false), F);
 await page.waitForFunction((F) => { const t = window.__meridian.traffic.trains.find((x) => x.active); return t && t.kind === 'departure' && window.__meridian.traffic.phaseOf(t) === 'accel' && window.__meridian.time > 0; }, F, { timeout: 120000 });
 await waitSim(20);
 await mark('end');
-const d = await rowsBetween('stepOff', 'end');
+const d = await rowsBetween('release', 'end');
 const tDepart = d.find((x) => x[1] === 'accel' || x[1] === 'cruiseOut')?.[0];
 const lastOpen = d.filter((x) => x[4] > 0.001).at(-1)?.[0];
 const nonDwellOpen = Math.max(0, ...d.filter((x) => x[1] !== 'dwell').map((x) => x[4]));
@@ -89,7 +99,7 @@ check(tDepart !== undefined, 'train did not depart after the player stepped away
 check(lastOpen === undefined || tDepart - lastOpen >= 5, `doors shut only ${tDepart - lastOpen} s before departure`);
 check(nonDwellOpen < 0.001, `doors open outside the dwell (${nonDwellOpen})`);
 check(depLevel > 0.9, `edge light did not rise on departure (${depLevel})`);
-check(d.every((x) => x[7] === 0 || x[1] === 'dwell'), 'hold still on after the player left');
+check(d.every((x) => x[7] === 0), 'doorway hold still on after the player left');
 
 // Sister doors: never open at any point.
 const all = await page.evaluate(() => window.__rec.rows);

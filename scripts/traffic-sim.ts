@@ -175,7 +175,7 @@ test('hold: setHold(k,true) during dwell keeps it docked for 1800 s; release -> 
     }
   };
   run(5);
-  tf.setHold(2, true);
+  tf.setHold(2, 'test', true);
   run(1800, () => {
     assert.equal(tr.kind, 'dwell', `left the platform at t=${t.toFixed(1)} while held`);
     assert.equal(tr.nextRoute, null, 'departure route scheduled while held');
@@ -186,7 +186,7 @@ test('hold: setHold(k,true) during dwell keeps it docked for 1800 s; release -> 
   assert.ok(Math.abs(tf.noseZ(tr) - RAIL.trainStopNoseZ) < 0.05);
   const remain = tr.dwell - tr.dwellT;
   assert.ok(remain >= MIN_REMAIN - 1e-6, `remainder at release ${remain}`);
-  tf.setHold(2, false);
+  tf.setHold(2, 'test', false);
   let departedAfter = -1;
   const t0 = t;
   run(remain + 20, () => {
@@ -205,14 +205,14 @@ test('hold: placed after the departure route was reserved, the reservation is ca
   while (!tr.nextRoute && guard++ < 100 / dt) tf.update(dt);
   assert.ok(tr.nextRoute, 'route never reserved');
   assert.equal(tr.kind, 'dwell');
-  tf.setHold(2, true);
+  tf.setHold(2, 'test', true);
   for (let i = 0; i < 120 / dt; i++) {
     tf.update(dt);
     assert.equal(tr.kind, 'dwell');
     assert.equal(tr.nextRoute, null);
     assert.ok(!tf.il.reservations.has(tr.id));
   }
-  tf.setHold(2, false);
+  tf.setHold(2, 'test', false);
   let departed = false;
   for (let i = 0; i < 40 / dt && !departed; i++) {
     tf.update(dt);
@@ -326,10 +326,10 @@ test('hold release: tr.held clears on the first non-held step', () => {
   const tf = new Traffic(mulberry(9), {}, undefined, holdOpts);
   const tr = tf.trainOnPlatform(holdOpts.startDocked!)!;
   for (let i = 0; i < 5 / dt; i++) tf.update(dt);
-  tf.setHold(holdOpts.startDocked!, true);
+  tf.setHold(holdOpts.startDocked!, 'test', true);
   for (let i = 0; i < 60 / dt; i++) tf.update(dt);
   assert.equal(tr.held, true, 'held while the hold is on');
-  tf.setHold(holdOpts.startDocked!, false);
+  tf.setHold(holdOpts.startDocked!, 'test', false);
   tf.update(dt);
   assert.equal(tr.held, false, 'still flagged held one step after release');
 });
@@ -381,6 +381,73 @@ test('startDock: a failed dock warns', () => {
     console.warn = warn;
   }
   assert.ok(msgs.some((m) => /startDock/.test(m)), `no warning: ${JSON.stringify(msgs)}`);
+});
+
+test('holds are reason-keyed: departure blocked while any reason holds; clearing one leaves the other', () => {
+  const tf = new Traffic(mulberry(9), {}, undefined, holdOpts);
+  const k = holdOpts.startDocked!;
+  const tr = tf.trainOnPlatform(k)!;
+  const run = (secs: number): void => {
+    for (let i = 0; i < secs / dt; i++) tf.update(dt);
+  };
+  run(2);
+  tf.setHold(k, 'doorway', true);
+  tf.setHold(k, 'aboard', true);
+  tf.setHold(k, 'aboard', true); // idempotent
+  run(200);
+  assert.equal(tr.kind, 'dwell');
+  assert.deepEqual(tf.holdReasons(k).sort(), ['aboard', 'doorway']);
+  tf.setHold(k, 'doorway', false);
+  assert.ok(tf.isHeld(k), 'clearing one reason released the hold');
+  run(300);
+  assert.equal(tr.kind, 'dwell', 'departed while "aboard" still held');
+  tf.setHold(k, 'nobody', false); // clearing an unknown reason is a no-op
+  assert.ok(tf.isHeld(k));
+  tf.setHold(k, 'aboard', false);
+  assert.ok(!tf.isHeld(k));
+  let departed = -1;
+  for (let i = 0; i < 40 / dt && departed < 0; i++) {
+    tf.update(dt);
+    if (tr.kind === 'departure') departed = i * dt;
+  }
+  assert.ok(departed >= MIN_REMAIN - 0.2 && departed <= MIN_REMAIN + 3, `departed ${departed} s after the last reason cleared`);
+});
+
+test('timetable (spec §7): station Flagship dwell 420-540 s, away 120-180 s, approach 60-90 s, over 3 cycles', () => {
+  const o = { ...TrafficMod.stationTrafficOptions(), startDocked: FLAGSHIP_TRACK };
+  const sched = (Layout as Record<string, unknown>).FLAGSHIP_SCHEDULE as { dwell: [number, number]; away: [number, number]; approach: [number, number] };
+  assert.ok(sched, 'layout.ts must export FLAGSHIP_SCHEDULE');
+  assert.deepEqual(o.schedule, sched, 'station traffic uses FLAGSHIP_SCHEDULE');
+  const ev: { t: number; e: string }[] = [];
+  let tf!: Traffic;
+  tf = new Traffic(mulberry(5), {
+    onSpawn: () => ev.push({ t: tf?.time ?? 0, e: 'spawn' }),
+    onDespawn: () => ev.push({ t: tf.time, e: 'despawn' }),
+    onDepart: () => ev.push({ t: tf.time, e: 'depart' }),
+  }, undefined, o);
+  let prev = tf.trainOnPlatform(FLAGSHIP_TRACK)?.kind;
+  for (let i = 0; i < 4000 / dt; i++) {
+    tf.update(dt);
+    const tr = tf.trains.find((x) => x.active);
+    if (tr && tr.kind === 'dwell' && prev !== 'dwell') ev.push({ t: tf.time, e: 'dock' });
+    prev = tr?.kind;
+  }
+  const at = (e: string): number[] => ev.filter((x) => x.e === e).map((x) => x.t);
+  const docks = [0, ...at('dock')];
+  const departs = at('depart');
+  const despawns = at('despawn');
+  const spawns = at('spawn').slice(1); // the first is the boot-time dock
+  assert.ok(departs.length >= 3 && despawns.length >= 3 && spawns.length >= 3, `cycles: ${JSON.stringify(ev.map((x) => x.e))}`);
+  const r = (v: number): number => Math.round(v);
+  for (let c = 0; c < 3; c++) {
+    const dwell = departs[c]! - docks[c]!;
+    const away = spawns[c]! - despawns[c]!;
+    const approach = docks[c + 1]! - spawns[c]!;
+    console.log(`     cycle ${c}: dwell ${r(dwell)} s, away ${r(away)} s, approach ${r(approach)} s`);
+    assert.ok(dwell >= sched.dwell[0] - 0.1 && dwell <= sched.dwell[1] + 0.1, `dwell ${dwell}`);
+    assert.ok(away >= sched.away[0] - 0.1 && away <= sched.away[1] + 0.1, `away ${away}`);
+    assert.ok(approach >= sched.approach[0] - 1 && approach <= sched.approach[1] + 1, `approach ${approach}`);
+  }
 });
 
 for (const [name, fn] of tests) {

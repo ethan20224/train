@@ -1,7 +1,7 @@
 // Live Flagship cycle test: node scripts/train-test.mjs [--timescale=60]
 // Phase 1: at load (timescale 1) exactly one train exists, on F, docked (dwell) with its nose at z = 111 +- 0.05, visible,
 //   drawn by the massing model in <= 12 draw calls.
-// Phase 2: at ?timescale=N it departs tail-first (nose moving away down the line, speed and nose monotone), despawns, and
+// Phase 2: at ?timescale=N it keeps the spec §7 timetable (dwell 420-540 s, away 120-180 s, approach 60-90 s), departs tail-first (nose moving away down the line, speed and nose monotone), despawns, and
 //   returns: a new arrival that docks at 111 +- 0.05. Never more than one active train; active === visible; no voice /
 //   GPU leaks; no console errors.
 import { launch, open } from './lib.mjs';
@@ -85,7 +85,18 @@ const browser = await launch();
   const returns = r.rows.filter((x) => x[2] === 'dwell' && tDep !== undefined && x[0] > tDep);
   const arrivals = r.rows.filter((x) => x[2] === 'arrival' && tDep !== undefined && x[0] > tDep);
   const worstReturn = returns.length ? Math.max(...returns.map((x) => Math.abs(x[4] - 111))) : null;
+  // timetable (spec §7, layout FLAGSHIP_SCHEDULE): boot dwell, away (despawn -> next spawn), approach (spawn -> dock).
+  // Samples are one per frame; at timescale 60 a frame can be up to 3 s of sim time, hence the tolerance.
+  const TOL = 3.5;
+  const tLastDep = firstDep.at(-1)?.[0];
+  const tSpawn = arrivals[0]?.[0];
+  const tDock = returns[0]?.[0];
+  const timetable = { bootDwell: tDep, away: tSpawn - tLastDep, approach: tDock - tSpawn };
   console.log(JSON.stringify({ simTime: +snap.t.toFixed(0), spawns: snap.spawns, despawns: snap.despawns, arrivals: snap.arrivals, departures: snap.departures, maxActive: r.maxActive, departureSamples: firstDep.length, departureNoseZ: firstDep.length ? [+firstDep[0][4].toFixed(1), +firstDep.at(-1)[4].toFixed(1)] : null, returnArrivalSamples: arrivals.length, returnDwellSamples: returns.length, worstReturnNoseErr: worstReturn }));
+  console.log(`timetable (sim s): boot dwell ${timetable.bootDwell?.toFixed(1)}, away ${timetable.away.toFixed(1)}, approach ${timetable.approach.toFixed(1)}`);
+  check(tDep >= 420 - TOL && tDep <= 540 + TOL, `boot dwell ${tDep} s not in 420-540`);
+  check(timetable.away >= 120 - TOL && timetable.away <= 180 + TOL, `away ${timetable.away} s not in 120-180`);
+  check(timetable.approach >= 60 - TOL && timetable.approach <= 90 + TOL, `approach ${timetable.approach} s not in 60-90`);
   check(r.maxActive === 1, `more than one train active (${r.maxActive})`);
   check(r.mismatch.length === 0, `active/visible mismatch: ${r.mismatch.join('; ')}`);
   check(r.offF.length === 0, `train on a track other than F: ${r.offF.join(',')}`);

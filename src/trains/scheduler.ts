@@ -27,8 +27,11 @@ export interface TrainControl {
   reservedTracks(): number[];
   /** Read-only per-track state, one entry per TRACKS index (reused buffer, no allocation). */
   trackStates(): TrackState[];
-  /** Hold track k: its dwelling train never departs while on (doors may stay open); off resumes the countdown. */
-  setHold(track: number, on: boolean): void;
+  /**
+   * Hold track k for `reason` ('doorway', 'aboard', ...): its dwelling train never departs while any reason is on;
+   * clearing a reason leaves the others in force.
+   */
+  setHold(track: number, reason: string, on: boolean): void;
 }
 export const trainControl: TrainControl = {
   freeTracks: () => [],
@@ -124,7 +127,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   trainControl.trackStates = () => traffic.trackStates(stateBuf) as TrackState[];
   trainControl.reservedTracks = () => traffic.trains.filter((x) => x.active && x.reserved && x.platform !== null).map((x) => x.platform!);
   trainControl.requestTrain = (k: number) => traffic.requestTrain(k);
-  trainControl.setHold = (k: number, on: boolean) => traffic.setHold(k, on);
+  trainControl.setHold = (k: number, reason: string, on: boolean) => traffic.setHold(k, reason, on);
 
   const w = window as unknown as { __meridian: Record<string, unknown> };
   w.__meridian.trains = () => ({

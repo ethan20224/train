@@ -12,7 +12,7 @@
  * Positions: route distance u of the LEADER (nose for arrival / shuntOut, tail for departure / shuntIn).
  * The consist points are at u - d (leader nose) or u - L + d (leader tail), d = distance from the nose.
  */
-import { FLAGSHIP_TRACK, PLATFORM_SAFETY, RAIL, TRACKS, flagshipLength } from '../layout';
+import { FLAGSHIP_SCHEDULE, FLAGSHIP_TRACK, PLATFORM_SAFETY, RAIL, TRACKS, flagshipLength } from '../layout';
 import { type RoutePath, type Step, RoutePath as RP } from '../tracks/graph';
 import { Interlocking, CLEAR_MARGIN } from '../tracks/interlocking';
 import { network } from '../tracks/network';
@@ -39,6 +39,18 @@ export interface TrafficOptions {
   yard: boolean;
   /** Platform k holds a dwelling train from t = 0 (nose at the stop, full normal dwell). */
   startDocked?: number;
+  /**
+   * Timetable ranges (s, uniform [min, max]). dwell: normal dwell; away: gap from a departure's despawn to the next
+   * scheduled arrival spawn; approach: spawn-to-stop time of a scheduled arrival (ticket summons still arrive promptly).
+   * Omitted: the legacy busy-station timings (dwell 25-40 s, arrivals every 8-20 s from 700 m out).
+   */
+  schedule?: TrafficSchedule;
+}
+
+export interface TrafficSchedule {
+  dwell: readonly [number, number];
+  away: readonly [number, number];
+  approach: readonly [number, number];
 }
 
 /** Today's station traffic (spec §8): only the Flagship runs, on F; the sister tracks sit idle until Phase 8. */
@@ -47,6 +59,7 @@ export const stationTrafficOptions = (): TrafficOptions => ({
   activePlatforms: [FLAGSHIP_TRACK],
   maxActive: 1,
   yard: false,
+  schedule: FLAGSHIP_SCHEDULE,
 });
 
 export type Kind = 'arrival' | 'dwell' | 'departure' | 'shuntIn' | 'stabled' | 'shuntOut';
@@ -129,7 +142,8 @@ export class Traffic {
 
   readonly opts: TrafficOptions;
   private readonly allowed: Set<number>;
-  private readonly holds: boolean[];
+  /** Hold reasons per platform (e.g. 'doorway', 'aboard'): the dwelling train never departs while any is set. */
+  private readonly holds: Set<string>[];
   /** Trains whose `held` flag was raised by a platform hold (cleared on the first non-held dwell step). */
   private readonly heldByHold = new Set<number>();
 
@@ -141,7 +155,7 @@ export class Traffic {
   ) {
     this.opts = opts;
     this.allowed = new Set(opts.activePlatforms);
-    this.holds = TRACKS.map(() => false);
+    this.holds = TRACKS.map(() => new Set<string>());
     this.il = il ?? new Interlocking(network.graph);
     for (let i = 0; i < POOL; i++) this.trains.push(this.blank(i));
     this.platformPath = TRACKS.map((t) => this.g.indexOfPath(t.id));
@@ -153,6 +167,17 @@ export class Traffic {
     }
     this.farIdx = network.farPaths.slice();
     if (opts.startDocked !== undefined) this.startDock(opts.startDocked);
+  }
+
+  /** A fresh normal dwell (s). */
+  private newDwell(): number {
+    const d = this.opts.schedule?.dwell;
+    return d ? rand(this.rnd, d[0], d[1]) : rand(this.rnd, 25, 40);
+  }
+
+  /** Dwell of a train summoned by a ticket: at least RESERVED_DWELL, a full timetabled dwell when there is a timetable. */
+  private summonDwell(): number {
+    return this.opts.schedule ? Math.max(RESERVED_DWELL, this.newDwell()) : RESERVED_DWELL;
   }
 
   /** Length of the train that serves platform k. */
@@ -286,6 +311,9 @@ export class Traffic {
   }
 
   private deactivate(tr: Train): void {
+    // timetable: the next scheduled arrival appears `away` seconds after a departure leaves the world
+    const away = this.opts.schedule?.away;
+    if (away && tr.kind === 'departure') this.nextArrival = Math.max(this.nextArrival, rand(this.rnd, away[0], away[1]));
     this.il.releaseAll(tr.id);
     this.heldByHold.delete(tr.id);
     tr.active = false;
@@ -308,7 +336,16 @@ export class Traffic {
       const route = this.arrivalRoute(far, k);
       if (!route) continue;
       const uEnd = route.length;
+      const cruise = rand(this.rnd, 21, 23.5);
+      const lim = this.limits(route, cruise, length);
+      const prof = buildProfile(length + 2, cruise, uEnd, 0, cruise, lim);
       let u0 = Math.max(length + 2, uEnd - (opts.spawnDist ?? SPAWN_DIST));
+      const approach = this.opts.schedule?.approach;
+      if (approach && opts.spawnDist === undefined && opts.noseZ === undefined) {
+        // scheduled arrival: start where the remaining profile takes the timetabled approach time
+        const want = rand(this.rnd, approach[0], approach[1]);
+        u0 = prof.at(Math.max(0, prof.duration - want))[0];
+      }
       if (opts.noseZ !== undefined) {
         // find the leader distance whose nose z matches
         let best = u0;
@@ -326,12 +363,10 @@ export class Traffic {
       if (!this.il.reserve(tr.id, route, startPiece)) continue;
       this.activate(tr, 'arrival', length);
       tr.platform = k;
-      tr.dwell = opts.dwell ?? rand(this.rnd, 25, 40);
+      tr.dwell = opts.dwell ?? this.newDwell();
       tr.dwellT = 0;
       tr.reserved = !!opts.reserved;
-      tr.cruise = rand(this.rnd, 21, 23.5);
-      const lim = this.limits(route, tr.cruise, length);
-      const prof = buildProfile(length + 2, tr.cruise, uEnd, 0, tr.cruise, lim);
+      tr.cruise = cruise;
       tr.route = route;
       tr.routeName = `${far}>${TRACKS[k]!.id}`;
       tr.orient = 1;
@@ -426,12 +461,12 @@ export class Traffic {
       return;
     }
     // make room: if the pool / active cap blocks, recycle a far departing train
-    let tr = this.spawnArrival(k, { spawnDist: REQUEST_SPAWN_DIST, dwell: RESERVED_DWELL, reserved: true, force: this.activeCount() < POOL });
+    let tr = this.spawnArrival(k, { spawnDist: REQUEST_SPAWN_DIST, dwell: this.summonDwell(), reserved: true, force: this.activeCount() < POOL });
     if (!tr) {
       const victim = this.trains.find((x) => x.active && x.kind === 'departure' && x.u > (x.route?.length ?? 0) * 0.5 && !this.visibleNear(x));
       if (victim) {
         this.deactivate(victim);
-        tr = this.spawnArrival(k, { spawnDist: REQUEST_SPAWN_DIST, dwell: RESERVED_DWELL, reserved: true, force: true });
+        tr = this.spawnArrival(k, { spawnDist: REQUEST_SPAWN_DIST, dwell: this.summonDwell(), reserved: true, force: true });
       }
     }
     if (tr) this.pendingRequest = null;
@@ -486,7 +521,7 @@ export class Traffic {
         if (!route || !this.il.reserve(tr.id, route, 0)) continue;
         this.il.edgeOwner[this.lastEdge.get(sid)!] = tr.id;
         tr.platform = kk;
-        tr.dwell = rand(this.rnd, 25, 40);
+        tr.dwell = this.newDwell();
         tr.dwellT = 0;
         tr.cruise = rand(this.rnd, 21, 23.5);
         const lim = this.limits(route, tr.cruise, tr.length);
@@ -633,7 +668,7 @@ export class Traffic {
       if (!this.il.reserve(tr.id, route, route.pieceIndex(Math.max(0, route.length - length - CLEAR_MARGIN)))) continue;
       this.activate(tr, 'dwell', length);
       tr.platform = k;
-      tr.dwell = rand(this.rnd, 25, 40);
+      tr.dwell = this.newDwell();
       tr.dwellT = 0;
       tr.route = route;
       tr.routeName = `${far}>${TRACKS[k]!.id}`;
@@ -654,14 +689,22 @@ export class Traffic {
   }
 
   /**
-   * Hold platform k: while on, the train dwelling there never starts departing (its dwell extends and no departure
-   * route is reserved); releasing resumes the normal countdown with at least doors-closed + 2 s still to run.
+   * Hold platform k for `reason` (e.g. 'doorway', 'aboard'): while ANY reason is set, the train dwelling there never
+   * starts departing (its dwell extends and no departure route is reserved). Clearing the last reason resumes the normal
+   * countdown with at least doors-closed + 2 s still to run. Reasons are independent: clearing one leaves the others.
    */
-  setHold(k: number, on: boolean): void {
-    this.holds[k] = on;
+  setHold(k: number, reason: string, on: boolean): void {
+    const h = this.holds[k];
+    if (!h) return;
+    if (on) h.add(reason);
+    else h.delete(reason);
   }
   isHeld(k: number): boolean {
-    return !!this.holds[k];
+    return (this.holds[k]?.size ?? 0) > 0;
+  }
+  /** Active hold reasons on platform k (copy). */
+  holdReasons(k: number): string[] {
+    return [...(this.holds[k] ?? [])];
   }
 
   /** A departure route is compatible when it does not throw points the standing body (a long train) sits on. */
@@ -674,7 +717,7 @@ export class Traffic {
 
   private stepDwell(tr: Train): void {
     const k = tr.platform!;
-    if (this.holds[k]) {
+    if (this.isHeld(k)) {
       // held: no departure route may stay reserved; the dwell keeps at least HOLD_REMAIN ahead
       if (tr.nextRoute) {
         tr.nextRoute = null;

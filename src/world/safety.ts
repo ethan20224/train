@@ -164,7 +164,7 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
         const blocking = phase === 'dwell' && open[k]! > 0 && inOpening(k, player.x, player.z);
         if (blocking !== holding) {
           holding = blocking;
-          trainControl.setHold(k, blocking);
+          trainControl.setHold(k, 'doorway', blocking);
         }
         tgt = scheduled || blocking ? 1 : 0;
       }

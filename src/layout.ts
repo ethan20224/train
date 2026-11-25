@@ -232,6 +232,17 @@ export const FLAGSHIP = {
   })) as readonly { id: FlagshipSectionId; decks: 2 | 3; dome?: true }[],
 } as const;
 
+/**
+ * The Flagship's timetable (spec §7), seconds of sim time as [min, max] uniform ranges: dwell at the platforms ~8 min,
+ * away ~2-3 min (from the departure leaving the world to the next arrival appearing), approach 60-90 s from spawn to
+ * the stop. Single source for the traffic config (trains/traffic.ts stationTrafficOptions).
+ */
+export const FLAGSHIP_SCHEDULE = {
+  dwell: [420, 540],
+  away: [120, 180],
+  approach: [60, 90],
+} as const satisfies Record<'dwell' | 'away' | 'approach', readonly [number, number]>;
+
 /** Total train length: sections plus joints (m). Integer arithmetic in decimetres avoids float drift. */
 export function flagshipLength(): number {
   const n = FLAGSHIP.sections.length;
