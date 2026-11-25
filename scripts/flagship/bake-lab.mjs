@@ -19,6 +19,9 @@ const opt = (name, fallback) => {
 const blender = opt('blender', '/Applications/Blender.app/Contents/MacOS/Blender');
 const samples = Number(opt('samples', '256'));
 const atlas = Number(opt('atlas', '2048'));
+// Colour-balance probe: `--probe [--lights=sun,sky,lamps,cove]` runs only the Blender bake (publishes nothing, keeps the work dir) and prints the atlas stats.
+const probe = argv.includes('--probe');
+const lights = opt('lights', '');
 const BASE = 'http://localhost:5173';
 const assetsDir = join(root, 'build/flagship/assets');
 const labDir = join(root, 'build/flagship/lab');
@@ -85,6 +88,7 @@ function runBlender() {
       '-l', blender, '-b', '--factory-startup', '--python-exit-code', '1', '--python', join(root, 'scripts/blender/bake_lab.py'), '--',
       '--skeleton', join(work, 'skeleton.glb'), '--context', join(work, 'context.glb'), '--anchors', join(work, 'anchors.json'),
       '--assets', assetsDir, '--out', join(work, 'bake'), '--samples', String(samples), '--atlas', String(atlas),
+      ...(lights ? ['--lights', lights] : []),
     ];
     // Blender 5.2 Cycles on Metal aborts (NSURL nil string in MetalKernelPipeline::compile) when it tries to create a
     // kernel binary archive on this machine; disabling the archive is the workaround.
@@ -231,6 +235,13 @@ async function main() {
     if (!existsSync(join(bakeDir, f)) || statSync(join(bakeDir, f)).size === 0) fail(`Blender did not produce ${f}`);
   }
   const bake = JSON.parse(readFileSync(join(bakeDir, 'bake.json'), 'utf8'));
+  const st = bake.atlasStats;
+  const rb = (v) => v.map((x) => x.toFixed(4)).join(', ');
+  console.log(`atlas stats: lumMean ${st.lumMean.toFixed(4)}, p50 ${st.lumP50.toFixed(4)}, rgbMean [${rb(st.rgbMean)}], rgbP50 [${rb(st.rgbP50)}] (lights: ${lights || 'all'})`);
+  if (probe) {
+    console.log(`probe only: nothing published; bake outputs in ${bakeDir}`);
+    return;
+  }
 
   step('verify the round trip');
   const skeletonGltf = parseGlbJson(readFileSync(join(work, 'skeleton.glb')));

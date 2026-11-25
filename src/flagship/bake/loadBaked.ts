@@ -22,12 +22,13 @@ export interface BakedManifest {
 /**
  * The one place the baked light is exposed against the scene. Cycles' Diffuse pass (no Color) returns the radiance of a
  * white Lambertian surface, i.e. irradiance / PI, while three's lightmap / `irradiance` terms are irradiance (the
- * Lambert BRDF divides by PI again), so the physical conversion is PI (3.14). Compared by eye under the scene's
- * post-processing exposure (0.78, ACES), PI reads blown. With the white balance below the final value is 2.25
- * (~PI x 0.72): plaster stays off-white, the walnut floor is not washed out, only the lamp pools clip. Scales the lightmap (`lightMapIntensity`) and the vertex irradiance (applied to
- * the attribute data at load); this is the only exposure knob (debug override `?labexp=`).
+ * Lambert BRDF divides by PI again), so the physical conversion is PI (3.14). The value is set by eye under the scene's
+ * post-processing (exposure 0.78, ACES, golden grade) for lit plaster reading warm off-white and the lamp pools just
+ * clipping: 4.2 (~PI x 1.34; the neutral-warm bake is dimmer on screen than the first, orange one, whose old 2.25 sat
+ * under a white balance that also tripled the green). Scales the lightmap (`lightMapIntensity`) and the vertex
+ * irradiance (applied to the attribute data at load); this is the only exposure knob (debug override `?labexp=`).
  */
-export const BAKE_EXPOSURE_DEFAULT = 2.25;
+export const BAKE_EXPOSURE_DEFAULT = 4.2;
 
 /** `BAKE_EXPOSURE_DEFAULT`, overridable for tuning shots with `?labexp=<number>`. */
 export function bakeExposure(): number {
@@ -36,13 +37,15 @@ export function bakeExposure(): number {
 }
 
 /**
- * White balance of ALL baked irradiance (lightmap and vertex), an RGB multiplier applied on top of `bakeExposure()`.
- * The bake carries a golden sun (3600 K), 2700 K lamps and cove, and the station's post grade (highlight tint, saturation)
- * warms the result again, so the raw bake drenches everything orange. This pulls it back to warm neutrals (plaster warm
- * off-white, walnut brown, travertine cream) while the lamp pools stay visibly warmer than the ambient. Debug override:
- * `?labwb=r,g,b`. Lightmap materials apply it in the shader (`tintLightmap`), vertex-baked meshes in the attribute data.
+ * White balance of ALL baked irradiance (lightmap and vertex), an RGB multiplier applied on top of `bakeExposure()`;
+ * deliberately near identity: the bake's own lights are balanced (see the LIGHT COLOURS block in
+ * scripts/blender/bake_lab.py). The small residual is a camera white balance against the station's GoldenGradeEffect,
+ * which warms highlights (~x1.27 red, x0.64 blue in linear terms) and cools shadows after tone mapping: a touch less red
+ * and more green / blue keeps plaster and travertine cream instead of yellow without turning the walnut mauve. Lamp pools
+ * stay visibly warmer than the ambient. Debug override: `?labwb=r,g,b`. Lightmap materials apply it in the shader
+ * (`tintLightmap`), vertex-baked meshes in the attribute data.
  */
-export const BAKE_WHITE_BALANCE_DEFAULT: readonly [number, number, number] = [0.95, 2.6, 5.4];
+export const BAKE_WHITE_BALANCE_DEFAULT: readonly [number, number, number] = [0.8, 1.08, 1.18];
 
 export function bakeWhiteBalance(): [number, number, number] {
   const v = (new URLSearchParams(window.location.search).get('labwb') ?? '').split(',').map(Number);
@@ -149,17 +152,14 @@ export async function loadBakedRoom(ctx: BuildContext, baseUrl: string, opts: { 
       if (bake === 'lightmap') {
         if (!mesh.geometry.getAttribute('uv1')) throw new Error(`baked room mesh ${mesh.name}: lightmap mesh without uv1`);
         material = makeBaked(src, { lightMap: lightmap, intensity });
-        // The exterior shell (train paint, seen from the station) keeps the raw bake: the interior white balance would turn
-        // its sky-lit shade navy blue.
-        if (name !== 'trainPaint') tintLightmap(material, wb);
+        tintLightmap(material, wb);
       } else {
         // Glass: irradiance is irrelevant (it would only add a milky diffuse haze), so its `bakedIrr` is zeroed; the glass keeps
         // the library look (transparent, double-sided, specular from the environment) and loses only the scene lights.
         if (!colorToBakedIrr(mesh.geometry, name === 'glass' ? 0 : manifest.vertexScale * bakeExposure(), wb)) throw new Error(`baked room mesh ${mesh.name}: vertex mesh without COLOR_0`);
         material = makeBaked(src, { vertexIrradiance: true });
       }
-      const trim = ALBEDO_TRIM[name];
-      if (trim) material.color.multiply(trim);
+      trimAlbedo(material, name);
       material.name = `baked:${name}`;
       mesh.material = material;
       mesh.castShadow = false;
@@ -178,16 +178,23 @@ export async function loadBakedRoom(ctx: BuildContext, baseUrl: string, opts: { 
   }
 }
 
-const LEAF_TINT = new THREE.Color(1.0, 0.5, 0.45); // deep red with the texture's own variation
-const BARK_TINT = new THREE.Color(1.0, 0.72, 0.5); // blue-grey bark -> warm grey-brown
-
 /**
- * Lab-only albedo trims on the cloned materials (the library materials are untouched). After the white balance the
- * lab's walnut veneer is lit like the plaster and reads pale and mauve-grey; this takes it to a mid-dark warm brown.
+ * Lab-only albedo trims on the cloned baked materials (the library materials are untouched). Kept because the light is
+ * now right and these two still are not; both are material, not lighting, problems:
+ *  - flagshipWalnut: the library tint (0xccb8ad) x the veneer texture reads light salmon-tan once plaster is exposed to
+ *    cream, not mid-dark walnut; darker and a touch browner. (Better moved into the library colour itself.)
+ *  - asset:bark: the maple's bark texture is a cool grey; in the trunk's shade the grade's cool split-toning turns it
+ *    blue-black. Lifted and warmed to grey-brown (the texture is dark, so the product stays well below 1).
  */
-const ALBEDO_TRIM: Partial<Record<string, THREE.Color>> = {
-  flagshipWalnut: new THREE.Color(0.72, 0.55, 0.42),
+const ALBEDO_TRIM: Partial<Record<string, readonly [number, number, number]>> = {
+  flagshipWalnut: [0.55, 0.5, 0.4],
+  'asset:bark': [2.3, 1.75, 1.1],
 };
+
+function trimAlbedo(m: THREE.MeshStandardMaterial, name: string): void {
+  const t = ALBEDO_TRIM[name];
+  if (t) m.color.multiply(new THREE.Color(...t));
+}
 
 /** A baked soft asset (sofa, tree): per-vertex irradiance only. Already in world space (the bake placed it at its anchor). */
 export async function loadBakedAsset(ctx: BuildContext, url: string, opts: { vertexScale?: number } = {}): Promise<THREE.Group> {
@@ -205,16 +212,12 @@ export async function loadBakedAsset(ctx: BuildContext, url: string, opts: { ver
     if (!colorToBakedIrr(mesh.geometry, scale, bakeWhiteBalance())) throw new Error(`asset mesh ${mesh.name}: no COLOR_0`);
     const m = makeBaked(src, { vertexIrradiance: true });
     m.vertexColors = false; // COLOR_0 is irradiance, not albedo: the glTF loader's vertexColors would multiply it into the base colour
-    // Albedo trims after the white balance (the global WB pulls the bark texture blue and the leaves orange-yellow).
-    if (name === 'asset:bark') m.color.multiply(BARK_TINT);
     if (name === 'asset:leaf') {
-      m.color.multiply(LEAF_TINT);
       m.alphaTest = 0.5;
       m.side = THREE.DoubleSide;
       m.transparent = false;
     }
-    const trim = ALBEDO_TRIM[name];
-    if (trim) m.color.multiply(trim);
+    trimAlbedo(m, name);
     m.name = `baked:${name || mesh.name}`;
     mesh.material = m;
     mesh.castShadow = false;

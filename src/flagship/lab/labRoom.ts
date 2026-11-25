@@ -42,7 +42,10 @@ export const LAB = {
 export interface LabAnchors {
   sofa: Vec3;
   sofaYaw: number;
+  /** Tree root. Position and `treeScale` are the baked maple's FINAL transform: the bake and the runtime both read them. */
   tree: Vec3;
+  /** Uniform scale about the tree root (the unscaled maple is ~6.1 m wide, 5.6 m tall: 0.75 gives a 4.6 m crown, 4.2 m tall). */
+  treeScale: number;
   lamps: Vec3[];
   /** Cove-light segments (start, end) inside the ceiling recess. */
   cove: [Vec3, Vec3][];
@@ -1119,7 +1122,9 @@ export function buildLabRoomSkeleton(lib: MaterialLibrary): { group: THREE.Group
   const anchors: LabAnchors = {
     sofa: [-1.5, Y1, Z(3.0)],
     sofaYaw: Math.PI / 2,
-    tree: [1.15, Y1, Z(5.0)],
+    // x = 0.25 keeps the 0.75-scaled crown inside |x| < 2.6 (unscaled root x was 1.15: the crown reached the window wall)
+    tree: [0.25, Y1, Z(5.0)],
+    treeScale: 0.75,
     lamps: [
       [-2.3, Y1, Z(6.8)],
       [2.3, Y1, Z(1.2)],

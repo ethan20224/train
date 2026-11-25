@@ -19,7 +19,7 @@ export interface FlagshipLabHandle {
   /** Binary glTF (base64) of the opaque station meshes around the lab (instances expanded), for bounce context. Triangles whose centroid lies inside the lab's interior volume + 0.3 m are dropped (`insideLabExclusion`). */
   exportContextGLB(): Promise<string>;
   anchors(): LabAnchors;
-  stats(): { lightmapFormat: string; lightmapMB: number; meshes: number; lightmapSize?: string; lightmapMipLevels?: number; lightmapColorSpace?: string; variant?: 'hdr' | 'ldr' };
+  stats(): { lightmapFormat: string; lightmapMB: number; meshes: number; lightmapSize?: string; lightmapMipLevels?: number; lightmapColorSpace?: string; variant?: 'hdr' | 'ldr'; treeFit?: unknown };
 }
 
 declare global {
@@ -66,32 +66,22 @@ async function exportGroup(root: THREE.Object3D): Promise<string> {
 const TREE_FIT = { maxCrown: 4.6, maxHeight: 5.2, maxAbsX: 2.6 } as const;
 
 /**
- * The baked maple is ~6 m wide: it would push through the window wall. Scales it uniformly about its root (the asset's
- * origin, placed at the tree anchor) to the limits above, then slides it in x so no branch or leaf reaches |x| >= maxAbsX,
- * and checks the ceiling. Spike simplification: the vertex-baked irradiance stays valid enough at uniform scale and a
- * small shift; a production tree would be re-baked at its final size and position.
+ * Places the baked maple at its anchor (the bake used the same `anchors.tree` / `anchors.treeScale`, so its shadows and
+ * vertex irradiance are valid) and checks it fits the room: crown and height limits above, nothing at |x| >= maxAbsX,
+ * below the ceiling. Throws if the anchors ever drift from a fitting tree.
  */
-function fitTreeToRoom(tree: THREE.Object3D, anchors: LabAnchors): void {
-  tree.scale.setScalar(1);
+function placeTree(tree: THREE.Object3D, anchors: LabAnchors): void {
   tree.position.set(...anchors.tree);
+  tree.scale.setScalar(anchors.treeScale);
   tree.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(tree);
   const w = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
   const h = box.max.y - anchors.tree[1];
-  const s = Math.min(1, TREE_FIT.maxCrown / w, TREE_FIT.maxHeight / h);
-  tree.scale.setScalar(s);
-  tree.updateMatrixWorld(true);
-  box.setFromObject(tree);
-  const lim = TREE_FIT.maxAbsX - 0.05;
-  const dx = Math.min(Math.max(0, -lim - box.min.x), lim - box.max.x);
-  tree.position.x += dx;
-  tree.updateMatrixWorld(true);
-  box.setFromObject(tree);
   const ceiling = anchors.cove[0]![0][1] - 0.1;
-  if (box.min.x <= -TREE_FIT.maxAbsX || box.max.x >= TREE_FIT.maxAbsX || box.max.y >= ceiling) {
-    throw new Error(`tree does not fit the lab: x ${box.min.x.toFixed(2)}..${box.max.x.toFixed(2)}, top ${box.max.y.toFixed(2)} (ceiling ${ceiling.toFixed(2)})`);
+  if (w > TREE_FIT.maxCrown + 0.02 || h > TREE_FIT.maxHeight || box.min.x <= -TREE_FIT.maxAbsX || box.max.x >= TREE_FIT.maxAbsX || box.max.y >= ceiling) {
+    throw new Error(`tree does not fit the lab: crown ${w.toFixed(2)} m, height ${h.toFixed(2)} m, x ${box.min.x.toFixed(2)}..${box.max.x.toFixed(2)}, top ${box.max.y.toFixed(2)} (ceiling ${ceiling.toFixed(2)})`);
   }
-  tree.userData.fit = { scale: s, dx, box: [box.min.toArray(), box.max.toArray()] };
+  tree.userData.fit = { crown: w, height: h, box: [box.min.toArray(), box.max.toArray()] };
 }
 
 export async function buildFlagshipLab(ctx: BuildContext): Promise<WorldModule> {
@@ -119,7 +109,7 @@ export async function buildFlagshipLab(ctx: BuildContext): Promise<WorldModule> 
       // Blender rotates about +Z (up) by yaw, which is a rotation about three's +Y by the same angle.
       sofa.position.set(...anchors.sofa);
       sofa.rotation.y = anchors.sofaYaw;
-      fitTreeToRoom(tree, anchors);
+      placeTree(tree, anchors);
       const lights = buildLightSources(ctx, anchors);
       const root = new THREE.Group();
       root.name = 'flagshipLabBakedRoot';
@@ -264,6 +254,7 @@ export async function buildFlagshipLab(ctx: BuildContext): Promise<WorldModule> 
         lightmapMipLevels: d.levels,
         lightmapColorSpace: baked.lightmap.colorSpace || 'none',
         variant: ldr ? 'ldr' : 'hdr',
+        treeFit: baked.root.children.find((c) => c.userData.fit)?.userData.fit,
       };
     },
   };

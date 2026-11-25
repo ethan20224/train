@@ -24,16 +24,31 @@ import numpy as np
 from mathutils import Vector
 
 # ----------------------------------------------------------------------------------------------------- tunables
-SUN_STRENGTH = 3.2  # W/m2 (Blender sun). Art-directed golden hour, not photometric.
-SUN_COLOR = (1.0, 0.74, 0.50)  # ~3600 K blackbody, linear
+# LIGHT COLOURS AND STRENGTHS. Goal: the lab reads warm-neutral on screen with the runtime white balance near identity.
+# Measured (per-light probes, `bake-lab.mjs --probe --lights=...`, per-material irradiance in bake.json):
+#  - the first bake (3600 K-ish sun, aerosol-1.6 gold sky, 2700 K lamps AND cove at 45 W / 90 W) needed a runtime
+#    correction of about [0.95, 2.6, 5.4];
+#  - the room's own albedo bleed is strongly warm: even a grey-ish dome gives the plaster walls R/B 1.18, the sun R/B 2.6;
+#  - the station's GoldenGradeEffect (after tone mapping, not ours to change) multiplies highlights by roughly
+#    (1.27, 1, 0.64) in linear terms, so a cream wall on screen needs cool-neutral scene light on it.
+# Hence: the dome is the physical clear sky (saturation 1, no desaturation, low aerosol), which measures cool-neutral on
+# the plaster (R/B ~0.84), and it carries most of the light; sun, lamps and cove keep their nominal colour temperatures
+# and are the warm accents (sun patches, lamp pools, cove wash).
+# Sun colour: kelvin_linear() (blackbody fit, linear sRGB, max channel 1). Lamps and cove: Blender's light temperature.
+SUN_KELVIN = 4500.0  # golden hour, warm but not deep orange
+SUN_STRENGTH = 4.5  # W/m2 (Blender sun), art-directed golden hour, not photometric
 SUN_ANGLE_DEG = 0.9
-SKY_STRENGTH = 1.0
-LAMP_WATTS = 45.0  # Blender watts (not lumens); 40-60 W-equivalent warm lamp
+SKY_STRENGTH = 1.3
+SKY_AEROSOL = 0.6  # the first bake's 1.6 pushed the low-sun dome to gold
+SKY_AIR = 1.0
+SKY_SATURATION = 1.0  # Hue/Saturation on the sky colour: 1 = the physical dome, 0 = grey
+LAMP_KELVIN = 2700.0  # floor lamps: the warm pools
+COVE_KELVIN = 3000.0
+LAMP_WATTS = 16.0  # Blender watts (not lumens); first bake 45 W
 LAMP_HEIGHT = 1.45  # light centre above the lamp anchor (anchors sit on the floor: these are floor lamps)
 LAMP_RADIUS = 0.07
-COVE_WATTS = 90.0  # per strip (13 m long, 5 cm wide); emits UP into the cove recess, wall/ceiling wash bounces down
+COVE_WATTS = 8.0  # per strip (13 m long, 5 cm wide), emits up into the recess; first bake 90 W (it tinted every wall and ceiling orange)
 COVE_WIDTH = 0.05
-LIGHT_KELVIN = 2700.0
 CONTEXT_ALBEDO = 0.35  # context occluders: opaque grey diffuse
 MARGIN_PX = 8  # gap between lightmap islands == bake extension
 SHELL_DENSITY = 0.35  # linear texel-density factor for the exterior shell (seen from outside only)
@@ -63,6 +78,24 @@ def arg(name, default=None, required=False):
 def bl(p):
     """three.js (x, y, z) Y-up -> Blender Z-up (what the glTF importer does)."""
     return Vector((p[0], -p[2], p[1]))
+
+
+# probe switch: `--lights sun,sky,lamps,cove` bakes only those groups (colour-balance analysis); default all
+LIGHT_GROUPS = set((arg('--lights', 'sun,sky,lamps,cove') or '').split(','))
+
+
+def kelvin_linear(k):
+    """Blackbody colour temperature -> linear sRGB (Tanner Helland fit, normalised to a max channel of 1)."""
+    t = k / 100.0
+    r = 255.0 if t <= 66 else 329.698727446 * (t - 60) ** -0.1332047592
+    g = 99.4708025861 * math.log(t) - 161.1195681661 if t <= 66 else 288.1221695283 * (t - 60) ** -0.0755148492
+    b = 255.0 if t >= 66 else (0.0 if t <= 19 else 138.5177312231 * math.log(t - 10) - 305.0447927307)
+    def lin(c):
+        c = max(0.0, min(255.0, c)) / 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    rgb = (lin(r), lin(g), lin(b))
+    m = max(rgb)
+    return tuple(c / m for c in rgb)
 
 
 # ----------------------------------------------------------------------------------------------------- scene
@@ -130,8 +163,8 @@ def build_world(scene, sun_dir_bl):
     sky.sky_type = 'MULTIPLE_SCATTERING'  # Blender 5 physical sky (the Nishita successor)
     sky.sun_disc = False  # the sun lamp supplies the direct sun, the sky only the dome
     sky.sun_elevation = math.asin(max(-1.0, min(1.0, sun_dir_bl.z)))
-    sky.air_density = 1.4
-    sky.aerosol_density = 1.6  # dust/aerosols push the low-sun sky toward gold
+    sky.air_density = SKY_AIR
+    sky.aerosol_density = SKY_AEROSOL
     sky.ozone_density = 1.0
     # Measured with a six-camera render of the sun disc (Blender 5.2.1): the sun sits at
     # (cos(el) sin(rot), cos(el) cos(rot), sin(el)), so rot = atan2(x, y). sky.sun_direction reads (0,0,1) in background mode.
@@ -142,16 +175,19 @@ def build_world(scene, sun_dir_bl):
         raise SystemExit(f'sky sun direction {got} != {tuple(sun_dir_bl)}')
     log(f'sky sun elevation {math.degrees(el):.1f} deg, rotation {math.degrees(sky.sun_rotation):.1f} deg')
     bg = nt.nodes.new('ShaderNodeBackground')
-    bg.inputs['Strength'].default_value = SKY_STRENGTH
+    bg.inputs['Strength'].default_value = SKY_STRENGTH if 'sky' in LIGHT_GROUPS else 0.0
     out = nt.nodes.new('ShaderNodeOutputWorld')
-    nt.links.new(sky.outputs['Color'], bg.inputs['Color'])
+    hs = nt.nodes.new('ShaderNodeHueSaturation')  # pull the dome toward neutral
+    hs.inputs['Saturation'].default_value = SKY_SATURATION
+    nt.links.new(sky.outputs['Color'], hs.inputs['Color'])
+    nt.links.new(hs.outputs['Color'], bg.inputs['Color'])
     nt.links.new(bg.outputs['Background'], out.inputs['Surface'])
     scene.world = w
 
 
-def kelvin_light(ld):
+def kelvin_light(ld, kelvin):
     ld.use_temperature = True
-    ld.temperature = LIGHT_KELVIN
+    ld.temperature = kelvin
 
 
 def add_light(name, ld, loc, rot=None):
@@ -167,7 +203,9 @@ def build_lights(anchors):
     sun_bl = bl(anchors['sunDirection']).normalized()
     ld = bpy.data.lights.new('sun', 'SUN')
     ld.energy = SUN_STRENGTH
-    ld.color = SUN_COLOR
+    ld.color = kelvin_linear(SUN_KELVIN)
+    if 'sun' not in LIGHT_GROUPS:
+        ld.energy = 0.0
     ld.angle = math.radians(SUN_ANGLE_DEG)
     # a sun lamp shines along its local -Z; sunDirection points TOWARD the sun, so local +Z = sun_bl
     q = Vector((0, 0, 1)).rotation_difference(sun_bl)
@@ -178,7 +216,9 @@ def build_lights(anchors):
         ld = bpy.data.lights.new(f'lamp{i}', 'POINT')
         ld.energy = LAMP_WATTS
         ld.shadow_soft_size = LAMP_RADIUS
-        kelvin_light(ld)
+        kelvin_light(ld, LAMP_KELVIN)
+        if 'lamps' not in LIGHT_GROUPS:
+            ld.energy = 0.0
         c = bl(p)
         add_light(f'lamp{i}', ld, (c.x, c.y, c.z + LAMP_HEIGHT))
     for i, (a, b) in enumerate(anchors['cove']):
@@ -191,7 +231,9 @@ def build_lights(anchors):
         ld.size_y = length
         ld.energy = COVE_WATTS
         ld.spread = math.radians(180)
-        kelvin_light(ld)
+        kelvin_light(ld, COVE_KELVIN)
+        if 'cove' not in LIGHT_GROUPS:
+            ld.energy = 0.0
         # strips run along Blender Y (three z); rotate X by pi so the emitting side faces up into the recess
         add_light(f'cove{i}', ld, mid, (math.pi, 0, 0))
         if abs(pb.x - pa.x) > 1e-3:
@@ -448,6 +490,8 @@ def save_atlas_files(rgb, atlas, scene):
         lumP50=float(np.percentile(lum[covered], 50)),
         lumP995=ldr_scale,
         lumMax=float(lum.max()),
+        rgbMean=[float(rgb[:, :, c][covered].mean()) for c in range(3)],
+        rgbP50=[float(np.percentile(rgb[:, :, c][covered], 50)) for c in range(3)],
         nanCount=int(np.isnan(rgb).sum()),
     )
     if stats['nanCount']:
@@ -480,6 +524,24 @@ def save_atlas_files(rgb, atlas, scene):
     pv.file_format = 'PNG'
     pv.save()
     return ldr_scale, stats
+
+
+def material_irradiance(rgb, objs, saved):
+    """Colour-balance diagnostic: area-weighted mean baked irradiance per library material, sampled at each face's mean
+    lightmap UV (rgb rows run bottom-up, like Blender image pixels). Goes into bake.json; nothing ships it."""
+    h, w = rgb.shape[:2]
+    acc = {}
+    for o in objs:
+        uvl = o.data.uv_layers['lightmap'].data
+        mats = [m.name for m in saved[o]]
+        for p in o.data.polygons:
+            u = sum(uvl[i].uv[0] for i in p.loop_indices) / p.loop_total
+            v = sum(uvl[i].uv[1] for i in p.loop_indices) / p.loop_total
+            c = rgb[min(h - 1, max(0, int(v * h))), min(w - 1, max(0, int(u * w)))]
+            a = acc.setdefault(f'{o.name} {mats[p.material_index].split(".")[0] if mats else ""}', [0.0, np.zeros(3)])
+            a[0] += p.area
+            a[1] += p.area * c
+    return {k: [round(float(x), 4) for x in s / max(a, 1e-9)] for k, (a, s) in sorted(acc.items())}
 
 
 # ----------------------------------------------------------------------------------------------------- export
@@ -575,9 +637,10 @@ def main():
 
     # --- soft assets placed at the anchors
     assets = {}
-    for key, fname, pos, yaw in (
-        ('sofa', 'sofa.glb', anchors['sofa'], anchors['sofaYaw']),
-        ('tree', 'tree.glb', anchors['tree'], 0.0),
+    for key, fname, pos, yaw, scale in (
+        ('sofa', 'sofa.glb', anchors['sofa'], anchors['sofaYaw'], 1.0),
+        # the tree is baked at its final size and position (anchors.treeScale, anchors.tree), so the runtime and the bake agree
+        ('tree', 'tree.glb', anchors['tree'], 0.0, float(anchors['treeScale'])),
     ):
         objs = import_glb(os.path.join(assets_dir, fname))
         root = next((o for o in objs if o.parent is None), None)
@@ -586,6 +649,7 @@ def main():
         root.location = bl(pos)
         root.rotation_mode = 'XYZ'
         root.rotation_euler = (0, 0, yaw)
+        root.scale = (scale, scale, scale)
         assets[key] = (root, [o for o in objs if o.type == 'MESH'])
         for o in assets[key][1]:
             o.data.name = o.name
@@ -627,6 +691,9 @@ def main():
     rgb = denoise_atlas(atlas_img, atlas)
     ldr_scale, atlas_stats = save_atlas_files(rgb, atlas, scene)
     log(f'ldrScale (99.5th percentile luminance of covered texels): {ldr_scale:.4f}')
+    atlas_stats['materialIrradiance'] = material_irradiance(rgb, lm_objs, saved_lm)
+    for k, v in atlas_stats['materialIrradiance'].items():
+        log(f'irradiance {k}: {v}')
 
     # --- vertex colour range (exporter clamps / quantises, so measure and record)
     vmax = 0.0
@@ -656,6 +723,7 @@ def main():
     for key, (root, ms) in assets.items():
         root.location = (0, 0, 0)
         root.rotation_euler = (0, 0, 0)
+        root.scale = (1, 1, 1)  # exported at the origin, unscaled: the runtime applies anchors.treeScale / position / yaw
         bpy.context.view_layer.update()
         export_glb(os.path.join(out_dir, f'{key}.glb'), [root] + ms)
 
