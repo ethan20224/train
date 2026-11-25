@@ -245,6 +245,25 @@ test('climb and descend every bridge stair: A, FW, FE, C (real stepping through 
   }
 });
 
+test('bridge stair landings: flat at their exact heights on every stair, flights 7:12 between them', () => {
+  assert.ok(FOOTBRIDGE.stairLandings.length >= 3, 'intermediate landings');
+  for (const [k, c] of FOOTBRIDGE.stairCentersX.entries()) {
+    const id = ISLANDS[k]!.id;
+    for (const l of FOOTBRIDGE.stairLandings) {
+      for (const z of [l.zMin + 0.02, (l.zMin + l.zMax) / 2, l.zMax - 0.02]) {
+        for (const dx of [-0.9, 0, 0.9]) near(heightAt(c + dx, z, l.y)!, l.y, 1e-9, `stair ${id} landing y ${l.y.toFixed(3)} at z ${z.toFixed(2)}`);
+      }
+      // walk across the landing at its height (it is a real floor, not a ramp)
+      const p = walk(v(c, l.zMin + 0.05, l.y), new Vector3(c, 0, l.zMax - 0.05));
+      near(p.y, l.y, 1e-6, `stair ${id}: still on the landing`);
+    }
+    for (const f of FOOTBRIDGE.stairFlights) {
+      const zm = (f.zFrom + f.zTo) / 2;
+      near(heightAt(c, zm, (f.yFrom + f.yTo) / 2)!, (f.yFrom + f.yTo) / 2, 1e-9, `stair ${id} flight midpoint`);
+    }
+  }
+});
+
 test('footbridge: climb the FW stair to y 11.3, cross the deck to the FE stair, descend onto FE', () => {
   const fw = FOOTBRIDGE.stairCentersX[1]!;
   const fe = FOOTBRIDGE.stairCentersX[2]!;

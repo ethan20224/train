@@ -436,6 +436,54 @@ export const CONCIERGE = {
 const FB_DECK_Y = 11.3;
 const FB_STAIR_SLOPE = 7 / 12;
 const FB_STAIR_TOP_Z = 266.2;
+/** Riser count at the station's stair riser height (~0.175 m), so every riser is equal. */
+const FB_RISERS = Math.round(FB_DECK_Y / 0.175); // 65
+const FB_RISE = FB_DECK_Y / FB_RISERS;
+/** Tread going: exactly 7:12 on every flight. */
+const FB_TREAD = FB_RISE / FB_STAIR_SLOPE;
+/** No flight climbs more than this many risers before a landing. */
+const FB_MAX_FLIGHT_RISERS = 18;
+const FB_LANDING_DEPTH = 1.6;
+/** Risers per flight, bottom (south) first, as even as possible: 65 -> 17, 16, 16, 16. */
+const FB_FLIGHT_RISERS: readonly number[] = (() => {
+  const n = Math.ceil(FB_RISERS / FB_MAX_FLIGHT_RISERS);
+  const base = Math.floor(FB_RISERS / n);
+  return Array.from({ length: n }, (_, i) => base + (i < FB_RISERS - base * n ? 1 : 0));
+})();
+const FB_STAIR_BOTTOM_Z = FB_STAIR_TOP_Z - FB_RISERS * FB_TREAD - (FB_FLIGHT_RISERS.length - 1) * FB_LANDING_DEPTH;
+export interface FootbridgeFlight {
+  /** South (low) end of the flight: its first riser, at height yFrom. */
+  readonly zFrom: number;
+  /** North (high) end: the landing nosing (or the deck edge), at height yTo. */
+  readonly zTo: number;
+  readonly yFrom: number;
+  readonly yTo: number;
+  readonly risers: number;
+}
+export interface FootbridgeLanding {
+  readonly zMin: number;
+  readonly zMax: number;
+  readonly y: number;
+}
+/** The stair, bottom to top: flight, landing, flight, ... flight (relative to the island top y = 0). */
+const FB_STAIR = (() => {
+  const flights: FootbridgeFlight[] = [];
+  const landings: FootbridgeLanding[] = [];
+  let z = FB_STAIR_BOTTOM_Z;
+  let y = 0;
+  FB_FLIGHT_RISERS.forEach((n, i) => {
+    const zTo = z + n * FB_TREAD;
+    const yTo = i === FB_FLIGHT_RISERS.length - 1 ? FB_DECK_Y : y + n * FB_RISE;
+    flights.push({ zFrom: z, zTo, yFrom: y, yTo, risers: n });
+    z = zTo;
+    y = yTo;
+    if (i < FB_FLIGHT_RISERS.length - 1) {
+      landings.push({ zMin: z, zMax: z + FB_LANDING_DEPTH, y });
+      z += FB_LANDING_DEPTH;
+    }
+  });
+  return { flights, landings };
+})();
 export const FOOTBRIDGE = {
   centerZ: 268,
   zMin: 266.2,
@@ -443,19 +491,34 @@ export const FOOTBRIDGE = {
   deckTopY: FB_DECK_Y,
   /** Underside of the structure over the tracks (clears the tower roofs y 9.3 by 1.2 m). */
   soffitY: 10.5,
+  /** Parapet (lattice girder) top above the deck. */
+  parapetHeight: 1.25,
   /** Walkable deck extent. */
   walkXMin: -21.4,
   walkXMax: 21.4,
-  /** Visual structure may extend to here (inside the shed walls). */
+  /** Visual structure may extend to here (inside the shed walls, short of the arched roof). */
   structureXMin: -29,
   structureXMax: 29,
+  /**
+   * End trestle columns carrying the girder ends: outside the sister envelope of T1 / T6 (|x| <= 29.1) and inside the
+   * shed wall (|x| >= 31.0). They rise only to the soffit, ~4 m below the roof at that x.
+   */
+  endPierX: 30.0,
   /** One stair per island (ISLANDS order: A, FW, FE, C), centred on the island, descending SOUTH. */
   stairCentersX: ISLANDS.map((i) => i.centerX) as readonly number[],
   stairHalfWidth: 1.4,
-  /** Rise over run of the stair flights. */
+  /** Rise over run of every flight. */
   stairSlope: FB_STAIR_SLOPE,
+  stairRise: FB_RISE,
+  stairTread: FB_TREAD,
+  stairRisers: FB_RISERS,
+  maxFlightRisers: FB_MAX_FLIGHT_RISERS,
+  landingDepth: FB_LANDING_DEPTH,
+  /** Flights bottom to top; landings between them. Navigation and the visuals both read these. */
+  stairFlights: FB_STAIR.flights as readonly FootbridgeFlight[],
+  stairLandings: FB_STAIR.landings as readonly FootbridgeLanding[],
   stairTopZ: FB_STAIR_TOP_Z,
-  stairBottomZ: FB_STAIR_TOP_Z - FB_DECK_Y / FB_STAIR_SLOPE,
+  stairBottomZ: FB_STAIR_BOTTOM_Z,
 } as const;
 
 /** First-class lounge on the balcony (y = BALCONY.topY). Central zone stays clear. */

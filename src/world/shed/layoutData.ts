@@ -1,4 +1,4 @@
-import { FLAGSHIP, FLAGSHIP_DOORS, ISLANDS, PLATFORM_END, PLATFORM_SAFETY, SHED, TRACKS, type IslandPlatform } from '../../layout';
+import { FLAGSHIP, FLAGSHIP_DOORS, FOOTBRIDGE, ISLANDS, PLATFORM_END, PLATFORM_SAFETY, SHED, TRACKS, type IslandPlatform } from '../../layout';
 
 /**
  * Pure-data placement of platform furniture, shared by the renderer (furniture.ts) and
@@ -46,7 +46,7 @@ export const fpRowX = (i: IslandPlatform): number => (towardF(i) > 0 ? i.xMin + 
 const ATRIUM = FLAGSHIP_DOORS.find((d) => d.id === 'atrium')!;
 export const ATRIUM_Z = FLAGSHIP.noseZ + ATRIUM.offset;
 const FP_KEEP_CLEAR: readonly (readonly [number, number])[] = [
-  [242, 274],
+  [FOOTBRIDGE.stairBottomZ - 2.5, FOOTBRIDGE.zMax + 4.2],
   [ATRIUM_Z - 9, ATRIUM_Z + 9],
 ];
 const fpFree = (z: number): boolean => FP_KEEP_CLEAR.every(([a, b]) => z < a || z > b);

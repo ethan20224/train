@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { FOOTBRIDGE } from '../../layout';
+import { FOOTBRIDGE, type FootbridgeFlight } from '../../layout';
 import { beam, box } from '../shed/common';
 import { ball, beamYZ, disc, post, rod } from '../gates/geo';
-import { BRIDGE_PIERS, PIER_DX } from './data';
+import { BRIDGE_PIERS } from './data';
 
 export interface BridgeParts {
   iron: THREE.BufferGeometry[];
@@ -14,23 +14,30 @@ export interface BridgeParts {
 }
 
 const F = FOOTBRIDGE;
-// ends inside the shed roof arc at the raised height (the roof is only ~12.9 m high at x +-31)
-const X0 = FOOTBRIDGE.structureXMin;
-const X1 = FOOTBRIDGE.structureXMax;
+/** Everything is derived from FOOTBRIDGE: no literal heights. Structure stops at |x| = structureX, short of the roof. */
+const X0 = F.structureXMin;
+const X1 = F.structureXMax;
 const ZS = F.zMin + 0.1; // south girder centre line
 const ZN = F.zMax - 0.1;
 const DECK = F.deckTopY;
-/**
- * The structure was drawn for a deck at y 7.0; it is lifted bodily to the current deck height (Flagship phase 1:
- * the bridge was raised and moved over the Grove). Placeholder until the footbridge rebuild (phase 1, Task 5).
- */
-const LIFT = DECK - 7.0;
-const Y_BOT = 6.3 + LIFT;
-const Y_TOP = 8.25 + LIFT;
+/** Girder bottom chord = the soffit over the tracks (clears the Flagship's towers). */
+const Y_BOT = F.soffitY;
+/** Parapet (girder top) above the deck. */
+const Y_TOP = DECK + F.parapetHeight;
 const GAPS = F.stairCentersX.map((c) => [c - 1.62, c + 1.62] as const);
+/** Parapet lamps: midway between neighbouring stairs, beside the deck ends, and out over the outer tracks. */
+const PARAPET_LAMP_XS: readonly number[] = (() => {
+  const cs = F.stairCentersX;
+  const mids = cs.slice(1).map((c, i) => (c + cs[i]!) / 2);
+  const ends = [F.walkXMin - 1.2, F.walkXMax + 1.2, X0 + 1.2, X1 - 1.2];
+  return [...mids, ...ends];
+})();
+/** Pier z positions (shared with the collision list). */
+const PZS = F.zMin + 0.2;
+const PZN = F.zMax - 0.2;
 
 // canopy arch (YZ): springing at the parapet top, semicircle-ish
-const SPRING_Y = 8.3 + LIFT;
+const SPRING_Y = Y_TOP + 0.05;
 const HALF = (F.zMax - F.zMin) / 2 - 0.1;
 const RISE = 1.75;
 const ARC_R = (HALF * HALF + RISE * RISE) / (2 * RISE);
@@ -122,108 +129,136 @@ export function bracketGeometry(side: 1 | -1, reach = 1.0, drop = 0.9): THREE.Bu
   return g;
 }
 
-function columnGeometry(): THREE.BufferGeometry {
+/** Cast-iron column of height h: moulded base, plain shaft with two banding rings, bell capital (all sizes fixed). */
+function columnGeometry(h: number, k = 1): THREE.BufferGeometry[] {
   const pts = [
-    [0.001, 0], [0.34, 0], [0.34, 0.12], [0.26, 0.2], [0.22, 0.3], [0.2, 0.5], [0.2, 5.5], [0.23, 5.62], [0.23, 5.7], [0.2, 5.78], [0.2, 5.95],
-    [0.3, 6.1], [0.32, 6.3], [0.001, 6.3],
-  ].map(([x, y]) => new THREE.Vector2(x, y));
-  return new THREE.LatheGeometry(pts, 18);
+    [0.001, 0], [0.34, 0], [0.34, 0.12], [0.26, 0.2], [0.22, 0.3], [0.2, 0.5], [0.2, h - 0.8], [0.23, h - 0.68], [0.23, h - 0.6],
+    [0.2, h - 0.52], [0.2, h - 0.35], [0.3, h - 0.2], [0.32, h], [0.001, h],
+  ].map(([x, y]) => new THREE.Vector2(x! * k, y!));
+  const out: THREE.BufferGeometry[] = [new THREE.LatheGeometry(pts, 16)];
+  for (const f of [1 / 3, 2 / 3]) out.push(post(0, h * f - 0.05, h * f + 0.05, 0, 0.245 * k, 16));
+  return out;
 }
 
+/** Height of the stair's pitch line (tread centres) at z on flight f. */
+const pitchY = (f: FootbridgeFlight, z: number): number => f.yFrom + (z - f.zFrom) * F.stairSlope;
+
+/** Balustrade run in the YZ plane at x from (za, ya) to (zb, yb): posts, X lattice, rails, brass handrail. */
+function balustrade(p: BridgeParts, x: number, za: number, ya: number, zb: number, yb: number, pitch = 0.9): void {
+  const H = 0.95;
+  const n = Math.max(1, Math.round(Math.hypot(zb - za, yb - ya) / pitch));
+  const at = (i: number): [number, number] => [za + ((zb - za) * i) / n, ya + ((yb - ya) * i) / n];
+  for (let i = 0; i <= n; i++) {
+    const [z, y] = at(i);
+    p.iron.push(box(x - 0.025, x + 0.025, y + 0.1, y + H, z - 0.025, z + 0.025));
+    if (i < n) {
+      const [z1, y1] = at(i + 1);
+      p.iron.push(beamYZ(z, y + 0.2, z1, y1 + H - 0.06, 0.018, 0.03, x));
+      p.iron.push(beamYZ(z, y + H - 0.06, z1, y1 + 0.2, 0.018, 0.03, x));
+    }
+  }
+  p.iron.push(beamYZ(za, ya + 0.1, zb, yb + 0.1, 0.03, 0.04, x));
+  p.iron.push(beamYZ(za, ya + H - 0.03, zb, yb + H - 0.03, 0.03, 0.04, x));
+  p.brass.push(rod([x, ya + H + 0.05, za], [x, yb + H + 0.05, zb], 0.032, 10));
+}
+
+/** Newel post with a brass cap and lamp globe, standing on (x, y, z). */
+function newel(p: BridgeParts, x: number, y: number, z: number): void {
+  p.iron.push(box(x - 0.08, x + 0.08, y, y + 0.2, z - 0.08, z + 0.08));
+  p.iron.push(box(x - 0.055, x + 0.055, y + 0.2, y + 1.22, z - 0.055, z + 0.055));
+  p.brass.push(box(x - 0.075, x + 0.075, y + 1.22, y + 1.26, z - 0.075, z + 0.075));
+  p.brass.push(post(x, y + 1.26, y + 1.33, z, 0.045, 10));
+  p.lamps.push({ p: new THREE.Vector3(x, y + 1.45, z), r: 0.115 });
+  p.brass.push(post(x, y + 1.57, y + 1.6, z, 0.06, 10));
+  p.brass.push(ball(x, y + 1.64, z, 0.03, 8));
+}
+
+/**
+ * One island stair, straight flights climbing north with intermediate landings, exactly at FOOTBRIDGE.stairFlights /
+ * stairLandings (navigation reads the same table). Treads sit centred on the 7:12 pitch line like every station stair;
+ * each landing is carried on a pair of cast-iron columns under its stringers.
+ */
 function stair(p: BridgeParts, c: number): void {
-  const N = Math.round((F.stairTopZ - F.stairBottomZ) / 0.3);
-  const rise = DECK / N;
-  const z0s = F.stairTopZ - 0.3 * N;
   const hw = F.stairHalfWidth;
   const sx = hw + 0.06; // stringer / balustrade line
-  for (let k = 0; k < N; k++) {
-    const z0 = z0s + 0.3 * k;
-    const top = rise * (k + 0.5);
-    p.wood.push(box(c - hw - 0.02, c + hw + 0.02, top - 0.05, top, z0 - 0.035, z0 + 0.3));
-    p.wood.push(box(c - hw - 0.02, c + hw + 0.02, top - rise, top - 0.05, z0, z0 + 0.025));
-    p.brass.push(box(c - hw + 0.04, c + hw - 0.04, top - 0.004, top + 0.004, z0 - 0.034, z0 + 0.01));
-  }
-  // stringers (iron plates with a moulded top edge)
-  for (const s of [-1, 1]) {
-    const x = c + s * sx;
-    p.iron.push(beamYZ(z0s - 0.1, -0.12, F.stairTopZ + 0.15, DECK - 0.12 + 0.15 * F.stairSlope, 0.42, 0.09, x));
-    p.iron.push(beamYZ(z0s - 0.1, 0.1, F.stairTopZ + 0.15, DECK + 0.1 + 0.15 * F.stairSlope, 0.05, 0.13, x));
-  }
-  // balustrades: posts every 3 treads, brass rail, X lattice, lower rail
-  const slope = DECK / (F.stairTopZ - z0s);
-  const yLine = (z: number): number => (z - z0s) * slope;
-  for (const s of [-1, 1]) {
-    const x = c + s * sx;
-    const H = 0.95;
-    const zs: number[] = [];
-    for (let k = 0; k <= N; k += 3) zs.push(z0s + 0.3 * k);
-    for (let i = 0; i < zs.length; i++) {
-      const z = zs[i]!;
-      p.iron.push(box(x - 0.025, x + 0.025, yLine(z) + 0.1, yLine(z) + H, z - 0.025, z + 0.025));
-      p.brass.push(ball(x, yLine(z) + H + 0.025, z, 0.032, 8));
-      if (i < zs.length - 1) {
-        const z1 = zs[i + 1]!;
-        const lo = 0.2;
-        const hi = H - 0.06;
-        p.iron.push(beamYZ(z, yLine(z) + lo, z1, yLine(z1) + hi, 0.018, 0.03, x));
-        p.iron.push(beamYZ(z, yLine(z) + hi, z1, yLine(z1) + lo, 0.018, 0.03, x));
-        p.iron.push(beamYZ(z, yLine(z) + 0.1, z1, yLine(z1) + 0.1, 0.03, 0.04, x));
-        p.iron.push(beamYZ(z, yLine(z) + H - 0.03, z1, yLine(z1) + H - 0.03, 0.03, 0.04, x));
+  const rise = F.stairRise;
+  const t = F.stairTread;
+  for (const f of F.stairFlights) {
+    for (let k = 0; k < f.risers; k++) {
+      const z0 = f.zFrom + t * k;
+      const top = f.yFrom + rise * (k + 0.5);
+      p.wood.push(box(c - hw - 0.02, c + hw + 0.02, top - 0.05, top, z0 - 0.035, z0 + t));
+      p.wood.push(box(c - hw - 0.02, c + hw + 0.02, top - rise, top - 0.05, z0, z0 + 0.025));
+      p.brass.push(box(c - hw + 0.04, c + hw - 0.04, top - 0.004, top + 0.004, z0 - 0.034, z0 + 0.01));
+    }
+    // sloping iron soffit plate under the treads
+    const sy = (z: number): number => pitchY(f, z) - rise / 2 - 0.08;
+    p.iron.push(beamYZ(f.zFrom, sy(f.zFrom), f.zTo, sy(f.zTo), 0.08, 2 * hw, c));
+    for (const s of [-1, 1]) {
+      const x = c + s * sx;
+      // stringer plate with a moulded top edge, and a shallow lattice web beneath it
+      p.iron.push(beamYZ(f.zFrom - 0.1, pitchY(f, f.zFrom - 0.1) - 0.12, f.zTo + 0.1, pitchY(f, f.zTo + 0.1) - 0.12, 0.42, 0.09, x));
+      p.iron.push(beamYZ(f.zFrom - 0.1, pitchY(f, f.zFrom - 0.1) + 0.1, f.zTo + 0.1, pitchY(f, f.zTo + 0.1) + 0.1, 0.05, 0.13, x));
+      const webTop = (z: number): number => pitchY(f, z) - 0.33;
+      const webBot = (z: number): number => pitchY(f, z) - 0.95;
+      if (f.yFrom > 0.5) {
+        p.iron.push(beamYZ(f.zFrom, webBot(f.zFrom), f.zTo, webBot(f.zTo), 0.07, 0.08, x));
+        const n = Math.max(1, Math.round((f.zTo - f.zFrom) / 0.9));
+        const w = (f.zTo - f.zFrom) / n;
+        for (let i = 0; i < n; i++) {
+          const za = f.zFrom + i * w;
+          const zb = za + w;
+          p.iron.push(beamYZ(za, webBot(za), zb, webTop(zb), 0.04, 0.06, x));
+          p.iron.push(beamYZ(za, webTop(za), zb, webBot(zb), 0.04, 0.06, x));
+          p.iron.push(beamYZ(za, webBot(za), za, webTop(za), 0.035, 0.06, x));
+          p.brass.push(disc(x + s * 0.035, (webTop(za + w / 2) + webBot(za + w / 2)) / 2, za + w / 2, 0.05, 0.012, 10).rotateY(Math.PI / 2));
+        }
       }
-    }
-    p.brass.push(rod([x, yLine(z0s) + H + 0.05, z0s], [x, yLine(F.stairTopZ) + H + 0.05, F.stairTopZ], 0.032, 10));
-    // handrail returns to the newels
-    // newels at foot and head with lamp
-    for (const [nz, ny] of [
-      [z0s - 0.1, 0],
-      [F.stairTopZ - 0.05, DECK],
-    ] as const) {
-      p.iron.push(box(x - 0.08, x + 0.08, ny, ny + 0.2, nz - 0.08, nz + 0.08));
-      p.iron.push(box(x - 0.055, x + 0.055, ny + 0.2, ny + 1.22, nz - 0.055, nz + 0.055));
-      p.brass.push(box(x - 0.075, x + 0.075, ny + 1.22, ny + 1.26, nz - 0.075, nz + 0.075));
-      p.brass.push(post(x, ny + 1.26, ny + 1.33, nz, 0.045, 10));
-      p.lamps.push({ p: new THREE.Vector3(x, ny + 1.45, nz), r: 0.115 });
-      p.brass.push(post(x, ny + 1.57, ny + 1.6, nz, 0.06, 10));
-      p.brass.push(ball(x, ny + 1.64, nz, 0.03, 8));
-    }
-    // under-stair lattice flank
-    const bx = x;
-    const cell = 0.6;
-    const nz = Math.round((F.stairTopZ - z0s) / cell);
-    const bottom = 0.14;
-    p.iron.push(box(bx - 0.04, bx + 0.04, 0, bottom, z0s - 0.05, F.stairTopZ));
-    for (let i = 0; i <= nz; i++) {
-      const z = z0s + i * cell;
-      const top = Math.max(bottom + 0.05, yLine(z) - 0.38);
-      p.iron.push(box(bx - 0.035, bx + 0.035, bottom, top, z - 0.04, z + 0.04));
-      if (i < nz) {
-        const z1 = z + cell;
-        const top1 = Math.max(bottom + 0.05, yLine(z1) - 0.38);
-        const hmin = Math.min(top, top1);
-        p.iron.push(beamYZ(z, bottom, z1, hmin, 0.045, 0.06, bx));
-        p.iron.push(beamYZ(z, hmin, z1, bottom, 0.045, 0.06, bx));
-        if (top1 > hmin + 0.15) p.iron.push(beamYZ(z, hmin, z1, top1, 0.045, 0.06, bx));
-        if (top > hmin + 0.15) p.iron.push(beamYZ(z, top, z1, hmin, 0.045, 0.06, bx));
-        // rail along the sloping top
-        p.iron.push(beamYZ(z, top, z1, top1, 0.06, 0.07, bx));
-      }
+      balustrade(p, x, f.zFrom, f.yFrom, f.zTo, f.yTo);
     }
   }
-  // back portal under the stair head (closes the volume between the stair columns)
+  // landings: timber floor on an iron frame, flat balustrades, a column pair under the stringers
+  for (const l of F.stairLandings) {
+    p.wood.push(box(c - hw - 0.02, c + hw + 0.02, l.y - 0.12, l.y, l.zMin, l.zMax));
+    p.brass.push(box(c - hw + 0.04, c + hw - 0.04, l.y, l.y + 0.004, l.zMin - 0.004, l.zMin + 0.03));
+    p.iron.push(box(c - sx - 0.05, c + sx + 0.05, l.y - 0.42, l.y - 0.12, l.zMin - 0.05, l.zMin + 0.07));
+    p.iron.push(box(c - sx - 0.05, c + sx + 0.05, l.y - 0.42, l.y - 0.12, l.zMax - 0.07, l.zMax + 0.05));
+    p.iron.push(box(c - hw, c + hw, l.y - 0.2, l.y - 0.12, l.zMin, l.zMax));
+    const zc = (l.zMin + l.zMax) / 2;
+    for (const s of [-1, 1]) {
+      const x = c + s * sx;
+      p.iron.push(box(x - 0.045, x + 0.045, l.y - 0.42, l.y + 0.1, l.zMin - 0.1, l.zMax + 0.1));
+      balustrade(p, x, l.zMin, l.y, l.zMax, l.y, 0.8);
+      p.iron.push(box(x - 0.06, x + 0.06, l.y + 0.1, l.y + 1.02, l.zMin - 0.06, l.zMin + 0.06));
+      p.iron.push(box(x - 0.06, x + 0.06, l.y + 0.1, l.y + 1.02, l.zMax - 0.06, l.zMax + 0.06));
+      p.brass.push(ball(x, l.y + 1.07, l.zMin, 0.045, 8), ball(x, l.y + 1.07, l.zMax, 0.045, 8));
+      const ch = l.y - 0.42;
+      for (const g of columnGeometry(ch, 0.62)) p.iron.push(g.translate(x, 0, zc));
+      for (const d of [-1, 1] as const) p.iron.push(bracketGeometry(d, 0.7, 0.55).rotateY(Math.PI / 2).translate(x, ch, zc));
+    }
+  }
+  // newels: lamp posts at the stair foot and at the deck head
+  for (const s of [-1, 1]) {
+    newel(p, c + s * sx, 0, F.stairBottomZ - 0.1);
+    newel(p, c + s * sx, DECK, F.stairTopZ - 0.05);
+  }
+  // back portal under the stair head between the piers (closes the volume under the deck)
   const bz = F.stairTopZ + 0.1;
   const px0 = c - sx;
   const px1 = c + sx;
   p.iron.push(box(px0 - 0.04, px1 + 0.04, 0, 0.18, bz - 0.06, bz + 0.06));
-  const tiers = [1.8, 3.6, 5.3].map((y) => (y * Y_BOT) / 6.3);
+  const top = F.stairLandings.at(-1)!.y - 0.42; // portal stops under the top landing level, the rest is open
+  const tiers = [1, 2, 3].map((i) => (i * top) / 4);
   for (const yy of tiers) p.iron.push(box(px0 - 0.04, px1 + 0.04, yy, yy + 0.1, bz - 0.06, bz + 0.06));
   for (let yi = 0; yi < 4; yi++) {
     const ya = yi === 0 ? 0.18 : tiers[yi - 1]! + 0.1;
-    const yb = [...tiers, Y_BOT][yi]!;
+    const yb = [...tiers, top][yi]!;
     p.iron.push(beam([px0, ya], [px1, yb], 0.07, 0.1, bz, 0));
     p.iron.push(beam([px0, yb], [px1, ya], 0.07, 0.1, bz, 0));
     p.iron.push(box(c - 0.04, c + 0.04, ya, yb, bz - 0.05, bz + 0.05));
     p.brass.push(disc(c, (ya + yb) / 2, bz - 0.07, 0.11, 0.02, 16));
   }
+  p.iron.push(box(px0 - 0.04, px1 + 0.04, top, top + 0.12, bz - 0.06, bz + 0.06));
   // brass threshold at the deck
   p.brass.push(box(c - hw - 0.02, c + hw + 0.02, DECK, DECK + 0.007, F.stairTopZ, F.stairTopZ + 0.2));
 }
@@ -289,9 +324,9 @@ export function buildBridgeParts(): BridgeParts {
   const dz0 = F.zMin + 0.2;
   const dz1 = F.zMax - 0.2;
   p.wood.push(box(X0, X1, DECK - 0.12, DECK, dz0, dz1));
-  for (let x = X0 + 0.65; x < X1; x += 1.3) p.iron.push(box(x - 0.06, x + 0.06, 6.45 + LIFT, DECK - 0.12, dz0, dz1));
-  for (const z of [ZC - 0.7, ZC + 0.7]) p.iron.push(box(X0, X1, 6.5 + LIFT, DECK - 0.12, z - 0.07, z + 0.07));
-  p.iron.push(box(X0, X1, 6.4 + LIFT, 6.5 + LIFT, dz0, dz1));
+  for (let x = X0 + 0.65; x < X1; x += 1.3) p.iron.push(box(x - 0.06, x + 0.06, Y_BOT + 0.15, DECK - 0.12, dz0, dz1));
+  for (const z of [ZC - 0.7, ZC + 0.7]) p.iron.push(box(X0, X1, Y_BOT + 0.2, DECK - 0.12, z - 0.07, z + 0.07));
+  p.iron.push(box(X0, X1, Y_BOT + 0.1, Y_BOT + 0.2, dz0, dz1));
   // brass plank seams
   for (let x = X0 + 1.3; x < X1; x += 1.3) p.brass.push(box(x - 0.012, x + 0.012, DECK, DECK + 0.004, dz0, dz1));
   p.brass.push(box(X0, X1, DECK, DECK + 0.004, ZC - 0.015, ZC + 0.015));
@@ -307,11 +342,12 @@ export function buildBridgeParts(): BridgeParts {
   p.glass.push(glassGeo);
 
   // --- parapet lamps on brass arms ---
-  for (const x of [-28, -24, -12, -4, 4, 12, 24, 28]) {
+  for (const x of PARAPET_LAMP_XS) {
     for (const [zc, s] of [
       [ZS, 1],
       [ZN, -1],
     ] as const) {
+      if (zc === ZS && GAPS.some(([a, b]) => x > a - 0.3 && x < b + 0.3)) continue;
       p.brass.push(rod([x, Y_TOP - 0.08, zc + s * 0.09], [x, Y_TOP + 0.38, zc + s * 0.5], 0.022, 8));
       p.brass.push(rod([x, Y_TOP + 0.38, zc + s * 0.5], [x, Y_TOP + 0.5, zc + s * 0.55], 0.016, 8));
       p.lamps.push({ p: new THREE.Vector3(x, Y_TOP + 0.5, zc + s * 0.58), r: 0.085 });
@@ -319,24 +355,44 @@ export function buildBridgeParts(): BridgeParts {
     }
   }
 
-  // --- piers + brackets ---
-  const col = columnGeometry();
+  // --- piers + brackets (stair portals on the islands) ---
+  const col = columnGeometry(Y_BOT);
   for (const pr of BRIDGE_PIERS) {
-    p.iron.push(col.clone().scale(1, Y_BOT / 6.3, 1).translate(pr.x, 0, pr.z));
+    for (const g of col) p.iron.push(g.clone().translate(pr.x, 0, pr.z));
     for (const s of [-1, 1] as const) {
       p.iron.push(bracketGeometry(s).translate(pr.x, Y_BOT, pr.z < ZC ? ZS : ZN));
     }
   }
-  // abutment brackets at the shed walls
+  // --- end trestles: a column pair beyond the outer tracks, a cross-head under the girder ends, X-braced ---
   for (const sx of [-1, 1]) {
-    for (const zc of [ZS, ZN]) {
-      p.iron.push(bracketGeometry(-sx as 1 | -1, 1.5, 1.35).translate(sx * (X1 - 0.05), Y_BOT, zc));
+    const ex = sx * F.endPierX;
+    for (const z of [PZS, PZN]) {
+      for (const g of col) p.iron.push(g.clone().translate(ex, 0, z));
+      p.iron.push(bracketGeometry(-sx as 1 | -1, 1.2, 1.0).translate(ex, Y_BOT, z < ZC ? ZS : ZN));
     }
-    p.iron.push(box(sx * X1 - 0.18, sx * X1 + 0.18, 5.4 + LIFT, 7.0 + LIFT, F.zMin + 0.2, F.zMax - 0.2));
-    p.brass.push(box(sx * X1 - 0.2, sx * X1 + 0.2, 7.0 + LIFT, 7.03 + LIFT, F.zMin + 0.2, F.zMax - 0.2));
-    p.brass.push(disc(sx * (X1 - 0.2), 6.2 + LIFT, ZC, 0.2, 0.06, 18).rotateY(0));
+    // cross-head: from inside the girder ends out over the columns
+    const xa = sx * (X1 - 0.6);
+    const xb = sx * (F.endPierX + 0.35);
+    p.iron.push(box(Math.min(xa, xb), Math.max(xa, xb), Y_BOT - 0.36, Y_BOT, F.zMin, F.zMax));
+    p.brass.push(box(Math.min(xa, xb), Math.max(xa, xb), Y_BOT - 0.39, Y_BOT - 0.36, F.zMin + 0.02, F.zMax - 0.02));
+    p.brass.push(disc(ex, Y_BOT - 0.18, F.zMin - 0.02, 0.12, 0.03, 16), disc(ex, Y_BOT - 0.18, F.zMax + 0.02, 0.12, 0.03, 16));
+    // X bracing between the two columns, four tiers
+    const tiers = 4;
+    const yTop = Y_BOT - 0.9;
+    for (let i = 0; i < tiers; i++) {
+      const ya = 0.6 + ((yTop - 0.6) * i) / tiers;
+      const yb = 0.6 + ((yTop - 0.6) * (i + 1)) / tiers;
+      p.iron.push(beamYZ(PZS + 0.2, ya, PZN - 0.2, yb, 0.06, 0.08, ex));
+      p.iron.push(beamYZ(PZS + 0.2, yb, PZN - 0.2, ya, 0.06, 0.08, ex));
+      p.iron.push(beamYZ(PZS + 0.2, yb, PZN - 0.2, yb, 0.08, 0.1, ex));
+      p.brass.push(disc(ex, (ya + yb) / 2, (PZS + PZN) / 2, 0.1, 0.12, 14).rotateY(Math.PI / 2));
+    }
+    // girder end posts
+    for (const zc of [ZS, ZN]) {
+      p.iron.push(box(sx * X1 - 0.09, sx * X1 + 0.09, Y_BOT, Y_TOP + 0.05, zc - 0.1, zc + 0.1));
+      p.brass.push(ball(sx * X1, Y_TOP + 0.13, zc, 0.07, 10));
+    }
   }
-  void PIER_DX;
 
   // --- stairs + end gates ---
   for (const c of F.stairCentersX) stair(p, c);

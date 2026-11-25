@@ -1,9 +1,8 @@
-// Phase 4: lounge -> stair -> gates blocked without a ticket -> booking window (E) -> ticket card -> gate lane -> platform
-// -> train arrives -> bridge stair -> deck -> descend another island's stair.
 // Walk test through the REAL controls: node scripts/walk-test.mjs [--headed] [--out=walk]
 // Loads / (no ?cam), clicks the intro, requests pointer lock via that click, then holds W/A/D/Shift and steers with
-// mouse-movement events (PointerLockControls) along: balcony -> down the stair -> around the kiosk -> centre arch ->
-// island B to the far end. Asserts stair descent, no collisions with columns / kiosk / tracks, reaches z > 300.
+// mouse-movement events (PointerLockControls) along: lounge -> stair -> kiosk / column bumps -> gates (gated mode) ->
+// booking window ticket -> gate lane -> FW -> footbridge: FW stair (flights + landings) -> deck over the Grove (y 11.3)
+// -> FE stair -> FE, then the F track edge. Asserts stair descent, landings, deck height, no collisions, no track walking.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -18,6 +17,10 @@ await fs.mkdir(outDir, { recursive: true });
 
 const COLS_X = [-23, 23], COLS_Z = [20, 32, 44, 56, 68, 80];
 const KIOSK = [0, 50, 3.5];
+const L = JSON.parse(execFileSync(path.join(root, 'node_modules/.bin/tsx'), ['-e', "import { FOOTBRIDGE, ISLANDS, TRACKS, PLAYER } from './src/layout'; console.log(JSON.stringify({ FOOTBRIDGE, ISLANDS, TRACKS: TRACKS.map((t) => t.id), eye: PLAYER.eyeHeight }))"], { cwd: root, encoding: 'utf8' }));
+const FB = L.FOOTBRIDGE;
+const isl = (id) => L.ISLANDS.find((i) => i.id === id);
+const FW = isl('FW'), FE = isl('FE');
 const OBSTACLES = JSON.parse(execFileSync(path.join(root, 'node_modules/.bin/tsx'), [path.join(root, 'scripts/dump-obstacles.ts')], { encoding: 'utf8' }));
 const browser = await launch({ headed });
 const { page, errors } = await open(browser, 'q=med', { noHmr: true });
@@ -88,8 +91,6 @@ async function goto(tx, tz, { run = false, tol = 0.8, strafe = null, maxMs = 600
 }
 
 // --- route ---------------------------------------------------------------------------------------------------
-const TRACK_ISLAND_X = [-20, -20, 0, 0, 20, 20]; // TRACKS[i] -> island centre x
-const TRACK_ID = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
 const ui = () => page.evaluate(() => window.__meridian.ticketUi());
 const waitFor = async (fn, ms, label, arg) => {
   const t0 = Date.now();
@@ -161,7 +162,7 @@ await page.keyboard.press('KeyE');
 await waitFor(() => window.__meridian.ticket !== null, 3000, 'ticket issued');
 const ticket = await page.evaluate(() => window.__meridian.ticket);
 console.log(`ticket: ${JSON.stringify(ticket)}`);
-check(ticket && ticket.platform >= 1 && ticket.platform <= 6 && ticket.car >= 1 && ticket.car <= 5 && ticket.seat >= 1 && ticket.seat <= 40 && /^GM-\d{6}$/.test(ticket.serial), 'ticket fields');
+check(ticket && (ticket.platform === null || (ticket.platform >= 1 && ticket.platform <= 4)) && ticket.car >= 1 && ticket.car <= 5 && ticket.seat >= 1 && ticket.seat <= 40 && /^GM-\d{6}$/.test(ticket.serial), 'ticket fields');
 check(ticket && /^6:5\d$/.test(ticket.departs), `departs ${ticket?.departs}`);
 await page.waitForTimeout(2300);
 const cardUi = await ui();
@@ -171,7 +172,7 @@ check(cardBox.w > 300 && Number(cardBox.opacity) > 0.9, `ticket card geometry ${
 await shot('ticket_card');
 const bd = await page.evaluate(() => window.__meridian.trains().reserved);
 console.log(`reserved tracks after issue: ${JSON.stringify(bd)}`);
-check(bd.includes(TRACK_ID[ticket.track]), 'ticket track is not reserved');
+check(bd.includes(L.TRACKS[ticket.track]), 'ticket track is not reserved');
 // E dismisses the card into the corner badge
 await page.keyboard.press('KeyE');
 await page.waitForTimeout(1900);
@@ -193,59 +194,54 @@ console.log(`with ticket: through the lane to z=${g1.fz.toFixed(2)}`);
 check(g1.fz > 96, 'could not pass through a gate lane with a ticket');
 await shot('gates_passed');
 
-// 7. to the island of the ticket's platform
-const islx = TRACK_ISLAND_X[ticket.track];
-const sideX = islx + (ticket.track % 2 === 0 ? -3 : 3); // the walkway on the ticket's track side
+// 7. onto FW (the Flagship-side promenade) and along it to the footbridge stair foot
+const fwc = FB.stairCentersX[1], fec = FB.stairCentersX[2];
+const promFW = FW.xMax - 1.1; // between the stair block and the platform-edge doors
 await goto(0, 104, { label: 'cross' });
-await goto(sideX, 112, { run: true, label: 'cross' });
-await goto(sideX, 150, { run: true, label: 'island-ticket' });
-await shot('island_waiting');
-// 8. the train arrives on the ticket's track (reserved, dwelling for 90 s)
-const arrived = await waitFor((id) => window.__meridian.trains().trains.some((t) => t.active && t.track === id && t.phase === 'dwell'), 150000, `train on ${TRACK_ID[ticket.track]}`, TRACK_ID[ticket.track]);
-const tr = await page.evaluate(() => window.__meridian.trains());
-console.log(`train state: ${JSON.stringify(tr.trains.filter((t) => t.active).map((t) => `${t.track}:${t.phase}:${t.reserved}:${t.noseZ.toFixed(1)}`))}`);
-const mine = tr.trains.find((t) => t.active && t.track === TRACK_ID[ticket.track]);
-check(mine && mine.phase === 'dwell' && mine.reserved && Math.abs(mine.noseZ - 111) < 0.05, 'ticket train is not reserved + dwelling at the stop');
-await shot('train_arrived');
+await goto(promFW, 112, { run: true, label: 'cross' });
+await goto(promFW, FB.stairBottomZ - 6, { run: true, label: 'fw' });
+await goto(fwc, FB.stairBottomZ - 1.5, { label: 'fw' });
+await shot('fw_stair_foot');
 
-// 9. climb the bridge stair of this island, cross the deck, descend another island's stair
-await goto(sideX, 205, { run: true, label: 'to-stair' });
-await goto(islx, 212, { label: 'to-stair' });
-await goto(islx, 220, { label: 'bridge-stair' });
-await shot('bridge_stair');
-await goto(islx, 227.5, { tol: 0.5, label: 'bridge-stair' });
+// 8. BRIDGE: climb the FW stair flight by flight; every landing is a level floor at its table height
+for (const [i, l] of FB.stairLandings.entries()) {
+  await goto(fwc, (l.zMin + l.zMax) / 2, { tol: 0.35, label: 'bridge-stair' });
+  const s = await state();
+  console.log(`landing ${i + 1}: feet (${s.fx.toFixed(2)}, ${s.fy.toFixed(3)}, ${s.fz.toFixed(2)}) table y ${l.y.toFixed(3)}`);
+  check(Math.abs(s.fy - l.y) < 0.02, `landing ${i + 1} not walkable at y ${l.y.toFixed(3)} (feet y ${s.fy.toFixed(3)})`);
+  if (i === 1) await shot('bridge_landing');
+}
+await goto(fwc, FB.centerZ, { tol: 0.4, label: 'bridge-stair' });
 const dk = await state();
-console.log(`on the deck: feet (${dk.fx.toFixed(2)}, ${dk.fy.toFixed(2)}, ${dk.fz.toFixed(2)})`);
-check(Math.abs(dk.fy - 7) < 0.05, 'did not reach the deck (y 7)');
-const otherX = islx === 20 ? -20 : 20;
-// Walk the deck's centre line (z 228) at walking pace: running overshoots the target and can wander onto a
-// stair head, which is a legitimate exit, not a fall.
-await goto(otherX, 228.2, { tol: 0.5, label: 'deck' });
+console.log(`on the deck: feet (${dk.fx.toFixed(2)}, ${dk.fy.toFixed(2)}, ${dk.fz.toFixed(2)}) eye y ${dk.y.toFixed(2)}`);
+check(Math.abs(dk.fy - FB.deckTopY) < 0.02, `did not reach the deck (y ${FB.deckTopY}): ${dk.fy.toFixed(2)}`);
+check(Math.abs(dk.y - (FB.deckTopY + L.eye)) < 0.05, `eye height on the deck ${dk.y.toFixed(2)} (expected ${(FB.deckTopY + L.eye).toFixed(2)})`);
+// across the deck over the Flagship, at walking pace on the centre line
+await goto(0, FB.centerZ, { tol: 0.5, label: 'deck' });
 await shot('bridge_deck');
-// pressing into the deck rail (south) must stop us on the deck. Push from mid-span (x = +-10), well clear
-// of every stair head (stairs at x 0 / +-20, half-width 1.4): pushing south above a stair head walks down it.
-const railX = otherX > 0 ? 10 : -10;
-await goto(railX, 227.5, { tol: 0.5, label: 'deck' });
-await goto(railX, 215, { bump: true, maxMs: 2500, label: 'deck-rail' });
-const rail = await state();
-check(Math.abs(rail.fy - 7) < 0.05 && rail.fz >= 226.2, `fell off / crossed the deck rail: ${rail.fy.toFixed(2)} z=${rail.fz.toFixed(2)}`);
-await goto(otherX, 228.2, { tol: 0.5, label: 'deck' });
-await goto(otherX, 226.4, { label: 'stair-head' });
-await goto(otherX, 215, { label: 'descend' });
-await goto(otherX, 208, { label: 'descend' });
+// cannot fall off: press into the south rail over F (no stair head there) and the north rail
+await goto(0, FB.zMin - 12, { bump: true, maxMs: 2500, label: 'deck-rail' });
+const railS = await state();
+check(Math.abs(railS.fy - FB.deckTopY) < 0.02 && railS.fz >= FB.zMin, `fell off / crossed the south rail: y ${railS.fy.toFixed(2)} z ${railS.fz.toFixed(2)}`);
+await goto(0, FB.centerZ, { tol: 0.5, label: 'deck' });
+await goto(0, FB.zMax + 12, { bump: true, maxMs: 2500, label: 'deck-rail' });
+const railN = await state();
+check(Math.abs(railN.fy - FB.deckTopY) < 0.02 && railN.fz <= FB.zMax, `fell off / crossed the north rail: y ${railN.fy.toFixed(2)} z ${railN.fz.toFixed(2)}`);
+await goto(fec, FB.centerZ, { tol: 0.5, label: 'deck' });
+// down the FE stair
+await goto(fec, FB.stairTopZ - 0.6, { tol: 0.4, label: 'stair-head' });
+await goto(fec, FB.stairBottomZ - 1.5, { label: 'descend' });
+await goto(FE.xMin + 1.1, FB.stairBottomZ - 6, { label: 'descend' });
 const dn = await state();
 console.log(`descended: feet (${dn.fx.toFixed(2)}, ${dn.fy.toFixed(2)}, ${dn.fz.toFixed(2)})`);
-check(Math.abs(dn.fy) < 0.05, 'did not come back down to y 0');
-await shot('descended');
-// 10. far end of that island, pressing into the end and into the track edge
-await goto(otherX + 3, 250, { run: true, label: 'island-far' });
-await goto(otherX + 3, 360, { run: true, label: 'island-far' });
-await page.keyboard.down('KeyW'); await page.waitForTimeout(1500); await page.keyboard.up('KeyW');
-await goto(otherX + 3, 250, { label: 'bump-setup' });
-await goto(otherX + 12, 250, { run: true, bump: true, maxMs: 3500, label: 'bump-track' });
+check(Math.abs(dn.fy) < 0.02 && dn.fx > FE.xMin && dn.fx < FE.xMax, 'did not come back down onto FE at y 0');
+await shot('descended_fe');
+// 9. along FE and into the F track edge: the platform holds
+await goto(FE.xMin + 1.1, 160, { run: true, label: 'fe' });
+await goto(-6, 160, { run: true, bump: true, maxMs: 3500, label: 'bump-track' });
 const trackSide = await state();
-console.log(`bump into track edge: stopped at x=${trackSide.fx.toFixed(2)} (island ${otherX} +-5)`);
-check(Math.abs(trackSide.fx - otherX) <= 5, 'walked off the island onto the track');
+console.log(`bump into the F track edge: stopped at x=${trackSide.fx.toFixed(2)} (FE ${FE.xMin}..${FE.xMax})`);
+check(trackSide.fx >= FE.xMin, 'walked off FE onto the Flagship track');
 
 // --- assertions ----------------------------------------------------------------------------------------------
 const ys = samples.filter((s) => s.fz >= 8 && s.fz <= 20 && s.label !== 'balcony' || s.label === 'stair').map((s) => s.fy);
@@ -261,7 +257,7 @@ for (const s of samples) {
   minKiosk = Math.min(minKiosk, Math.hypot(s.fx - KIOSK[0], s.fz - KIOSK[1]));
   for (const o of OBSTACLES) if (o.level === undefined || Math.abs(s.fy - o.level) < 1.0) minObs = Math.min(minObs, Math.hypot(s.fx - o.x, s.fz - o.z) - o.r);
   maxZ = Math.max(maxZ, s.fz);
-  if (s.fz > 110 && s.fy < 1 && ![-20, 0, 20].some((cx) => Math.abs(s.fx - cx) <= 5.0)) offTrack++;
+  if (s.fz > 110 && s.fy < 1 && !L.ISLANDS.some((i) => s.fx >= i.xMin && s.fx <= i.xMax)) offTrack++;
 }
 console.log(`min distance to a column axis ${minCol.toFixed(2)} m (shaft r 1.0), to kiosk centre ${minKiosk.toFixed(2)} m (footprint 3.5), max z ${maxZ.toFixed(1)}, samples off every island in the shed: ${offTrack}`);
 check(minCol > 1.0, 'entered a column');
@@ -269,13 +265,18 @@ console.log(`closest approach to any prop obstacle (benches, lamps, signs; ${OBS
 check(minObs > 0, 'entered a prop obstacle');
 check(minKiosk > 3.5, 'entered the kiosk');
 check(offTrack === 0, 'left an island (track side)');
-check(maxZ > 300, 'did not reach z > 300');
+check(maxZ > FB.zMin, `did not reach the footbridge (max z ${maxZ.toFixed(1)})`);
+const climb = samples.filter((s) => s.label === 'bridge-stair').map((s) => s.fy);
+let climbOk = true;
+for (let i = 1; i < climb.length; i++) if (climb[i] < climb[i - 1] - 1e-6) climbOk = false;
+console.log(`bridge stair: feet y ${climb[0]?.toFixed(2)} -> ${climb.at(-1)?.toFixed(2)} over ${climb.length} samples; never dropped=${climbOk}`);
+check(climbOk && climb.length > 10, 'feet y dropped while climbing the bridge stair');
 const deckSamples = samples.filter((s) => s.label === 'deck');
-const offDeck = deckSamples.filter((s) => Math.abs(s.fy - 7) >= 0.05);
-check(deckSamples.length > 5 && offDeck.length === 0, `deck samples left y 7: ${offDeck.slice(0, 5).map((s) => `(${s.fx.toFixed(2)}, ${s.fy.toFixed(2)}, ${s.fz.toFixed(2)})`).join(' ')}`);
+const offDeck = deckSamples.filter((s) => Math.abs(s.fy - FB.deckTopY) >= 0.02);
+check(deckSamples.length > 5 && offDeck.length === 0, `deck samples left y ${FB.deckTopY}: ${offDeck.slice(0, 5).map((s) => `(${s.fx.toFixed(2)}, ${s.fy.toFixed(2)}, ${s.fz.toFixed(2)})`).join(' ')}`);
 const fin = await state();
 console.log(`final feet (${fin.fx.toFixed(1)}, ${fin.fy.toFixed(2)}, ${fin.fz.toFixed(1)})`);
-check(fin.fz < 381 && Math.abs(fin.fx - otherX) <= 5, 'ended outside the island');
+check(fin.fx >= FE.xMin && fin.fx <= FE.xMax && Math.abs(fin.fy) < 0.02, 'ended outside FE');
 console.log(`console errors: ${errors.length}${errors.length ? '\n' + errors.join('\n') : ''}`);
 check(errors.length === 0, 'console errors');
 console.log(failures === 0 ? 'WALK TEST PASS' : `WALK TEST FAIL (${failures})`);

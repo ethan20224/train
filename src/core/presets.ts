@@ -80,6 +80,7 @@ export interface CameraPreset {
 const EYE = PLAYER.eyeHeight;
 const BALCONY_EYE = LOUNGE_ROOM.floorY + PLAYER.eyeHeight;
 // Temporary compositions on the Flagship platforms (Task 7 of the Flagship phase 1 finalises the presets).
+const islandA = ISLANDS.find((i) => i.id === 'A')!;
 const islandFW = ISLANDS.find((i) => i.id === 'FW')!;
 const trackF = TRACKS.find((t) => t.id === 'F')!;
 const islandC = ISLANDS.find((i) => i.id === 'C')!;
@@ -169,14 +170,15 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'Approaching the centre bank of ticket gates, arches and board beyond.',
   },
   bridge: {
-    position: [islandFW.xMax - 1.0, EYE, FOOTBRIDGE.stairBottomZ - 26],
-    target: [islandFW.centerX, FOOTBRIDGE.deckTopY - 1, FOOTBRIDGE.centerZ],
-    intent: 'From FW looking north at the footbridge spanning the shed over the Grove, stair rising toward it.',
+    position: [islandA.xMax - 0.9, EYE, FOOTBRIDGE.stairBottomZ - 9],
+    target: [1.5, FOOTBRIDGE.soffitY - 2.2, FOOTBRIDGE.centerZ],
+    fov: 60,
+    intent: 'From island A looking north-east: the FW stair climbing in flights with landings, the footbridge spanning the shed over the Grove, clear air between its soffit and the Flagship roof.',
   },
   bridgedeck: {
-    position: [6, FOOTBRIDGE.deckTopY + EYE, FOOTBRIDGE.centerZ],
-    target: [-12, 0, FOOTBRIDGE.centerZ - 40],
-    intent: 'On the bridge deck looking down and south over the tracks toward the concourse.',
+    position: [4.2, FOOTBRIDGE.deckTopY + EYE, FOOTBRIDGE.centerZ + 0.9],
+    target: [-1.0, 4.0, FOOTBRIDGE.centerZ - 30],
+    intent: 'On the bridge deck looking south over the parapet onto the Flagship roof and the Grove, the FE stair head beside.',
   },
   boarding: {
     position: [islandFW.centerX - 2.3, EYE, atriumZ - 4.6],

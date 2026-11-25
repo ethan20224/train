@@ -35,8 +35,8 @@ const fe = island('FE');
 export const BARROWS: readonly Barrow[] = [
   // island A, a little south of the footbridge stair foot
   { x: ax + 2.35, z: 206, yaw: 0.12, load: 'tall' },
-  // island C, just south of the footbridge stair: mail waiting for a train that left
-  { x: cx - 2.3, z: 240, yaw: -0.08, load: 'sacks' },
+  // island C, south of the footbridge stair foot (z ~242): mail waiting for a train that left
+  { x: cx - 2.3, z: 234, yaw: -0.08, load: 'sacks' },
   // near the cross platform, island A
   { x: ax - 2.4, z: 130, yaw: 0.2, load: 'trunk' },
   // the lonely one, near the platform end of island C

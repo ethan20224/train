@@ -129,7 +129,33 @@ test('footbridge stairs: one per island in ISLANDS order, FW / FE centred on the
   assert.equal(FOOTBRIDGE.stairCentersX.length, ISLANDS.length);
   ISLANDS.forEach((i, k) => near(FOOTBRIDGE.stairCentersX[k]!, i.centerX, 1e-9, `stair ${i.id}`));
   near(FOOTBRIDGE.stairTopZ, FOOTBRIDGE.zMin);
-  near(FOOTBRIDGE.stairBottomZ, FOOTBRIDGE.stairTopZ - FOOTBRIDGE.deckTopY / (7 / 12), 1e-9, 'stair bottom');
+  // flights of <= 18 equal risers at exactly 7:12, with 1.6 m landings between them; the run lengthens accordingly
+  const fl = FOOTBRIDGE.stairFlights;
+  const risers = fl.reduce((a, f) => a + f.risers, 0);
+  assert.equal(risers, Math.round(FOOTBRIDGE.deckTopY / 0.175), 'riser count at the station riser height');
+  for (const f of fl) {
+    assert.ok(f.risers <= 18, `flight of ${f.risers} risers`);
+    near((f.yTo - f.yFrom) / (f.zTo - f.zFrom), 7 / 12, 1e-9, 'flight slope');
+    near(f.yTo - f.yFrom, f.risers * FOOTBRIDGE.stairRise, 1e-9, 'flight rise');
+  }
+  assert.equal(FOOTBRIDGE.stairLandings.length, fl.length - 1);
+  near(fl[0]!.zFrom, FOOTBRIDGE.stairBottomZ, 1e-9, 'first flight at the stair foot');
+  near(fl[0]!.yFrom, 0, 1e-12, 'first flight from the platform');
+  near(fl.at(-1)!.zTo, FOOTBRIDGE.stairTopZ, 1e-9, 'last flight at the deck edge');
+  near(fl.at(-1)!.yTo, FOOTBRIDGE.deckTopY, 1e-12, 'last flight to the deck');
+  FOOTBRIDGE.stairLandings.forEach((l, i) => {
+    near(l.zMin, fl[i]!.zTo, 1e-9, `landing ${i} meets flight ${i}`);
+    near(l.zMax, fl[i + 1]!.zFrom, 1e-9, `landing ${i} meets flight ${i + 1}`);
+    near(l.zMax - l.zMin, 1.6, 1e-9, `landing ${i} depth`);
+    near(l.y, fl[i]!.yTo, 1e-12, `landing ${i} height`);
+    near(l.y, fl[i + 1]!.yFrom, 1e-12, `landing ${i} height (next)`);
+  });
+  near(
+    FOOTBRIDGE.stairBottomZ,
+    FOOTBRIDGE.stairTopZ - FOOTBRIDGE.deckTopY / (7 / 12) - (fl.length - 1) * 1.6,
+    1e-9,
+    'stair bottom = straight run + landings',
+  );
   for (const [k, i] of ISLANDS.entries()) {
     const c = FOOTBRIDGE.stairCentersX[k]!;
     assert.ok(c - FOOTBRIDGE.stairHalfWidth > i.xMin && c + FOOTBRIDGE.stairHalfWidth < i.xMax, `stair ${i.id} on its island`);

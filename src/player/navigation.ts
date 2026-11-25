@@ -196,15 +196,21 @@ const REGIONS: readonly Region[] = (() => {
     r.push({ xMin: c + BRIDGE_STAIR_BLOCK, xMax: xr, zMin: bot, zMax: top, y: isl.topY });
     r.push({ xMin: xl, xMax: xr, zMin: top, zMax: ze, y: isl.topY });
 
-    // The stair: a straight ramp 0 -> deck height, climbing NORTH (south end at the ground, north end at the deck).
-    r.push({
-      xMin: c - BRIDGE_STAIR_WALK,
-      xMax: c + BRIDGE_STAIR_WALK,
-      zMin: bot,
-      zMax: top,
-      y: isl.topY,
-      ramp: { axis: 'z', from: bot, to: top, yFrom: isl.topY, yTo: FOOTBRIDGE.deckTopY },
-    });
+    // The stair: straight flights climbing NORTH (7:12 each) with flat intermediate landings between them, exactly at
+    // FOOTBRIDGE.stairFlights / stairLandings (the visuals read the same table).
+    for (const f of FOOTBRIDGE.stairFlights) {
+      r.push({
+        xMin: c - BRIDGE_STAIR_WALK,
+        xMax: c + BRIDGE_STAIR_WALK,
+        zMin: f.zFrom,
+        zMax: f.zTo,
+        y: isl.topY + f.yFrom,
+        ramp: { axis: 'z', from: f.zFrom, to: f.zTo, yFrom: isl.topY + f.yFrom, yTo: isl.topY + f.yTo },
+      });
+    }
+    for (const l of FOOTBRIDGE.stairLandings) {
+      r.push({ xMin: c - BRIDGE_STAIR_WALK, xMax: c + BRIDGE_STAIR_WALK, zMin: l.zMin, zMax: l.zMax, y: isl.topY + l.y });
+    }
     // Landing where the stair meets the deck (through the deck's south rail).
     r.push({
       xMin: c - BRIDGE_STAIR_WALK,
