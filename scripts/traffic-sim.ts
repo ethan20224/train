@@ -450,6 +450,62 @@ test('timetable (spec §7): station Flagship dwell 420-540 s, away 120-180 s, ap
   }
 });
 
+test('summon during approach keeps the timetabled dwell (a ticket never cuts it to RESERVED_DWELL)', () => {
+  const o = { ...TrafficMod.stationTrafficOptions(), startDocked: FLAGSHIP_TRACK };
+  const sched = o.schedule!;
+  const tf = new Traffic(mulberry(11), {}, undefined, o);
+  const active = () => tf.trains.find((x) => x.active);
+  let guard = 0;
+  // run through the boot dwell, departure and away until the next arrival is on its way in
+  while (!(active()?.kind === 'arrival' && tf.time > 60) && guard++ < 2000 / dt) tf.update(dt);
+  const tr = active()!;
+  assert.equal(tr.kind, 'arrival', 'no timetabled arrival appeared');
+  const timetabled = tr.dwell;
+  assert.ok(tf.requestTrain(FLAGSHIP_TRACK), 'request refused');
+  assert.ok(tr.reserved, 'approaching train not reserved by the ticket');
+  guard = 0;
+  while (tr.kind === 'arrival' && guard++ < 200 / dt) tf.update(dt);
+  assert.equal(tr.kind, 'dwell', 'never docked');
+  console.log(`     timetabled dwell ${timetabled.toFixed(0)} s, after the ticket ${tr.dwell.toFixed(0)} s`);
+  assert.ok(tr.dwell >= sched.dwell[0] && tr.dwell >= timetabled - 1e-9, `dwell cut to ${tr.dwell}`);
+});
+
+test('ticket while the departing Flagship is past z 400 but still in the world: summoned, reserved, right after it leaves', () => {
+  const o = { ...TrafficMod.stationTrafficOptions(), startDocked: FLAGSHIP_TRACK };
+  const tf = new Traffic(mulberry(13), {}, undefined, o);
+  // a high frame rate (50 updates / s): the old 400-update drop would fire after only 8 s of the window
+  const dt = 0.02;
+  const dep = tf.trainOnPlatform(FLAGSHIP_TRACK)!;
+  let guard = 0;
+  // the window: departing, platform already released (nose beyond z 400), not yet despawned
+  while (!(dep.active && dep.kind === 'departure' && dep.platform === null) && guard++ < 2000 / dt) tf.update(dt);
+  assert.ok(dep.active && dep.kind === 'departure' && dep.platform === null, 'never reached the window');
+  assert.equal(tf.trainOnPlatform(FLAGSHIP_TRACK), null);
+  assert.ok(tf.requestTrain(FLAGSHIP_TRACK), 'request refused');
+  const tReq = tf.time;
+  const despawns0 = tf.stats.despawns;
+  let tDespawn = -1;
+  let spawned: Traffic['trains'][number] | null = null;
+  let tSpawn = -1;
+  guard = 0;
+  while (!spawned && guard++ < 400 / dt) {
+    tf.update(dt);
+    // (the same pooled slot may despawn and be re-spawned by the summon within one update)
+    if (tDespawn < 0 && tf.stats.despawns > despawns0) tDespawn = tf.time;
+    const s = tf.trains.find((x) => x.active && x.kind === 'arrival');
+    if (s) {
+      spawned = s;
+      tSpawn = tf.time;
+    }
+  }
+  assert.ok(spawned, 'the ticket request was dropped: no arrival within 400 s');
+  console.log(`     request at ${tReq.toFixed(1)}, departing train left at ${tDespawn.toFixed(1)} (+${(tDespawn - tReq).toFixed(1)} s), summoned arrival at ${tSpawn.toFixed(1)}`);
+  assert.ok(tDespawn > tReq + 8.5, `window too short to exercise the old 400-update drop (${(tDespawn - tReq).toFixed(1)} s)`);
+  assert.ok(tSpawn - tDespawn <= 1, `summon came ${(tSpawn - tDespawn).toFixed(1)} s after the line cleared (not prompt)`);
+  assert.ok(spawned!.reserved, 'summoned arrival not reserved');
+  assert.ok(spawned!.dwell >= o.schedule!.dwell[0], `summoned dwell ${spawned!.dwell}`);
+});
+
 for (const [name, fn] of tests) {
   try {
     fn();

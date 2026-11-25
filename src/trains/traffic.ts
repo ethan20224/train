@@ -26,6 +26,8 @@ const DEPART_LEAD = 14; // s before the end of the dwell the departure route is 
 const HOLD_REMAIN = PLATFORM_SAFETY.closedBeforeDeparture + 2;
 const SPAWN_DIST = 700;
 const REQUEST_SPAWN_DIST = 600;
+/** A ticket request that cannot spawn (and is not waiting on a departing train) is dropped after this long (sim s). */
+const PENDING_TIMEOUT = 20;
 const SIDING_PATHS = ['Y1', 'Y2', 'Y3', 'Y4', 'Y0'] as const;
 
 export interface TrafficOptions {
@@ -132,7 +134,8 @@ export class Traffic {
   private nextArrival = 6;
   private lastPlatform = -1;
   private pendingRequest: number | null = null;
-  private pendingTries = 0;
+  /** Sim seconds the pending ticket request has waited (it is kept while a departing train still blocks the line). */
+  private pendingAge = 0;
   private platformPath: number[];
   private firstEdge: number[];
   private lastEdge = new Map<string, number>();
@@ -436,7 +439,8 @@ export class Traffic {
       }
       if (tr.kind === 'arrival' || tr.kind === 'shuntOut') {
         tr.reserved = true;
-        tr.dwell = RESERVED_DWELL;
+        // a timetabled dwell is never cut short by a ticket; without a timetable the reserved dwell applies
+        tr.dwell = this.opts.schedule ? Math.max(tr.dwell, RESERVED_DWELL) : RESERVED_DWELL;
         // bring a distant train closer (invisible in the haze) so it arrives promptly
         if (tr.profile && tr.route) {
           const target = tr.route.length - REQUEST_SPAWN_DIST;
@@ -449,13 +453,14 @@ export class Traffic {
       return false;
     }
     this.pendingRequest = k;
-    this.pendingTries = 0;
-    this.tryPending();
+    this.pendingAge = 0;
+    this.tryPending(0);
     return true;
   }
-  private tryPending(): void {
+  private tryPending(dt: number): void {
     if (this.pendingRequest === null) return;
     const k = this.pendingRequest;
+    this.pendingAge += dt;
     if (this.platformBusy(k)) {
       this.pendingRequest = null;
       return;
@@ -470,7 +475,12 @@ export class Traffic {
       }
     }
     if (tr) this.pendingRequest = null;
-    else if (++this.pendingTries > 400) this.pendingRequest = null;
+    else {
+      // Keep the request while a departing train still holds the line (it spawns, reserved, as soon as that train
+      // leaves the world); otherwise give up after PENDING_TIMEOUT sim seconds. Time-based, not frame-count based.
+      const departing = this.trains.some((x) => x.active && (x.kind === 'departure' || x.kind === 'shuntIn'));
+      if (!departing && this.pendingAge > PENDING_TIMEOUT) this.pendingRequest = null;
+    }
   }
   private visibleNear(x: Train): boolean {
     if (!x.route) return false;
@@ -497,7 +507,7 @@ export class Traffic {
     this.time += dt;
     this.il.update(dt);
     for (const tr of this.trains) if (tr.active) this.step(tr, dt);
-    this.tryPending();
+    this.tryPending(dt);
     this.direct(dt);
   }
 
