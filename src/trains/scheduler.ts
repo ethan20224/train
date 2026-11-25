@@ -3,7 +3,7 @@ import type { BuildContext, FrameInfo, TrainVoice, WorldModule } from '../core/t
 import { FLAGSHIP_TRACK, ISLANDS, RAIL, TRACKS, flagshipLength } from '../layout';
 import { interlocking, network } from '../tracks/network';
 import { applyFlagshipEnv, captureFlagshipEnv, createFlagshipExteriorMaterials } from '../flagship/exterior/materials';
-import { buildFlagshipMassing, poseVehicles, type VehicleDef } from '../flagship/massing';
+import { buildFlagshipModel, poseFlagship, type VehicleDef } from '../flagship/exterior/body';
 import { Traffic, stationTrafficOptions, type TrafficOptions, type Train, type TrackStateOut, type TPhase } from './traffic';
 
 /**
@@ -75,12 +75,12 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
 
   const stats = { voicesCreated: 0, voicesDisposed: 0 };
   const exteriorMats = createFlagshipExteriorMaterials(ctx.materials, null);
-  const { group: model, vehicles } = buildFlagshipMassing(exteriorMats);
+  const { group: model, vehicles } = buildFlagshipModel(exteriorMats);
   model.visible = false;
   root.add(model);
   const anchor = new THREE.Object3D();
   anchor.name = 'voiceAnchor';
-  anchor.position.set(0, 1, VOICE_ANCHOR_Z);
+  anchor.position.set(0, 1 - RAIL.topY, VOICE_ANCHOR_Z); // model frame: rail top at y 0
   model.add(anchor);
   /** Traffic train id currently carrying the model (null: the Flagship is away). */
   let owner: number | null = null;
@@ -165,7 +165,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     model.updateMatrixWorld(true);
     for (const v of vehicles) {
       for (const bz of [v.bogieA, v.bogieB]) {
-        p.set(0, RAIL.topY, bz).applyMatrix4(model.matrixWorld);
+        p.set(0, 0, bz).applyMatrix4(model.matrixWorld); // rail-top frame
         // nearest point on any piece's path (independent of the sampling used to place the body)
         let best = Infinity;
         for (const pc of t.route.pieces) {
@@ -218,7 +218,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     const route = t.route!;
     const orient = t.orient;
     const u = t.u;
-    poseVehicles(model, defs, (d, out) => {
+    poseFlagship(model, defs, (d, out) => {
       const ud = orient > 0 ? u - d : u - t.length + d;
       route.outwardPose(ud, pose);
       out.x = pose.x;
@@ -250,6 +250,34 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     const env = captureFlagshipEnv(c.renderer, c.scene, at);
     model.visible = wasVisible;
     applyFlagshipEnv(exteriorMats, env);
+    // Upload every LOD level now (geometry + programs), so a level first needed mid-run never hitches or shows up as a
+    // GPU resource change: render the model alone, all levels forced visible, into a 1x1 target.
+    const lods: THREE.LOD[] = [];
+    model.traverse((o) => {
+      if ((o as THREE.LOD).isLOD) lods.push(o as THREE.LOD);
+    });
+    const shown = model.visible;
+    model.visible = true;
+    for (const l of lods) {
+      l.autoUpdate = false;
+      for (const lv of l.levels) lv.object.visible = true;
+    }
+    const culled: THREE.Object3D[] = [];
+    model.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && o.frustumCulled) {
+        o.frustumCulled = false; // off-screen sections too
+        culled.push(o);
+      }
+    });
+    const rt = new THREE.WebGLRenderTarget(1, 1);
+    const prevTarget = c.renderer.getRenderTarget();
+    c.renderer.setRenderTarget(rt);
+    c.renderer.render(model, c.camera);
+    c.renderer.setRenderTarget(prevTarget);
+    rt.dispose();
+    for (const o of culled) o.frustumCulled = true;
+    for (const l of lods) l.autoUpdate = true;
+    model.visible = shown;
   };
 
   return {

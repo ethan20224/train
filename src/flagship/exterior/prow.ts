@@ -1,0 +1,606 @@
+import * as THREE from 'three';
+import { FLAGSHIP, FLAGSHIP_EXTERIOR as E, flagshipLength, flagshipOpenings } from '../../layout';
+import type { FlagshipExteriorMaterials } from './materials';
+import { halfProfile, type HalfProfile } from './profile';
+import { Buckets, LODS, bucketsToGroup, deckGlow, merged, offsetSurface, paramGrid, span, type Buf, type LodSpec, type RGB, type V3 } from './geom';
+
+/**
+ * The two ends of the Flagship (spec §6.1): no cab, no lights — each end belongs to passengers. An upright, softly
+ * curved glass face in a bronze frame, raked forward 8 deg from vertical (top leading, like a superyacht's bridge
+ * window), curved in plan (radius 7 m), its edges rolled into the flanks and roof by a 1.2 m corner radius that blends
+ * into the tumblehome.
+ *
+ *   Bow   — one sweep of glass from the Deck-1 floor to the roof, thin champagne mullions at the deck lines only.
+ *   Stern — more enclosed: a bronze Deck-1 end with a framed window; above the Deck-2 floor the framed glass end is set
+ *           back 1.2 m, leaving an open-air terrace step with a glass balustrade.
+ *
+ * Construction: every point of the section's right-half profile A(t) (outward normal n) is carried forward along the
+ * flank, rolled through a tangent-continuous cubic fillet onto the face at B(t) = A - r n, and the face is filled inside
+ * that inset outline, so the whole end is one smooth surface built from the same analytic profile as the body.
+ */
+
+const RAKE = Math.tan((E.prowRakeDeg * Math.PI) / 180);
+const RP = E.prowPlanRadius;
+const R = E.prowCornerRadius;
+const K = 0.5523; // cubic Bezier quarter-circle handle
+const sag = (x: number): number => RP - Math.sqrt(RP * RP - x * x);
+const dsag = (x: number): number => x / Math.sqrt(RP * RP - x * x);
+const Y1 = FLAGSHIP.deckFloorAboveRail[0]; // Deck-1 floor (1.1)
+/** Bow: the glass wraps the corner radius from this fillet fraction to the face (0 = flank, 1 = face). */
+const BOW_WRAP = 0.55;
+
+interface PartOpts {
+  h: HalfProfile;
+  /** Profile arc-length range of this part (right half). */
+  tLo: number;
+  tHi: number;
+  /** Outward z direction of the face: -1 at the Bow, +1 at the Stern. */
+  dir: 1 | -1;
+  /** Face z at (x = 0, y = yRef). */
+  zFace: number;
+  yRef: number;
+  /** z where the plain section skin hands over to this end. */
+  zFlank: number;
+  /** Bronze frame between the corner radius and the glass. */
+  frame: number;
+}
+
+/** One filleted end volume (the Bow; or the Stern's lower / upper part). */
+class EndPart {
+  readonly o: PartOpts;
+  constructor(o: PartOpts) {
+    this.o = o;
+  }
+  A(t: number): { x: number; y: number; nx: number; ny: number } {
+    return this.o.h.at(t);
+  }
+  zf(x: number, y: number): number {
+    const o = this.o;
+    return o.zFace - o.dir * (RAKE * (o.yRef - y) + sag(x));
+  }
+  /** Face point at inset d (>= R) from the profile at t (right half). */
+  inset(t: number, d: number): V3 {
+    const a = this.A(t);
+    const x = Math.max(0, a.x - d * a.nx);
+    const y = a.y - d * a.ny;
+    return [x, y, this.zf(x, y)];
+  }
+  zA(t: number): number {
+    const b = this.inset(t, R);
+    return b[2] - this.o.dir * R;
+  }
+  /** Fillet: cubic from the flank (A, heading toward the face) to B (heading inward along the face). */
+  fillet(t: number, s: number): V3 {
+    const o = this.o;
+    const a = this.A(t);
+    const B = this.inset(t, R);
+    const zA = B[2] - o.dir * R;
+    const dz = o.dir * (dsag(B[0]) * a.nx - RAKE * a.ny); // d zf along (-nx, -ny)
+    const tl = Math.hypot(a.nx, a.ny, dz);
+    const T: V3 = [-a.nx / tl, -a.ny / tl, dz / tl];
+    const P0: V3 = [a.x, a.y, zA];
+    const P1: V3 = [a.x, a.y, zA + o.dir * K * R];
+    const P2: V3 = [B[0] - K * R * T[0], B[1] - K * R * T[1], B[2] - K * R * T[2]];
+    // never let the handle reach beyond the face (keeps the end face the extreme of the train: nose z exactly 0 / L)
+    P2[2] = o.dir < 0 ? Math.max(P2[2], B[2]) : Math.min(P2[2], B[2]);
+    const P3 = B;
+    const m = 1 - s;
+    const c0 = m * m * m, c1 = 3 * m * m * s, c2 = 3 * m * s * s, c3 = s * s * s;
+    return [
+      c0 * P0[0] + c1 * P1[0] + c2 * P2[0] + c3 * P3[0],
+      c0 * P0[1] + c1 * P1[1] + c2 * P2[1] + c3 * P3[1],
+      c0 * P0[2] + c1 * P1[2] + c2 * P2[2] + c3 * P3[2],
+    ];
+  }
+}
+
+/** Mirror a right-half surface to the left (x -> -x). */
+const mirror = (S: (u: number, v: number) => V3, sx: 1 | -1) => (u: number, v: number): V3 => {
+  const p = S(u, v);
+  return [sx * p[0], p[1], p[2]];
+};
+
+/** Arc length t (in [lo, hi]) where f(t) = y, f increasing. */
+function solveT(f: (t: number) => number, y: number, lo: number, hi: number): number {
+  let a = lo;
+  let b = hi;
+  for (let k = 0; k < 60; k++) {
+    const m = (a + b) / 2;
+    if (f(m) < y) a = m;
+    else b = m;
+  }
+  return (a + b) / 2;
+}
+
+/** Builds one end's surfaces into buckets. */
+class EndBuilder {
+  readonly bk: Buckets;
+  readonly lod: LodSpec;
+  constructor(bk: Buckets, lod: LodSpec) {
+    this.bk = bk;
+    this.lod = lod;
+  }
+
+  /** Profile samples for a part, including profile heights (mustY) and face-inset heights (mustInset at inset d). */
+  ts(p: EndPart, mustY: readonly number[], d = 0, mustInset: readonly number[] = []): number[] {
+    const { h, tLo, tHi } = p.o;
+    const must = mustY.filter((y) => y > p.A(tLo).y && y < p.A(tHi).y).map((y) => h.tAtY(y));
+    const f = (t: number): number => p.inset(t, d)[1];
+    for (const y of mustInset) if (y > f(tLo) && y < f(tHi)) must.push(solveT(f, y, tLo, tHi));
+    return h.samples(tLo, tHi, this.lod.maxTurn, this.lod.maxLen, must);
+  }
+
+  /** Fillet patch over rows ts and fillet range [s0, s1] into a bucket (offset along the normal; interior colours). */
+  filletPatch(p: EndPart, ts: readonly number[], s0: number, s1: number, bucket: 'bronze' | 'glass' | 'interior' | 'champagne' | 'rubber', off = 0, color?: (q: V3) => RGB): void {
+    if (ts.length < 2 || s1 - s0 < 1e-6) return;
+    const o = p.o;
+    const n = Math.max(1, Math.round(((s1 - s0) * this.lod.filletSteps) + 0.49));
+    const fs = span(s0, s1, (s1 - s0) / n);
+    const hint = (q: V3): V3 => [q[0], (q[1] - 5) * 0.3, o.dir * 1.0];
+    for (const sx of [1, -1] as const) {
+      const S = mirror((t, sv) => p.fillet(t, sv), sx);
+      paramGrid(this.bk.get(bucket), ts, fs, off === 0 ? S : offsetSurface(S, off, hint), hint, { around: (_q, t) => t, color: color ? (q) => color(q) : undefined });
+    }
+  }
+
+  /** Flank strips (zFlank -> fillet start) and the fillets, both sides. */
+  shell(p: EndPart, ts: readonly number[], sEnd = 1): void {
+    const o = p.o;
+    const fs = span(0, sEnd, sEnd / Math.max(1, Math.round(this.lod.filletSteps * sEnd + 0.49)));
+    for (const sx of [1, -1] as const) {
+      const hintF = (q: V3): V3 => [q[0], (q[1] - 5) * 0.2, 0];
+      paramGrid(this.bk.get('bronze'), ts, [0, 1], mirror((t, l) => {
+        const a = p.A(t);
+        return [a.x, a.y, o.zFlank + (p.zA(t) - o.zFlank) * l];
+      }, sx), (q) => hintF(q), { around: (_q, t) => t });
+      paramGrid(this.bk.get('bronze'), ts, fs, mirror((t, s) => p.fillet(t, s), sx), (q) => [q[0], (q[1] - 5) * 0.3, o.dir * 1.0], { around: (_q, t) => t });
+    }
+  }
+
+  /** Frame ring between the corner radius and the glass outline (inset R .. R + frame), both sides. */
+  frameRing(p: EndPart, ts: readonly number[], frame: number): void {
+    const o = p.o;
+    for (const sx of [1, -1] as const) {
+      paramGrid(this.bk.get('bronze'), ts, [0, 1], mirror((t, w) => p.inset(t, R + w * frame), sx), () => [0, 0, o.dir], { around: (_q, t) => t });
+    }
+  }
+
+  /** Face rows between profile samples `ts` inside the inset outline at d; cells assigned per (y, c) by `pick`. */
+  faceFill(p: EndPart, ts: readonly number[], d: number, cols: readonly number[], bucket: 'bronze' | 'glass' | 'interior' | 'rubber', off: number, color?: (q: V3) => RGB): void {
+    const o = p.o;
+    const S = (t: number, c: number): V3 => {
+      const g = p.inset(t, d);
+      const x = c * g[0];
+      return [x, g[1], p.zf(x, g[1]) - o.dir * off];
+    };
+    paramGrid(this.bk.get(bucket), ts, cols, S, () => [0, 0, o.dir], { color: color ? (q) => color(q) : undefined });
+  }
+
+  /** Ribbon along a parametric path on a surface: S(t, v) with t across the ribbon (two values), offset outward. */
+  ribbon(buf: Buf, us: readonly number[], vs: readonly number[], S: (u: number, v: number) => V3, hint: (q: V3) => V3, off = 0.0015): void {
+    paramGrid(buf, us, vs, offsetSurface(S, off, hint), hint);
+  }
+
+  /** A pinstripe at profile height y along the flank strip and the fillet (both sides), optionally across the frame ring. */
+  line(p: EndPart, y: number, acrossTo: number | null, sEnd = 1): void {
+    if (!this.lod.lines) return;
+    const o = p.o;
+    const tc = o.h.tAtY(y);
+    const w = E.pinstripeWidth / 2;
+    const us = [tc - w, tc + w];
+    const brass = this.bk.get('brass');
+    const fs = span(0, sEnd, sEnd / Math.max(1, Math.round(this.lod.filletSteps * 2 * sEnd)));
+    for (const sx of [1, -1] as const) {
+      this.ribbon(brass, us, [0, 1], mirror((t, l) => {
+        const a = p.A(t);
+        return [a.x, a.y, o.zFlank + (p.zA(t) - o.zFlank) * l];
+      }, sx), (q) => [q[0], 0, 0]);
+      this.ribbon(brass, us, fs, mirror((t, s) => p.fillet(t, s), sx), (q) => [q[0] * 0.5, 0, o.dir]);
+      if (acrossTo !== null) {
+        // across the face from B to x = acrossTo (0: all the way across)
+        const b = p.inset(tc, R);
+        const xs = span(b[0], acrossTo, 0.25);
+        this.ribbon(brass, [y - w, y + w], xs, (yy, x) => [sx * x, yy, p.zf(x, yy)], () => [0, 0, o.dir]);
+      }
+    }
+  }
+
+  /** Horizontal mullion across the glass at height y (champagne, slightly proud). */
+  hMullion(p: EndPart, ts: readonly number[], y: number, d: number, width = 0.05): void {
+    if (!this.lod.lines) return;
+    const o = p.o;
+    const f = (t: number): number => p.inset(t, d)[1];
+    const t0 = solveT(f, y - width / 2, ts[0]!, ts[ts.length - 1]!);
+    const t1 = solveT(f, y + width / 2, ts[0]!, ts[ts.length - 1]!);
+    const cols = span(-1, 1, 2 / this.lod.faceCols);
+    const S = (t: number, c: number): V3 => {
+      const g = p.inset(t, d);
+      const x = c * g[0];
+      return [x, g[1], p.zf(x, g[1]) + o.dir * 0.004];
+    };
+    paramGrid(this.bk.get('champagne'), [t0, t1], cols, S, () => [0, 0, o.dir]);
+  }
+
+  /** Vertical mullion at face fraction c over the glass rows. */
+  vMullion(p: EndPart, ts: readonly number[], c: number, d: number, width = 0.06): void {
+    if (!this.lod.lines) return;
+    const o = p.o;
+    const S = (t: number, k: number): V3 => {
+      const g = p.inset(t, d);
+      const x = c * g[0] + k * width;
+      return [x, g[1], p.zf(x, g[1]) + o.dir * 0.004];
+    };
+    paramGrid(this.bk.get('champagne'), ts, [-0.5, 0.5], S, () => [0, 0, o.dir]);
+  }
+
+  /** Rubber return around the glass outline (inset d), from the face to `depth` behind it, over rows ts. */
+  glassReturn(p: EndPart, ts: readonly number[], d: number, depth: number, bottom: boolean): void {
+    if (!this.lod.gaskets) return;
+    const o = p.o;
+    for (const sx of [1, -1] as const) {
+      paramGrid(this.bk.get('rubber'), ts, [0, 1], mirror((t, k) => {
+        const g = p.inset(t, d);
+        return [g[0], g[1], p.zf(g[0], g[1]) - o.dir * depth * k];
+      }, sx), (q) => [-q[0], 0, 0]);
+    }
+    if (bottom) {
+      const t = ts[0]!;
+      const cols = span(-1, 1, 2 / this.lod.faceCols);
+      paramGrid(this.bk.get('rubber'), cols, [0, 1], (c, k) => {
+        const g = p.inset(t, d);
+        const x = c * g[0];
+        return [x, g[1], p.zf(x, g[1]) - o.dir * depth * k];
+      }, () => [0, 1, 0]);
+    }
+  }
+
+  /** Glass + lit interior inside the inset outline at d over rows ts, columns cols. */
+  glazing(p: EndPart, ts: readonly number[], d: number, cols: readonly number[]): void {
+    if (this.lod.glazing === 'bands') {
+      this.faceFill(p, ts, d, cols, 'interior', -0.002, deckGlow(0.55));
+      return;
+    }
+    this.faceFill(p, ts, d, cols, 'glass', 0.012);
+  }
+
+  /**
+   * The lit room behind an end's glass (until Phase 3 furnishes it): an inward-facing liner 0.3 m inside the end's
+   * skin (flank strips and fillets), a bulkhead at zFlank, the floor at yFloor and double-sided deck slabs, so the glass
+   * never shows through the hollow body and the storeys read with real parallax.
+   */
+  room(p: EndPart, ts: readonly number[], yFloor: number, slabs: readonly number[], yTop: number): void {
+    if (this.lod.glazing !== 'glass') return;
+    const o = p.o;
+    const LIN = 0.3;
+    const ib = this.bk.get('interior');
+    const wall = deckGlow(2.6);
+    const rows = ts.filter((t) => p.A(t).y >= yFloor - 1e-6 && p.A(t).y <= yTop + 1e-6);
+    if (rows.length < 2) return;
+    const inward = (q: V3): V3 => [-q[0], -(q[1] - 5) * 0.3, -o.dir];
+    const fs = span(0, 1, 1 / this.lod.filletSteps);
+    for (const sx of [1, -1] as const) {
+      const fil = mirror((t, sv) => p.fillet(t, sv), sx);
+      paramGrid(ib, rows, fs, offsetSurface(fil, -LIN, (q) => [q[0], (q[1] - 5) * 0.3, o.dir]), inward, { color: wall });
+      paramGrid(ib, rows, [0, 1], mirror((t, l) => {
+        const a = p.A(t);
+        return [a.x - LIN * a.nx, a.y - LIN * a.ny, o.zFlank + (p.zA(t) - o.zFlank) * l];
+      }, sx), (q) => [-q[0], -(q[1] - 5) * 0.3, 0], { color: wall });
+    }
+    // bulkhead across the inner profile at zFlank, facing the glass
+    {
+      const right = rows.map((t) => {
+        const a = p.A(t);
+        return [Math.max(0, a.x - LIN * a.nx), a.y - LIN * a.ny] as [number, number];
+      });
+      const poly = [...right, ...right.slice(0, -1).reverse().map(([x, y]) => [-x, y] as [number, number])];
+      const tris = THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), []);
+      const base = ib.count;
+      for (const [x, y] of poly) ib.vertex([x, y, o.zFlank], [0, 0, o.dir], 0, 0, wall([x, y, o.zFlank]));
+      for (const [a, b, c] of tris) ib.tri(base + a!, base + b!, base + c!);
+    }
+    // floor and slabs: plan outline = the inside of the glass at that height, set in by the liner
+    const plan = (y: number): [number, number][] => {
+      const t = o.h.tAtY(Math.min(y, p.A(rows[rows.length - 1]!).y - 0.01));
+      const right: [number, number][] = [];
+      const a = p.A(t);
+      right.push([a.x - LIN, o.zFlank]);
+      for (const sv of fs) {
+        const q = p.fillet(t, sv);
+        right.push([q[0], q[2]]);
+      }
+      const b = p.inset(t, R);
+      for (const x of span(b[0], 0, 0.3).slice(1)) right.push([x, p.zf(x, y)]);
+      // pull the curve inward by the liner: each point moves along its plan normal, turned toward an interior point
+      const ref: [number, number] = [0, (o.zFlank + p.zf(0, y)) / 2];
+      const pulled = right.map((q, k) => {
+        if (k === 0) return q;
+        const u = right[Math.max(0, k - 1)]!;
+        const w = right[Math.min(right.length - 1, k + 1)]!;
+        const tx = w[0] - u[0];
+        const tz = w[1] - u[1];
+        const l = Math.hypot(tx, tz) || 1;
+        let nx = -tz / l;
+        let nz = tx / l;
+        if (nx * (ref[0] - q[0]) + nz * (ref[1] - q[1]) < 0) {
+          nx = -nx;
+          nz = -nz;
+        }
+        return [Math.max(0, q[0] + nx * LIN), q[1] + nz * LIN] as [number, number];
+      });
+      pulled[pulled.length - 1]![0] = 0;
+      return [...pulled, ...pulled.slice(0, -1).reverse().map(([x, z]) => [-x, z] as [number, number])];
+    };
+    const slab = (y: number, up: boolean, col: RGB): void => {
+      const poly = plan(y);
+      const tris = THREE.ShapeUtils.triangulateShape(poly.map(([x, z]) => new THREE.Vector2(x, z)), []);
+      const base = ib.count;
+      for (const [x, z] of poly) ib.vertex([x, y, z], [0, up ? 1 : -1, 0], 0, 0, col);
+      for (const [a, b, c] of tris) ib.tri(base + a!, base + b!, base + c!);
+    };
+    const floorC: RGB = [0.24, 0.14, 0.07];
+    const ceilC: RGB = [0.85, 0.47, 0.18];
+    slab(yFloor, true, floorC);
+    for (const y of slabs) {
+      slab(y, true, floorC);
+      slab(y - 0.3, false, ceilC);
+    }
+    // the top storey's lit ceiling, under the roof
+    const topFloor = slabs.length ? slabs[slabs.length - 1]! : yFloor;
+    const ceilY = topFloor + FLAGSHIP.clearCeiling;
+    if (ceilY <= yTop - 0.05) slab(ceilY, false, ceilC);
+  }
+
+  /**
+   * The skirt under an open-bottom part: plan outline at bodyBottomY (flank, fillet, face bottom edge), a 45-degree
+   * chamfer in to the 40 mm recess, the recessed skirt face down to the hem, and the flat underside.
+   */
+  skirt(p: EndPart): void {
+    const o = p.o;
+    const t = o.tLo;
+    const fs = span(0, 1, 1 / this.lod.filletSteps);
+    const b = p.inset(t, R);
+    const xs = span(b[0], 0, 0.3);
+    const right: [number, number][] = [[E.halfWidth, o.zFlank]];
+    for (const s of fs) {
+      const q = p.fillet(t, s);
+      right.push([q[0], q[2]]);
+    }
+    for (const x of xs.slice(1)) right.push([x, p.zf(x, E.bodyBottomY)]);
+    const left = right.slice(0, -1).reverse().map(([x, z]) => [-x, z] as [number, number]);
+    const outline = [...right, ...left];
+    // outward plan normals (outline runs from the east flank around the end to the west flank)
+    const nrm = outline.map((_, k) => {
+      const a = outline[Math.max(0, k - 1)]!;
+      const c = outline[Math.min(outline.length - 1, k + 1)]!;
+      const tx = c[0] - a[0];
+      const tz = c[1] - a[1];
+      const l = Math.hypot(tx, tz) || 1;
+      // rotate the tangent so the first point's normal is +x
+      return [(-tz / l) * -o.dir, (tx / l) * -o.dir] as [number, number];
+    });
+    const rec = E.skirtRecess;
+    const ring = (inset: number, y: number): V3[] => outline.map(([x, z], k) => [x - nrm[k]![0] * inset, y, z - nrm[k]![1] * inset]);
+    const top = ring(0, E.bodyBottomY);
+    const mid = ring(rec, E.skirtTopY);
+    const bot = ring(rec, E.skirtBottomY);
+    const sk = this.bk.get('skirt');
+    const band = (r0: V3[], r1: V3[], nOf: (k: number) => V3): void => {
+      const base = sk.count;
+      for (let k = 0; k < r0.length; k++) {
+        const n = nOf(k);
+        sk.vertex(r0[k]!, n, r0[k]![2] / 0.6, 0);
+        sk.vertex(r1[k]!, n, r1[k]![2] / 0.6, 0.3);
+      }
+      for (let k = 0; k < r0.length - 1; k++) sk.quad(base + 2 * k, base + 2 * k + 1, base + 2 * k + 3, base + 2 * k + 2);
+    };
+    band(top, mid, (k) => [nrm[k]![0] * Math.SQRT1_2, -Math.SQRT1_2, nrm[k]![1] * Math.SQRT1_2]);
+    band(mid, bot, (k) => [nrm[k]![0], 0, nrm[k]![1]]);
+    // underside
+    const pts = bot.map((q) => new THREE.Vector2(q[0], q[2]));
+    const tris = THREE.ShapeUtils.triangulateShape(pts, []);
+    const base = sk.count;
+    for (const q of bot) sk.vertex(q, [0, -1, 0], q[2] / 0.6, q[0] / 0.6);
+    for (const [a, c, d] of tris) sk.tri(base + a!, base + c!, base + d!);
+  }
+}
+
+
+function buildBow(bk: Buckets, lod: LodSpec): void {
+  const h = halfProfile(FLAGSHIP.sections[0]!.decks);
+  const eb = new EndBuilder(bk, lod);
+  const p = new EndPart({ h, tLo: h.marks.body, tHi: h.marks.total, dir: -1, zFace: 0, yRef: h.roofY - R, zFlank: E.prowZone, frame: 0 });
+  const shoulderY = h.upper.shoulderY;
+  const mw = 0.025; // half-width of the champagne deck-line mullions
+  const ts = eb.ts(p, [Y1, E.waistLineY, E.waistLineY - mw, E.waistLineY + mw, shoulderY, 7.07 - mw, 7.07 + mw]);
+  eb.shell(p, ts, BOW_WRAP);
+  // one sweep of glass from the Deck-1 floor: across the face, round the corners and over the top into the roof; the
+  // bronze frame is the outer part of the corner radius.
+  const gIdx = ts.findIndex((t) => p.A(t).y >= Y1 - 1e-6);
+  const below = ts.slice(0, gIdx + 1);
+  const above = ts.slice(gIdx);
+  const cols = span(-1, 1, 2 / lod.faceCols);
+  eb.faceFill(p, below, R, cols, 'bronze', 0);
+  eb.filletPatch(p, below, BOW_WRAP, 1, 'bronze');
+  // flush glazing: the glass is the skin itself here (the nose of the train is the top of the glass, z = 0)
+  if (lod.glazing === 'bands') {
+    eb.faceFill(p, above, R, cols, 'interior', 0, deckGlow(0.55));
+    eb.filletPatch(p, above, BOW_WRAP, 1, 'interior', 0, deckGlow(0.55));
+  } else {
+    eb.faceFill(p, above, R, cols, 'glass', 0);
+    eb.filletPatch(p, above, BOW_WRAP, 1, 'glass', 0);
+    eb.room(p, ts, Y1, [4.1, 7.1], h.roofY);
+  }
+  // champagne mullions at the deck lines only, right round the wrap
+  for (const y of [E.waistLineY, 7.07]) {
+    if (!lod.lines) break;
+    const t0 = h.tAtY(y - mw);
+    const t1 = h.tAtY(y + mw);
+    eb.hMullion(p, above, y, R, 2 * mw);
+    eb.filletPatch(p, [t0, t1], BOW_WRAP, 1, 'champagne', 0.004);
+  }
+  eb.line(p, E.waistLineY, null, BOW_WRAP);
+  eb.line(p, shoulderY, null, BOW_WRAP);
+  eb.skirt(p);
+}
+
+function buildStern(bk: Buckets, lod: LodSpec): void {
+  const L = flagshipLength();
+  const sec = FLAGSHIP.sections[FLAGSHIP.sections.length - 1]!;
+  const h = halfProfile(sec.decks);
+  const eb = new EndBuilder(bk, lod);
+  const zFlank = L - E.sternTerraceInset - E.prowZone;
+  const W = E.waistY;
+  // lower part: Deck 1, open at the top (the terrace floor), face top at the very end of the train
+  const low = new EndPart({ h, tLo: h.marks.body, tHi: h.marks.waist, dir: 1, zFace: L, yRef: W, zFlank, frame: 0.2 });
+  // upper part: Decks 2-3, open at the bottom, set back by the terrace inset
+  const up = new EndPart({ h, tLo: h.marks.waist, tHi: h.marks.total, dir: 1, zFace: L - E.sternTerraceInset, yRef: h.roofY - R, zFlank, frame: 0.34 });
+  const ends = flagshipOpenings('stern').filter((x) => x.side === 'end');
+  const win = ends.find((x) => x.deck === 1)!;
+  const cur = ends.find((x) => x.deck === 2)!;
+  const cols = span(-1, 1, 2 / lod.faceCols);
+
+  // ---- lower part: bronze end with one framed window band
+  {
+    const p = low;
+    const ts = eb.ts(p, [win.y0, win.y1, E.waistLineY]);
+    eb.shell(p, ts);
+    eb.frameRing(p, ts, p.o.frame);
+    const d = R + p.o.frame;
+    const cw = 0.9; // a wide framed window across most of the Deck-1 end
+    const wcols = merged(cols, [-cw, cw]);
+    const i0 = ts.findIndex((t) => p.A(t).y >= win.y0 - 1e-6);
+    const i1 = ts.findIndex((t) => p.A(t).y >= win.y1 - 1e-6);
+    eb.faceFill(p, ts.slice(0, i0 + 1), d, cols, 'bronze', 0);
+    eb.faceFill(p, ts.slice(i1), d, cols, 'bronze', 0);
+    const band = ts.slice(i0, i1 + 1);
+    eb.faceFill(p, band, d, wcols.filter((c) => c <= -cw + 1e-9), 'bronze', 0);
+    eb.faceFill(p, band, d, wcols.filter((c) => c >= cw - 1e-9), 'bronze', 0);
+    const mid = wcols.filter((c) => c >= -cw - 1e-9 && c <= cw + 1e-9);
+    eb.glazing(p, band, d, mid);
+    eb.room(p, ts, Y1, [], W);
+    if (lod.gaskets) {
+      // returns around the window rectangle
+      for (const c of [-cw, cw]) {
+        paramGrid(bk.get('rubber'), band, [0, 1], (t, k) => {
+          const g = p.inset(t, d);
+          const x = c * g[0];
+          return [x, g[1], p.zf(x, g[1]) - 0.022 * k];
+        }, () => [-c, 0, 0]);
+      }
+      for (const t of [band[0]!, band[band.length - 1]!]) {
+        paramGrid(bk.get('rubber'), mid, [0, 1], (c, k) => {
+          const g = p.inset(t, d);
+          const x = c * g[0];
+          return [x, g[1], p.zf(x, g[1]) - 0.022 * k];
+        }, () => [0, 1, 0]);
+      }
+    }
+    // the waist line runs right round the Stern just below the terrace edge
+    eb.line(p, E.waistLineY, 0);
+    eb.skirt(p);
+  }
+
+  // ---- upper part: framed glass end, vertical mullions and a transom at the Deck-3 floor
+  {
+    const p = up;
+    const shoulderY = h.upper.shoulderY;
+    const d = R + p.o.frame;
+    const ts = eb.ts(p, [shoulderY], d, [cur.y0, 7.035, 7.105]);
+    eb.shell(p, ts);
+    eb.frameRing(p, ts, p.o.frame);
+    const i0 = ts.findIndex((t) => p.inset(t, d)[1] >= cur.y0 - 1e-6);
+    eb.faceFill(p, ts.slice(0, i0 + 1), d, cols, 'bronze', 0);
+    const band = ts.slice(i0);
+    eb.glazing(p, band, d, cols);
+    eb.room(p, ts, W, [7.1], h.roofY);
+    eb.glassReturn(p, band, d, 0.022, true);
+    eb.hMullion(p, band, 7.07, d, 0.07);
+    for (const c of [-0.5, 0, 0.5]) eb.vMullion(p, band, c, d);
+    eb.line(p, shoulderY, null);
+
+    // ---- terrace floor between the two parts (y = waist), and the glass balustrade round its edge
+    const fs = span(0, 1, 1 / lod.filletSteps);
+    const tW = h.marks.waist;
+    const upEdge: [number, number][] = [];
+    for (const s of fs) {
+      const q = up.fillet(tW, s);
+      upEdge.push([q[0], q[2]]);
+    }
+    const bu = up.inset(tW, R);
+    for (const x of span(bu[0], 0, 0.3).slice(1)) upEdge.push([x, up.zf(x, W)]);
+    const loEdge: [number, number][] = [];
+    for (const s of fs) {
+      const q = low.fillet(tW, s);
+      loEdge.push([q[0], q[2]]);
+    }
+    const bl = low.inset(tW, R);
+    for (const x of span(bl[0], 0, 0.3).slice(1)) loEdge.push([x, low.zf(x, W)]);
+    const full = (e: [number, number][]): [number, number][] => [...e, ...e.slice(0, -1).reverse().map(([x, z]) => [-x, z] as [number, number])];
+    const upFull = full(upEdge); // east flank -> round -> west flank
+    const loFull = full(loEdge);
+    const poly = [...upFull, ...loFull.slice().reverse()];
+    const pts = poly.map(([x, z]) => new THREE.Vector2(x, z));
+    const tris = THREE.ShapeUtils.triangulateShape(pts, []);
+    const fl = bk.get('skirt');
+    const base = fl.count;
+    for (const [x, z] of poly) fl.vertex([x, W, z], [0, 1, 0], z / 0.6, x / 0.6);
+    for (const [a, b, c] of tris) fl.tri(base + a!, base + b!, base + c!);
+
+    if (lod.glazing === 'glass') {
+      // glass balustrade 1.05 m high, 0.1 m in from the terrace edge, with a champagne top rail
+      const inset = 0.1;
+      const rail: { q: V3; n: [number, number] }[] = [];
+      for (let k = 0; k < loFull.length; k++) {
+        const a = loFull[Math.max(0, k - 1)]!;
+        const c = loFull[Math.min(loFull.length - 1, k + 1)]!;
+        const tx = c[0] - a[0];
+        const tz = c[1] - a[1];
+        const l = Math.hypot(tx, tz) || 1;
+        const n: [number, number] = [tz / l, -tx / l]; // outward for a +z end running east -> round -> west
+        rail.push({ q: [loFull[k]![0] - n[0] * inset, W, loFull[k]![1] - n[1] * inset], n });
+      }
+      // only the part beyond the upper face (the open terrace)
+      const zMin = up.zA(tW) - 0.05;
+      const run = rail.filter((r) => r.q[2] >= zMin);
+      const gl = bk.get('glass');
+      const gb = gl.count;
+      for (const { q, n } of run) {
+        gl.vertex(q, [n[0], 0, n[1]], 0, 0);
+        gl.vertex([q[0], W + 1.03, q[2]], [n[0], 0, n[1]], 0, 1);
+      }
+      for (let k = 0; k < run.length - 1; k++) gl.quad(gb + 2 * k, gb + 2 * k + 1, gb + 2 * k + 3, gb + 2 * k + 2);
+      if (lod.lines) {
+        const ch = bk.get('champagne');
+        const hw = 0.03;
+        const rows: [number, number, number][] = [[hw, 1.02, 0], [hw, 1.08, 1], [-hw, 1.08, 2]]; // outer bottom, outer top, inner top
+        const cb = ch.count;
+        for (const { q, n } of run) {
+          for (const [o, dy, kind] of rows) {
+            const nn: V3 = kind === 0 ? [n[0], 0, n[1]] : [n[0] * 0.3, 1, n[1] * 0.3];
+            ch.vertex([q[0] + n[0] * o, W + dy, q[2] + n[1] * o], nn, q[2] / 0.6, dy);
+          }
+        }
+        for (let k = 0; k < run.length - 1; k++) {
+          const a = cb + 3 * k;
+          const b = a + 3;
+          ch.quad(a, a + 1, b + 1, b);
+          ch.quad(a + 1, a + 2, b + 2, b + 1);
+        }
+      }
+    }
+  }
+}
+
+/** Append one end's surfaces (train-local) to `bk`. */
+export function prowInto(bk: Buckets, end: 'bow' | 'stern', lod: 0 | 1 | 2): void {
+  if (end === 'bow') buildBow(bk, LODS[lod]);
+  else buildStern(bk, LODS[lod]);
+}
+
+/** One end of the Flagship as its own group (train-local), merged per material. */
+export function buildProw(end: 'bow' | 'stern', mats: FlagshipExteriorMaterials, lod: 0 | 1 | 2): THREE.Group {
+  const bk = new Buckets();
+  prowInto(bk, end, lod);
+  return bucketsToGroup(bk, mats, `flagship-${end}`);
+}
+

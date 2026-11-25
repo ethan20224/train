@@ -100,7 +100,7 @@ export function createFlagshipExteriorMaterials(_lib: MaterialLibrary, env: THRE
 
   const bronze = new THREE.MeshPhysicalMaterial({
     name: 'flagshipBronze',
-    color: linear(0.42, 0.25, 0.13),
+    color: linear(0.37, 0.215, 0.108),
     metalness: 1,
     roughness: 0.28,
     normalMap: brush,
@@ -135,16 +135,14 @@ export function createFlagshipExteriorMaterials(_lib: MaterialLibrary, env: THRE
 
   const glass = new THREE.MeshPhysicalMaterial({
     name: 'flagshipGlass',
-    color: linear(0.07, 0.042, 0.022), // walnut: a warm dark tint, no milky diffuse
+    color: linear(0.035, 0.02, 0.01), // walnut: a warm dark tint, no milky diffuse
     metalness: 0,
-    roughness: 0.03,
+    roughness: 0.02,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.4,
     depthWrite: false,
     specularIntensity: 1,
-    clearcoat: 1,
-    clearcoatRoughness: 0.02,
-    envMapIntensity: ENV_INTENSITY * 1.4,
+    envMapIntensity: ENV_INTENSITY * 1.6,
   });
 
   const skirt = new THREE.MeshPhysicalMaterial({

@@ -1,0 +1,601 @@
+import * as THREE from 'three';
+import {
+  FLAGSHIP,
+  FLAGSHIP_EXTERIOR as E,
+  FLAGSHIP_GLAZING as GZ,
+  flagshipLength,
+  flagshipOpenings,
+  flagshipSectionLocal,
+  type Opening,
+} from '../../layout';
+import type { FlagshipExteriorMaterials } from './materials';
+import { BRUSH_TILE } from './materials';
+import { halfProfile, type HalfProfile } from './profile';
+import { prowInto } from './prow';
+import { Buckets, LODS, bucketsToGroup, deckGlow, paramGrid, span, type Bucket, type Buf, type LodSpec, type RGB, type V3 } from './geom';
+
+/**
+ * The Flagship's body (spec §6.1-6.3; Phase 2 Task 2): fifteen sections in train-local space (x, y above the rail top,
+ * z from the nose), one continuous deep-bronze skin swept from the shared cross-section, with the opening table
+ * (layout.flagshipOpenings) cut cleanly into it — Deck-1 ribbon, Deck-2 / Deck-3 windows on a 2.0 m rhythm, curtain
+ * walls on the Grove and the Atrium, flush doors, the Promenade roof strip, glass roofs and the Dome — plus champagne
+ * joint cover plates with 2 mm reveal lines, brass pinstripes that step with the skyline, recessed skirts, gaskets, and
+ * the two prows (prow.ts). Every surface is merged per material (<= 7 draw calls per section group).
+ *
+ * The skin is built in its own parameter space: sigma = signed arc length around the section from the crown centre
+ * (east / +x positive), z along the train. Openings are rounded rectangles in (sigma, z); each strip between two rows
+ * of sigma is split exactly around the openings it crosses, so the cut-outs are crisp, the rounded corners exact and the
+ * normals analytic (the profile's), which keeps the long reflections perfectly continuous.
+ */
+
+const L = flagshipLength();
+const N = FLAGSHIP.sections.length;
+const BT = BRUSH_TILE;
+/** The stern's plain skin ends where its upper prow zone begins. */
+const STERN_SKIN_END = L - E.sternTerraceInset - E.prowZone;
+
+// ------------------------------------------------------------------------------------------------ profile in sigma
+interface PN {
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
+}
+/** Point on the section outline at signed arc length sigma (0 = crown centre, + east, - west). */
+function atSigma(h: HalfProfile, sigma: number): PN {
+  const p = h.at(h.marks.total - Math.abs(sigma));
+  return sigma >= 0 ? p : { x: -p.x, y: p.y, nx: -p.nx, ny: p.ny };
+}
+/** |sigma| at height y on the body part of the flank. */
+const sigmaAtY = (h: HalfProfile, y: number): number => h.marks.total - h.tAtY(y);
+/** |sigma| of the skin's lower edge (start of the body, above the skirt chamfer). */
+const sigmaBody = (h: HalfProfile): number => h.marks.total - h.marks.body;
+
+/** Profile rows (sigma) over [lo, hi] for a LOD, both halves, plus extra must-have values. */
+function baseRows(h: HalfProfile, lo: number, hi: number, lod: LodSpec, must: readonly number[] = []): number[] {
+  const T = h.marks.total;
+  const tl = h.samples(0, T, lod.maxTurn, lod.maxLen);
+  const all = new Set<number>([lo, hi, ...must.filter((m) => m > lo && m < hi)]);
+  for (const t of tl) {
+    const s = T - t;
+    if (s >= lo && s <= hi) all.add(s);
+    if (-s >= lo && -s <= hi) all.add(-s);
+  }
+  return [...all].sort((a, b) => a - b).filter((v, i, arr) => i === 0 || v - arr[i - 1]! > 1e-7);
+}
+
+// ------------------------------------------------------------------------------------------------ holes in (sigma, z)
+interface Hole {
+  s0: number;
+  s1: number;
+  z0: number;
+  z1: number;
+  r: number;
+  op: Opening;
+}
+/** z interval of a rounded-rectangle hole at row sigma (sigma within [s0, s1]). */
+function holeSpan(h: Hole, s: number): [number, number] {
+  const d = Math.max(0, Math.min(s - h.s0, h.s1 - s));
+  let inset = 0;
+  if (h.r > 0 && d < h.r) {
+    const k = h.r - d;
+    inset = h.r - Math.sqrt(Math.max(0, h.r * h.r - k * k));
+  }
+  return [h.z0 + inset, h.z1 - inset];
+}
+/** Rows needed by a hole: its edges and the rows through its rounded corners. */
+function holeRows(h: Hole, steps: number): number[] {
+  const out = [h.s0, h.s1];
+  if (h.r > 0) {
+    const n = Math.max(1, steps);
+    for (let k = 1; k <= n; k++) {
+      const th = (k / n) * (Math.PI / 2);
+      const d = h.r * (1 - Math.cos(th));
+      if (d < (h.s1 - h.s0) / 2 - 1e-6) out.push(h.s0 + d, h.s1 - d);
+    }
+  }
+  return out;
+}
+const uniq = (v: number[]): number[] => v.sort((a, b) => a - b).filter((x, i, arr) => i === 0 || x - arr[i - 1]! > 1e-7);
+
+/** Opening -> hole in (sigma, z) on profile h. Flank openings: one side; roof openings: symmetric about the crown. */
+function holeOf(h: HalfProfile, o: Opening): Hole | null {
+  if (o.side === 'end') return null;
+  if (o.side === 'roof') {
+    const a = sigmaAtY(h, o.y0);
+    return { s0: -a, s1: a, z0: o.z0, z1: o.z1, r: Math.min(o.r, a, (o.z1 - o.z0) / 2), op: o };
+  }
+  const sTop = sigmaAtY(h, o.y1);
+  const sBot = sigmaAtY(h, o.y0);
+  const [s0, s1] = o.side === 'east' ? [sTop, sBot] : [-sBot, -sTop];
+  return { s0, s1, z0: o.z0, z1: o.z1, r: Math.min(o.r, (s1 - s0) / 2, (o.z1 - o.z0) / 2), op: o };
+}
+
+// ------------------------------------------------------------------------------------------------ strip surfaces
+interface StripOpts {
+  off?: number;
+  color?: (p: V3) => RGB;
+}
+function vtx(buf: Buf, h: HalfProfile, s: number, z: number, o: StripOpts): number {
+  const p = atSigma(h, s);
+  const off = o.off ?? 0;
+  const q: V3 = [p.x + off * p.nx, p.y + off * p.ny, z];
+  return buf.vertex(q, [p.nx, p.ny, 0], z / BT, s / BT, o.color ? o.color(q) : undefined);
+}
+
+/** Solid skin between rows over z in [za, zb], split around the holes. */
+function stripSolid(buf: Buf, h: HalfProfile, rows: readonly number[], za: number, zb: number, holes: readonly Hole[], o: StripOpts = {}): void {
+  for (let k = 0; k < rows.length - 1; k++) {
+    const sa = rows[k]!;
+    const sb = rows[k + 1]!;
+    if (sb - sa < 1e-7) continue;
+    const act = holes.filter((hl) => hl.s0 <= sa + 1e-7 && sb <= hl.s1 + 1e-7 && hl.z1 > za && hl.z0 < zb).sort((p, q) => p.z0 - q.z0);
+    const ia = act.map((hl) => holeSpan(hl, sa));
+    const ib = act.map((hl) => holeSpan(hl, sb));
+    const edgesA = [za, ...ia.flat(), zb];
+    const edgesB = [za, ...ib.flat(), zb];
+    for (let m = 0; m < edgesA.length; m += 2) {
+      const a0 = edgesA[m]!, a1 = edgesA[m + 1]!, b0 = edgesB[m]!, b1 = edgesB[m + 1]!;
+      if (a1 - a0 < 1e-7 && b1 - b0 < 1e-7) continue;
+      const v0 = vtx(buf, h, sa, a0, o);
+      const v1 = vtx(buf, h, sa, a1, o);
+      const v2 = vtx(buf, h, sb, b1, o);
+      const v3 = vtx(buf, h, sb, b0, o);
+      buf.quad(v0, v1, v2, v3);
+    }
+  }
+}
+
+/** Fill a hole (rows inside it) at an offset: glass, interior, door leaves. `inset` shrinks it (reveal gaps). */
+function stripHole(buf: Buf, h: HalfProfile, rows: readonly number[], hl: Hole, o: StripOpts = {}, inset = 0): void {
+  const s0 = hl.s0 + inset;
+  const s1 = hl.s1 - inset;
+  const rs = uniq([s0, s1, ...rows.filter((s) => s > s0 && s < s1)]);
+  for (let k = 0; k < rs.length - 1; k++) {
+    const sa = rs[k]!;
+    const sb = rs[k + 1]!;
+    const [a0, a1] = holeSpan(hl, sa);
+    const [b0, b1] = holeSpan(hl, sb);
+    const v0 = vtx(buf, h, sa, a0 + inset, o);
+    const v1 = vtx(buf, h, sa, a1 - inset, o);
+    const v2 = vtx(buf, h, sb, b1 - inset, o);
+    const v3 = vtx(buf, h, sb, b0 + inset, o);
+    buf.quad(v0, v1, v2, v3);
+  }
+}
+
+/** Returns round a hole's edge, from `d0` to `depth` inside the skin (rubber gaskets, or the walls of a lit box). */
+function holeReturns(buf: Buf, h: HalfProfile, rows: readonly number[], hl: Hole, depth: number, d0 = 0, color?: (p: V3) => RGB): void {
+  const rs = rows.filter((s) => s >= hl.s0 - 1e-7 && s <= hl.s1 + 1e-7);
+  const put = (s: number, z: number, d: number, n: V3): number => {
+    const p = atSigma(h, s);
+    const dd = d === 0 ? d0 : d;
+    const q: V3 = [p.x - dd * p.nx, p.y - dd * p.ny, z];
+    return buf.vertex(q, n, z / BT, dd / BT, color ? color(q) : undefined);
+  };
+  // the two long sides (low z and high z), row by row
+  for (let k = 0; k < rs.length - 1; k++) {
+    const sa = rs[k]!;
+    const sb = rs[k + 1]!;
+    const [a0, a1] = holeSpan(hl, sa);
+    const [b0, b1] = holeSpan(hl, sb);
+    for (const [za, zb, sgn] of [[a0, b0, 1], [a1, b1, -1]] as const) {
+      const n: V3 = [0, 0, sgn];
+      buf.quad(put(sa, za, 0, n), put(sa, za, depth, n), put(sb, zb, depth, n), put(sb, zb, 0, n));
+    }
+  }
+  // the two ends (sigma = s0 and s1)
+  for (const [s, sgn] of [[hl.s0, 1], [hl.s1, -1]] as const) {
+    const [z0, z1] = holeSpan(hl, s);
+    if (z1 - z0 < 1e-6) continue;
+    const p = atSigma(h, s);
+    // tangent of the profile (direction of increasing sigma) points into the hole at s0
+    const tx = sgn * (s >= 0 ? -p.ny : p.ny);
+    const ty = sgn * (s >= 0 ? p.nx : -p.nx);
+    const n: V3 = [tx, ty, 0];
+    buf.quad(put(s, z0, 0, n), put(s, z1, 0, n), put(s, z1, depth, n), put(s, z0, depth, n));
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ pinstripes
+/** Ribbon along a (z, y) path on profile h's flank (side sx), width w, slightly proud. */
+function flankRibbon(buf: Buf, h: HalfProfile, sx: 1 | -1, path: readonly [number, number][], w = E.pinstripeWidth): void {
+  const base = buf.count;
+  for (let k = 0; k < path.length; k++) {
+    const a = path[Math.max(0, k - 1)]!;
+    const c = path[Math.min(path.length - 1, k + 1)]!;
+    let dz = c[0] - a[0];
+    let dy = c[1] - a[1];
+    const l = Math.hypot(dz, dy) || 1;
+    dz /= l;
+    dy /= l;
+    const [z, y] = path[k]!;
+    for (const s of [-1, 1]) {
+      const zz = z - s * (w / 2) * dy;
+      const yy = y + s * (w / 2) * dz;
+      const p = h.at(h.tAtY(yy));
+      const off = 0.0015;
+      buf.vertex([sx * (p.x + off * p.nx), p.y + off * p.ny, zz], [sx * p.nx, p.ny, 0], zz / BT, yy / BT);
+    }
+  }
+  for (let k = 0; k < path.length - 1; k++) buf.quad(base + 2 * k, base + 2 * k + 1, base + 2 * k + 3, base + 2 * k + 2);
+}
+
+/** A 45-degree step with radiused bends from (z, yA) to yB, running toward +z (`sgn` +1) or -z (-1). */
+function stepPath(z: number, yA: number, yB: number, sgn: 1 | -1, rb = 0.6): [number, number][] {
+  const up = yB > yA ? 1 : -1;
+  const len = stepLength(yB - yA, rb);
+  const zm = z + (sgn * len) / 2;
+  const ym = (yA + yB) / 2;
+  const arc: [number, number][] = [];
+  const n = 6;
+  for (let k = 0; k <= n; k++) {
+    const ph = (k / n) * (Math.PI / 4);
+    arc.push([z + sgn * rb * Math.sin(ph), yA + up * rb * (1 - Math.cos(ph))]);
+  }
+  // the step is point-symmetric about its midpoint: the second bend mirrors the first
+  const arc2 = arc.map(([az, ay]) => [2 * zm - az, 2 * ym - ay] as [number, number]).reverse();
+  return [...arc, ...arc2];
+}
+/** z extent of a step. */
+const stepLength = (dy: number, rb = 0.6): number => rb * Math.SQRT1_2 * 2 + Math.max(0, Math.abs(dy) - 2 * rb * (1 - Math.SQRT1_2));
+
+// ------------------------------------------------------------------------------------------------ the Dome
+function dome(bk: Buckets, roofY: number, zc: number, lod: LodSpec): void {
+  const a = GZ.domeHalf;
+  const R9 = E.crownRadius;
+  const yb = roofY - (R9 - Math.sqrt(R9 * R9 - a * a));
+  const top = E.roofAboveRail.dome - 0.03; // ribs stand 18 mm proud: their crown stays under the 11.8 m envelope
+  const H = top - yb;
+  const rho = (H * H + a * a) / (2 * H);
+  const yc = top - rho;
+  const ab = Math.asin((yb - yc) / rho);
+  const hs = GZ.domeLength / 2 - a;
+  // (radius, y) on the bubble at angle al, scaled about the base by k for the inner shell
+  const rad = (al: number, k: number): [number, number] => [rho * Math.cos(al) * k, yb + (yc + rho * Math.sin(al) - yb) * k];
+  const als = span(ab, Math.PI / 2, lod.maxTurn * 1.5);
+  const zsS = span(zc - hs, zc + hs, lod.glazing === 'bands' ? hs : 1.5 / 2);
+  const psis = span(0, Math.PI, lod.maxTurn * 2.5);
+  const surf = (k: number, off: number) => ({
+    side: (sx: 1 | -1) => (al: number, z: number): V3 => {
+      const [r, y] = rad(al, k);
+      const n = [Math.cos(al), Math.sin(al)];
+      return [sx * (r + off * n[0]!), y + off * n[1]!, z];
+    },
+    cap: (end: 1 | -1) => (al: number, ps: number): V3 => {
+      const [r, y] = rad(al, k);
+      const rr = r + off * Math.cos(al);
+      return [rr * Math.cos(ps), y + off * Math.sin(al), zc + end * (hs + rr * Math.sin(ps))];
+    },
+  });
+  const hint = (p: V3): V3 => [p[0], p[1] - yc, p[2] > zc + hs ? p[2] - (zc + hs) : p[2] < zc - hs ? p[2] - (zc - hs) : 0];
+  const glow = (p: V3): RGB => {
+    const t = Math.min(1, Math.max(0, (p[1] - yb) / H));
+    const e = 1 - 0.75 * t;
+    return [0.6 * e, 0.3 * e, 0.11 * e];
+  };
+  const outer = surf(1, 0);
+  const inner = surf(0.94, 0);
+  const glassB = lod.glazing === 'bands' ? bk.get('interior') : bk.get('glass');
+  const glassColor = lod.glazing === 'bands' ? (p: V3): RGB => { const g = glow(p); return [g[0] * 0.6, g[1] * 0.6, g[2] * 0.6]; } : undefined;
+  for (const sx of [1, -1] as const) paramGrid(glassB, als, zsS, outer.side(sx), hint, { color: glassColor });
+  for (const end of [1, -1] as const) paramGrid(glassB, als, psis, outer.cap(end), hint, { color: glassColor });
+  if (lod.glazing === 'glass') {
+    const ib = bk.get('interior');
+    const ihint = (p: V3): V3 => { const q = hint(p); return [-q[0], -q[1], -q[2]]; };
+    for (const sx of [1, -1] as const) paramGrid(ib, als, zsS, inner.side(sx), ihint, { color: glow });
+    for (const end of [1, -1] as const) paramGrid(ib, als, psis, inner.cap(end), ihint, { color: glow });
+  }
+  if (!lod.lines) return;
+  // champagne ribs: transverse arches every 1.5 m over the straight part, meridians on the ends, a base ring
+  const ch = bk.get('champagne');
+  const rib = surf(1, 0.018);
+  const w = 0.035;
+  const ribAls = span(ab, Math.PI / 2, lod.maxTurn);
+  const nz = Math.round((2 * hs) / 1.5);
+  for (let k = 0; k <= nz; k++) {
+    const z = zc - hs + (2 * hs * k) / nz;
+    for (const sx of [1, -1] as const) paramGrid(ch, ribAls, [z - w, z + w], rib.side(sx), hint);
+  }
+  for (const end of [1, -1] as const) {
+    for (const ps of [Math.PI / 6, Math.PI / 3, Math.PI / 2, (2 * Math.PI) / 3, (5 * Math.PI) / 6]) {
+      const dps = w / a;
+      paramGrid(ch, ribAls, [ps - dps, ps + dps], rib.cap(end), hint);
+    }
+  }
+  // base ring (a low champagne band where the bubble meets the roof)
+  const ring = surf(1, 0.022);
+  const band = [ab, ab + 0.1];
+  for (const sx of [1, -1] as const) paramGrid(ch, band, zsS, ring.side(sx), hint);
+  for (const end of [1, -1] as const) paramGrid(ch, band, psis, ring.cap(end), hint);
+  // spine along the top
+  paramGrid(ch, [Math.PI / 2 - 0.012, Math.PI / 2], zsS, rib.side(1), hint);
+  paramGrid(ch, [Math.PI / 2 - 0.012, Math.PI / 2], zsS, rib.side(-1), hint);
+}
+
+// ------------------------------------------------------------------------------------------------ one section
+/** Section ends along the train (train-local): the plain skin span and the joint plate after it. */
+function sectionSpan(i: number): { z0: number; z1: number; zs: number; ze: number; jointEnd: number | null } {
+  const id = FLAGSHIP.sections[i]!.id;
+  const { z0, z1 } = flagshipSectionLocal(id);
+  const zs = i === 0 ? E.prowZone : z0;
+  const ze = i === N - 1 ? STERN_SKIN_END : z1;
+  const jointEnd = i < N - 1 ? flagshipSectionLocal(FLAGSHIP.sections[i + 1]!.id).z0 : null;
+  return { z0, z1, zs, ze, jointEnd };
+}
+
+const decksOf = (i: number): 2 | 3 => FLAGSHIP.sections[i]!.decks;
+
+/** Everything belonging to section i (its skin, openings, prow, trailing joint plate, tower end walls, lines). */
+export function sectionBuckets(i: number, lodIdx: 0 | 1 | 2): Buckets {
+  const lod = LODS[lodIdx];
+  const bk = new Buckets();
+  const sec = FLAGSHIP.sections[i]!;
+  const h = halfProfile(sec.decks);
+  const { z0, z1, zs, ze, jointEnd } = sectionSpan(i);
+  const sb = sigmaBody(h);
+  const T = h.marks.total;
+  const openings = flagshipOpenings(sec.id);
+  const holes = openings.map((o) => holeOf(h, o)).filter((x): x is Hole => !!x);
+  const cut = lod.glazing === 'glass';
+  const must = [sigmaAtY(h, E.waistY), -sigmaAtY(h, E.waistY), sigmaAtY(h, h.upper.shoulderY), -sigmaAtY(h, h.upper.shoulderY)];
+  let rows = baseRows(h, -sb, sb, lod, must);
+  if (cut) rows = uniq([...rows, ...holes.flatMap((hl) => holeRows(hl, hl.op.kind === 'dome' ? lod.cornerSteps * 4 : lod.cornerSteps))]);
+
+  // ---- skin
+  stripSolid(bk.get('bronze'), h, rows, zs, ze, cut ? holes : []);
+
+  // ---- skirt (both sides, from the body line down round the hem to the underside centre), through the joint after
+  {
+    const skRows = h.samples(0, h.marks.body, lod.maxTurn, lod.maxLen).map((t) => T - t);
+    const zEnd = jointEnd ?? ze;
+    for (const sgn of [1, -1]) {
+      const rs = uniq(skRows.map((s) => sgn * s));
+      stripSolid(bk.get('skirt'), h, rs, zs, zEnd, []);
+    }
+  }
+
+  // ---- openings
+  for (const hl of holes) {
+    const o = hl.op;
+    const deckY = o.side === 'roof' ? null : ([o.y0, o.y1] as const);
+    const glow = deckY ? deckGlow(2.6) : (): RGB => [0.42, 0.22, 0.09];
+    if (!cut) {
+      // LOD 2: lit glazing bands painted on the solid skin
+      if (o.kind === 'door') continue;
+      const g = deckY ? deckGlow(0.55) : (): RGB => [0.1, 0.055, 0.022];
+      stripHole(bk.get('interior'), h, rows, hl, { off: 0.004, color: g });
+      continue;
+    }
+    if (o.kind === 'dome') continue; // the bubble covers it (below)
+    if (o.kind === 'door' && o.y1 <= GZ.guestDoorTop + 1e-6) {
+      // guest door: a flush bronze leaf; the reveal shows round it as a fine dark line
+      if (lod.gaskets) {
+        stripHole(bk.get('bronze'), h, rows, hl, { off: -0.002 }, 0.004);
+        stripHole(bk.get('rubber'), h, rows, hl, { off: -0.02 });
+        holeReturns(bk.get('rubber'), h, rows, hl, 0.02);
+      } else stripHole(bk.get('bronze'), h, rows, hl, { off: -0.002 });
+      continue;
+    }
+    // a lit box behind each opening (back wall + side walls), so the hollow body never shows through the glass
+    const depth = o.kind === 'curtain' ? 1.6 : o.side === 'roof' ? 1.2 : 1.1;
+    stripHole(bk.get('glass'), h, rows, hl, { off: -0.012 });
+    stripHole(bk.get('interior'), h, rows, hl, { off: -depth, color: glow });
+    // box walls: one even, dimmer tone (no bright edge that could read as a light strip)
+    const mid = glow([0, deckY ? deckY[0] + (deckY[1] - deckY[0]) * 0.45 : 7, (o.z0 + o.z1) / 2]);
+    const wallC: RGB = [mid[0] * 0.5, mid[1] * 0.5, mid[2] * 0.5];
+    const wallGlow = (): RGB => wallC;
+    holeReturns(bk.get('interior'), h, rows, hl, depth, lod.gaskets ? 0.022 : 0.004, wallGlow);
+    if (lod.gaskets) holeReturns(bk.get('rubber'), h, rows, hl, 0.022);
+    if (!lod.lines) continue;
+    const ch = bk.get('champagne');
+    if (o.kind === 'door') {
+      // the Atrium's two-storey portal: champagne frame, centre meeting stile, transom at the Deck-2 floor
+      const fw = 0.08;
+      const inner: Hole = { s0: hl.s0 + fw, s1: hl.s1 - fw, z0: hl.z0 + fw, z1: hl.z1 - fw, r: 0, op: o };
+      const fr = uniq([...rows.filter((s) => s >= hl.s0 && s <= hl.s1), inner.s0, inner.s1]);
+      stripSolid(ch, h, fr, hl.z0, hl.z1, [inner], { off: -0.006 });
+      const zc = (o.z0 + o.z1) / 2;
+      stripHole(ch, h, fr, { ...inner, z0: zc - 0.03, z1: zc + 0.03 }, { off: -0.006 });
+      const sw = sigmaAtY(h, E.waistLineY) * Math.sign(hl.s0 + hl.s1);
+      stripHole(ch, h, fr, { ...inner, s0: sw - 0.035, s1: sw + 0.035 }, { off: -0.006 });
+    } else if (o.kind === 'curtain' || o.kind === 'roofGlass') {
+      // slim champagne mullions / glazing bars dividing the glass into ~2 m bays
+      const n = Math.max(1, Math.round((o.z1 - o.z0) / 2.0));
+      const w = o.kind === 'curtain' ? 0.035 : 0.03;
+      for (let k = 1; k < n; k++) {
+        const zm = o.z0 + ((o.z1 - o.z0) * k) / n;
+        stripHole(ch, h, rows, { ...hl, z0: zm - w, z1: zm + w, r: 0 }, { off: -0.005 });
+      }
+    }
+  }
+  if (sec.dome) dome(bk, h.roofY, (z0 + z1) / 2, lod);
+
+  // ---- joint cover plate to the next section (champagne, flush, 2 mm reveals), on the lower of the two profiles
+  if (jointEnd !== null) {
+    const hn = halfProfile(Math.min(sec.decks, decksOf(i + 1)) as 2 | 3);
+    const sbn = sigmaBody(hn);
+    const jr = baseRows(hn, -sbn, sbn, lod, [sigmaAtY(hn, E.waistY), -sigmaAtY(hn, E.waistY)]);
+    const rev = E.jointRevealWidth;
+    if (lod.glazing === 'bands') stripSolid(bk.get('bronze'), hn, jr, z1, jointEnd, []);
+    else if (lod.gaskets) {
+      stripSolid(bk.get('champagne'), hn, jr, z1 + rev, jointEnd - rev, []);
+      stripSolid(bk.get('rubber'), hn, jr, z1 - 0.008, jointEnd + 0.008, [], { off: -0.008 });
+    } else stripSolid(bk.get('champagne'), hn, jr, z1, jointEnd, []);
+  }
+
+  // ---- tower end walls where the next / previous section is lower
+  if (sec.decks === 3) {
+    for (const [nb, zW, dirZ] of [[i + 1, z1, 1], [i - 1, z0, -1]] as const) {
+      if (nb < 0 || nb >= N || decksOf(nb) === 3) continue;
+      const lo = halfProfile(2);
+      const sT = rows.filter((s) => s >= 0 && s <= sigmaAtY(h, E.waistY) + 1e-9); // tower edge rows (crown -> waist, east)
+      const loRows = baseRows(lo, 0, sigmaAtY(lo, E.waistY), lod);
+      const outer: [number, number][] = [];
+      // east waist -> crown -> west waist along the tower edge
+      for (const s of [...sT].reverse()) {
+        const p = atSigma(h, s);
+        outer.push([p.x, p.y]);
+      }
+      const westT = sT.filter((s) => s > 0).map((s) => atSigma(h, -s));
+      for (const p of westT) outer.push([p.x, p.y]);
+      // west waist -> crown -> east waist along the lower profile, back inside
+      const innerPts: [number, number][] = [];
+      for (const s of [...loRows].reverse()) {
+        if (s <= 1e-9) continue;
+        const p = atSigma(lo, -s);
+        innerPts.push([p.x, p.y]);
+      }
+      for (const s of loRows) {
+        const p = atSigma(lo, s);
+        innerPts.push([p.x, p.y]);
+      }
+      // drop the coincident waist points at the joins
+      const poly = [...outer, ...innerPts.slice(1, -1)];
+      const tris = THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), []);
+      const b = bk.get('bronze');
+      const base = b.count;
+      for (const [x, y] of poly) b.vertex([x, y, zW], [0, 0, dirZ], x / BT, y / BT);
+      for (const [p, q, r] of tris) b.tri(base + p!, base + q!, base + r!);
+    }
+  }
+
+  // ---- brass pinstripes: the waist line, and a line on each roof shoulder that steps with the skyline
+  if (lod.lines) {
+    const brass = bk.get('brass');
+    const zEnd = jointEnd ?? ze;
+    for (const sx of [1, -1] as const) flankRibbon(brass, h, sx, [[zs, E.waistLineY], [zEnd, E.waistLineY]]);
+    const yOwn = h.upper.shoulderY;
+    const lowerBefore = sec.decks === 3 && i > 0 && decksOf(i - 1) === 2;
+    const lowerAfter = sec.decks === 3 && i < N - 1 && decksOf(i + 1) === 2;
+    const yLow = halfProfile(2).upper.shoulderY;
+    const path: [number, number][] = [];
+    const startPad = 0.25;
+    if (lowerBefore) {
+      path.push([z0, yLow]);
+      path.push(...stepPath(z0 + startPad, yLow, yOwn, 1));
+    } else path.push([zs, yOwn]);
+    if (lowerAfter) {
+      const zStep = z1 - startPad - stepLength(yOwn - yLow);
+      path.push([zStep, yOwn]);
+      path.push(...stepPath(zStep, yOwn, yLow, 1));
+      path.push([z1, yLow]);
+    } else path.push([ze, yOwn]);
+    for (const sx of [1, -1] as const) flankRibbon(brass, h, sx, path);
+    if (jointEnd !== null) {
+      const hn = halfProfile(Math.min(sec.decks, decksOf(i + 1)) as 2 | 3);
+      for (const sx of [1, -1] as const) flankRibbon(brass, hn, sx, [[z1, hn.upper.shoulderY], [jointEnd, hn.upper.shoulderY]]);
+    }
+  }
+
+  // ---- the prows
+  if (i === 0) prowInto(bk, 'bow', lodIdx);
+  if (i === N - 1) prowInto(bk, 'stern', lodIdx);
+  return bk;
+}
+
+/**
+ * Far LODs fold materials that read identically at distance: the skirt into the bronze, the brass lines into the
+ * champagne (LOD 1: 4 draw calls per section; LOD 2: 2).
+ */
+const LOD_FOLD: readonly Partial<Record<Bucket, Bucket>>[] = [{}, { skirt: 'bronze', brass: 'champagne' }, { skirt: 'bronze', brass: 'champagne' }];
+
+function foldedBuckets(i: number, lod: 0 | 1 | 2): Buckets {
+  const out = new Buckets();
+  out.absorb(sectionBuckets(i, lod), LOD_FOLD[lod]);
+  return out;
+}
+
+/** Section i as a group of per-material meshes (train-local coordinates). */
+export function buildFlagshipSection(i: number, mats: FlagshipExteriorMaterials, lod: 0 | 1 | 2, origin?: THREE.Vector3): THREE.Group {
+  return bucketsToGroup(foldedBuckets(i, lod), mats, `flagship-${FLAGSHIP.sections[i]!.id}-lod${lod}`, origin);
+}
+
+/** All fifteen sections (with both prows) merged per material for one LOD (train-local). */
+export function buildFlagshipBody(mats: FlagshipExteriorMaterials, lod: 0 | 1 | 2): THREE.Group {
+  const all = new Buckets();
+  for (let i = 0; i < N; i++) all.absorb(foldedBuckets(i, lod));
+  return bucketsToGroup(all, mats, `flagship-body-lod${lod}`);
+}
+
+// ------------------------------------------------------------------------------------------------ runtime model
+/** One section, distances from the nose (m). */
+export interface VehicleDef {
+  start: number;
+  end: number;
+  centre: number;
+  bogieA: number;
+  bogieB: number;
+}
+/** A rail-top point of the track (world). */
+export interface RigPoint {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Distances from the nose for each section: start / end, centre, bogie centres 3.5 m in from each end. */
+export function flagshipVehicles(): VehicleDef[] {
+  return FLAGSHIP.sections.map((s) => {
+    const { z0, z1 } = flagshipSectionLocal(s.id);
+    return { start: z0, end: z1, centre: (z0 + z1) / 2, bogieA: z0 + 3.5, bogieB: z1 - 3.5 };
+  });
+}
+
+/** LOD switch distances (m from a section's centre) and the hysteresis fraction that stops flicker at the boundary. */
+export const FLAGSHIP_LOD_DISTANCES = [120, 400] as const;
+const LOD_HYSTERESIS = 0.1;
+
+/**
+ * The runtime Flagship: one THREE.LOD per section (pivot at the section centre; the renderer picks the level per
+ * camera with hysteresis), all in train-local space under `group` (rail-top frame: the rail is at local y 0).
+ */
+export function buildFlagshipModel(mats: FlagshipExteriorMaterials): { group: THREE.Group; vehicles: readonly VehicleDef[] } {
+  const group = new THREE.Group();
+  group.name = 'flagship';
+  const vehicles = flagshipVehicles();
+  for (let i = 0; i < N; i++) {
+    const id = FLAGSHIP.sections[i]!.id;
+    const v = vehicles[i]!;
+    const pivot = new THREE.Vector3(0, 4, i === 0 ? v.centre - 2 : i === N - 1 ? v.centre + 2 : v.centre + 0.3);
+    const lodNode = new THREE.LOD();
+    lodNode.name = `flagship-${id}`;
+    lodNode.position.copy(pivot);
+    lodNode.addLevel(buildFlagshipSection(i, mats, 0, pivot), 0);
+    lodNode.addLevel(buildFlagshipSection(i, mats, 1, pivot), FLAGSHIP_LOD_DISTANCES[0], LOD_HYSTERESIS);
+    lodNode.addLevel(buildFlagshipSection(i, mats, 2, pivot), FLAGSHIP_LOD_DISTANCES[1], LOD_HYSTERESIS);
+    group.add(lodNode);
+  }
+  return { group, vehicles };
+}
+
+const _pa = new THREE.Vector3();
+const _pb = new THREE.Vector3();
+const _off = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _ra: RigPoint = { x: 0, y: 0, z: 0 };
+const _rb: RigPoint = { x: 0, y: 0, z: 0 };
+
+/**
+ * Pose the consist as one rigid body (track F is straight): the chord from the first section's front bogie to the last
+ * section's rear bogie gives the heading and pitch; the front bogie's rail-top point lands on the track.
+ * `sample(d, out)` writes the world rail-top point at distance d from the nose. The model's local frame has the rail
+ * top at y = 0.
+ */
+export function poseFlagship(group: THREE.Object3D, vehicles: readonly VehicleDef[], sample: (d: number, out: RigPoint) => void): void {
+  const first = vehicles[0]!;
+  const last = vehicles[vehicles.length - 1]!;
+  sample(first.bogieA, _ra);
+  sample(last.bogieB, _rb);
+  _pa.set(_ra.x, _ra.y, _ra.z);
+  _pb.set(_rb.x, _rb.y, _rb.z).sub(_pa);
+  const len = _pb.length();
+  if (len < 1e-6) return;
+  _pb.divideScalar(len);
+  _e.set(-Math.asin(Math.max(-1, Math.min(1, _pb.y))), Math.atan2(_pb.x, _pb.z), 0);
+  _q.setFromEuler(_e);
+  _off.set(0, 0, first.bogieA).applyQuaternion(_q);
+  group.position.set(_pa.x - _off.x, _pa.y - _off.y, _pa.z - _off.z);
+  group.quaternion.copy(_q);
+}

@@ -1,7 +1,7 @@
 // Live route / interlocking test: node scripts/route-test.mjs [--timescale=60] [--arrivals=2]
 // Runs the real scheduler in the browser at ?timescale=N (only the Flagship runs, on F), requests it repeatedly as a
 // Flagship ticket would and samples every frame: no two trains hold the same edge / node, every rendered bogie point of the
-// rigid massing stays within 2 cm of its route path, stops at nose z = 111 +- 0.05, speed <= 11.5 m/s while any end of
+// rigid Flagship body stays within 2 cm of its route path, stops at nose z = 111 +- 0.05, speed <= 11.5 m/s while any end of
 // the train is in the throat zone (z 392..870), no NaN, GPU objects stable across cycles, voices created - disposed =
 // active, no console errors.
 import { launch, open } from './lib.mjs';

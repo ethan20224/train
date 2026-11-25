@@ -1,6 +1,6 @@
 // Live Flagship cycle test: node scripts/train-test.mjs [--timescale=60]
 // Phase 1: at load (timescale 1) exactly one train exists, on F, docked (dwell) with its nose at z = 111 +- 0.05, visible,
-//   drawn by the massing model in <= 12 draw calls.
+//   drawn by the Phase 2 exterior model (per-section LODs) with <= 8 materials (draw calls per section).
 // Phase 2: at ?timescale=N it keeps the spec §7 timetable (dwell 420-540 s, away 120-180 s, approach 60-90 s), departs tail-first (nose moving away down the line, speed and nose monotone), despawns, and
 //   returns: a new arrival that docks at 111 +- 0.05. Never more than one active train; active === visible; no voice /
 //   GPU leaks; no console errors.
@@ -17,19 +17,20 @@ const browser = await launch();
   const s = await page.evaluate(() => {
     const m = window.__meridian;
     const tr = m.trains();
-    const model = m.scene.getObjectByName('flagshipMassing');
+    const model = m.scene.getObjectByName('flagship');
     let meshes = 0;
-    model?.traverse((o) => { if (o.isMesh) meshes++; });
-    return { t: m.time, act: tr.trains.filter((x) => x.active), meshes, oldTrain: !!m.scene.getObjectByName('train-0') }; // the retired streamliner's pooled holders
+    const mats = new Set();
+    model?.traverse((o) => { if (o.isMesh) { meshes++; mats.add(o.material); } });
+    return { t: m.time, act: tr.trains.filter((x) => x.active), meshes, materials: mats.size, oldTrain: !!m.scene.getObjectByName('train-0') }; // the retired streamliner's pooled holders
   });
-  console.log(`at load (t=${s.t.toFixed(2)} s): ${JSON.stringify(s.act.map((x) => ({ track: x.track, kind: x.kind, phase: x.phase, noseZ: +x.noseZ.toFixed(4), visible: x.visible })))}, massing meshes ${s.meshes}`);
+  console.log(`at load (t=${s.t.toFixed(2)} s): ${JSON.stringify(s.act.map((x) => ({ track: x.track, kind: x.kind, phase: x.phase, noseZ: +x.noseZ.toFixed(4), visible: x.visible })))}, model meshes ${s.meshes}, materials ${s.materials}`);
   check(s.act.length === 1, `expected exactly one active train at load, got ${s.act.length}`);
   const a = s.act[0];
   check(a?.track === 'F', `train not on F (${a?.track})`);
   check(a?.kind === 'dwell' && a?.phase === 'dwell', `train not docked at load (${a?.kind}/${a?.phase})`);
   check(a && Math.abs(a.noseZ - 111) <= 0.05, `nose z ${a?.noseZ} not 111 +- 0.05`);
   check(a?.visible === true, 'docked train not visible');
-  check(s.meshes > 0 && s.meshes <= 12, `massing draw calls ${s.meshes} (want 1..12)`);
+  check(s.meshes > 0 && s.materials > 0 && s.materials <= 8, `model materials ${s.materials} / meshes ${s.meshes} (want 1..8 materials)`);
   check(!s.oldTrain, 'the retired streamliner is still in the scene');
   check(errors.length === 0, `console errors at load: ${errors.join(' | ')}`);
   await context.close();

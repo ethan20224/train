@@ -243,6 +243,188 @@ export const FLAGSHIP_SCHEDULE = {
   approach: [60, 90],
 } as const satisfies Record<'dwell' | 'away' | 'approach', readonly [number, number]>;
 
+/**
+ * The Flagship's exterior envelope (Phase 2, spec §6.1-6.2): the cross-section constants shared by the model
+ * (src/flagship/exterior/profile.ts), the opening table below and Phase 3 interiors. Heights above the rail top.
+ */
+export const FLAGSHIP_EXTERIOR = {
+  /** Half the 6.0 m body width at the Deck-1 waist. */
+  halfWidth: FLAGSHIP.bodyWidth / 2,
+  /** Flat underside / skirt hem (0.25 m above the rail). */
+  skirtBottomY: 0.25,
+  /** Skirts are recessed this far inside the body line. */
+  skirtRecess: 0.04,
+  /** Radius rounding the skirt hem into the underside. */
+  skirtHemRadius: 0.08,
+  /** Top of the recessed skirt face; a 45-degree chamfer returns to the body line at bodyBottomY. */
+  skirtTopY: 0.95,
+  bodyBottomY: 0.99,
+  /** The Deck-1 waist (= Deck-2 floor): vertical flank below, tumblehome above. */
+  waistY: FLAGSHIP.deckFloorAboveRail[1],
+  /** Half-width where the tumblehome hands over to the roof shoulder. */
+  shoulderHalfWidth: 2.75,
+  shoulderRadius: 1.45,
+  crownRadius: 9,
+  roofAboveRail: FLAGSHIP.roofAboveRail,
+  /** Joint cover plates and their reveal lines. */
+  jointRevealWidth: 0.002,
+  /** Brass pinstripe width and the centre height of the waist line. */
+  pinstripeWidth: 0.022,
+  waistLineY: 4.07,
+  /** Prow: forward rake from vertical (deg), plan curvature radius, corner radius, Stern terrace inset (m). */
+  prowRakeDeg: 8,
+  prowPlanRadius: 7,
+  prowCornerRadius: 1.2,
+  sternTerraceInset: 1.2,
+  /** Length of the prow zone at each end (the plain section skin starts / stops this far from the end face). */
+  prowZone: 3.2,
+} as const;
+
+/** Where a Flagship opening is cut: a flank, the roof (symmetric about x = 0) or an end face. */
+export type OpeningSide = 'west' | 'east' | 'roof' | 'end';
+export type OpeningKind = 'ribbon' | 'window' | 'curtain' | 'door' | 'roofGlass' | 'dome';
+/**
+ * One opening in the Flagship's skin: train-local z from the nose (z0 < z1), y above the rail top (y0 < y1).
+ * Roof openings span the crown symmetrically between the two points at height y0; y1 is their highest point.
+ * Corner radius r rounds the opening in the skin's own (arc length, z) parameter space.
+ */
+export interface Opening {
+  side: OpeningSide;
+  deck: 1 | 2 | 3;
+  z0: number;
+  z1: number;
+  y0: number;
+  y1: number;
+  kind: OpeningKind;
+  r: number;
+}
+
+/** Glazing heights (above the rail): Deck-1 ribbon, Deck-2 and Deck-3 windows, curtain-wall bands, doors. */
+export const FLAGSHIP_GLAZING = {
+  ribbon: [1.8, 3.4],
+  deck2: [4.35, 6.0],
+  deck3: [7.35, 8.85],
+  curtain: [[1.25, 3.85], [4.3, 6.85], [7.3, 8.85]],
+  guestDoorTop: 3.45,
+  portalTop: 6.0,
+  /** Deck-2 / Deck-3 window rhythm: pitch, pane width. */
+  pitch: 2.0,
+  paneWidth: 1.4,
+  /** Clear margin from a section end to its first opening (the joint plate lies beyond the end). */
+  endMargin: 1.0,
+  /** Above the waist, a tower end next to a lower neighbour keeps this clear for the stepping pinstripe. */
+  stepClear: 4.2,
+  /** Promenade roof strip half-width; glass-roof half-width on the Grove / Atrium; Dome footprint half-width / length. */
+  promenadeHalf: 0.8,
+  glassRoofHalf: 1.45,
+  domeHalf: 1.5,
+  domeLength: 18,
+} as const;
+
+/** Crown height (above the rail) at |x| for a roof at roofY (crown radius from FLAGSHIP_EXTERIOR). */
+const crownYAt = (roofY: number, x: number): number => {
+  const R = FLAGSHIP_EXTERIOR.crownRadius;
+  return Math.round((roofY - (R - Math.sqrt(R * R - x * x))) * 1e6) / 1e6;
+};
+
+/** Section index -> train-local z range [start, end] (from the nose). */
+export function flagshipSectionLocal(id: FlagshipSectionId): { z0: number; z1: number } {
+  const z = flagshipSectionZ(id);
+  return { z0: r9(z.zMin - FLAGSHIP.noseZ), z1: r9(z.zMax - FLAGSHIP.noseZ) };
+}
+
+/** Remove [g0, g1] gaps from [a, b] (sorted output, pieces shorter than `min` dropped). */
+const cutGaps = (a: number, b: number, gaps: readonly (readonly [number, number])[], min = 0.8): [number, number][] => {
+  const out: [number, number][] = [];
+  let cur = a;
+  for (const [g0, g1] of [...gaps].sort((p, q) => p[0] - q[0])) {
+    if (g1 <= cur || g0 >= b) continue;
+    if (g0 - cur >= min) out.push([cur, g0]);
+    cur = Math.max(cur, g1);
+  }
+  if (b - cur >= min) out.push([cur, b]);
+  return out;
+};
+
+const openingCache = new Map<FlagshipSectionId, readonly Opening[]>();
+/**
+ * The single window / door / roof-glass table of a Flagship section (Phase 2 Task 2; Phase 3 interiors cut the same
+ * openings). Deck-1 ribbon (split around doors), Deck-2 (and tower Deck-3) windows on a 2.0 m rhythm, full-height curtain
+ * walls on the Grove and the Atrium, the Atrium's two-storey portal, guest doors, the Promenade roof strip on two-deck
+ * sections, glass roofs on the Grove and the Atrium, the Dome on the Night Lounge and the glass ends of the prows.
+ */
+export function flagshipOpenings(id: FlagshipSectionId): readonly Opening[] {
+  const hit = openingCache.get(id);
+  if (hit) return hit;
+  const G = FLAGSHIP_GLAZING;
+  const E = FLAGSHIP_EXTERIOR;
+  const i = FLAGSHIP_SECTION_IDS.indexOf(id);
+  const sec = FLAGSHIP.sections[i]!;
+  const tower = sec.decks === 3;
+  const roofY = tower ? E.roofAboveRail.tower : E.roofAboveRail.twoDeck;
+  const L = flagshipLength();
+  const { z0, z1 } = flagshipSectionLocal(id);
+  const bow = i === 0;
+  const stern = i === FLAGSHIP.sections.length - 1;
+  // usable flank between the prow zones / joint plates
+  const a = bow ? E.prowZone + 0.8 : z0 + G.endMargin;
+  const b = stern ? L - E.sternTerraceInset - E.prowZone - 0.8 : z1 - G.endMargin;
+  // above the waist, a tower keeps clear of the stepping pinstripe next to a lower neighbour
+  const lowerBefore = tower && !bow && FLAGSHIP.sections[i - 1]!.decks === 2;
+  const lowerAfter = tower && !stern && FLAGSHIP.sections[i + 1]!.decks === 2;
+  const aUp = lowerBefore ? z0 + G.stepClear : a;
+  const bUp = lowerAfter ? z1 - G.stepClear : b;
+  const out: Opening[] = [];
+  const both = (o: Omit<Opening, 'side'>): void => {
+    out.push({ side: 'west', ...o }, { side: 'east', ...o });
+  };
+  const doors = FLAGSHIP_DOORS.filter((d) => d.offset > z0 && d.offset < z1);
+  const doorGaps = doors.map((d) => [d.offset - d.width / 2 - 0.6, d.offset + d.width / 2 + 0.6] as const);
+  for (const d of doors) {
+    const portal = d.id === 'atrium';
+    both({ deck: 1, z0: r9(d.offset - d.width / 2), z1: r9(d.offset + d.width / 2), y0: FLAGSHIP.deckFloorAboveRail[0], y1: portal ? G.portalTop : G.guestDoorTop, kind: 'door', r: 0.06 });
+  }
+  /** Windows on the 2.0 m rhythm, centred in [za, zb]. */
+  const rhythm = (za: number, zb: number, y: readonly [number, number], deck: 2 | 3): void => {
+    const n = Math.floor((zb - za + (G.pitch - G.paneWidth)) / G.pitch);
+    if (n < 1) return;
+    const used = n * G.pitch - (G.pitch - G.paneWidth);
+    const s0 = za + (zb - za - used) / 2;
+    for (let k = 0; k < n; k++) {
+      const w0 = r9(s0 + k * G.pitch);
+      both({ deck, z0: w0, z1: r9(w0 + G.paneWidth), y0: y[0], y1: y[1], kind: 'window', r: 0.2 });
+    }
+  };
+  if (id === 'grove' || id === 'atrium') {
+    G.curtain.forEach((band, k) => {
+      const deck = (k + 1) as 1 | 2 | 3;
+      const za = deck === 1 ? a : deck === 2 ? (lowerBefore ? z0 + 1.6 : a) : aUp;
+      const zb = deck === 1 ? b : deck === 2 ? (lowerAfter ? z1 - 1.6 : b) : bUp;
+      const gaps = deck === 3 ? [] : doors.map((d) => [d.offset - d.width / 2 - 0.35, d.offset + d.width / 2 + 0.35] as const);
+      for (const [p, q] of cutGaps(za, zb, gaps)) both({ deck, z0: r9(p), z1: r9(q), y0: band[0], y1: band[1], kind: 'curtain', r: 0.12 });
+    });
+    out.push({ side: 'roof', deck: 3, z0: r9(z0 + 1.2), z1: r9(z1 - 1.2), y0: crownYAt(roofY, G.glassRoofHalf), y1: roofY, kind: 'roofGlass', r: 0.3 });
+  } else {
+    for (const [p, q] of cutGaps(a, b, doorGaps)) both({ deck: 1, z0: r9(p), z1: r9(q), y0: G.ribbon[0], y1: G.ribbon[1], kind: 'ribbon', r: 0.3 });
+    rhythm(a, b, G.deck2, 2);
+    if (tower) rhythm(aUp, bUp, G.deck3, 3);
+    if (sec.dome) {
+      const zc = (z0 + z1) / 2;
+      out.push({ side: 'roof', deck: 2, z0: r9(zc - G.domeLength / 2), z1: r9(zc + G.domeLength / 2), y0: crownYAt(roofY, G.domeHalf), y1: E.roofAboveRail.dome, kind: 'dome', r: G.domeHalf });
+    } else if (!tower) {
+      out.push({ side: 'roof', deck: 2, z0: r9(z0 + 1.2), z1: r9(z1 - 1.2), y0: crownYAt(roofY, G.promenadeHalf), y1: roofY, kind: 'roofGlass', r: 0.4 });
+    }
+  }
+  const prowFace = E.prowCornerRadius + 0.16; // the glass sits inside the corner radius plus a 0.16 m frame
+  if (bow) out.push({ side: 'end', deck: 1, z0: 0, z1: 2.6, y0: FLAGSHIP.deckFloorAboveRail[0], y1: r9(roofY - prowFace), kind: 'window', r: 0 });
+  if (stern) {
+    out.push({ side: 'end', deck: 1, z0: r9(L - 2.6), z1: L, y0: G.ribbon[0], y1: G.ribbon[1], kind: 'window', r: 0 });
+    out.push({ side: 'end', deck: 2, z0: r9(L - E.sternTerraceInset - 2.6), z1: r9(L - E.sternTerraceInset), y0: r9(E.waistY + 0.12), y1: r9(roofY - E.prowCornerRadius - 0.34), kind: 'curtain', r: 0 });
+  }
+  openingCache.set(id, out);
+  return out;
+}
+
 /** Total train length: sections plus joints (m). Integer arithmetic in decimetres avoids float drift. */
 export function flagshipLength(): number {
   const n = FLAGSHIP.sections.length;
