@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { FrameInfo } from '../../core/types';
-import { BOARD } from '../../layout';
+import { BOARD, FLAGSHIP_TRACK, TRACKS } from '../../layout';
+import { FLAGSHIP_DEPARTS, FLAGSHIP_DESTINATION, FLAGSHIP_PLATFORM_LABEL } from '../../core/ticket';
+import { trainControl } from '../../trains/scheduler';
 import { rng } from '../concourse/geo';
 
 /**
@@ -17,20 +19,30 @@ export interface Entry {
 
 const C_TIME = 5;
 const C_DEST = 16;
-const C_PLAT = 2;
+const C_PLAT = 8; // 'FLAGSHIP'
 const C_REM = 9;
 const CELLS = C_TIME + C_DEST + C_PLAT + C_REM;
 
-const START: Entry[] = [
-  { time: '06:49', dest: 'ELSEWHERE', plat: '2', rem: 'BOARDING' },
-  { time: '06:52', dest: 'HOLLOW BAY', plat: '3', rem: 'ON TIME' },
-  { time: '06:58', dest: 'THE LAST SUMMER', plat: '1', rem: 'ON TIME' },
-  { time: '07:04', dest: 'MERIDIAN', plat: '3', rem: 'DELAYED' },
-  { time: '07:11', dest: 'VESPER FALLS', plat: '1', rem: 'ON TIME' },
-  { time: '07:20', dest: 'ASHGROVE', plat: '4', rem: 'ON TIME' },
-  { time: '07:26', dest: 'HALCYON', plat: '2', rem: 'ON TIME' },
-  { time: '07:35', dest: 'NOWHERE JUNCTION', plat: '3', rem: '—' },
-];
+/** Sister platform numbers as printed (from TRACKS: 1..4 west to east). */
+const SISTER_PLATFORMS: readonly string[] = TRACKS.flatMap((t) => (t.platformNumber === null ? [] : [String(t.platformNumber)]));
+/** 'HH:MM' for a printed 'H:MM'. */
+const hhmm = (t: string): string => t.padStart(5, '0');
+/** Row 1: the Flagship. Its remark follows the train: BOARDING while docked, DUE while away. */
+export const flagshipEntry = (rem: 'BOARDING' | 'DUE'): Entry => ({
+  time: hhmm(FLAGSHIP_DEPARTS),
+  dest: FLAGSHIP_DESTINATION,
+  plat: FLAGSHIP_PLATFORM_LABEL,
+  rem,
+});
+const BLANK: Entry = { time: '', dest: '', plat: '', rem: '' };
+const ROWS = 8;
+/**
+ * Until the sister trains run (Phase 8) only the Flagship is listed: the other rows are blank flaps and the random
+ * re-flapping of sister departures is off.
+ */
+const RANDOM_ENTRIES = false;
+const flagshipStatus = (): 'BOARDING' | 'DUE' => (trainControl.trackStates()[FLAGSHIP_TRACK]?.moving === 'dwelling' ? 'BOARDING' : 'DUE');
+const START: Entry[] = [flagshipEntry('BOARDING'), ...Array.from({ length: ROWS - 1 }, () => ({ ...BLANK }))];
 
 export const DESTS = [
   'ELSEWHERE', 'HOLLOW BAY', 'THE LAST SUMMER', 'MERIDIAN', 'VESPER FALLS', 'ASHGROVE', 'HALCYON', 'NOWHERE JUNCTION',
@@ -48,6 +60,8 @@ export interface BoardControl {
   forceRow(entry: Entry): void;
   /** Destinations currently on the board (including a pending forced one). */
   destinations(): string[];
+  /** Rows as currently shown (settled entries; test / debug). */
+  rows(): Entry[];
 }
 export let boardControl: BoardControl | null = null;
 
@@ -130,7 +144,7 @@ export function buildBoard(renderer: THREE.WebGLRenderer): BoardRig {
     // clear row strip
     g.fillStyle = '#080706';
     g.fillRect(0, y - 6, CW, rowPitch);
-    const cells = chars ?? (pad(e.time, C_TIME) + pad(e.dest, C_DEST) + pad(e.plat.padStart(C_PLAT - 1, ' '), C_PLAT) + pad(e.rem, C_REM)).split('');
+    const cells = chars ?? (pad(e.time, C_TIME) + pad(e.dest, C_DEST) + pad(e.plat, C_PLAT) + pad(e.rem, C_REM)).split('');
     const col = remColor(e.rem);
     for (let i = 0; i < CELLS; i++) {
       let cx: number;
@@ -196,13 +210,15 @@ export function buildBoard(renderer: THREE.WebGLRenderer): BoardRig {
   let nextAt = 14 + rand() * 8;
   let lastRow = -1;
   let pendingForce: Entry | null = null;
-  let lockedRow = -1; // the row last forced by a ticket: random flaps leave it alone
+  let lockedRow = 0; // the Flagship's row: random flaps leave it alone
+  let status = rows[0]!.rem;
   const toMin = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
   boardControl = {
     forceRow(entry: Entry): void {
       pendingForce = { ...entry };
     },
-    destinations: () => [...rows.map((r) => r.dest), ...(pendingForce ? [pendingForce.dest] : [])],
+    rows: () => rows.map((r) => ({ ...r })),
+    destinations: () => [...rows.map((r) => r.dest), ...(pendingForce ? [pendingForce.dest] : [])].filter((d) => d !== ''),
   };
 
   const pickEntry = (row: number): Entry => {
@@ -214,10 +230,10 @@ export function buildBoard(renderer: THREE.WebGLRenderer): BoardRig {
     const nxt = rows[row + 1] ? toMin(rows[row + 1]!.time) : own + 20;
     const mins = Math.min(own + 1 + Math.floor(rand() * 3), Math.max(own, nxt - 1));
     const time = `${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-    return { time, dest, plat: String(1 + Math.floor(rand() * 4)) /* sister platforms 1..4; the Flagship's row: board redesign, later task */, rem: REMARKS[Math.floor(rand() * REMARKS.length)]! };
+    return { time, dest, plat: SISTER_PLATFORMS[Math.floor(rand() * SISTER_PLATFORMS.length)]!, rem: REMARKS[Math.floor(rand() * REMARKS.length)]! };
   };
 
-  const rowChars = (e: Entry): string[] => (pad(e.time, C_TIME) + pad(e.dest, C_DEST) + pad(e.plat.padStart(C_PLAT - 1, ' '), C_PLAT) + pad(e.rem, C_REM)).split('');
+  const rowChars = (e: Entry): string[] => (pad(e.time, C_TIME) + pad(e.dest, C_DEST) + pad(e.plat, C_PLAT) + pad(e.rem, C_REM)).split('');
 
   const DUR = 1.9;
   return {
@@ -225,24 +241,22 @@ export function buildBoard(renderer: THREE.WebGLRenderer): BoardRig {
     update(f: FrameInfo): void {
       if (!flap) {
         if (pendingForce) {
-          // nearest row by time, never the same one twice running if another is equally close
-          let row = 0;
-          let best = Infinity;
-          const want = toMin(pendingForce.time);
-          rows.forEach((r, i) => {
-            const d = Math.abs(toMin(r.time) - want) + (i === lockedRow ? 0.5 : 0);
-            if (d < best) {
-              best = d;
-              row = i;
-            }
-          });
+          // the Flagship's row (row 1) is the only one a ticket forces
+          const row = 0;
           lockedRow = row;
           lastRow = row;
           flap = { row, t0: f.time, from: { ...rows[row]! }, to: pendingForce, last: -1 };
+          status = pendingForce.rem;
           pendingForce = null;
           return;
         }
-        if (f.time >= nextAt) {
+        const now = flagshipStatus();
+        if (now !== status) {
+          status = now;
+          flap = { row: 0, t0: f.time, from: { ...rows[0]! }, to: flagshipEntry(now), last: -1 };
+          return;
+        }
+        if (RANDOM_ENTRIES && f.time >= nextAt) {
           let row = Math.floor(rand() * rows.length);
           if (row === lastRow || row === lockedRow) row = (row + 3) % rows.length;
           if (row === lockedRow) row = (row + 1) % rows.length;

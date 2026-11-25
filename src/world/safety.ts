@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
 import { FLAGSHIP, FLAGSHIP_DOORS, FLAGSHIP_TRACK, ISLANDS, PLATFORM_SAFETY as PS, RAIL, SHED, TRACKS, platformEdges } from '../layout';
-import { buildTicket, tickets } from '../core/ticket';
+import { buildFlagshipTicket, buildTicket, tickets } from '../core/ticket';
 import { trainControl } from '../trains/scheduler';
 import { finish, mesh, tinted } from './shed/common';
 import { buildLeaf, buildRun, emptyParts, STANDARD_HALF_OPEN, type DoorSpec, type RunParts } from './safety/parts';
@@ -248,7 +248,8 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   // Debug / test hooks: read-only snapshot; hand the player a ticket for track k (null clears it), as the desk would.
   if (w.__meridian) {
     w.__meridian.safety = () => ({ open: Array.from(open), level: Array.from(level), edgeI: edge.uCol.map((c) => c.x), holding });
-    w.__meridian.setTicket = (k: number | null) => tickets.set(k === null ? null : buildTicket('Test', k));
+    w.__meridian.setTicket = (k: number | null) =>
+      tickets.set(k === null ? null : k === FLAGSHIP_TRACK ? buildFlagshipTicket('Test') : buildTicket('Test', k));
   }
 
   void LEAF_OFFSET;

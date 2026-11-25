@@ -50,6 +50,21 @@ function window(b: Buckets, atlas: PaperAtlas, cx: number, idx: number): void {
   b.brass.add(cylX(cx, slotTop, gz, 0.0085, 1.6, 8));
   b.brass.add(cylX(cx, sill + 0.9, gz, 0.0065, 1.6, 8));
   b.brass.add(sphere(cx, sill + 0.9, gz, 0.02, 8, 6));
+  // closed: a small engraved brass NO DEPARTURES placard hung on two chains from the grille rail, in front of the grille
+  const nd = atlas.cell.nodepartures;
+  if (nd) {
+    const pw = 0.62;
+    const ph = pw / 4;
+    const py = sill + 0.6;
+    const pz = gz + 0.035;
+    const pg = new THREE.PlaneGeometry(pw, ph);
+    atlasUV(pg, nd);
+    b.paper.add(pg, xf(cx, py, pz + 0.006, 0));
+    b.brass.add(box(cx - pw / 2 - 0.012, py - ph / 2 - 0.012, pz - 0.004, cx + pw / 2 + 0.012, py + ph / 2 + 0.012, pz + 0.004));
+    for (const dx of [-0.22, 0.22]) {
+      b.brass.add(tube(new THREE.Vector3(cx + dx, py + ph / 2, pz), new THREE.Vector3(cx + dx * 0.6, sill + 0.9, gz + 0.01), 0.004, 5));
+    }
+  }
   // gilt TICKETS plaque above
   const t = atlas.cell.tickets;
   if (t) plate(b, t, cx, 3.0, 1.6, 0.4);
@@ -68,15 +83,7 @@ function window(b: Buckets, atlas: PaperAtlas, cx: number, idx: number): void {
   b.brass.add(cylX(cx, 0.1, FACE_Z + 0.345, 0.012, 3.0, 8));
   // brass ticket tray set into the counter
   brassTray(b, cx, 1.05, FACE_Z + 0.17);
-  if (idx === 1) {
-    // the ritual: one ticket already waiting in the middle tray
-    // a printed card propped against the tray's rim so it catches the light (scaled up a little for legibility)
-    const g = box(-0.115, 0, -0.055, 0.115, 0.004, 0.055);
-    const r = atlas.cell.ticket;
-    if (r) atlasUV(g, r);
-    const lean = new THREE.Matrix4().makeRotationX(-0.72);
-    b.paper.add(g, mul(xf(cx + 0.02, 1.062, FACE_Z + 0.19, 0.25), lean));
-  }
+  void idx; // windows are closed until the sister trains run: no ticket waits in the tray
 }
 
 /** An empty clerk's booth behind the window: warm, sparse, slightly wrong. */

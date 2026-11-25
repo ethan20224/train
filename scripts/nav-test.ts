@@ -29,7 +29,7 @@ function walk(from: Vector3, to: Vector3, step = 0.08): Vector3 {
   return p;
 }
 const v = (x: number, z: number, y?: number) => new Vector3(x, heightAt(x, z, y) ?? 0, z);
-const TICKET: Ticket = { destination: 'HOLLOW BAY', platform: 4, track: 3, departs: '6:52', car: 2, seat: 11, serial: 'GM-004718' };
+const TICKET: Ticket = { destination: 'HOLLOW BAY', platform: '4', track: 3, departs: '6:52', car: 2, seat: 11, serial: 'GM-004718' };
 tickets.set(null);
 setRequireTicketOverride(true); // gated behaviour under test; the shipped switch GATES.requireTicket may be off
 

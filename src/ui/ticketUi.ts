@@ -155,8 +155,15 @@ const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', 
 function cardHtml(t: Ticket): string {
   const dest = t.destination.toUpperCase();
   const size = Math.max(21, Math.min(40, 320 / (dest.length * 0.6)));
-  const car = String(t.car);
-  const seat = String(t.seat).padStart(2, '0');
+  const field = (left: number, label: string, value: string, fs?: number): string =>
+    `<div class="gm-f" style="left:${left}px;top:182px"><div class="gm-lbl">${label}</div><div class="gm-val gm-d" style="${fs ? `font-size:${fs}px;margin-top:${(5 + (27 - fs) * 0.8).toFixed(1)}px` : 'margin-top:5px'}">${esc(value)}</div></div>`;
+  // The Flagship's platform carries the train's name and the guest has a suite; sister tickets keep Car / Seat.
+  const fields = t.suite
+    ? field(36, 'Platform', t.platform, 20) + field(166, 'Departs', t.departs) + field(262, 'Suite', t.suite, 20)
+    : field(36, 'Platform', t.platform) +
+      field(122, 'Departs', t.departs) +
+      field(218, 'Car', String(t.car ?? 1)) +
+      field(282, 'Seat', String(t.seat ?? 1).padStart(2, '0'));
   return `<div class="gm-paper">
     ${cardArt()}
     <div class="gm-f gm-d gm-brand">Grand Meridian Limited</div>
@@ -165,10 +172,7 @@ function cardHtml(t: Ticket): string {
     <div class="gm-f gm-d" style="left:36px;top:78px;font-size:17px;letter-spacing:0.2em;color:#3a2a4a">Grand Meridian</div>
     <div class="gm-f gm-lbl" style="left:36px;top:110px">To</div>
     <div class="gm-f gm-d" style="left:34px;top:122px;font-size:${size.toFixed(1)}px;letter-spacing:0.06em;color:#2c1d3c">${esc(dest)}</div>
-    <div class="gm-f" style="left:36px;top:182px"><div class="gm-lbl">Platform</div><div class="gm-val gm-d" style="margin-top:5px">${t.platform ?? 'F'}</div></div>
-    <div class="gm-f" style="left:122px;top:182px"><div class="gm-lbl">Departs</div><div class="gm-val gm-d" style="margin-top:5px">${esc(t.departs)}</div></div>
-    <div class="gm-f" style="left:218px;top:182px"><div class="gm-lbl">Car</div><div class="gm-val gm-d" style="margin-top:5px">${car}</div></div>
-    <div class="gm-f" style="left:282px;top:182px"><div class="gm-lbl">Seat</div><div class="gm-val gm-d" style="margin-top:5px">${seat}</div></div>
+    ${fields}
     <div class="gm-f gm-lbl" style="left:436px;top:34px;line-height:1.7;color:${INK}">Admit<br>One</div>
     <div class="gm-f gm-d" style="left:436px;top:92px;font-size:15px;letter-spacing:0.08em;color:#3a2a4a;line-height:1.35;white-space:normal;width:96px">${esc(dest)}</div>
     <div class="gm-f gm-lbl gm-stub-serial" style="right:10px">${esc(t.serial)}</div>
@@ -310,7 +314,7 @@ export class TicketUI {
       this.badge.innerHTML = '';
       return;
     }
-    this.badge.innerHTML = `<div class="t">First Class · ${esc(t.serial)}</div><div class="d">${esc(t.destination)}</div><div class="p">Platform ${t.platform ?? 'F'} · ${esc(t.departs)}</div>`;
+    this.badge.innerHTML = `<div class="t">First Class · ${esc(t.serial)}</div><div class="d">${esc(t.destination)}</div><div class="p">Platform ${esc(t.platform)} · ${esc(t.departs)}${t.suite ? ` · ${esc(t.suite)}` : ''}</div>`;
     // While the big card is up (or sliding in) the badge appears only after it lands.
     if (this.state === 'idle') this.badge.classList.add('show');
   }

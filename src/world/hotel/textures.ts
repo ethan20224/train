@@ -448,6 +448,40 @@ export function makePaperAtlas(renderer: THREE.WebGLRenderer): PaperAtlas {
     put(`land${i}`, i * 512, 1536, 512, 384);
     drawLandscape(g, i * 512, 1536, 512, 384, i);
   }
+  // engraved brass placard hung in each closed booking window (no departures until the sister trains run)
+  put('nodepartures', 1280, 768, 768, 192);
+  {
+    const x = 1280;
+    const y = 768;
+    const grad = g.createLinearGradient(x, y, x + 768, y + 192);
+    grad.addColorStop(0, '#caa24c');
+    grad.addColorStop(0.45, '#9c7128');
+    grad.addColorStop(0.55, '#b88c3a');
+    grad.addColorStop(1, '#d2ad58');
+    g.fillStyle = grad;
+    g.fillRect(x, y, 768, 192);
+    g.strokeStyle = '#3b2a0c';
+    g.lineWidth = 6;
+    g.strokeRect(x + 14, y + 14, 740, 164);
+    g.lineWidth = 2;
+    g.strokeRect(x + 26, y + 26, 716, 140);
+    g.font = `600 60px ${SERIF}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    (g as unknown as { letterSpacing: string }).letterSpacing = '6px';
+    // engraved: a light lower-right lip, then the dark cut
+    g.fillStyle = 'rgba(255, 236, 180, 0.55)';
+    g.fillText('NO DEPARTURES', x + 386, y + 101);
+    g.fillStyle = '#24180a';
+    g.fillText('NO DEPARTURES', x + 384, y + 98);
+    (g as unknown as { letterSpacing: string }).letterSpacing = '0px';
+    for (const sx of [x + 44, x + 724]) {
+      g.fillStyle = '#5a3f14';
+      g.beginPath();
+      g.arc(sx, y + 96, 9, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
   // a plain parchment strip for backs/edges
   put('paper', 1024, 768, 256, 128);
   g.fillStyle = '#e4d6b6';

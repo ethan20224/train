@@ -7,8 +7,8 @@ import {
 } from '../metro/lifts';
 import type { AudioEngine } from './types';
 import { ticketRequired } from '../player/navigation';
-import { buildTicket, tickets } from './ticket';
-import { DESTS, boardControl } from '../world/props/board';
+import { FLAGSHIP_DESTINATION, buildFlagshipTicket, tickets } from './ticket';
+import { boardControl, flagshipEntry } from '../world/props/board';
 import { trainControl } from '../trains/scheduler';
 import type { TicketUI } from '../ui/ticketUi';
 
@@ -120,8 +120,6 @@ export function findTarget(
   return null;
 }
 
-const pad2 = (n: number): string => String(n).padStart(2, '0');
-const pick = <T>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)] as T;
 
 export interface InteractionDeps {
   camera: THREE.PerspectiveCamera;
@@ -168,10 +166,11 @@ export class Interaction {
     }
     switch (this.target.kind) {
       case 'window':
-        ui.setPrompt('Collect ticket', true);
+        // Until the sister trains run (Phase 8) the windows issue nothing: shutters down, "NO DEPARTURES".
+        ui.setPrompt('No departures', false);
         break;
       case 'bell':
-        ui.setPrompt('Ring the bell', true);
+        ui.setPrompt('Ring for the concierge', true);
         break;
       case 'gate':
         ui.setPrompt('Ticket required — Booking Office', false);
@@ -197,16 +196,13 @@ export class Interaction {
     if (this.d.disabled) return null;
     const t = this.currentTarget();
     if (!t) return null;
-    if (t.kind === 'window') {
-      this.issueTicket();
-      return 'window';
-    }
+    if (t.kind === 'window') return null; // closed: no departures to book
     if (t.kind === 'bell') {
       const now = performance.now() / 1000;
-      if (now - this.lastBell > 1.0) {
-        this.lastBell = now;
-        this.d.audio.bell();
-      }
+      if (now - this.lastBell < 1.0) return null; // one ring at a time
+      this.lastBell = now;
+      this.d.audio.bell();
+      this.bookFlagship();
       return 'bell';
     }
     if (t.kind === 'liftCall') {
@@ -219,27 +215,19 @@ export class Interaction {
     return null; // the gate hint is information only
   }
 
-  private issueTicket(): void {
-    // Platform: a track with no train present or reserved; if the pool has no free slot, one whose train is
-    // already stopped / braking (the reservation then extends its dwell).
-    const free = trainControl.freeTracks();
-    const occupied = trainControl.occupiedTracks();
-    const pool = trainControl.hasFreeSlot() && free.length > 0 ? free : occupied.length > 0 ? occupied : free;
-    const track = pool.length > 0 ? pick(pool) : FLAGSHIP_TRACK;
-    const onBoard = new Set(boardControl?.destinations() ?? []);
-    const dests = DESTS.filter((x) => !onBoard.has(x));
-    const ticket = buildTicket(pick(dests.length > 0 ? dests : DESTS), track);
-
-    tickets.set(ticket);
+  /**
+   * The Concierge books the Flagship: a suite ticket for track F. Summons the train if it is away, extends its dwell
+   * if it is docked (requestTrain never cuts a dwell short), and flaps the board's Flagship row. Ringing again while
+   * holding a Flagship ticket re-presents the same ticket rather than printing a second one.
+   */
+  private bookFlagship(): void {
+    const held = tickets.held;
+    const ticket = held && held.track === FLAGSHIP_TRACK ? held : buildFlagshipTicket(FLAGSHIP_DESTINATION);
+    if (ticket !== held) tickets.set(ticket);
     this.d.audio.ticket();
-    const [h, m] = ticket.departs.split(':');
-    boardControl?.forceRow({
-      time: `${pad2(Number(h))}:${pad2(Number(m))}`,
-      dest: ticket.destination,
-      plat: ticket.platform === null ? 'F' : String(ticket.platform), // the Flagship's own platforms (board redesign: later task)
-      rem: 'BOARDING',
-    });
-    trainControl.requestTrain(track);
-    this.d.ui.showTicket(ticket);
+    trainControl.requestTrain(FLAGSHIP_TRACK);
+    const docked = trainControl.trackStates()[FLAGSHIP_TRACK]?.moving === 'dwelling';
+    boardControl?.forceRow(flagshipEntry(docked ? 'BOARDING' : 'DUE'));
+    this.d.ui.showTicket(ticket, 'The concierge is away from the desk. An envelope bearing your name waits beside the bell.');
   }
 }

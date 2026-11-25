@@ -8,6 +8,7 @@ import { createMaterialLibrary } from './materials/library';
 import { PlayerControls } from './player/controls';
 import { UI } from './ui/intro';
 import { TicketUI } from './ui/ticketUi';
+import { boardControl, type Entry } from './world/props/board';
 import { SkyHintUI } from './ui/skyHint';
 import { Interaction } from './core/interaction';
 import { tickets, type Ticket } from './core/ticket';
@@ -69,6 +70,7 @@ declare global {
       setRequireTicket?: (v: boolean | null) => void;
       /** Phase 4 debug: ticket UI state. */
       ticketUi?: () => { card: string; badge: boolean; prompt: string };
+      board?: () => Entry[] | null;
       /** Meridian Deep day/night discovery prompt state. */
       skyHint?: () => { state: string; visible: boolean; paused: boolean };
       metro?: () => unknown;
@@ -171,6 +173,7 @@ async function boot(): Promise<void> {
   window.__meridian.interact = () => interaction.perform() as 'window' | 'bell' | 'liftCall' | 'liftFloor' | null;
   window.__meridian.setRequireTicket = setRequireTicketOverride;
   window.__meridian.ticketUi = () => ticketUi.debugState;
+  window.__meridian.board = () => boardControl?.rows() ?? null;
   window.__meridian.skyHint = () => skyHint.debugState;
   const ctx: BuildContext = { renderer, scene, camera, materials, audio, quality: quality.state };
 

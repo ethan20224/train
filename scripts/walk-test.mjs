@@ -1,7 +1,8 @@
 // Walk test through the REAL controls: node scripts/walk-test.mjs [--headed] [--out=walk]
 // Loads / (no ?cam), clicks the intro, requests pointer lock via that click, then holds W/A/D/Shift and steers with
-// mouse-movement events (PointerLockControls) along: lounge -> stair -> kiosk / column bumps -> gates (gated mode) ->
-// booking window ticket -> gate lane -> FW -> footbridge: FW stair (flights + landings) -> deck over the Grove (y 11.3)
+// mouse-movement events (PointerLockControls) along: lounge -> stair -> kiosk / column bumps -> gates open without a
+// ticket (quiet station) -> booking window closed ("No departures") -> Concierge bell books the Flagship (suite ticket,
+// board row 1) -> gate lane -> FW -> footbridge: FW stair (flights + landings) -> deck over the Grove (y 11.3)
 // -> FE stair -> FE, then the F track edge. Asserts stair descent, landings, deck height, no collisions, no track walking.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -27,7 +28,6 @@ const { page, errors } = await open(browser, 'q=med', { noHmr: true });
 let failures = 0;
 const check = (c, m) => { if (!c) { failures++; console.log(`FAIL ${m}`); } };
 
-await page.evaluate(() => window.__meridian.setRequireTicket(true)); // gated mode under test (the shipped switch may be off)
 // Enter through the real intro button (a trusted click = user gesture => pointer lock + audio start).
 await page.click('#intro .prompt');
 await page.waitForTimeout(2500); // fade
@@ -132,21 +132,24 @@ await goto(-3, 60, { run: true, label: 'kiosk-north' });
 await goto(-14, 62, { run: true, label: 'skirt-oculus' }); await goto(-14, 85, { run: true, label: 'skirt-oculus' }); // Meridian Deep: the oculus now sits on the straight line north (x -12..-8.4 throat also avoided)
 await goto(0, 85, { run: true, label: 'to-gates' });
 
-// 4. WITHOUT a ticket the player is stopped at the gates
-await goto(0, 99, { bump: true, maxMs: 6000, label: 'gate-bump' });
-const g0 = await state();
-console.log(`no ticket: pressed into the gates, stopped at z=${g0.fz.toFixed(2)} (band starts 94.4)`);
-check(g0.fz < 94.4, 'crossed the gate band without a ticket');
-await page.waitForTimeout(500);
+// 4. TICKETS: the quiet station. Gates let everyone through (no ticket, no "Ticket required" prompt), both ways.
+check(await page.evaluate(() => window.__meridian.ticket === null), 'holding a ticket before the gates');
+await goto(0, 92.6, { tol: 0.4, label: 'lane-approach' });
+await page.waitForTimeout(400);
 const gp = await ui();
-console.log(`gate prompt: "${gp.prompt}"`);
-check(/Ticket required/.test(gp.prompt), 'no "Ticket required" prompt at the gates');
-await shot('gates_no_ticket');
-// ... and an E press there does nothing
-await page.keyboard.press('KeyE'); await page.waitForTimeout(300);
-check(await page.evaluate(() => window.__meridian.ticket === null), 'E at the gates issued a ticket');
+console.log(`gate prompt without a ticket: "${gp.prompt}"`);
+check(!/Ticket required/.test(gp.prompt), 'gates still ask for a ticket');
+await goto(0, 99.5, { tol: 0.5, bump: true, maxMs: 9000, label: 'lane' });
+const g0 = await state();
+console.log(`no ticket: through the lane to z=${g0.fz.toFixed(2)}`);
+check(g0.fz > 96, 'gates did not let a ticketless player through');
+await shot('gates_open_no_ticket');
+await goto(0, 92, { tol: 0.5, bump: true, maxMs: 9000, label: 'lane-back' });
+const g0b = await state();
+check(g0b.fz < 94.4, `could not come back south through the lane: z=${g0b.fz.toFixed(2)}`);
 
-// 5. back to the booking office window (west frontage), collect the ticket with E
+// 5. the booking office windows are closed: "No departures", and E does nothing
+await goto(0, 85, { run: true, label: 'to-booking' });
 await goto(-14, 85, { run: true, label: 'skirt-oculus3' }); await goto(-14, 62, { run: true, label: 'skirt-oculus3' });
 await goto(-10, 40, { run: true, label: 'to-booking' });
 await goto(-20.5, 14, { run: true, label: 'to-booking' });
@@ -156,23 +159,45 @@ const ws = await state();
 console.log(`at window: feet (${ws.fx.toFixed(2)}, ${ws.fy.toFixed(2)}, ${ws.fz.toFixed(2)}) yaw ${ws.yaw.toFixed(2)}`);
 const wp = await ui();
 console.log(`window prompt: "${wp.prompt}"`);
-check(/Collect ticket/.test(wp.prompt), 'no "Collect ticket" prompt at the window');
-await shot('window_prompt');
+check(/No departures/.test(wp.prompt), 'no "No departures" prompt at the window');
+check(!/^E/.test(wp.prompt), `window prompt must not offer E: "${wp.prompt}"`);
+await shot('window_closed');
+await page.keyboard.press('KeyE'); await page.waitForTimeout(800);
+check(await page.evaluate(() => window.__meridian.ticket === null), 'E at a closed window issued a ticket');
+check((await ui()).card === 'idle', 'E at a closed window showed a ticket card');
+
+// 6. the Concierge bell books the Flagship: suite ticket, track F reserved, board row 1 FLAGSHIP
+await goto(-12, 22, { run: true, label: 'to-concierge' });
+await goto(12, 22, { run: true, label: 'to-concierge' });
+await goto(20, 15, { run: true, label: 'to-concierge' });
+await goto(20, 11.4, { tol: 0.3, label: 'concierge' });
+await page.waitForTimeout(500);
+const bp = await ui();
+console.log(`bell prompt: "${bp.prompt}"`);
+check(/Ring for the concierge/.test(bp.prompt), 'no "Ring for the concierge" prompt at the bell');
+await shot('concierge_prompt');
 await page.keyboard.press('KeyE');
-await waitFor(() => window.__meridian.ticket !== null, 3000, 'ticket issued');
+await waitFor(() => window.__meridian.ticket !== null, 3000, 'Flagship ticket issued');
 const ticket = await page.evaluate(() => window.__meridian.ticket);
 console.log(`ticket: ${JSON.stringify(ticket)}`);
-check(ticket && (ticket.platform === null || (ticket.platform >= 1 && ticket.platform <= 4)) && ticket.car >= 1 && ticket.car <= 5 && ticket.seat >= 1 && ticket.seat <= 40 && /^GM-\d{6}$/.test(ticket.serial), 'ticket fields');
-check(ticket && /^6:5\d$/.test(ticket.departs), `departs ${ticket?.departs}`);
+const fIdx = L.TRACKS.indexOf('F');
+check(ticket && ticket.platform === 'FLAGSHIP' && ticket.track === fIdx, `ticket platform/track ${ticket?.platform}/${ticket?.track}`);
+check(ticket && /^(Grand Suite [1-4]|Suite ([1-9]|1[0-2]))$/.test(ticket.suite ?? ''), `ticket suite ${ticket?.suite}`);
+check(ticket && ticket.car === undefined && ticket.seat === undefined, 'Flagship ticket carries car / seat');
+check(ticket && /^GM-F\d{6}$/.test(ticket.serial), `serial ${ticket?.serial}`);
 await page.waitForTimeout(2300);
 const cardUi = await ui();
 check(cardUi.card === 'holding' || cardUi.card === 'entering', `ticket card not visible: ${cardUi.card}`);
-const cardBox = await page.evaluate(() => { const r = document.getElementById('gm-ticket-card').getBoundingClientRect(); return { w: r.width, h: r.height, opacity: getComputedStyle(document.getElementById('gm-ticket-card')).opacity }; });
-check(cardBox.w > 300 && Number(cardBox.opacity) > 0.9, `ticket card geometry ${JSON.stringify(cardBox)}`);
+const cardText = await page.evaluate(() => document.getElementById('gm-ticket-card').textContent ?? '');
+check(/Suite/.test(cardText) && !/\bCar\b/.test(cardText) && !/\bSeat\b/.test(cardText) && /FLAGSHIP/.test(cardText), `card shows Suite, not Car / Seat: ${cardText.replace(/\s+/g, ' ').slice(0, 160)}`);
 await shot('ticket_card');
 const bd = await page.evaluate(() => window.__meridian.trains().reserved);
-console.log(`reserved tracks after issue: ${JSON.stringify(bd)}`);
-check(bd.includes(L.TRACKS[ticket.track]), 'ticket track is not reserved');
+console.log(`reserved tracks after the bell: ${JSON.stringify(bd)}`);
+check(bd.includes('F'), 'the Flagship is not reserved for the ticket');
+const board = await waitFor(() => { const b = window.__meridian.board?.(); return b && b[0].plat === 'FLAGSHIP' ? b : null; }, 6000, 'board row 1 FLAGSHIP');
+console.log(`board row 1: ${JSON.stringify(board?.[0])}`);
+check(board && ['BOARDING', 'DUE'].includes(board[0].rem) && board[0].dest !== '', `board row 1 ${JSON.stringify(board?.[0])}`);
+check(board && board.slice(1).every((r) => r.dest === '' && r.plat === '' && r.rem === ''), 'board rows 2.. are not blank');
 // E dismisses the card into the corner badge
 await page.keyboard.press('KeyE');
 await page.waitForTimeout(1900);
@@ -182,7 +207,8 @@ await shot('ticket_badge');
 const tk2 = await page.evaluate(() => window.__meridian.ticket);
 check(tk2 && tk2.serial === ticket.serial, 'E that dismissed the card must not issue a second ticket');
 
-// 6. with the ticket: through a gate lane (centre bank, lane centre x = 0)
+// back through the gates (centre bank, lane centre x = 0)
+await goto(12, 22, { run: true, label: 'to-gates2' });
 await goto(-8, 40, { run: true, label: 'to-gates2' });
 await goto(-14, 62, { run: true, label: 'skirt-oculus2' }); await goto(-14, 85, { run: true, label: 'skirt-oculus2' });
 await goto(0, 85, { run: true, label: 'to-gates2' });
@@ -192,7 +218,6 @@ await goto(0, 99.5, { tol: 0.5, bump: true, maxMs: 9000, label: 'lane' });
 const g1 = await state();
 console.log(`with ticket: through the lane to z=${g1.fz.toFixed(2)}`);
 check(g1.fz > 96, 'could not pass through a gate lane with a ticket');
-await shot('gates_passed');
 
 // 7. onto FW (the Flagship-side promenade) and along it to the footbridge stair foot
 const fwc = FB.stairCentersX[1], fec = FB.stairCentersX[2];
