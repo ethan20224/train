@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { BuildContext } from '../../core/types';
 import { CROSS_PLATFORM, ISLANDS, RAIL, SHED, TRACKS } from '../../layout';
 import { box, finish, instanced, mesh, T, tinted } from './common';
+import { sleeperHalfLength, STD_SLEEPER_HALF, WIDE_SLEEPER_HALF } from '../tracks/sleepers';
 
 const BED_TOP = -1.36;
 const FACE_BOTTOM = -1.5;
@@ -63,7 +64,7 @@ export function buildPlatforms(ctx: BuildContext): THREE.Object3D {
   const lineMat = tinted(ctx, 'platformStone', 0xf2dc8a, { roughness: 0.85 });
   root.add(mesh(finish(ctx, line, 'platformStone'), lineMat, false));
 
-  // Ballast beds per track group (z 108 .. endZ).
+  // Ballast beds between consecutive platforms, generic over ISLANDS order (west wall | A | FW | FE | C | east wall).
   const spans: [number, number][] = [];
   const edges = [X0, ...ISLANDS.flatMap((i) => [i.xMin, i.xMax]), X1];
   for (let k = 0; k < edges.length; k += 2) spans.push([edges[k]!, edges[k + 1]!]);
@@ -90,15 +91,16 @@ export function buildPlatforms(ctx: BuildContext): THREE.Object3D {
   root.add(instanced(railG, railMat, railMats, false));
 
   // Sleepers (instanced) out to z = 900; beyond that the haze swallows them.
-  const sleeperGeo = finish(ctx, [box(-1.3, 1.3, -0.15, 0, -0.13, 0.13)], 'sleeperWood');
-  const sMats: THREE.Matrix4[] = [];
-  const widen = new THREE.Matrix4();
-  for (const t of TRACKS) {
-    // wider-gauge track (the Flagship's F): timbers lengthened by the extra gauge
-    widen.makeScale((2.6 + t.gauge - RAIL.gauge) / 2.6, 1, 1);
-    for (let z = TRACK_START + 0.3; z < TRACK_END; z += 0.65) sMats.push(T(t.centerX, RAIL_BASE - 0.0, z).multiply(widen));
+  // Standard 2.6 m timbers on the sister tracks; 4.2 m on the Flagship's F (separate geometry, not stretched,
+  // so the world-projected grain keeps its scale).
+  for (const half of [STD_SLEEPER_HALF, WIDE_SLEEPER_HALF]) {
+    const list = TRACKS.filter((t) => sleeperHalfLength(t.gauge) === half);
+    if (list.length === 0) continue;
+    const sleeperGeo = finish(ctx, [box(-half, half, -0.15, 0, -0.13, 0.13)], 'sleeperWood');
+    const sMats: THREE.Matrix4[] = [];
+    for (const t of list) for (let z = TRACK_START + 0.3; z < TRACK_END; z += 0.65) sMats.push(T(t.centerX, RAIL_BASE, z));
+    root.add(instanced(sleeperGeo, ctx.materials.get('sleeperWood'), sMats, false));
   }
-  root.add(instanced(sleeperGeo, ctx.materials.get('sleeperWood'), sMats, false));
 
   return root;
 }

@@ -4,18 +4,19 @@ import { FLAGSHIP, FLAGSHIP_DOORS, FLAGSHIP_TRACK, ISLANDS, PLATFORM_SAFETY as P
 import { buildTicket, tickets } from '../core/ticket';
 import { trainControl } from '../trains/scheduler';
 import { finish, mesh, tinted } from './shed/common';
-import { buildLeaf, buildRun, emptyParts, LEAF_HALF, type RunParts } from './safety/parts';
+import { buildLeaf, buildRun, emptyParts, STANDARD_HALF_OPEN, type DoorSpec, type RunParts } from './safety/parts';
 import { buildEdgeLight } from './safety/edgeLight';
 
 /**
  * Phase 4D: half-height platform edge doors (brass + bevelled glass, matching the ticket gates) along every served
  * platform face (platformEdges(): F has one on FW and one on FE, driven together), plus a glowing edge line that
  * pulses amber when a train approaches / leaves. Sister faces use PLATFORM_SAFETY.sisterDoorOffsets; the Flagship faces
- * use FLAGSHIP_DOORS (all at the standard leaf width until the Flagship platform doors are rebuilt, phase 1 Task 4).
+ * use FLAGSHIP_DOORS with each door's own clear opening (1.6 m guest doors, 4.0 m Atrium portal).
  * Only the Flagship's doors ever open: while it dwells AND the player holds a Flagship ticket (spec §7). They never close
  * on a player standing in an opening (the train is held at the platform meanwhile). Sister-track doors stay shut until
  * the Phase 8 sister trains.
- * Draw calls: 4 static (dark/wood/brass/glass) + 3 leaf instanced (brass/dark/glass) + 1 edge-light = 8.
+ * Draw calls: 4 static (dark/wood/brass/glass) + 3 leaf instanced (brass/dark/glass) per distinct opening width
+ * (1.5 / 1.6 / 4.0 -> 9) + 1 edge-light = 14.
  */
 const LEAF_OFFSET = 0.115; // leaves run on the track side of the posts, hidden behind the fixed bays
 const SOUND_RANGE = 45;
@@ -35,12 +36,14 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   // ---------------------------------------------------------------- platform faces + door z centres (world)
   const edges = platformEdges();
   const runZMax = (track: number): number => (TRACKS[track]!.id === 'F' ? PS.flagshipZMax : PS.zMax);
-  const offsetsFor = (track: number): readonly number[] => (TRACKS[track]!.id === 'F' ? FLAGSHIP_DOORS.map((d) => d.offset) : PS.sisterDoorOffsets);
-  const doorZs: number[][] = edges.map((e) => {
+  /** Door openings (world z centre + half clear opening) on a face served by `track`. */
+  const doorsFor = (track: number): DoorSpec[] =>
+    TRACKS[track]!.id === 'F'
+      ? FLAGSHIP_DOORS.map((d) => ({ z: FLAGSHIP.noseZ + d.offset, half: d.opening / 2 }))
+      : PS.sisterDoorOffsets.map((o) => ({ z: FLAGSHIP.noseZ + o, half: STANDARD_HALF_OPEN }));
+  const doors: DoorSpec[][] = edges.map((e) => {
     const zMax = runZMax(e.track);
-    return offsetsFor(e.track)
-      .map((o) => FLAGSHIP.noseZ + o)
-      .filter((z) => z - PS.openingWidth / 2 > PS.zMin + 0.4 && z + PS.openingWidth / 2 < zMax - 0.4);
+    return doorsFor(e.track).filter((d) => d.z - d.half > PS.zMin + 0.4 && d.z + d.half < zMax - 0.4);
   });
 
   // ---------------------------------------------------------------- static geometry
@@ -52,7 +55,7 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     const x = west ? e.island.xMin + PS.barrierInset : e.island.xMax - PS.barrierInset;
     edgeX.push(x);
     edgeDir.push(west ? -1 : 1);
-    place(buildRun(PS.zMin, runZMax(e.track), doorZs[k]!), all, new THREE.Matrix4().makeTranslation(x, 0, 0));
+    place(buildRun(PS.zMin, runZMax(e.track), doors[k]!), all, new THREE.Matrix4().makeTranslation(x, 0, 0));
   });
   // Cross-platform north edge facing the buffer stops: fixed panels only (run rotated to lie along x).
   const crossSegs: [number, number][] = [
@@ -86,15 +89,24 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   sGlass.renderOrder = 2;
   root.add(sDark, sWood, sBrass, sGlass);
 
-  // ---------------------------------------------------------------- door leaves (instanced; one shared matrix buffer)
-  const leaf = buildLeaf();
-  const base0: number[] = []; // first leaf instance of each edge
-  let count = 0;
-  for (const d of doorZs) {
-    base0.push(count);
-    count += d.length * 2;
+  // ---------------------------------------------------------------- door leaves (instanced per opening width; one shared matrix buffer per width)
+  interface LeafGroup {
+    half: number;
+    count: number;
+    brass?: THREE.InstancedMesh;
   }
-  const mk = (geo: THREE.BufferGeometry, mat: THREE.Material, cast: boolean, shared?: THREE.InstancedMesh): THREE.InstancedMesh => {
+  const groups: LeafGroup[] = [];
+  /** Per edge, per door: [group, first instance]. */
+  const slot: [LeafGroup, number][][] = doors.map((list) =>
+    list.map((d) => {
+      let gr = groups.find((g) => Math.abs(g.half - d.half) < 1e-6);
+      if (!gr) groups.push((gr = { half: d.half, count: 0 }));
+      const at = gr.count;
+      gr.count += 2;
+      return [gr, at];
+    }),
+  );
+  const mk = (geo: THREE.BufferGeometry, mat: THREE.Material, cast: boolean, count: number, shared?: THREE.InstancedMesh): THREE.InstancedMesh => {
     const m = new THREE.InstancedMesh(geo, mat, count);
     if (shared) m.instanceMatrix = shared.instanceMatrix;
     m.castShadow = cast;
@@ -103,29 +115,37 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     m.matrixAutoUpdate = false;
     return m;
   };
-  const lBrass = mk(finish(ctx, leaf.brass, 'brass'), brassMat, true);
-  const lDark = mk(finish(ctx, leaf.dark, 'darkMarble'), dark, true, lBrass);
-  const lGlass = mk(finish(ctx, leaf.glass, 'glass'), glass, false, lBrass);
-  lGlass.renderOrder = 2;
-  root.add(lBrass, lDark, lGlass);
+  for (const gr of groups) {
+    const leaf = buildLeaf(gr.half);
+    const lBrass = mk(finish(ctx, leaf.brass, 'brass'), brassMat, true, gr.count);
+    const lDark = mk(finish(ctx, leaf.dark, 'darkMarble'), dark, true, gr.count, lBrass);
+    const lGlass = mk(finish(ctx, leaf.glass, 'glass'), glass, false, gr.count, lBrass);
+    lGlass.renderOrder = 2;
+    root.add(lBrass, lDark, lGlass);
+    gr.brass = lBrass;
+  }
+  const markLeaves = (): void => {
+    for (const gr of groups) gr.brass!.instanceMatrix.needsUpdate = true;
+  };
 
   const mx = new THREE.Matrix4();
   /** Pose the leaves of every face served by track k at opening o. */
   const setLeaves = (k: number, o: number): void => {
     const e = ease(o);
-    const slide = e * PS.openingWidth * 0.5;
     edges.forEach((ed, ei) => {
       if (ed.track !== k) return;
       const x = edgeX[ei]! + edgeDir[ei]! * LEAF_OFFSET;
-      doorZs[ei]!.forEach((d, j) => {
-        const base = base0[ei]! + j * 2;
-        lBrass.setMatrixAt(base, mx.makeTranslation(x, 0, d - LEAF_HALF - slide));
-        lBrass.setMatrixAt(base + 1, mx.makeTranslation(x, 0, d + LEAF_HALF + slide));
+      doors[ei]!.forEach((d, j) => {
+        const [gr, base] = slot[ei]![j]!;
+        const leafHalf = d.half / 2;
+        const slide = e * d.half;
+        gr.brass!.setMatrixAt(base, mx.makeTranslation(x, 0, d.z - leafHalf - slide));
+        gr.brass!.setMatrixAt(base + 1, mx.makeTranslation(x, 0, d.z + leafHalf + slide));
       });
     });
   };
   for (let k = 0; k < TRACKS.length; k++) setLeaves(k, 0);
-  lBrass.instanceMatrix.needsUpdate = true;
+  markLeaves();
 
   // ---------------------------------------------------------------- glowing edge line
   const edge = buildEdgeLight();
@@ -139,9 +159,9 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   /** True while this module holds the Flagship at the platform because the player stands in an open doorway. */
   let holding = false;
   const w = window as unknown as { __meridian?: Record<string, unknown> & { feet?: THREE.Vector3 } };
-  /** Is the player (feet, else camera) inside one of track k's door openings? */
+  /** Is the player (feet, else camera) inside one of track k's door openings (each door's own clear opening)? */
   const inOpening = (k: number, px: number, pz: number): boolean =>
-    edges.some((ed, ei) => ed.track === k && Math.abs(px - edgeX[ei]!) <= THRESHOLD_DEPTH && doorZs[ei]!.some((dz) => Math.abs(pz - dz) <= PS.openingWidth / 2));
+    edges.some((ed, ei) => ed.track === k && Math.abs(px - edgeX[ei]!) <= THRESHOLD_DEPTH && doors[ei]!.some((d) => Math.abs(pz - d.z) <= d.half));
   const IDLE = { r: 1.0, g: 0.52, b: 0.16, i: 0.32, h: 0.25 };
   const AMBER = { r: 1.0, g: 0.4, b: 0.03, i: 1.5, h: 1.0 };
 
@@ -176,12 +196,12 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
         let bd = 1e9;
         edges.forEach((ed, ei) => {
           if (ed.track !== k) return;
-          for (const dz of doorZs[ei]!) {
-            const dd = Math.hypot(cam.x - edgeX[ei]!, cam.z - dz);
+          for (const d of doors[ei]!) {
+            const dd = Math.hypot(cam.x - edgeX[ei]!, cam.z - d.z);
             if (dd < bd) {
               bd = dd;
               bx = edgeX[ei]!;
-              bz = dz;
+              bz = d.z;
             }
           }
         });
@@ -221,7 +241,7 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
         );
       });
     }
-    if (leavesDirty) lBrass.instanceMatrix.needsUpdate = true;
+    if (leavesDirty) markLeaves();
     if (soundDist < 1e9) ctx.audio.gate(soundPos, soundOpen);
   };
 

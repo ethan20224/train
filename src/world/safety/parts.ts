@@ -19,7 +19,14 @@ export const emptyParts = (): RunParts => ({ dark: [], wood: [], brass: [], glas
 const H = PS.barrierHeight;
 const PLINTH = 0.38;
 const RAIL_Y = H - 0.08;
+/** Standard half clear opening (sister platforms). */
 const HALF_OPEN = PS.openingWidth / 2;
+
+/** A door opening in a run: centre (along the run) and half the clear opening width. */
+export interface DoorSpec {
+  readonly z: number;
+  readonly half: number;
+}
 
 function post3(p: RunParts, z: number, jamb: boolean): void {
   p.brass.push(box(-0.068, 0.068, 0, 0.17, z - 0.068, z + 0.068)); // foot
@@ -76,22 +83,22 @@ function fixedSegment(p: RunParts, s0: number, s1: number, jambEnds: [boolean, b
 }
 
 /** Door opening: a low marble sill with a brass track; the leaves are separate instanced meshes. */
-function opening(p: RunParts, d: number): void {
-  const a = d - HALF_OPEN;
-  const b = d + HALF_OPEN;
+function opening(p: RunParts, d: number, half: number): void {
+  const a = d - half;
+  const b = d + half;
   p.dark.push(box(-0.07, 0.07, 0, 0.1, a, b));
   p.brass.push(box(-0.075, 0.075, 0.1, 0.112, a, b));
 }
 
-/** Build a whole run from `a` to `b` with door openings centred at `doors` (sorted ascending). */
-export function buildRun(a: number, b: number, doors: number[]): RunParts {
+/** Build a whole run from `a` to `b` with door openings `doors` (sorted ascending by z; half = half clear opening). */
+export function buildRun(a: number, b: number, doors: readonly DoorSpec[]): RunParts {
   const p = emptyParts();
   let cursor = a;
   let prevJamb = false;
   for (const d of doors) {
-    fixedSegment(p, cursor, d - HALF_OPEN, [prevJamb, true]);
-    opening(p, d);
-    cursor = d + HALF_OPEN;
+    fixedSegment(p, cursor, d.z - d.half, [prevJamb, true]);
+    opening(p, d.z, d.half);
+    cursor = d.z + d.half;
     prevJamb = true;
   }
   fixedSegment(p, cursor, b, [prevJamb, false]);
@@ -99,16 +106,17 @@ export function buildRun(a: number, b: number, doors: number[]): RunParts {
 }
 
 /**
- * Door leaf, centred at its own origin (local z in +-0.375), x = 0 centre plane. Slides along z.
- * The caller offsets each leaf toward the track side so it parks behind the fixed bays.
+ * Door leaf for an opening of half-width `halfOpen`, centred at its own origin (local z in +-halfOpen / 2), x = 0
+ * centre plane. Slides along z. The caller offsets each leaf toward the track side so it parks behind the fixed bays.
+ * Wide leaves (the Flagship's 4.0 m Atrium opening) get a centre stile so the glass reads in the same bay rhythm.
  */
 export interface LeafParts {
   brass: THREE.BufferGeometry[];
   dark: THREE.BufferGeometry[];
   glass: THREE.BufferGeometry[];
 }
-export function buildLeaf(): LeafParts {
-  const w = HALF_OPEN / 2 - 0.004; // slight reveal between leaves
+export function buildLeaf(halfOpen: number = HALF_OPEN): LeafParts {
+  const w = halfOpen / 2 - 0.004; // slight reveal between leaves
   const hw = w;
   const y0 = 0.12;
   const brass: THREE.BufferGeometry[] = [];
@@ -126,22 +134,31 @@ export function buildLeaf(): LeafParts {
   brass.push(box(-0.015, 0.015, 0.17, 0.182, -hw + 0.04, hw - 0.04));
   const gy0 = PLINTH + 0.02;
   const gy1 = RAIL_Y;
-  const g = new THREE.PlaneGeometry(2 * hw - 0.08, gy1 - gy0);
-  g.rotateY(Math.PI / 2);
-  g.translate(0, (gy0 + gy1) / 2, 0);
-  glass.push(g);
-  // bevel hairline
-  const t = 0.008;
-  const ins = 0.06;
-  {
+  // glass lights: one per leaf up to ~1 m, otherwise split by slim brass mullions
+  const inner0 = -hw + 0.04;
+  const inner1 = hw - 0.04;
+  const lights = Math.max(1, Math.round((inner1 - inner0) / 0.95));
+  const lw = (inner1 - inner0) / lights;
+  for (let i = 0; i < lights; i++) {
+    const a = inner0 + i * lw;
+    const b = a + lw;
+    const g = new THREE.PlaneGeometry(b - a, gy1 - gy0);
+    g.rotateY(Math.PI / 2);
+    g.translate(0, (gy0 + gy1) / 2, (a + b) / 2);
+    glass.push(g);
+    if (i > 0) brass.push(box(-th, th, y0, RAIL_Y, a - 0.018, a + 0.018));
+    // bevel hairline per light
+    const t = 0.008;
+    const ins = 0.06;
     const x0 = -0.01;
     const x1 = 0.01;
-    brass.push(box(x0, x1, gy0 + ins, gy0 + ins + t, -hw + 0.04 + ins, hw - 0.04 - ins));
-    brass.push(box(x0, x1, gy1 - ins - t, gy1 - ins, -hw + 0.04 + ins, hw - 0.04 - ins));
-    brass.push(box(x0, x1, gy0 + ins, gy1 - ins, -hw + 0.04 + ins, -hw + 0.04 + ins + t));
-    brass.push(box(x0, x1, gy0 + ins, gy1 - ins, hw - 0.04 - ins - t, hw - 0.04 - ins));
+    brass.push(box(x0, x1, gy0 + ins, gy0 + ins + t, a + ins, b - ins));
+    brass.push(box(x0, x1, gy1 - ins - t, gy1 - ins, a + ins, b - ins));
+    brass.push(box(x0, x1, gy0 + ins, gy1 - ins, a + ins, a + ins + t));
+    brass.push(box(x0, x1, gy0 + ins, gy1 - ins, b - ins - t, b - ins));
   }
   return { brass, dark, glass };
 }
 
-export const LEAF_HALF = HALF_OPEN / 2;
+/** Standard half-opening (sister platforms). */
+export const STANDARD_HALF_OPEN = HALF_OPEN;

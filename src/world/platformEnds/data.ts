@@ -1,4 +1,4 @@
-import { ISLANDS, PLATFORM_END, RAIL, TRACKS, platformEdges } from '../../layout';
+import { FLAGSHIP_PLATFORM, ISLANDS, PLATFORM_END, RAIL, TRACKS, platformEdges } from '../../layout';
 
 /**
  * Pure-data placement for the Phase 5A platform-end module, shared by the renderer and the collision list
@@ -18,15 +18,18 @@ export interface Pile {
 }
 
 /**
- * The sister islands (A, C) keep their z = 380 platform ends; the Flagship platforms FW / FE run on to z 545 and get
- * their own end treatment later (Flagship phase 1, Task 4), so nothing here is placed on them or on the F track.
+ * The sister islands (A, C) keep their z = 380 platform ends (staff ramp, locked gate, signals, mirrors). The Flagship
+ * platforms FW / FE run on to z 545 and end in a plain full-width railing with a pair of end lamps (no staff ramp: the
+ * sister throats run close alongside there); the F line carries no starter signal or STOP board (network: no signals on F).
  */
 export const END_ISLANDS = ISLANDS.filter((i) => i.zMax === PLATFORM_END.endZ);
+export const FLAGSHIP_END_ISLANDS = ISLANDS.filter((i) => i.zMax === FLAGSHIP_PLATFORM.zMax);
 const SISTER_TRACKS = TRACKS.map((t, i) => ({ t, i })).filter(({ t }) => t.gauge === RAIL.gauge);
 const SISTER_EDGES = platformEdges().filter((e) => TRACKS[e.track]!.gauge === RAIL.gauge);
 const island = (id: string) => ISLANDS.find((i) => i.id === id)!;
 const ax = island('A').centerX;
 const cx = island('C').centerX;
+const fe = island('FE');
 
 /** Walkways stay >= 2.5 m: barrows hug one lamp row (|dx| ~ 2.3 from the island centre), clear of benches / signs / stairs. */
 export const BARROWS: readonly Barrow[] = [
@@ -38,16 +41,25 @@ export const BARROWS: readonly Barrow[] = [
   { x: ax - 2.4, z: 130, yaw: 0.2, load: 'trunk' },
   // the lonely one, near the platform end of island C
   { x: cx + 2.2, z: 366, yaw: Math.PI - 0.5, load: 'lonely' },
+  // rehomed from the old island B: a porter's barrow of steamer trunks waiting on FE, in its furniture row (sister side)
+  { x: fe.xMax - 1.55, z: 208.6, yaw: 0.1, load: 'trunk' },
 ];
 
 /** Luggage left on the ground with no barrow. */
 export const PILES: readonly Pile[] = [{ x: ax - 2.4, z: 298, yaw: 0.4 }];
 
-/** Platform-end lamp standards, one each side of every sister-island centre. */
-export const END_LAMPS: readonly { x: number; z: number }[] = END_ISLANDS.flatMap((i) => [
-  { x: i.centerX - 3.9, z: 377.4 },
-  { x: i.centerX + 3.9, z: 377.4 },
-]);
+/** Platform-end lamp standards, one each side of every island centre (sister islands at 380, FW / FE at 545). */
+export const END_LAMPS: readonly { x: number; z: number }[] = [
+  ...END_ISLANDS.flatMap((i) => [
+    { x: i.centerX - 3.9, z: 377.4 },
+    { x: i.centerX + 3.9, z: 377.4 },
+  ]),
+  // FW / FE: a pair framing the centre pier of the end railing (the promenade beside the train stays clear to the end)
+  ...FLAGSHIP_END_ISLANDS.flatMap((i) => [
+    { x: i.centerX - 0.95, z: i.zMax - 1.3 },
+    { x: i.centerX + 0.95, z: i.zMax - 1.3 },
+  ]),
+];
 
 /** Starter signal per track, on the driver's left (+x when facing +z), clear of the 3.2 m train envelope. */
 export const SIGNAL_OFFSET = 2.2;

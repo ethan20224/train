@@ -104,7 +104,9 @@ export async function buildTracks(ctx: BuildContext): Promise<WorldModule> {
   const bladeLen = 5.5;
   for (const t of network.turnouts) {
     const dv = g.edges[t.divergingEdge]!;
-    const sp = g.paths[g.edges[t.straightEdge]!.pathIdx]!.path;
+    const spd = g.paths[g.edges[t.straightEdge]!.pathIdx]!;
+    const sp = spd.path;
+    const tg = spd.gauge ?? GAUGE;
     const dp = g.paths[dv.pathIdx]!.path;
     const node = g.nodes[t.id]!;
     const atStart = dv.a === node.id;
@@ -116,7 +118,7 @@ export async function buildTracks(ctx: BuildContext): Promise<WorldModule> {
     for (let u = 3; u < 90; u += 0.4) {
       const q = dp.poseAt(atStart ? dv.s0 + u : dv.s1 - u);
       const pr = sp.project(q.x, q.z, Math.max(0, sNodeS - 100), Math.min(sp.length, sNodeS + 100));
-      if (pr.d >= GAUGE) {
+      if (pr.d >= tg) {
         const pp = sp.poseAt(pr.s);
         frog = { x: pp.x, z: pp.z, sS: pr.s };
         break;
@@ -130,7 +132,7 @@ export async function buildTracks(ctx: BuildContext): Promise<WorldModule> {
     // check rails alongside the straight route
     const pose = sp.poseAt(frog.sS);
     for (const sg of [-1, 1]) {
-      const lat = sg * (GAUGE / 2 - 0.095);
+      const lat = sg * (tg / 2 - 0.095);
       const cx = pose.x + Math.cos(pose.h) * lat;
       const cz = pose.z - Math.sin(pose.h) * lat;
       fittings.box(cx, y - 0.11, cz, 0.035, 0.04, 1.8, pose.h);
@@ -156,7 +158,8 @@ export async function buildTracks(ctx: BuildContext): Promise<WorldModule> {
     let hb = Math.atan2(bis, bisZ);
     if (Math.abs(Math.sin(h0 - h1)) < 1e-6) hb = h0;
     // the bisector of two lines through the centre: use the direction that is within the acute sector
-    const dist = GAUGE / 2 / Math.max(0.12, Math.sin(half)) * 0.9;
+    const cg = g.paths[e0.pathIdx]!.gauge ?? GAUGE;
+    const dist = cg / 2 / Math.max(0.12, Math.sin(half)) * 0.9;
     for (const sg of [-1, 1]) wedge(n.x + Math.sin(hb) * sg * (dist - 0.95), y, n.z + Math.cos(hb) * sg * (dist - 0.95), hb + (sg > 0 ? Math.PI : 0), 1.7);
   }
 
@@ -191,6 +194,7 @@ export async function buildTracks(ctx: BuildContext): Promise<WorldModule> {
 
   // switch blades: two thin rails per turnout, animated with the point state
   const nT = network.turnouts.length;
+  const turnoutGauge = network.turnouts.map((t) => g.paths[g.edges[t.straightEdge]!.pathIdx]!.gauge ?? GAUGE);
   const bladeGeo = (() => {
     const b = new GeoAcc();
     b.box(0, 0.075, bladeLen / 2, 0.03, 0.075, bladeLen / 2, 0);
@@ -219,7 +223,7 @@ export async function buildTracks(ctx: BuildContext): Promise<WorldModule> {
     for (let k = 0; k < 2; k++) {
       const side = k === 0 ? -1 : 1; // lateral side of the blade relative to facing
       const open = side === t.side ? openDiv : openOpp;
-      const lat = side * (GAUGE / 2 - 0.08);
+      const lat = side * ((turnoutGauge[i] ?? GAUGE) / 2 - 0.08);
       q.setFromAxisAngle(up, t.facing);
       p3.set(t.x, t.y - RAIL_H + 0.0, t.z);
       mA.compose(p3, q, one);

@@ -79,7 +79,8 @@ export function makeSignAtlas(renderer: THREE.WebGLRenderer): THREE.CanvasTextur
   c.height = 768;
   const g = c.getContext('2d');
   if (!g) throw new Error('2D canvas unavailable');
-  const labels = ['PLATFORMS 1 · 2', 'PLATFORMS 3 · 4', 'PLATFORMS 5 · 6'];
+  // arch i (west to east): island A, the Flagship platforms FW / FE, island C
+  const labels = ['PLATFORMS 1 · 2', 'FLAGSHIP', 'PLATFORMS 3 · 4'];
   labels.forEach((txt, i) => {
     const y = i * 256;
     g.fillStyle = '#0d0b09';

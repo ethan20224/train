@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   PLATFORM_END,
+  FLAGSHIP,
+  FLAGSHIP_DOORS,
   DISC,
   SHOPS,
   ARCHES,
@@ -57,6 +59,8 @@ export const PRESET_NAMES = [
   'bridge',
   'bridgedeck',
   'platformend',
+  'boarding',
+  'flagshipend',
   'shops',
   'shopseast',
   'throat',
@@ -79,6 +83,7 @@ const BALCONY_EYE = LOUNGE_ROOM.floorY + PLAYER.eyeHeight;
 const islandFW = ISLANDS.find((i) => i.id === 'FW')!;
 const trackF = TRACKS.find((t) => t.id === 'F')!;
 const islandC = ISLANDS.find((i) => i.id === 'C')!;
+const atriumZ = FLAGSHIP.noseZ + FLAGSHIP_DOORS.find((d) => d.id === 'atrium')!.offset;
 
 const startPos: Vec3 = [START_POSE.position[0], START_POSE.position[1] + EYE, START_POSE.position[2]];
 // Direction for the start pose: three.js YXZ euler (pitch about X, yaw about Y) applied to -Z.
@@ -172,6 +177,17 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     position: [6, FOOTBRIDGE.deckTopY + EYE, FOOTBRIDGE.centerZ],
     target: [-12, 0, FOOTBRIDGE.centerZ - 40],
     intent: 'On the bridge deck looking down and south over the tracks toward the concourse.',
+  },
+  boarding: {
+    position: [islandFW.centerX - 2.3, EYE, atriumZ - 4.6],
+    target: [islandFW.xMax - 0.2, 0.75, atriumZ + 0.4],
+    fov: 55,
+    intent: 'On FW walking up from the concourse toward the Atrium portal: oxblood runner, brass stanchions and rope, walnut concierge lectern with its lamp.',
+  },
+  flagshipend: {
+    position: [islandFW.xMax - 0.9, EYE, islandFW.zMax - 22],
+    target: [islandFW.centerX - 0.5, 0.7, islandFW.zMax + 4],
+    intent: 'Toward the far end of FW (z 545): end railing with its centre pier and lamps, the wide-gauge F track running on into the haze.',
   },
   platformend: {
     position: [islandC.centerX + 2.5, EYE, PLATFORM_END.endZ - 14],

@@ -1,29 +1,34 @@
 import * as THREE from 'three';
 import type { BuildContext } from '../../core/types';
 import { RAIL, TRACKS } from '../../layout';
-import { BENCHES, CLOCK_XS, CLOCK_Z, LAMPS, SIGNS, SIGNAL_GANTRY_ZS } from './layoutData';
+import { BENCHES, CLOCK_XS, CLOCK_Z, FP_SIGN_POST, LAMPS, SIGNS, SIGNAL_GANTRY_ZS } from './layoutData';
 import { beam, box, finish, ironPaint, mesh, T, plain, zCylinder } from './common';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
+/**
+ * Platform sign atlas, 6 cells of 256 px: numerals 1..4 in cells 0..3, and the 2:1 engraved FLAGSHIP panel in cells
+ * 4..5 (same ground, gilt double rule, notched corners and PLATFORM caption, the name cut into the enamel).
+ */
+export const SIGN_CELLS = 6;
+const FLAGSHIP_CELL = 4;
 function signAtlas(): THREE.CanvasTexture {
   const cell = 256;
   const c = document.createElement('canvas');
-  c.width = cell * 6;
+  c.width = cell * SIGN_CELLS;
   c.height = cell;
   const g = c.getContext('2d');
   if (!g) throw new Error('no 2d canvas');
-  for (let n = 1; n <= 6; n++) {
-    const x0 = (n - 1) * cell;
+  const frame = (x0: number, w: number): void => {
     g.fillStyle = '#0c1511';
-    g.fillRect(x0, 0, cell, cell);
+    g.fillRect(x0, 0, w, cell);
     g.strokeStyle = '#c99a3c';
     g.lineWidth = 6;
-    g.strokeRect(x0 + 12, 12, cell - 24, cell - 24);
+    g.strokeRect(x0 + 12, 12, w - 24, cell - 24);
     g.lineWidth = 2;
-    g.strokeRect(x0 + 24, 24, cell - 48, cell - 48);
+    g.strokeRect(x0 + 24, 24, w - 48, cell - 48);
     // Deco corner notches
     g.fillStyle = '#c99a3c';
-    for (const [cx, cy] of [[12, 12], [cell - 12, 12], [12, cell - 12], [cell - 12, cell - 12]] as const) {
+    for (const [cx, cy] of [[12, 12], [w - 12, 12], [12, cell - 12], [w - 12, cell - 12]] as const) {
       g.beginPath();
       g.arc(x0 + cx, cy, 14, 0, Math.PI * 2);
       g.fill();
@@ -32,12 +37,48 @@ function signAtlas(): THREE.CanvasTexture {
     g.font = '600 26px Didot, "Bodoni 72", Georgia, serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText('P L A T F O R M', x0 + cell / 2, 62);
+    g.fillText('P L A T F O R M', x0 + w / 2, 62);
+  };
+  for (let n = 1; n <= 4; n++) {
+    const x0 = (n - 1) * cell;
+    frame(x0, cell);
     g.fillStyle = '#f1e6c8';
     g.font = '700 150px Didot, "Bodoni 72", Georgia, serif';
     g.fillText(String(n), x0 + cell / 2, 150);
     g.fillStyle = '#c99a3c';
     g.fillRect(x0 + 60, 222 - 10, cell - 120, 3);
+  }
+  {
+    // FLAGSHIP: engraved, i.e. cut into the enamel (dark lower-right lip, light upper-left lip, gilt infill)
+    const w = cell * 2;
+    const x0 = FLAGSHIP_CELL * cell;
+    frame(x0, w);
+    const cx = x0 + w / 2;
+    const cy = 146;
+    g.font = '700 74px Didot, "Bodoni 72", Georgia, serif';
+    (g as unknown as { letterSpacing: string }).letterSpacing = '7px';
+    g.fillStyle = 'rgba(0,0,0,0.85)';
+    g.fillText('FLAGSHIP', cx + 2.5, cy + 3);
+    g.fillStyle = 'rgba(255,236,190,0.35)';
+    g.fillText('FLAGSHIP', cx - 1.5, cy - 1.5);
+    const gilt = g.createLinearGradient(0, cy - 40, 0, cy + 40);
+    gilt.addColorStop(0, '#f6dc96');
+    gilt.addColorStop(0.55, '#d4a64a');
+    gilt.addColorStop(1, '#9c742c');
+    g.fillStyle = gilt;
+    g.fillText('FLAGSHIP', cx, cy);
+    (g as unknown as { letterSpacing: string }).letterSpacing = '0px';
+    // rule with a centre lozenge
+    g.fillStyle = '#c99a3c';
+    g.fillRect(x0 + 70, 209, w / 2 - 70 - 16, 3);
+    g.fillRect(x0 + w / 2 + 16, 209, w / 2 - 70 - 16, 3);
+    g.beginPath();
+    g.moveTo(cx, 202);
+    g.lineTo(cx + 9, 210.5);
+    g.lineTo(cx, 219);
+    g.lineTo(cx - 9, 210.5);
+    g.closePath();
+    g.fill();
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -154,7 +195,7 @@ export function buildFurniture(ctx: BuildContext): THREE.Object3D {
     for (const f of [1, -1]) {
       const p = new THREE.PlaneGeometry(1.0, 1.0);
       const uv = p.getAttribute('uv');
-      for (let i = 0; i < uv.count; i++) uv.setX(i, (n - 1) / 6 + uv.getX(i) / 6);
+      for (let i = 0; i < uv.count; i++) uv.setX(i, (n - 1) / SIGN_CELLS + uv.getX(i) / SIGN_CELLS);
       if (f < 0) p.rotateY(Math.PI);
       p.translate(0, 3.7, f * 0.045);
       gs.push(p);
@@ -162,13 +203,50 @@ export function buildFurniture(ctx: BuildContext): THREE.Object3D {
     const frame = box(-0.52, 0.52, 3.18, 3.22, -0.04, 0.04);
     return mergeNP([...gs, frame]);
   };
-  bake('iron', posts, SIGNS.map((s) => T(s.x, 0, s.z)));
-  // One instanced mesh per numeral (the atlas cell is baked into each panel's UVs).
-  for (let n = 1; n <= 6; n++) {
+  const numbered = SIGNS.filter((s) => s.number !== 'flagship');
+  bake('iron', posts, numbered.map((s) => T(s.x, 0, s.z)));
+  // The atlas cell is baked into each panel's UVs.
+  for (let n = 1; n <= 4; n++) {
     const list = SIGNS.filter((s) => s.number === n);
     if (list.length === 0) continue;
-    const pg = panel(n);
-    bake('panels', [pg], list.map((s) => T(s.x, 0, s.z)));
+    bake('panels', [panel(n)], list.map((s) => T(s.x, 0, s.z)));
+  }
+  // FLAGSHIP panels (FW / FE): 2:1 face across the platform on twin posts with a brass-capped iron lintel.
+  {
+    const PW = 1.9;
+    const PH = 0.95;
+    const yc = 3.62;
+    const faces: THREE.BufferGeometry[] = [];
+    for (const f of [1, -1]) {
+      const p = new THREE.PlaneGeometry(PW, PH);
+      const uv = p.getAttribute('uv');
+      for (let i = 0; i < uv.count; i++) uv.setX(i, FLAGSHIP_CELL / SIGN_CELLS + (uv.getX(i) * 2) / SIGN_CELLS);
+      if (f < 0) p.rotateY(Math.PI);
+      p.translate(0, yc, f * 0.045);
+      faces.push(p);
+    }
+    const fp: THREE.BufferGeometry[] = [];
+    const fb: THREE.BufferGeometry[] = [];
+    for (const d of [-1, 1]) {
+      const x = d * FP_SIGN_POST;
+      fp.push(box(x - 0.045, x + 0.045, 0, yc + PH / 2 + 0.16, -0.045, 0.045));
+      fp.push(box(x - 0.12, x + 0.12, 0, 0.1, -0.12, 0.12));
+      fb.push(box(x - 0.075, x + 0.075, 0.1, 0.16, -0.075, 0.075));
+      const fin = new THREE.SphereGeometry(0.06, 12, 8);
+      fin.translate(x, yc + PH / 2 + 0.24, 0);
+      fb.push(fin);
+    }
+    // frame round the panel (iron), slim brass bead, lintel and crest
+    fp.push(box(-PW / 2 - 0.05, PW / 2 + 0.05, yc + PH / 2, yc + PH / 2 + 0.05, -0.04, 0.04));
+    fp.push(box(-PW / 2 - 0.05, PW / 2 + 0.05, yc - PH / 2 - 0.05, yc - PH / 2, -0.04, 0.04));
+    for (const d of [-1, 1]) fp.push(box(d * (PW / 2) - 0.05 * (d < 0 ? 1 : 0), d * (PW / 2) + 0.05 * (d > 0 ? 1 : 0), yc - PH / 2, yc + PH / 2, -0.04, 0.04));
+    fb.push(box(-PW / 2 - 0.06, PW / 2 + 0.06, yc + PH / 2 + 0.05, yc + PH / 2 + 0.075, -0.05, 0.05));
+    fp.push(box(-0.32, 0.32, yc + PH / 2 + 0.075, yc + PH / 2 + 0.16, -0.035, 0.035));
+    fb.push(box(-0.12, 0.12, yc + PH / 2 + 0.16, yc + PH / 2 + 0.22, -0.035, 0.035));
+    const fm = SIGNS.filter((s) => s.number === 'flagship').map((s) => T(s.x, 0, s.z));
+    bake('panels', [mergeNP(faces)], fm);
+    bake('iron', fp, fm);
+    bake('brass', fb, fm);
   }
 
   // --- benches -------------------------------------------------------------------------------------------
@@ -249,7 +327,7 @@ export function buildFurniture(ctx: BuildContext): THREE.Object3D {
   }
   const lensR: THREE.BufferGeometry[] = [];
   const lensG: THREE.BufferGeometry[] = [];
-  TRACKS.forEach((t, i) => {
+  TRACKS.filter((t) => t.gauge === RAIL.gauge).forEach((t, i) => {
     gi.push(box(t.centerX - 0.07, t.centerX + 0.07, 4.3, botY, -0.07, 0.07));
     gi.push(box(t.centerX - 0.3, t.centerX + 0.3, 4.4, 5.7, -0.1, 0.1));
     const red = new THREE.SphereGeometry(0.2, 12, 10);
@@ -264,29 +342,47 @@ export function buildFurniture(ctx: BuildContext): THREE.Object3D {
   bake('green', lensG, gm);
 
   // --- buffer stops (iron frame, brass heads, Deco stepped crest, red lamp) -------------------------------
+  // Built per gauge (not stretched): heads sit on the rail centrelines, the beam overhangs them by the same margin;
+  // the Flagship's 3.0 m stop is heavier (bigger heads, extra stanchions and bracing in the long frame).
   const bz = RAIL.bufferStopZ;
-  const bi2: THREE.BufferGeometry[] = [];
-  const bb: THREE.BufferGeometry[] = [];
-  bi2.push(box(-1.3, 1.3, -0.4, 0.35, bz - 0.12, bz + 0.3));
-  for (const s of [-1, 1]) {
-    bi2.push(box(s * 1.15 - 0.08, s * 1.15 + 0.08, -1.46, -0.4, bz - 0.12, bz + 0.2));
-    bi2.push(box(s * 0.7 - 0.06, s * 0.7 + 0.06, -1.46, -0.4, bz - 0.1, bz + 0.1));
-    bb.push(zCylinder(0.07, 0.4, s * 0.7, -0.02, bz + 0.45));
-    bb.push(zCylinder(0.22, 0.07, s * 0.7, -0.02, bz + 0.66, 20));
-    bb.push(zCylinder(0.15, 0.05, s * 0.7, -0.02, bz + 0.71, 20));
+  for (const t of TRACKS) {
+    const wide = t.gauge > RAIL.gauge + 0.01;
+    const hx = t.gauge / 2 - 0.0175; // head centres (0.7 at standard gauge)
+    const bw = hx + 0.6; // beam half-length (1.3 at standard gauge)
+    const hr = wide ? 0.3 : 0.22;
+    const k = bw / 1.3;
+    const bi2: THREE.BufferGeometry[] = [];
+    const bb: THREE.BufferGeometry[] = [];
+    bi2.push(box(-bw, bw, -0.4, 0.35, bz - 0.12, bz + 0.3));
+    for (const s of [-1, 1]) {
+      bi2.push(box(s * (bw - 0.15) - 0.08, s * (bw - 0.15) + 0.08, -1.46, -0.4, bz - 0.12, bz + 0.2));
+      bi2.push(box(s * hx - 0.06, s * hx + 0.06, -1.46, -0.4, bz - 0.1, bz + 0.1));
+      bb.push(zCylinder(wide ? 0.09 : 0.07, 0.4, s * hx, -0.02, bz + 0.45));
+      bb.push(zCylinder(hr, 0.07, s * hx, -0.02, bz + 0.66, 24));
+      bb.push(zCylinder(hr * 0.68, 0.05, s * hx, -0.02, bz + 0.71, 24));
+      if (wide) {
+        // intermediate stanchions and diagonal bracing in the long frame (the cross-platform wall is right behind)
+        const xm = (s * hx) / 2;
+        bi2.push(box(xm - 0.06, xm + 0.06, -1.46, -0.4, bz - 0.1, bz + 0.1));
+        const br = new THREE.BoxGeometry(Math.hypot(hx / 2, 0.95), 0.07, 0.07);
+        br.rotateZ(s * Math.atan2(0.95, hx / 2));
+        br.translate((s * hx * 3) / 4, -0.93, bz + 0.12);
+        bi2.push(br);
+      }
+    }
+    if (wide) bi2.push(box(-0.08, 0.08, -1.46, -0.4, bz - 0.12, bz + 0.2));
+    bb.push(box(-bw, bw, 0.04, 0.12, bz + 0.29, bz + 0.33));
+    bb.push(box(-0.8 * k, 0.8 * k, 0.35, 0.55, bz - 0.05, bz + 0.22));
+    bb.push(box(-0.5 * k, 0.5 * k, 0.55, 0.72, bz - 0.02, bz + 0.18));
+    bb.push(box(-0.22 * k, 0.22 * k, 0.72, 0.86, bz, bz + 0.15));
+    bi2.push(box(-0.025, 0.025, 0.86, 1.2, bz + 0.03, bz + 0.09));
+    const bufLamp = new THREE.SphereGeometry(0.12, 12, 8);
+    bufLamp.translate(0, 1.32, bz + 0.06);
+    const tm = [T(t.centerX, 0, 0)];
+    bake('iron', bi2, tm);
+    bake('brass', bb, tm);
+    bake('red', [bufLamp], tm);
   }
-  bb.push(box(-1.3, 1.3, 0.04, 0.12, bz + 0.29, bz + 0.33));
-  bb.push(box(-0.8, 0.8, 0.35, 0.55, bz - 0.05, bz + 0.22));
-  bb.push(box(-0.5, 0.5, 0.55, 0.72, bz - 0.02, bz + 0.18));
-  bb.push(box(-0.22, 0.22, 0.72, 0.86, bz, bz + 0.15));
-  bi2.push(box(-0.025, 0.025, 0.86, 1.2, bz + 0.03, bz + 0.09));
-  const bufLamp = new THREE.SphereGeometry(0.12, 12, 8);
-  bufLamp.translate(0, 1.32, bz + 0.06);
-  // scaled across the track for wider gauges (the Flagship's F)
-  const tm = TRACKS.map((t) => T(t.centerX, 0, 0).multiply(new THREE.Matrix4().makeScale(t.gauge / RAIL.gauge, 1, 1)));
-  bake('iron', bi2, tm);
-  bake('brass', bb, tm);
-  bake('red', [bufLamp], tm);
 
   // (platform end railings now live in world/platformEnds/ends.ts, Phase 5A)
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PLATFORM_END as PE } from '../../layout';
-import { END_ISLANDS, END_LAMPS } from './data';
+import { END_ISLANDS, END_LAMPS, FLAGSHIP_END_ISLANDS } from './data';
 import { at, ball, box, lathe, plate, strut, type Bags, type Geo } from './kit';
 import type { EnamelAtlas } from './textures';
 
@@ -119,6 +119,45 @@ export function buildEnds(b: Bags, atlas: EnamelAtlas): void {
     // AUTHORISED PERSONNEL ONLY plate across the gate
     b.paint.add(box(cx - 0.66, cx + 0.66, 1.1, 1.78, railZ - 0.058, railZ - 0.035), BLACK);
     b.enamel.add(plate(1.3, 0.65, atlas.personnel, cx, 1.44, railZ - 0.06, Math.PI));
+  }
+
+  // ---------------------------------------------------------------------------------------- Flagship platform ends (z 545)
+  // Full-width railing (same iron, balusters and brass finials), a centre pier carrying the crossing-line plate.
+  for (const isl of FLAGSHIP_END_ISLANDS) {
+    const rz = isl.zMax - 0.22;
+    const cx = isl.centerX;
+    const segs: [number, number][] = [
+      [isl.xMin + 0.45, cx - 0.16],
+      [cx + 0.16, isl.xMax - 0.45],
+    ];
+    for (const [x0, x1] of segs) {
+      const len = x1 - x0;
+      const nPost = Math.max(2, Math.round(len / 1.2) + 1);
+      b.paint.add(box(x0, x1, 1.05, 1.11, rz - 0.035, rz + 0.035), IRON);
+      b.paint.add(box(x0, x1, 0.6, 0.65, rz - 0.03, rz + 0.03), IRON);
+      b.paint.add(box(x0, x1, 0.12, 0.17, rz - 0.03, rz + 0.03), IRON);
+      for (let i = 0; i < nPost; i++) {
+        const x = x0 + (len * i) / (nPost - 1);
+        b.paint.add(box(x - 0.045, x + 0.045, -0.05, 1.14, rz - 0.045, rz + 0.045), IRON);
+        b.brass.add(ball(0.05, x, 1.2, rz, 12));
+      }
+      const nb = Math.floor(len / 0.24);
+      for (let i = 1; i < nb; i++) {
+        const x = x0 + (len * i) / nb;
+        b.paint.add(box(x - 0.011, x + 0.011, 0.12, 1.05, rz - 0.011, rz + 0.011), IRON);
+      }
+    }
+    // centre pier: stone base, iron newel, brass ball
+    b.stone.add(box(cx - 0.2, cx + 0.2, -0.05, 0.22, rz - 0.2, rz + 0.2), 0xcfc5b2);
+    b.paint.add(box(cx - 0.12, cx + 0.12, 0.22, 1.3, rz - 0.12, rz + 0.12), IRON);
+    b.paint.add(box(cx - 0.15, cx + 0.15, 1.3, 1.36, rz - 0.15, rz + 0.15), IRON);
+    b.brass.add(ball(0.085, cx, 1.45, rz, 16));
+    // PASSENGERS MUST NOT CROSS THE LINE plates, one per half
+    for (const [x0, x1] of segs) {
+      const px = (x0 + x1) / 2;
+      b.paint.add(box(px - 0.43, px + 0.43, 0.66, 1.07, rz - 0.058, rz - 0.035), BLACK);
+      b.enamel.add(plate(0.8, 0.4, atlas.crossLine, px, 0.865, rz - 0.06, Math.PI));
+    }
   }
 
   // ---------------------------------------------------------------------------------------- end lamp standards

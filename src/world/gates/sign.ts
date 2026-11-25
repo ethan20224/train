@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-export const SIGN_TEXT = ['PLATFORMS 1 · 2', 'PLATFORMS 3 · 4', 'PLATFORMS 5 · 6'] as const;
+/** Gate banks west to east: sister platforms 1 · 2 (island A), the Flagship (FW / FE), sister platforms 3 · 4 (island C). */
+export const SIGN_TEXT = ['PLATFORMS 1 · 2', 'FLAGSHIP', 'PLATFORMS 3 · 4'] as const;
 
 /** Atlas of three black-glass sign faces with gilt Deco lettering; row r = bank r. */
 export function makeSignAtlas(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {

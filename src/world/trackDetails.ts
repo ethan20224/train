@@ -69,7 +69,8 @@ export async function buildTrackDetails(ctx: BuildContext): Promise<WorldModule>
     const rx = Math.cos(f);
     const rz = -Math.sin(f);
     const side = -t.side; // cess side opposite the diverging branch
-    const lat = side * (GAUGE / 2 + 1.25);
+    const tg = g.paths[g.edges[t.straightEdge]!.pathIdx]!.gauge ?? GAUGE; // per-path gauge (F runs at 3.0 m)
+    const lat = side * (tg / 2 + 1.25);
     const y = t.y;
     const mx = t.x + rx * lat + fx * 2.2;
     const mz = t.z + rz * lat + fz * 2.2;
@@ -82,8 +83,8 @@ export async function buildTrackDetails(ctx: BuildContext): Promise<WorldModule>
     A.box(t.x + fx * 1.0 + rx * (lat / 2 + side * 0.2), y - 0.14, t.z + fz * 1.0 + rz * (lat / 2 + side * 0.2), Math.abs(lat) / 2 - 0.2, 0.02, 0.02, f);
     A.box(t.x + fx * 2.2 + rx * (lat / 2 + side * 0.2), y - 0.14, t.z + fz * 2.2 + rz * (lat / 2 + side * 0.2), Math.abs(lat) / 2 - 0.2, 0.02, 0.02, f);
     // marker post (white with red band) on the cess side, with the numbered plate above the machine
-    const px = t.x + rx * side * (GAUGE / 2 + 2.1) - fx * 1.5;
-    const pz = t.z + rz * side * (GAUGE / 2 + 2.1) - fz * 1.5;
+    const px = t.x + rx * side * (tg / 2 + 2.1) - fx * 1.5;
+    const pz = t.z + rz * side * (tg / 2 + 2.1) - fz * 1.5;
     c(WHITE);
     A.box(px, y + 0.55, pz, 0.05, 0.65, 0.05, f);
     c(RED);

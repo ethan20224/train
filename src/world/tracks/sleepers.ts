@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { RAIL } from '../../layout';
 import type { TrackGraph } from '../../tracks/graph';
 
+/** Standard timber 2.6 m; the Flagship's 3.0 m-gauge line F runs on 4.2 m timbers (0.6 m outside each rail). */
+export const STD_SLEEPER_HALF = 1.3;
+export const WIDE_SLEEPER_HALF = 2.1;
+export const sleeperHalfLength = (gauge: number | undefined): number => ((gauge ?? RAIL.gauge) > RAIL.gauge + 0.01 ? WIDE_SLEEPER_HALF : STD_SLEEPER_HALF);
+
 export interface SleeperSet {
   /** Instance matrices (unit-length box along local x: scale x = length). */
   matrices: THREE.Matrix4[];
@@ -53,8 +58,8 @@ export function buildSleepers(g: TrackGraph, opts: { cx: number; cz: number; max
   for (const pi of order) {
     const d = g.paths[pi]!;
     const path = d.path;
-    // wider-gauge lines (the Flagship's F) get proportionally longer timbers
-    const halfLen = opts.halfLen + ((d.gauge ?? RAIL.gauge) - RAIL.gauge) / 2;
+    // wider-gauge lines (the Flagship's F) get 4.2 m timbers
+    const halfLen = d.gauge !== undefined ? sleeperHalfLength(d.gauge) : opts.halfLen;
     for (let s = 0.3; s < path.length; s += opts.spacing) {
       const p = path.poseAt(s);
       if (p.z < opts.zMin) continue;

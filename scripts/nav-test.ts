@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { heightAt, resolve, setRequireTicketOverride } from '../src/player/navigation';
 import { COLONNADE, FOOTBRIDGE, GATES, ISLANDS, KIOSK, LOUNGE_ROOM, PLAYER, START_POSE, TRACKS, gateLaneCentersX } from '../src/layout';
 import { tickets, type Ticket } from '../src/core/ticket';
+import { ATRIUM_Z, BOARDING_POINTS } from '../src/world/shed/layoutData';
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -92,9 +93,17 @@ test('cannot step off the balcony edge outside the stair opening; can through it
   near(through.y, 4, 0.01, 'height at z=12 is 4');
 });
 
+/** Along FW / FE on the Flagship-side promenade, stepping round the boarding point at the Atrium portal (its rope rows
+ * claim the door side there; the walkway passes west / east of the platform centre line). sx = -1 on FW, +1 on FE. */
+const promenade = (sx: number, z0: number, z1: number): Array<[number, number]> => {
+  const s = Math.sign(z1 - z0);
+  const out: Array<[number, number]> = [[sx * 4.2, ATRIUM_Z - s * 12], [sx * 8.0, ATRIUM_Z - s * 6], [sx * 8.0, ATRIUM_Z + s * 6], [sx * 4.2, ATRIUM_Z + s * 12], [sx * 4.2, z1]];
+  return out;
+};
+
 test('full route: balcony -> stair -> concourse -> centre arch -> cross platform -> FW z = 540 and back', () => {
   const waypoints: Array<[number, number]> = [
-    [0, 3], [0, 22], [10, 40], [14, 70], [14, 86], [0, 90], [0, 96], [0, 101], [0, 104], [-5, 104], [-5, 112], [-4.2, 130], [-4.2, 540],
+    [0, 3], [0, 22], [10, 40], [14, 70], [14, 86], [0, 90], [0, 96], [0, 101], [0, 104], [-5, 104], [-5, 112], [-4.2, 130], ...promenade(-1, 130, 540),
   ];
   tickets.set(TICKET); // the gate lanes are open only with a ticket (override forces the gated path)
   let p = v(...(waypoints[0] as [number, number]));
@@ -109,14 +118,42 @@ test('full route: balcony -> stair -> concourse -> centre arch -> cross platform
   assert.ok(end.z < 545, 'cannot pass z 545');
   assert.equal(heightAt(-4.2, 545.2), null, 'beyond the FW end is not walkable');
   assert.equal(heightAt(4.2, 545.2), null, 'beyond the FE end is not walkable');
-  const back = walk(end, new Vector3(-4.2, 0, 130));
+  let back = end;
+  for (const [x, z] of promenade(-1, 540, 130)) back = walk(back, new Vector3(x, 0, z));
   near(back.z, 130, 0.02, 'walked back along FW');
   const cross = walk(walk(back, new Vector3(-5, 0, 104)), new Vector3(5, 0, 104));
   near(cross.x, 5, 0.02, 'cross platform joins FW to FE');
-  const fe = walk(walk(cross, new Vector3(5, 0, 112)), new Vector3(4.2, 0, 540));
+  let fe = walk(walk(cross, new Vector3(5, 0, 112)), new Vector3(4.2, 0, 130));
+  for (const [x, z] of promenade(1, 130, 540)) fe = walk(fe, new Vector3(x, 0, z));
   near(fe.z, 540, 0.02, 'walked FE to z 540');
   near(walk(fe, new Vector3(4.2, 0, 700)).z, FE.zMax - PLAYER.platformEndInset, 1e-3, 'FE ends at z = 544.5');
   tickets.set(null);
+});
+
+test('boarding point: a >= 2.5 m walkway stays clear beside it; rope rows and lectern are solid; the runner leads to the portal', () => {
+  for (const b of BOARDING_POINTS) {
+    const isl = ISLANDS.find((i) => i.id === b.island)!;
+    const d = b.dir; // toward the door
+    // the walkway between the sister-side walkable limit and the stanchion heads
+    const outer = d > 0 ? isl.xMin + PLAYER.platformEdgeInset : isl.xMax - PLAYER.platformEdgeInset;
+    const head = Math.min(...b.postXs.map((x) => Math.abs(x - outer)));
+    assert.ok(head - 0.17 >= 2.5, `${b.island}: walkway beside the boarding point is ${head - 0.17} m`);
+    // walk straight past it along three lines across that walkway
+    for (const f of [0.05, 0.5, 0.95]) {
+      const x = outer + d * (PLAYER.radius + f * (head - 0.17 - 2 * PLAYER.radius));
+      const p = walk(v(x, b.doorZ - 14), new Vector3(x, 0, b.doorZ + 14));
+      near(p.z, b.doorZ + 14, 0.02, `${b.island}: walkway line x=${x.toFixed(2)} passes the boarding point`);
+    }
+    // the rope rows block the door-side promenade
+    const prom = (d > 0 ? isl.xMax : isl.xMin) - d * 1.0;
+    const blocked = walk(v(prom, b.doorZ - 8), new Vector3(prom, 0, b.doorZ + 8));
+    assert.ok(blocked.z < b.doorZ - b.rowDz, `${b.island}: rope row holds at the promenade, reached z=${blocked.z}`);
+    assert.equal(heightAt(b.lectern.x, b.lectern.z), null, `${b.island}: lectern is solid`);
+    // walking the runner from the centre line reaches the portal barrier line
+    const start = v(b.runnerX0 - d * 1.2, b.doorZ);
+    const inRunner = walk(walk(start, new Vector3(b.runnerX0, 0, b.doorZ)), new Vector3(b.runnerX1 + d * 2, 0, b.doorZ));
+    assert.ok(Math.abs(inRunner.x - b.runnerX1) < 0.7, `${b.island}: walked the runner to the portal, x=${inRunner.x}`);
+  }
 });
 
 test('islands A / C still end at z = 379.5', () => {
