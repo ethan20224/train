@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
-import { FLAGSHIP, FLAGSHIP_DOORS, ISLANDS, PLATFORM_SAFETY as PS, RAIL, SHED, TRACKS, platformEdges } from '../layout';
+import { FLAGSHIP, FLAGSHIP_DOORS, FLAGSHIP_TRACK, ISLANDS, PLATFORM_SAFETY as PS, RAIL, SHED, TRACKS, platformEdges } from '../layout';
+import { buildTicket, tickets } from '../core/ticket';
 import { trainControl } from '../trains/scheduler';
 import { finish, mesh, tinted } from './shed/common';
 import { buildLeaf, buildRun, emptyParts, LEAF_HALF, type RunParts } from './safety/parts';
@@ -11,10 +12,15 @@ import { buildEdgeLight } from './safety/edgeLight';
  * platform face (platformEdges(): F has one on FW and one on FE, driven together), plus a glowing edge line that
  * pulses amber when a train approaches / leaves. Sister faces use PLATFORM_SAFETY.sisterDoorOffsets; the Flagship faces
  * use FLAGSHIP_DOORS (all at the standard leaf width until the Flagship platform doors are rebuilt, phase 1 Task 4).
+ * Only the Flagship's doors ever open: while it dwells AND the player holds a Flagship ticket (spec §7). They never close
+ * on a player standing in an opening (the train is held at the platform meanwhile). Sister-track doors stay shut until
+ * the Phase 8 sister trains.
  * Draw calls: 4 static (dark/wood/brass/glass) + 3 leaf instanced (brass/dark/glass) + 1 edge-light = 8.
  */
 const LEAF_OFFSET = 0.115; // leaves run on the track side of the posts, hidden behind the fixed bays
 const SOUND_RANGE = 45;
+/** The player counts as "in the opening" within this distance (m) of the barrier line, either side. */
+const THRESHOLD_DEPTH = 0.9;
 const ease = (t: number): number => t * t * (3 - 2 * t);
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
@@ -130,12 +136,20 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   const wantOpen = new Uint8Array(TRACKS.length);
   const level = new Float32Array(TRACKS.length); // edge-light activity 0..1
   const soundPos = new THREE.Vector3();
+  /** True while this module holds the Flagship at the platform because the player stands in an open doorway. */
+  let holding = false;
+  const w = window as unknown as { __meridian?: Record<string, unknown> & { feet?: THREE.Vector3 } };
+  /** Is the player (feet, else camera) inside one of track k's door openings? */
+  const inOpening = (k: number, px: number, pz: number): boolean =>
+    edges.some((ed, ei) => ed.track === k && Math.abs(px - edgeX[ei]!) <= THRESHOLD_DEPTH && doorZs[ei]!.some((dz) => Math.abs(pz - dz) <= PS.openingWidth / 2));
   const IDLE = { r: 1.0, g: 0.52, b: 0.16, i: 0.32, h: 0.25 };
   const AMBER = { r: 1.0, g: 0.4, b: 0.03, i: 1.5, h: 1.0 };
 
   const update = (f: FrameInfo): void => {
     const states = trainControl.trackStates();
     const cam = f.camera.position;
+    const player = w.__meridian?.feet ?? cam;
+    const ticketF = tickets.held?.track === FLAGSHIP_TRACK;
     let soundDist = 1e9;
     let soundOpen = false;
     let leavesDirty = false;
@@ -143,8 +157,17 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     for (let k = 0; k < TRACKS.length; k++) {
       const st = states[k];
       const phase = st ? st.phase : null;
-      // --- doors
-      const tgt = phase === 'dwell' && st!.t >= PS.openDelay && st!.t < st!.dwell - PS.closedBeforeDeparture - PS.slideTime ? 1 : 0;
+      // --- doors: Flagship only, while it dwells and the player holds its ticket; never shut on the player
+      let tgt = 0;
+      if (k === FLAGSHIP_TRACK) {
+        const scheduled = phase === 'dwell' && ticketF && st!.t >= PS.openDelay && st!.t < st!.dwell - PS.closedBeforeDeparture - PS.slideTime;
+        const blocking = phase === 'dwell' && open[k]! > 0 && inOpening(k, player.x, player.z);
+        if (blocking !== holding) {
+          holding = blocking;
+          trainControl.setHold(k, blocking);
+        }
+        tgt = scheduled || blocking ? 1 : 0;
+      }
       if (tgt !== wantOpen[k]) {
         wantOpen[k] = tgt;
         // one soft sound for the door group nearest the camera (over every face of this track)
@@ -202,9 +225,11 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     if (soundDist < 1e9) ctx.audio.gate(soundPos, soundOpen);
   };
 
-  // Debug / test hook (read-only snapshot).
-  const w = window as unknown as { __meridian?: Record<string, unknown> };
-  if (w.__meridian) w.__meridian.safety = () => ({ open: Array.from(open), level: Array.from(level), edgeI: edge.uCol.map((c) => c.x) });
+  // Debug / test hooks: read-only snapshot; hand the player a ticket for track k (null clears it), as the desk would.
+  if (w.__meridian) {
+    w.__meridian.safety = () => ({ open: Array.from(open), level: Array.from(level), edgeI: edge.uCol.map((c) => c.x), holding });
+    w.__meridian.setTicket = (k: number | null) => tickets.set(k === null ? null : buildTicket('Test', k));
+  }
 
   void LEAF_OFFSET;
   return { name: 'safety', object: root, update };

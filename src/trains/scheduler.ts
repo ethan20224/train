@@ -2,16 +2,17 @@ import * as THREE from 'three';
 import type { BuildContext, FrameInfo, TrainVoice, WorldModule } from '../core/types';
 import { FLAGSHIP_TRACK, RAIL, TRACKS } from '../layout';
 import { interlocking, network } from '../tracks/network';
-import { buildTrainModel, poseTrain, setLivery, LIVERY_COUNT, VEHICLES } from './trainModel';
+import { buildFlagshipMassing, poseVehicles, type VehicleDef } from '../flagship/massing';
 import { Traffic, stationTrafficOptions, type TrafficOptions, type Train, type TrackStateOut, type TPhase } from './traffic';
 
 /**
- * Three.js glue for the traffic simulation (src/trains/traffic.ts): pooled articulated train models, voices,
- * culling, the TrainControl API used by the ticket ritual / platform safety, and the debug handles.
- * Trains follow routes through the interlocked throat; each vehicle is posed from its two bogie points.
+ * Three.js glue for the traffic simulation (src/trains/traffic.ts): the Flagship's model, its voice, the TrainControl
+ * API used by the ticket ritual / platform safety / signals, and the debug handles.
+ * Only the Flagship runs (one 428.4 m train on F, docked at load). There is one model; it is lent to whichever traffic
+ * train is active (the single-track line never holds two at once). Track F is straight, so the consist is posed as one
+ * rigid body.
  */
-const POOL = 7;
-const VOICE_ANCHOR_Z = 18; // roughly the cab / locomotive (model z)
+const VOICE_ANCHOR_Z = 18; // near the Bow (model z)
 
 export interface TrainControl {
   /** Tracks with no train present (arriving, dwelling or departing) and no reservation. */
@@ -26,6 +27,8 @@ export interface TrainControl {
   reservedTracks(): number[];
   /** Read-only per-track state, one entry per TRACKS index (reused buffer, no allocation). */
   trackStates(): TrackState[];
+  /** Hold track k: its dwelling train never departs while on (doors may stay open); off resumes the countdown. */
+  setHold(track: number, on: boolean): void;
 }
 export const trainControl: TrainControl = {
   freeTracks: () => [],
@@ -34,6 +37,7 @@ export const trainControl: TrainControl = {
   requestTrain: () => false,
   reservedTracks: () => [],
   trackStates: () => [],
+  setHold: () => {},
 };
 
 /** Read-only per-track train state (index = TRACKS index). The returned array and its entries are reused; do not retain. */
@@ -56,65 +60,51 @@ export interface TrackState {
 
 export type Phase = TPhase;
 
-interface Slot {
-  holder: THREE.Group;
-  model: THREE.Group;
-  meshes: THREE.Mesh[];
-  anchor: THREE.Object3D;
-  voice: TrainVoice | null;
-}
-
 const seedRandom = (): (() => number) => Math.random;
 
 export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   const root = new THREE.Group();
   root.name = 'trains';
   const screenshotMode = new URLSearchParams(window.location.search).has('cam');
-  // Only the Flagship runs (428.4 m on F, no yard, one train). Until Task 3 replaces the model, the old 154 m streamliner
-  // is drawn at the nose end of the Flagship's slot. Screenshots start with it docked.
-  const trafficOptions: TrafficOptions = { ...stationTrafficOptions(), ...(screenshotMode ? { startDocked: FLAGSHIP_TRACK } : {}) };
+  // The Flagship stands at its platforms when the station opens.
+  const trafficOptions: TrafficOptions = { ...stationTrafficOptions(), startDocked: FLAGSHIP_TRACK };
 
   const stats = { voicesCreated: 0, voicesDisposed: 0 };
-  let livery = 0;
-  const slots: Slot[] = [];
-  for (let i = 0; i < POOL; i++) {
-    const model = buildTrainModel(ctx, i % LIVERY_COUNT);
-    const holder = new THREE.Group();
-    holder.name = `train-${i}`;
-    holder.add(model);
-    const anchor = new THREE.Object3D();
-    anchor.name = 'voiceAnchor';
-    const bones = model.userData.bones as THREE.Bone[];
-    anchor.position.set(0, 1, VOICE_ANCHOR_Z - VEHICLES[0]!.centre);
-    bones[0]!.add(anchor);
-    root.add(holder);
-    const meshes: THREE.Mesh[] = [];
-    model.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
-    });
-    slots.push({ holder, model, meshes, anchor, voice: null });
-  }
+  const { group: model, vehicles } = buildFlagshipMassing(ctx.materials);
+  model.visible = false;
+  root.add(model);
+  const anchor = new THREE.Object3D();
+  anchor.name = 'voiceAnchor';
+  anchor.position.set(0, 1, VOICE_ANCHOR_Z);
+  model.add(anchor);
+  /** Traffic train id currently carrying the model (null: the Flagship is away). */
+  let owner: number | null = null;
+  let voice: TrainVoice | null = null;
 
   const traffic = new Traffic(seedRandom(), {
     onSpawn(t) {
-      const s = slots[t.id]!;
-      setLivery(s.model, livery++);
-      s.holder.visible = true;
-      s.voice = ctx.audio.createTrainVoice(s.anchor);
+      if (owner !== null) {
+        console.warn(`trains: train ${t.id} spawned while train ${owner} holds the Flagship model; it stays invisible`);
+        return;
+      }
+      owner = t.id;
+      model.visible = true;
+      voice = ctx.audio.createTrainVoice(anchor);
       stats.voicesCreated++;
     },
     onDespawn(t) {
-      const s = slots[t.id]!;
-      if (s.voice) stats.voicesDisposed++;
-      s.voice?.dispose();
-      s.voice = null;
-      s.holder.visible = false;
+      if (owner !== t.id) return;
+      if (voice) stats.voicesDisposed++;
+      voice?.dispose();
+      voice = null;
+      owner = null;
+      model.visible = false;
     },
     onBrake(t) {
-      slots[t.id]!.voice?.brake();
+      if (owner === t.id) voice?.brake();
     },
     onDepart(t) {
-      slots[t.id]!.voice?.depart();
+      if (owner === t.id) voice?.depart();
     },
   }, interlocking, trafficOptions);
 
@@ -134,6 +124,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   trainControl.trackStates = () => traffic.trackStates(stateBuf) as TrackState[];
   trainControl.reservedTracks = () => traffic.trains.filter((x) => x.active && x.reserved && x.platform !== null).map((x) => x.platform!);
   trainControl.requestTrain = (k: number) => traffic.requestTrain(k);
+  trainControl.setHold = (k: number, on: boolean) => traffic.setHold(k, on);
 
   const w = window as unknown as { __meridian: Record<string, unknown> };
   w.__meridian.trains = () => ({
@@ -151,7 +142,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
       noseZ: t.active ? traffic.noseZ(t) : 0,
       leaderU: t.u,
       speed: t.v,
-      visible: slots[i]!.holder.visible,
+      visible: owner === t.id && model.visible,
       reserved: t.reserved,
       held: t.held,
       waiting: t.waiting,
@@ -159,34 +150,29 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   });
   w.__meridian.traffic = traffic;
 
-  /** Test hook: for every active train, the distance (m) of each rendered bogie point to the route path. */
+  /** Test hook: for the active train, the distance (m) of each rendered bogie point (every section) to the route path. */
   const bogieDeviation = (): { max: number; points: number } => {
     let max = 0;
     let points = 0;
     const p = new THREE.Vector3();
-    const m = new THREE.Matrix4();
-    for (const t of traffic.trains) {
-      if (!t.active || !t.route) continue;
-      const slot = slots[t.id]!;
-      slot.holder.updateMatrixWorld(true);
-      const bones = slot.model.userData.bones as THREE.Bone[];
-      VEHICLES.forEach((v, k) => {
-        m.copy(bones[k]!.matrixWorld);
-        for (const bz of [v.bogieA, v.bogieB]) {
-          p.set(0, RAIL.topY, bz - v.centre).applyMatrix4(m);
-          // nearest point on any piece's path (independent of the sampling used to place the vehicle)
-          let best = Infinity;
-          for (const pc of t.route!.pieces) {
-            const path = network.graph.paths[pc.pathIdx]!.path;
-            const lo = Math.min(pc.sFrom, pc.sTo) - 200;
-            const hi = Math.max(pc.sFrom, pc.sTo) + 200;
-            const r = path.project(p.x, p.z, Math.max(0, lo), Math.min(path.length, hi));
-            if (r.d < best) best = r.d;
-          }
-          max = Math.max(max, best);
-          points++;
+    const t = owner !== null ? traffic.trains[owner] : undefined;
+    if (!t || !t.active || !t.route) return { max, points };
+    model.updateMatrixWorld(true);
+    for (const v of vehicles) {
+      for (const bz of [v.bogieA, v.bogieB]) {
+        p.set(0, RAIL.topY, bz).applyMatrix4(model.matrixWorld);
+        // nearest point on any piece's path (independent of the sampling used to place the body)
+        let best = Infinity;
+        for (const pc of t.route.pieces) {
+          const path = network.graph.paths[pc.pathIdx]!.path;
+          const lo = Math.min(pc.sFrom, pc.sTo) - 200;
+          const hi = Math.max(pc.sFrom, pc.sTo) + 200;
+          const r = path.project(p.x, p.z, Math.max(0, lo), Math.min(path.length, hi));
+          if (r.d < best) best = r.d;
         }
-      });
+        max = Math.max(max, best);
+        points++;
+      }
     }
     return { max, points };
   };
@@ -223,15 +209,11 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
 
   // ----------------------------------------------------------------------------------------- frame
   const pose = { x: 0, z: 0, h: 0 };
-  const frustum = new THREE.Frustum();
-  const pv = new THREE.Matrix4();
-  const sphere = new THREE.Sphere();
-
-  const poseOne = (t: Train, s: Slot): void => {
+  const poseOne = (t: Train, defs: readonly VehicleDef[]): void => {
     const route = t.route!;
     const orient = t.orient;
     const u = t.u;
-    poseTrain(s.model, (d, out) => {
+    poseVehicles(model, defs, (d, out) => {
       const ud = orient > 0 ? u - d : u - t.length + d;
       route.outwardPose(ud, pose);
       out.x = pose.x;
@@ -242,53 +224,21 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
 
   const update = (f: FrameInfo): void => {
     traffic.update(f.dt);
-    pv.multiplyMatrices(f.camera.projectionMatrix, f.camera.matrixWorldInverse);
-    frustum.setFromProjectionMatrix(pv);
-    for (const t of traffic.trains) {
-      const s = slots[t.id]!;
-      if (!t.active || !t.route) continue;
-      poseOne(t, s);
-      s.voice?.setSpeed(t.v);
-      // per-train frustum culling (the skinned meshes themselves are never culled)
-      const un = t.orient > 0 ? t.u - t.length / 2 : t.u - t.length / 2;
-      t.route.outwardPose(un, pose);
-      sphere.center.set(pose.x, 2, pose.z);
-      sphere.radius = t.length / 2 + 6;
-      const vis = frustum.intersectsSphere(sphere);
-      for (const m of s.meshes) m.visible = vis;
-    }
+    const t = owner !== null ? traffic.trains[owner] : undefined;
+    if (!t || !t.active || !t.route) return;
+    poseOne(t, vehicles);
+    voice?.setSpeed(t.v);
   };
+
+  // pose the docked train before the first frame (shadow / environment captures see it in place)
+  {
+    const t = owner !== null ? traffic.trains[owner] : undefined;
+    if (t && t.active && t.route) poseOne(t, vehicles);
+  }
 
   return {
     name: 'trains',
     object: root,
-    finalize(c) {
-      // Upload geometry, bone textures and programs once (all trains visible, posed on their routes or parked far off).
-      for (const [i, s] of slots.entries()) {
-        const t = traffic.trains[i]!;
-        s.holder.visible = true;
-        for (const m of s.meshes) m.visible = true;
-        if (t.active && t.route) poseOne(t, s);
-        else
-          poseTrain(s.model, (d, out) => {
-            out.x = 0;
-            out.y = RAIL.topY;
-            out.z = 5000 + d;
-          });
-      }
-      const mini = new THREE.Scene();
-      const parent = root.parent;
-      mini.add(root);
-      const cam = new THREE.PerspectiveCamera(60, 1, 1, 20000);
-      cam.position.set(0, 20, 4800);
-      cam.lookAt(0, 0, 5100);
-      void c;
-      c.renderer.render(mini, cam);
-      if (parent) parent.add(root);
-      for (const [i, s] of slots.entries()) {
-        if (!traffic.trains[i]!.active) s.holder.visible = false;
-      }
-    },
     update,
   };
 }

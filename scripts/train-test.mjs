@@ -1,75 +1,106 @@
-// Live train cycle test: node scripts/train-test.mjs [--timescale=25] [--cycles=3]
-// Runs the real scheduler at ?timescale=N (debug) and asserts the arrive / brake / dwell / depart / despawn cycle.
-import assert from 'node:assert/strict';
+// Live Flagship cycle test: node scripts/train-test.mjs [--timescale=60]
+// Phase 1: at load (timescale 1) exactly one train exists, on F, docked (dwell) with its nose at z = 111 +- 0.05, visible,
+//   drawn by the massing model in <= 12 draw calls.
+// Phase 2: at ?timescale=N it departs tail-first (nose moving away down the line, speed and nose monotone), despawns, and
+//   returns: a new arrival that docks at 111 +- 0.05. Never more than one active train; active === visible; no voice /
+//   GPU leaks; no console errors.
 import { launch, open } from './lib.mjs';
 const arg = (n, d) => process.argv.find((a) => a.startsWith(`--${n}=`))?.split('=')[1] ?? d;
-const TS = Number(arg('timescale', 25));
-const CYCLES = Number(arg('cycles', 3));
-const browser = await launch();
-const { page, errors } = await open(browser, `autostart=1&timescale=${TS}&q=low`);
-// Start audio via the pause overlay click (user gesture) so real voices attach.
-await page.mouse.click(720, 450).catch(() => {});
-await page.waitForTimeout(500);
-const mem0 = await page.evaluate(() => ({ ...window.__meridian.renderer.info.memory }));
-const log = [];
+const TS = Number(arg('timescale', 60));
 let failures = 0;
 const check = (cond, msg) => { if (!cond) { failures++; console.log(`FAIL ${msg}`); } };
-const t0 = Date.now();
-const seen = new Map(); // slot -> last sample
-const dwellNose = [];
-const accelSamples = new Map(); // slot -> [{speed, noseZ}] for the CURRENT departure
-const departures = []; // finished departure sample lists (one per train)
-let maxActive = 0, memMid = null;
-while (Date.now() - t0 < 180000) {
-  const snap = await page.evaluate(() => ({ ...window.__meridian.trains(), t: window.__meridian.time, mem: { ...window.__meridian.renderer.info.memory } }));
-  const act = snap.trains.filter((x) => x.active);
-  maxActive = Math.max(maxActive, act.length);
-  // stabled / yard / cleared trains have no platform track (null): only platform assignments can collide
-  const tracks = act.map((x) => x.track).filter((t) => t !== null);
-  check(new Set(tracks).size === tracks.length, `two trains on one track at t=${snap.t.toFixed(1)}: ${tracks}`);
-  for (const tr of snap.trains) {
-    if (tr.active && tr.phase === 'dwell' && tr.kind === 'dwell') dwellNose.push(tr.noseZ);
-    if (tr.active && tr.kind === 'departure' && (tr.phase === 'accel' || tr.phase === 'cruiseOut')) {
-      const a = accelSamples.get(tr.slot) ?? [];
-      a.push({ speed: tr.speed, noseZ: tr.noseZ, t: snap.t });
-      accelSamples.set(tr.slot, a);
-    } else if (accelSamples.has(tr.slot)) {
-      departures.push(accelSamples.get(tr.slot));
-      accelSamples.delete(tr.slot);
-    }
-    if (tr.active && (tr.phase === 'brake')) check(tr.noseZ >= 111 - 0.05, `nose overshoot ${tr.noseZ}`);
-    check(tr.active === tr.visible, `slot ${tr.slot} active=${tr.active} visible=${tr.visible}`);
-  }
-  log.push({ t: snap.t, act: act.map((x) => `${x.track}:${x.phase}:${x.noseZ.toFixed(1)}`) });
-  if (snap.despawns >= 1 && !memMid) memMid = snap.mem;
-  if (snap.despawns >= CYCLES) {
-    const final = snap;
-    console.log(`spawns ${final.spawns} despawns ${final.despawns} voices created ${final.voicesCreated} disposed ${final.voicesDisposed} (active ${act.length}), sim time ${final.t.toFixed(0)} s, max concurrent ${maxActive}`);
-    check(final.voicesCreated - final.voicesDisposed === act.length, 'voice leak: created - disposed != active');
-    check(final.spawns >= 3, 'fewer than 3 spawns');
-    const worst = Math.max(...dwellNose.map((z) => Math.abs(z - 111)));
-    console.log(`dwell samples ${dwellNose.length}, max |noseZ - 111| = ${worst.toExponential(2)}`);
-    check(dwellNose.length > 0 && worst <= 0.05, 'dwell nose not at 111 +- 0.05');
-    // Departure smoothness: speed monotone non-decreasing, nose monotone increasing, per-sample speed step bounded.
-    for (const a of [...departures, ...accelSamples.values()]) {
-      const slot = departures.indexOf(a);
-      let maxStep = 0;
-      for (let i = 1; i < a.length; i++) {
-        check(a[i].speed >= a[i - 1].speed - 1e-6, `slot ${slot}: speed decreased in departure (${a[i - 1].speed.toFixed(3)} -> ${a[i].speed.toFixed(3)} at nose z ${a[i].noseZ.toFixed(1)})`);
-        check(a[i].noseZ >= a[i - 1].noseZ - 1e-6, `slot ${slot}: nose moved backward in departure`);
-        maxStep = Math.max(maxStep, Math.abs(a[i].speed - a[i - 1].speed) / Math.max(1e-3, a[i].t - a[i - 1].t));
-      }
-      console.log(`slot ${slot}: departure samples ${a.length}, final speed ${a.at(-1).speed.toFixed(1)} m/s, max accel ${maxStep.toFixed(2)} m/s^2`);
-      check(maxStep < 1.2, `slot ${slot}: departure accel too high (${maxStep})`);
-    }
-    const m1 = final.mem;
-    console.log(`renderer.info.memory  start ${JSON.stringify(mem0)}  after 1st despawn ${JSON.stringify(memMid)}  end ${JSON.stringify(m1)}`);
-    check(m1.geometries === mem0.geometries && m1.textures === mem0.textures, 'GPU geometry/texture count changed over cycles');
-    break;
-  }
-  await page.waitForTimeout(150);
+const browser = await launch();
+
+// ------------------------------------------------------------------------------------------- docked at load
+{
+  const { page, errors, context } = await open(browser, 'autostart=1&q=low', { noHmr: true });
+  const s = await page.evaluate(() => {
+    const m = window.__meridian;
+    const tr = m.trains();
+    const model = m.scene.getObjectByName('flagshipMassing');
+    let meshes = 0;
+    model?.traverse((o) => { if (o.isMesh) meshes++; });
+    return { t: m.time, act: tr.trains.filter((x) => x.active), meshes, oldTrain: !!m.scene.getObjectByName('train-0') }; // the retired streamliner's pooled holders
+  });
+  console.log(`at load (t=${s.t.toFixed(2)} s): ${JSON.stringify(s.act.map((x) => ({ track: x.track, kind: x.kind, phase: x.phase, noseZ: +x.noseZ.toFixed(4), visible: x.visible })))}, massing meshes ${s.meshes}`);
+  check(s.act.length === 1, `expected exactly one active train at load, got ${s.act.length}`);
+  const a = s.act[0];
+  check(a?.track === 'F', `train not on F (${a?.track})`);
+  check(a?.kind === 'dwell' && a?.phase === 'dwell', `train not docked at load (${a?.kind}/${a?.phase})`);
+  check(a && Math.abs(a.noseZ - 111) <= 0.05, `nose z ${a?.noseZ} not 111 +- 0.05`);
+  check(a?.visible === true, 'docked train not visible');
+  check(s.meshes > 0 && s.meshes <= 12, `massing draw calls ${s.meshes} (want 1..12)`);
+  check(!s.oldTrain, 'the retired streamliner is still in the scene');
+  check(errors.length === 0, `console errors at load: ${errors.join(' | ')}`);
+  await context.close();
 }
-check(errors.length === 0, `console errors: ${errors.join(' | ')}`);
+
+// ------------------------------------------------------------------------------------------- cycle at timescale
+{
+  const { page, errors } = await open(browser, `autostart=1&timescale=${TS}&q=low`, { noHmr: true });
+  await page.mouse.click(720, 450).catch(() => {}); // user gesture: real voices attach
+  await page.waitForTimeout(300);
+  const mem0 = await page.evaluate(() => ({ ...window.__meridian.renderer.info.memory }));
+  await page.evaluate(() => {
+    const rec = (window.__rec = { rows: [], maxActive: 0, mismatch: [], offF: [] });
+    const loop = () => {
+      const m = window.__meridian;
+      const tr = m.trains();
+      const act = tr.trains.filter((x) => x.active);
+      rec.maxActive = Math.max(rec.maxActive, act.length);
+      for (const x of tr.trains) if (x.active !== x.visible && rec.mismatch.length < 5) rec.mismatch.push(`t=${m.time.toFixed(1)} slot ${x.slot} active=${x.active} visible=${x.visible}`);
+      for (const x of act) {
+        if (x.track !== null && x.track !== 'F' && rec.offF.length < 5) rec.offF.push(`${x.track}`);
+        rec.rows.push([m.time, x.slot, x.kind, x.phase, x.noseZ, x.speed]);
+      }
+      rec.despawns = tr.despawns;
+      rec.arrivals = tr.arrivals;
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  });
+  const t0 = Date.now();
+  let done = false;
+  while (Date.now() - t0 < 240000 && !done) {
+    await page.waitForTimeout(1000);
+    done = await page.evaluate(() => {
+      const rows = window.__rec.rows;
+      const firstDepT = rows.find((x) => x[2] === 'departure')?.[0];
+      return firstDepT !== undefined && rows.filter((x) => x[2] === 'dwell' && x[0] > firstDepT).length > 3;
+    });
+  }
+  const r = await page.evaluate(() => window.__rec);
+  const snap = await page.evaluate(() => ({ ...window.__meridian.trains(), t: window.__meridian.time, mem: { ...window.__meridian.renderer.info.memory } }));
+  // split into visits by slot / kind transitions
+  // the first departure: the contiguous run of departure samples from the first one
+  const i0 = r.rows.findIndex((x) => x[2] === 'departure');
+  const firstDep = [];
+  for (let i = Math.max(0, i0); i0 >= 0 && i < r.rows.length && r.rows[i][2] === 'departure'; i++) firstDep.push(r.rows[i]);
+  let mono = true, monoV = true;
+  for (let i = 1; i < firstDep.length; i++) {
+    if (firstDep[i][4] < firstDep[i - 1][4] - 1e-6) mono = false;
+    if (firstDep[i][3] === 'accel' && firstDep[i][5] < firstDep[i - 1][5] - 1e-6) monoV = false;
+  }
+  const tDep = firstDep[0]?.[0];
+  const returns = r.rows.filter((x) => x[2] === 'dwell' && tDep !== undefined && x[0] > tDep);
+  const arrivals = r.rows.filter((x) => x[2] === 'arrival' && tDep !== undefined && x[0] > tDep);
+  const worstReturn = returns.length ? Math.max(...returns.map((x) => Math.abs(x[4] - 111))) : null;
+  console.log(JSON.stringify({ simTime: +snap.t.toFixed(0), spawns: snap.spawns, despawns: snap.despawns, arrivals: snap.arrivals, departures: snap.departures, maxActive: r.maxActive, departureSamples: firstDep.length, departureNoseZ: firstDep.length ? [+firstDep[0][4].toFixed(1), +firstDep.at(-1)[4].toFixed(1)] : null, returnArrivalSamples: arrivals.length, returnDwellSamples: returns.length, worstReturnNoseErr: worstReturn }));
+  check(r.maxActive === 1, `more than one train active (${r.maxActive})`);
+  check(r.mismatch.length === 0, `active/visible mismatch: ${r.mismatch.join('; ')}`);
+  check(r.offF.length === 0, `train on a track other than F: ${r.offF.join(',')}`);
+  check(firstDep.length > 5, 'never departed');
+  check(firstDep.length && firstDep[0][4] < 112 && firstDep.at(-1)[4] > 600, 'departure did not run from the stop down the line');
+  check(mono, 'nose moved backward while departing (not tail-first away)');
+  check(monoV, 'speed decreased while accelerating out');
+  check(snap.despawns >= 1, 'departing train never despawned');
+  check(arrivals.length > 0, 'the Flagship never came back (no arrival after departure)');
+  check(returns.length > 0 && worstReturn <= 0.05, `return dock nose error ${worstReturn}`);
+  const act = snap.trains.filter((x) => x.active).length;
+  check(snap.voicesCreated - snap.voicesDisposed === act, `voice leak: created ${snap.voicesCreated} disposed ${snap.voicesDisposed} active ${act}`);
+  check(snap.mem.geometries === mem0.geometries && snap.mem.textures === mem0.textures, `GPU geometry/texture count changed ${JSON.stringify(mem0)} -> ${JSON.stringify(snap.mem)}`);
+  check(errors.length === 0, `console errors: ${errors.join(' | ')}`);
+}
 console.log(failures === 0 ? 'TRAIN TEST PASS' : `TRAIN TEST FAIL (${failures})`);
 await browser.close();
 process.exit(failures ? 1 : 0);

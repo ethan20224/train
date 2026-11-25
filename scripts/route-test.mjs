@@ -1,18 +1,20 @@
-// Live route / interlocking test: node scripts/route-test.mjs [--timescale=10] [--arrivals=8]
-// Runs the real scheduler in the browser at ?timescale=N, forces tickets onto all six platforms and samples every frame:
-//  no two trains hold the same edge / node, every rendered bogie point stays within 2 cm of its route path, platform stops at
-//  nose z = 111 +- 0.05, speed <= 11.5 m/s while any end of a train is in the throat zone (z 392..870), no NaN, pooled GPU
-//  objects stable across cycles, voices created - disposed = active, no console errors.
+// Live route / interlocking test: node scripts/route-test.mjs [--timescale=60] [--arrivals=2]
+// Runs the real scheduler in the browser at ?timescale=N (only the Flagship runs, on F), requests it repeatedly as a
+// Flagship ticket would and samples every frame: no two trains hold the same edge / node, every rendered bogie point of the
+// rigid massing stays within 2 cm of its route path, stops at nose z = 111 +- 0.05, speed <= 11.5 m/s while any end of
+// the train is in the throat zone (z 392..870), no NaN, GPU objects stable across cycles, voices created - disposed =
+// active, no console errors.
 import { launch, open } from './lib.mjs';
 const arg = (n, d) => process.argv.find((a) => a.startsWith(`--${n}=`))?.split('=')[1] ?? d;
-const TS = Number(arg('timescale', 10));
-const NEED = Number(arg('arrivals', 8));
+const TS = Number(arg('timescale', 60));
+const NEED = Number(arg('arrivals', 2));
 const browser = await launch();
 const { page, errors } = await open(browser, `autostart=1&timescale=${TS}&q=low`, { noHmr: true });
 await page.mouse.click(720, 450).catch(() => {});
 await page.waitForTimeout(500);
 const mem0 = await page.evaluate(() => ({ ...window.__meridian.renderer.info.memory }));
-await page.evaluate(() => {
+const F = await page.evaluate(() => window.__meridian.traffic.opts.activePlatforms[0]);
+await page.evaluate((F) => {
   const rec = (window.__rec = { frames: 0, conflicts: new Set(), throatMaxV: 0, nan: false, dev: 0, devPoints: 0, stopErr: 0, stops: 0, dwellPlatforms: new Set(), maxActive: 0, kinds: {} });
   let nextReq = 0;
   let reqIdx = 0;
@@ -38,20 +40,21 @@ await page.evaluate(() => {
       }
     }
     rec.maxActive = Math.max(rec.maxActive, act);
-    // ticket ritual on every platform in turn
+    // the Flagship ticket ritual, repeated (summons it when away, extends the dwell when docked)
     if (m.time > nextReq) {
-      m.traffic.requestTrain(reqIdx++ % 6);
-      nextReq = m.time + 22;
+      m.traffic.requestTrain(F);
+      reqIdx++;
+      nextReq = m.time + 240;
     }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
-});
+}, F);
 const t0 = Date.now();
 let snap;
 while (Date.now() - t0 < 300000) {
   snap = await page.evaluate(() => ({ ...window.__meridian.trains(), rec: { ...window.__rec, conflicts: [...window.__rec.conflicts], dwellPlatforms: [...window.__rec.dwellPlatforms] }, mem: { ...window.__meridian.renderer.info.memory }, t: window.__meridian.time }));
-  if (snap.arrivals >= NEED && snap.departures >= NEED && snap.rec.dwellPlatforms.length === 6 && snap.shuntsIn + snap.shuntsOut >= 1) break;
+  if (snap.arrivals >= NEED && snap.departures >= NEED) break;
   await page.waitForTimeout(1000);
 }
 const act = snap.trains.filter((x) => x.active).length;
@@ -62,8 +65,9 @@ console.log(JSON.stringify({ simTime: +snap.t.toFixed(0), frames: r.frames, arri
 console.log(`conflicts ${r.conflicts.length}, bogie deviation max ${(r.dev * 100).toExponential(2)} cm over ${r.devPoints} samples, stop error ${r.stopErr.toExponential(2)} m over ${r.stops} dwell samples, max speed in throat zone ${r.throatMaxV.toFixed(2)} m/s`);
 console.log(`renderer.info.memory start ${JSON.stringify(mem0)} end ${JSON.stringify(snap.mem)}; voices created ${snap.voicesCreated} disposed ${snap.voicesDisposed} active ${act}`);
 check(snap.arrivals >= NEED && snap.departures >= NEED, `only ${snap.arrivals} arrivals / ${snap.departures} departures`);
-check(r.dwellPlatforms.length === 6, `platforms served: ${r.dwellPlatforms}`);
-check(snap.shuntsIn + snap.shuntsOut >= 1, 'no yard shunt happened');
+check(r.dwellPlatforms.length === 1 && r.dwellPlatforms[0] === 'F', `platforms served: ${r.dwellPlatforms}`);
+check(r.maxActive === 1, `max active trains ${r.maxActive}`);
+check(r.devPoints > 0, 'no bogie points sampled');
 check(r.conflicts.length === 0, `conflicting reservations: ${r.conflicts.slice(0, 5)}`);
 check(r.dev <= 0.02, `bogie deviation ${r.dev} m`);
 check(r.stops > 0 && r.stopErr <= 0.05, `stop error ${r.stopErr}`);
