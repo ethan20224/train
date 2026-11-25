@@ -1,4 +1,4 @@
-import { ISLANDS, PLATFORM_END, TRACKS } from '../../layout';
+import { ISLANDS, PLATFORM_END, RAIL, TRACKS, platformEdges } from '../../layout';
 
 /**
  * Pure-data placement for the Phase 5A platform-end module, shared by the renderer and the collision list
@@ -17,19 +17,25 @@ export interface Pile {
   readonly yaw: number;
 }
 
-const [A, B, C] = ISLANDS;
-const ax = A!.centerX;
-const bx = B!.centerX;
-const cx = C!.centerX;
+/**
+ * The sister islands (A, C) keep their z = 380 platform ends; the Flagship platforms FW / FE run on to z 545 and get
+ * their own end treatment later (Flagship phase 1, Task 4), so nothing here is placed on them or on the F track.
+ */
+export const END_ISLANDS = ISLANDS.filter((i) => i.zMax === PLATFORM_END.endZ);
+const SISTER_TRACKS = TRACKS.map((t, i) => ({ t, i })).filter(({ t }) => t.gauge === RAIL.gauge);
+const SISTER_EDGES = platformEdges().filter((e) => TRACKS[e.track]!.gauge === RAIL.gauge);
+const island = (id: string) => ISLANDS.find((i) => i.id === id)!;
+const ax = island('A').centerX;
+const cx = island('C').centerX;
 
 /** Walkways stay >= 2.5 m: barrows hug one lamp row (|dx| ~ 2.3 from the island centre), clear of benches / signs / stairs. */
 export const BARROWS: readonly Barrow[] = [
-  // at the foot of the island-A footbridge stairs (stairs run z 214.2..226.2 at the island centre)
+  // island A, a little south of the footbridge stair foot
   { x: ax + 2.35, z: 206, yaw: 0.12, load: 'tall' },
-  // just north of the bridge, island C: mail waiting for a train that left
+  // island C, just south of the footbridge stair: mail waiting for a train that left
   { x: cx - 2.3, z: 240, yaw: -0.08, load: 'sacks' },
-  // near the cross platform, island B
-  { x: bx - 2.4, z: 130, yaw: 0.2, load: 'trunk' },
+  // near the cross platform, island A
+  { x: ax - 2.4, z: 130, yaw: 0.2, load: 'trunk' },
   // the lonely one, near the platform end of island C
   { x: cx + 2.2, z: 366, yaw: Math.PI - 0.5, load: 'lonely' },
 ];
@@ -37,28 +43,26 @@ export const BARROWS: readonly Barrow[] = [
 /** Luggage left on the ground with no barrow. */
 export const PILES: readonly Pile[] = [{ x: ax - 2.4, z: 298, yaw: 0.4 }];
 
-/** Platform-end lamp standards, one each side of every island centre. */
-export const END_LAMPS: readonly { x: number; z: number }[] = ISLANDS.flatMap((i) => [
+/** Platform-end lamp standards, one each side of every sister-island centre. */
+export const END_LAMPS: readonly { x: number; z: number }[] = END_ISLANDS.flatMap((i) => [
   { x: i.centerX - 3.9, z: 377.4 },
   { x: i.centerX + 3.9, z: 377.4 },
 ]);
 
 /** Starter signal per track, on the driver's left (+x when facing +z), clear of the 3.2 m train envelope. */
 export const SIGNAL_OFFSET = 2.2;
-export const SIGNALS: readonly { x: number; z: number; track: number }[] = TRACKS.map((t, i) => ({ x: t.centerX + SIGNAL_OFFSET, z: PLATFORM_END.signalZ, track: i }));
+export const SIGNALS: readonly { x: number; z: number; track: number }[] = SISTER_TRACKS.map(({ t, i }) => ({ x: t.centerX + SIGNAL_OFFSET, z: PLATFORM_END.signalZ, track: i }));
 
 /** Dispatch mirrors: post on the island, near the served edge; `dir` points toward its track (-1 west, +1 east). */
-export const MIRRORS: readonly { x: number; z: number; dir: -1 | 1; track: number }[] = TRACKS.map((t, i) => {
-  const isl = ISLANDS.find((s) => s.id === t.island)!;
-  const west = t.side === 'west';
-  return { x: west ? isl.xMin + PLATFORM_END.mirrorEdgeInset : isl.xMax - PLATFORM_END.mirrorEdgeInset, z: PLATFORM_END.mirrorZ, dir: west ? -1 : 1, track: i };
+export const MIRRORS: readonly { x: number; z: number; dir: -1 | 1; track: number }[] = SISTER_EDGES.map(({ track, island: isl, side }) => {
+  const west = side === 'west';
+  return { x: west ? isl.xMin + PLATFORM_END.mirrorEdgeInset : isl.xMax - PLATFORM_END.mirrorEdgeInset, z: PLATFORM_END.mirrorZ, dir: west ? -1 : 1, track };
 });
 
 /** STOP boards: on the platform-face side of each track, between the train and the face. */
-export const STOP_BOARDS: readonly { x: number; z: number; track: number }[] = TRACKS.map((t, i) => {
-  const isl = ISLANDS.find((s) => s.id === t.island)!;
-  const west = t.side === 'west';
-  return { x: west ? isl.xMin - 0.3 : isl.xMax + 0.3, z: PLATFORM_END.stopBoardZ, track: i };
+export const STOP_BOARDS: readonly { x: number; z: number; track: number }[] = SISTER_EDGES.map(({ track, island: isl, side }) => {
+  const west = side === 'west';
+  return { x: west ? isl.xMin - 0.3 : isl.xMax + 0.3, z: PLATFORM_END.stopBoardZ, track };
 });
 
 /** Barrow footprint along its local z axis (handles at +z). */

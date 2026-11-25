@@ -74,6 +74,8 @@ export interface PathDef {
   endKind?: 'buffer' | 'far';
   /** Free-form label (route boards etc). */
   label?: string;
+  /** Rail gauge (m) when it differs from the standard RAIL.gauge (the Flagship line F: 3.0). */
+  gauge?: number;
 }
 
 export type NodeKind = 'end' | 'plain' | 'turnout' | 'crossing';

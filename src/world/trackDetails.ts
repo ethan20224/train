@@ -140,7 +140,7 @@ export async function buildTrackDetails(ctx: BuildContext): Promise<WorldModule>
 
   // ---- gantries ---------------------------------------------------------------------------------------------------
   const heads: { x: number; y: number; z: number; sig: number }[] = [];
-  for (const gr of network.gantries.slice(0, 3)) {
+  for (const gr of network.gantries.filter((g) => g.z <= 610)) {
     const top = 7.4;
     c(IRON);
     for (const x of [gr.xMin, gr.xMax]) A.box(x, (top - 1.6) / 2, gr.z, 0.22, (top + 1.6) / 2, 0.22, 0);

@@ -155,7 +155,7 @@ export const CROSS_PLATFORM = {
 } as const;
 
 export interface IslandPlatform {
-  readonly id: 'A' | 'B' | 'C';
+  readonly id: 'A' | 'FW' | 'FE' | 'C';
   readonly xMin: number;
   readonly xMax: number;
   readonly centerX: number;
@@ -164,33 +164,18 @@ export interface IslandPlatform {
   readonly topY: number;
 }
 
-/** Island platforms extend past the shed roof (z = 360) to z = 380 then end. */
-export const ISLANDS: readonly IslandPlatform[] = [
-  { id: 'A', xMin: -25, xMax: -15, centerX: -20, zMin: 108, zMax: 380, topY: 0 },
-  { id: 'B', xMin: -5, xMax: 5, centerX: 0, zMin: 108, zMax: 380, topY: 0 },
-  { id: 'C', xMin: 15, xMax: 25, centerX: 20, zMin: 108, zMax: 380, topY: 0 },
-];
+export type IslandId = IslandPlatform['id'];
 
 export interface TrackDef {
-  readonly id: 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6';
+  readonly id: 'T1' | 'T2' | 'F' | 'T5' | 'T6';
   readonly centerX: number;
-  /** Public platform number served by this track. */
-  readonly platformNumber: 1 | 2 | 3 | 4 | 5 | 6;
-  /** Island whose face this track runs along. */
-  readonly island: 'A' | 'B' | 'C';
-  /** Which side of that island the track is on. */
-  readonly side: 'west' | 'east';
+  /** Rail gauge (m): standard on the sister tracks, the Flagship's own 3.0 m on F. */
+  readonly gauge: number;
+  /** Public platform number served by this track; null on F (its platforms carry the train's name). */
+  readonly platformNumber: 1 | 2 | 3 | 4 | null;
+  /** Island faces this track runs along (F has a platform on each side). */
+  readonly serves: readonly { readonly island: IslandId; readonly side: 'west' | 'east' }[];
 }
-
-/** 1 = T1 (A west face), 2 = T2 (A east), 3 = T3 (B west), 4 = T4 (B east), 5 = T5 (C west), 6 = T6 (C east). */
-export const TRACKS: readonly TrackDef[] = [
-  { id: 'T1', centerX: -27.5, platformNumber: 1, island: 'A', side: 'west' },
-  { id: 'T2', centerX: -12.5, platformNumber: 2, island: 'A', side: 'east' },
-  { id: 'T3', centerX: -7.5, platformNumber: 3, island: 'B', side: 'west' },
-  { id: 'T4', centerX: 7.5, platformNumber: 4, island: 'B', side: 'east' },
-  { id: 'T5', centerX: 12.5, platformNumber: 5, island: 'C', side: 'west' },
-  { id: 'T6', centerX: 27.5, platformNumber: 6, island: 'C', side: 'east' },
-];
 
 export const RAIL = {
   gauge: 1.435,
@@ -202,15 +187,6 @@ export const RAIL = {
   trainStopNoseZ: 111,
   /** Tracks continue to here into the haze. */
   endZ: 1400,
-} as const;
-
-/** Train spawn / cruise parameters shared by scheduler and layout-aware code. */
-export const TRAIN_ROUTE = {
-  spawnZ: 1300,
-  despawnZ: 1400,
-  /** Train physical envelope. */
-  width: 3.2,
-  heightAboveRail: 4.4,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -277,6 +253,74 @@ export function flagshipSectionZ(id: FlagshipSectionId): { zMin: number; zMax: n
 }
 
 // ---------------------------------------------------------------------------
+// Flagship station (spec §8): islands, tracks, doors. Island B and T3 / T4 are gone; the Flagship's 3.0 m-gauge
+// track F runs at x = 0 between two purpose-built platforms FW / FE. Sister platforms are renumbered 1..4.
+// ---------------------------------------------------------------------------
+/** Flagship platforms: length and edge gaps (spec §8 [director's call]). */
+export const FLAGSHIP_PLATFORM = {
+  /** FW / FE run from the cross platform to here (beyond the shed roof and the old platform-end zone). */
+  zMax: 545,
+  /** Near-flush gap to the Flagship body (level boarding, no bridge plate). */
+  edgeGapFlagship: 0.1,
+  /** Gap to the sister-train envelope on T2 / T5, as on the existing islands. */
+  edgeGapSister: 0.9,
+} as const;
+
+/** Half-width of the sister (standard-gauge) train envelope used for platform clearances (m). */
+const SISTER_HALF_WIDTH = 1.6;
+const T2_X = -12.5;
+const T5_X = 12.5;
+/** Inner (F-side) and outer (sister-side) |x| of the Flagship platform faces. */
+const r9 = (v: number): number => Math.round(v * 1e9) / 1e9;
+const FP_INNER = r9(FLAGSHIP.bodyWidth / 2 + FLAGSHIP_PLATFORM.edgeGapFlagship); // 3.1
+const FP_OUTER = r9(Math.abs(T2_X) - SISTER_HALF_WIDTH - FLAGSHIP_PLATFORM.edgeGapSister); // 10.0
+const mid = (a: number, b: number): number => r9((a + b) / 2);
+
+/** A / C end at z = 380 past the shed roof; FW / FE run on to FLAGSHIP_PLATFORM.zMax. West to east. */
+export const ISLANDS: readonly IslandPlatform[] = [
+  { id: 'A', xMin: -25, xMax: -15, centerX: -20, zMin: 108, zMax: 380, topY: 0 },
+  { id: 'FW', xMin: -FP_OUTER, xMax: -FP_INNER, centerX: mid(-FP_OUTER, -FP_INNER), zMin: 108, zMax: FLAGSHIP_PLATFORM.zMax, topY: 0 },
+  { id: 'FE', xMin: FP_INNER, xMax: FP_OUTER, centerX: mid(FP_INNER, FP_OUTER), zMin: 108, zMax: FLAGSHIP_PLATFORM.zMax, topY: 0 },
+  { id: 'C', xMin: 15, xMax: 25, centerX: 20, zMin: 108, zMax: 380, topY: 0 },
+];
+
+/** West to east. Platform numbers 1..4 on the sister tracks; F carries the train's name. */
+export const TRACKS: readonly TrackDef[] = [
+  { id: 'T1', centerX: -27.5, gauge: RAIL.gauge, platformNumber: 1, serves: [{ island: 'A', side: 'west' }] },
+  { id: 'T2', centerX: T2_X, gauge: RAIL.gauge, platformNumber: 2, serves: [{ island: 'A', side: 'east' }] },
+  { id: 'F', centerX: 0, gauge: FLAGSHIP.gauge, platformNumber: null, serves: [{ island: 'FW', side: 'east' }, { island: 'FE', side: 'west' }] },
+  { id: 'T5', centerX: T5_X, gauge: RAIL.gauge, platformNumber: 3, serves: [{ island: 'C', side: 'west' }] },
+  { id: 'T6', centerX: 27.5, gauge: RAIL.gauge, platformNumber: 4, serves: [{ island: 'C', side: 'east' }] },
+];
+
+/** TRACKS index of the Flagship's track. */
+export const FLAGSHIP_TRACK = TRACKS.findIndex((t) => t.id === 'F');
+
+/** Every platform face a track serves, in TRACKS order (F contributes two: FW east, FE west). */
+export interface PlatformEdge {
+  /** TRACKS index. */
+  readonly track: number;
+  readonly island: IslandPlatform;
+  readonly side: 'west' | 'east';
+}
+export const platformEdges = (): PlatformEdge[] =>
+  TRACKS.flatMap((t, track) => t.serves.map((s) => ({ track, island: ISLANDS.find((i) => i.id === s.island)!, side: s.side })));
+
+/**
+ * Flagship passenger doors (spec §6.3 door table, §8 platform doors), offsets from the nose (world z = noseZ + offset):
+ * each sits at its section's centre. `width` = car door leaf opening, `opening` = platform edge-door clear opening.
+ */
+const doorAt = (id: FlagshipSectionId): number => {
+  const z = flagshipSectionZ(id);
+  return r9((z.zMin + z.zMax) / 2 - FLAGSHIP.noseZ);
+};
+export const FLAGSHIP_DOORS: readonly { id: 'guestFwd' | 'atrium' | 'guestAft'; offset: number; width: number; opening: number }[] = [
+  { id: 'guestFwd', offset: doorAt('library'), width: 1.4, opening: 1.6 },
+  { id: 'atrium', offset: doorAt('atrium'), width: 3.6, opening: 4.0 },
+  { id: 'guestAft', offset: doorAt('suites2'), width: 1.4, opening: 1.6 },
+];
+
+// ---------------------------------------------------------------------------
 // Sun & atmosphere
 // ---------------------------------------------------------------------------
 const SUN_RAW: Vec3 = [-0.912, 0.242, -0.332];
@@ -321,8 +365,11 @@ export const START_POSE = {
 
 /** Ticket barrier gates across the concourse in front of the three north arches. */
 export const GATES = {
-  /** true = the ticket ritual: gate lanes open only for a player holding a ticket (navigation + paddles + prompt). */
-  requireTicket: true,
+  /**
+   * true = the ticket ritual: gate lanes open only for a player holding a ticket (navigation + paddles + prompt).
+   * false for now: a quiet station until Phase 8 (spec §2). Tests force the gated path with setRequireTicketOverride.
+   */
+  requireTicket: false,
   lineZ: 95,
   /** Cabinets occupy this z band; navigation blocks it except open lanes. */
   zMin: 94.4,
@@ -371,24 +418,33 @@ export const CONCIERGE = {
   interact: { centerX: 20, halfWidth: 1.5, zMin: 10.6, zMax: 12.2 },
 } as const;
 
-/** Ornate iron footbridge across the train shed. */
+/**
+ * Ornate iron footbridge across the train shed, relocated over the Grove (spec §8) and raised to clear the Flagship's
+ * towers: an overlook onto the Grove's glass roof and the tree.
+ */
+const FB_DECK_Y = 11.3;
+const FB_STAIR_SLOPE = 7 / 12;
+const FB_STAIR_TOP_Z = 266.2;
 export const FOOTBRIDGE = {
-  centerZ: 228,
-  zMin: 226.2,
-  zMax: 229.8,
-  deckTopY: 7.0,
-  soffitY: 6.2,
+  centerZ: 268,
+  zMin: 266.2,
+  zMax: 269.8,
+  deckTopY: FB_DECK_Y,
+  /** Underside of the structure over the tracks (clears the tower roofs y 9.3 by 1.2 m). */
+  soffitY: 10.5,
   /** Walkable deck extent. */
   walkXMin: -21.4,
   walkXMax: 21.4,
-  /** Visual structure may extend to the shed walls. */
-  structureXMin: -31.5,
-  structureXMax: 31.5,
-  /** One stair per island, centered on the island, descending SOUTH. */
-  stairCentersX: [-20, 0, 20] as const,
+  /** Visual structure may extend to here (inside the shed walls). */
+  structureXMin: -29,
+  structureXMax: 29,
+  /** One stair per island (ISLANDS order: A, FW, FE, C), centred on the island, descending SOUTH. */
+  stairCentersX: ISLANDS.map((i) => i.centerX) as readonly number[],
   stairHalfWidth: 1.4,
-  stairTopZ: 226.2,
-  stairBottomZ: 214.2,
+  /** Rise over run of the stair flights. */
+  stairSlope: FB_STAIR_SLOPE,
+  stairTopZ: FB_STAIR_TOP_Z,
+  stairBottomZ: FB_STAIR_TOP_Z - FB_DECK_Y / FB_STAIR_SLOPE,
 } as const;
 
 /** First-class lounge on the balcony (y = BALCONY.topY). Central zone stays clear. */
@@ -403,29 +459,15 @@ export const LOUNGE = {
 } as const;
 
 /**
- * Phase 4D: half-height platform edge doors + glowing edge line. SINGLE SOURCE OF TRUTH for the door
- * z offsets, used by BOTH the platform doors (world/safety) and the carriage door outlines (trains/trainModel).
- * Offsets are measured from the train NOSE (world z = nose + offset; the consist extends toward +z).
+ * Phase 4D: half-height platform edge doors + glowing edge line. Door z offsets are measured from the train NOSE
+ * (world z = nose + offset; the train extends toward +z). Flagship doors: FLAGSHIP_DOORS.
  */
-const CONSIST = { locoLength: 24, carLength: 25, carCount: 5, gap: 1 } as const; // must match trains/trainModel.ts (checked at build time)
-/** Carriage door centres in car-local z (existing vestibule doors); the tail car only has the front one. */
-const CAR_DOOR_LOCAL_Z = [1.1, 23.9] as const;
-const doorOffsets = (): number[] => {
-  const out: number[] = [];
-  for (let i = 0; i < CONSIST.carCount; i++) {
-    const start = CONSIST.locoLength + CONSIST.gap + i * (CONSIST.carLength + CONSIST.gap);
-    out.push(start + CAR_DOOR_LOCAL_Z[0]);
-    if (i < CONSIST.carCount - 1) out.push(start + CAR_DOOR_LOCAL_Z[1]);
-  }
-  return out;
-};
 export const PLATFORM_SAFETY = {
-  consist: CONSIST,
-  carDoorLocalZ: CAR_DOOR_LOCAL_Z,
-  /** Carriage door leaf width (train side). */
-  carDoorWidth: 1.3,
-  /** Door z centres relative to the nose (world = nose + offset). */
-  doorOffsets: doorOffsets(),
+  /**
+   * Door centres on the sister platforms (islands A / C), relative to the nose. Frozen from the retired 154 m consist
+   * so islands A / C look unchanged until the Phase 8 sister trains.
+   */
+  sisterDoorOffsets: [26.1, 48.9, 52.1, 74.9, 78.1, 100.9, 104.1, 126.9, 130.1] as readonly number[],
   /** Platform door clear opening (two leaves of half this width). */
   openingWidth: 1.5,
   /** Barrier line this far inside the island edge. */
@@ -436,6 +478,8 @@ export const PLATFORM_SAFETY = {
   /** Barrier z extent (starts at the cross-platform barrier line so the corners close). */
   zMin: 107.65,
   zMax: 379.65,
+  /** Barrier z end on the Flagship platforms FW / FE. */
+  flagshipZMax: FLAGSHIP_PLATFORM.zMax - 0.35,
   edgeLightZMin: 108,
   edgeLightZMax: 379.4,
   /** Behaviour timings (s). */
@@ -475,7 +519,7 @@ export const LOUNGE_ROOM = {
 
 /** Realistic platform ends: staff ramp + locked gate, signals, mirrors, STOP boards, signal box, lamp hut. */
 export const PLATFORM_END = {
-  /** Island ends (all islands end at z = 380). */
+  /** Island ends of the sister islands A / C (FW / FE run on to FLAGSHIP_PLATFORM.zMax). */
   endZ: 380,
   /** Staff ramp off the island end, centred on the island, down to track-bed level. */
   ramp: { width: 1.6, zMin: 380, zMax: 388, topY: 0, bottomY: -1.1 },
@@ -486,7 +530,7 @@ export const PLATFORM_END = {
   /** Driver's convex dispatch mirrors on posts on the platform, near each served edge. */
   mirrorZ: 372,
   mirrorEdgeInset: 1.1,
-  /** STOP car-marker boards at the stopping point (nose stops at TRAIN_ROUTE stop z = 111). */
+  /** STOP car-marker boards at the stopping point (nose stops at RAIL.trainStopNoseZ = 111). */
   stopBoardZ: 110.6,
   /** Two-storey brick-and-timber signal box west of T1, beyond the platform ends. */
   signalBox: { xMin: -40, xMax: -33, zMin: 388, zMax: 397 },

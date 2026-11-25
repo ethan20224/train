@@ -12,7 +12,7 @@ import { buildStructures } from './tracks/structure';
  * Renders the whole track network (see src/tracks): rails extruded from the real profile along every edge, timber
  * sleepers (lengthened through pointwork, no interpenetration), ballast beds + throat apron, animated switch blades,
  * frog / crossing noses + check rails, stone embankment / viaduct / iron girders for the goods-line flyover.
- * The shed module draws the six straight platform tracks up to z = CLIP_Z; this module continues from there.
+ * The shed module draws the straight platform tracks (T1, T2, F, T5, T6) up to z = CLIP_Z; this module continues from there.
  * Budget: 9 draw calls.
  */
 export const CLIP_Z = 392;
@@ -50,7 +50,8 @@ export async function buildTracks(ctx: BuildContext): Promise<WorldModule> {
     const mid = d.path.poseAt((s0 + s1) / 2);
     const near = Math.hypot(mid.x, mid.z - CLIP_Z) < NEAR_R;
     const st = stations(d.path, s0, s1, near ? 6 : 30, near ? 2 : 4);
-    for (const sd of [-1, 1]) (near ? railNear : railFar).sweep(st, near ? RAIL_PROFILE : RAIL_FAR, (sd * GAUGE) / 2, -RAIL_H, true, near ? new Set<number>() : new Set<number>([0]));
+    const gauge = d.gauge ?? GAUGE; // the Flagship line F runs on its own 3.0 m gauge
+    for (const sd of [-1, 1]) (near ? railNear : railFar).sweep(st, near ? RAIL_PROFILE : RAIL_FAR, (sd * gauge) / 2, -RAIL_H, true, near ? new Set<number>() : new Set<number>([0]));
   }
   // ballast: bed ribbon per edge (elevated beds ride on the structure as a thin layer)
   for (const e of g.edges) {

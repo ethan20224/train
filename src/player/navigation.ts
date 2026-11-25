@@ -179,8 +179,10 @@ const REGIONS: readonly Region[] = (() => {
     y: CROSS_PLATFORM.topY,
   });
 
-  // Island platforms: inset 0.6 from the long edges, joined to the cross platform, ending at z = 379.5.
-  // The ground beneath each footbridge stair is NOT walkable: the island is routed around the stair footprint.
+  // Island platforms (A, FW, FE, C): inset 0.6 from the long edges, joined to the cross platform, ending 0.5 short of
+  // their far end (A / C at z 379.5, the Flagship platforms FW / FE at 544.5). The tracks between them (T2, F, T5) are
+  // simply outside the union. One footbridge stair per island (stairCentersX is in ISLANDS order); the ground beneath
+  // each stair is NOT walkable: the island is routed around the stair footprint.
   ISLANDS.forEach((isl, idx) => {
     const xl = isl.xMin + PLAYER.platformEdgeInset;
     const xr = isl.xMax - PLAYER.platformEdgeInset;

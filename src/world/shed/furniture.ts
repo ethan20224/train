@@ -282,7 +282,8 @@ export function buildFurniture(ctx: BuildContext): THREE.Object3D {
   bi2.push(box(-0.025, 0.025, 0.86, 1.2, bz + 0.03, bz + 0.09));
   const bufLamp = new THREE.SphereGeometry(0.12, 12, 8);
   bufLamp.translate(0, 1.32, bz + 0.06);
-  const tm = TRACKS.map((t) => T(t.centerX, 0, 0));
+  // scaled across the track for wider gauges (the Flagship's F)
+  const tm = TRACKS.map((t) => T(t.centerX, 0, 0).multiply(new THREE.Matrix4().makeScale(t.gauge / RAIL.gauge, 1, 1)));
   bake('iron', bi2, tm);
   bake('brass', bb, tm);
   bake('red', [bufLamp], tm);

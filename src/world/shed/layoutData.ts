@@ -1,4 +1,4 @@
-import { ISLANDS, SHED, TRACKS } from '../../layout';
+import { ISLANDS, PLATFORM_END, SHED, TRACKS } from '../../layout';
 
 /**
  * Pure-data placement of platform furniture, shared by the renderer (furniture.ts) and
@@ -9,7 +9,7 @@ export interface Placed {
   readonly z: number;
 }
 export interface PlacedSign extends Placed {
-  readonly number: 1 | 2 | 3 | 4 | 5 | 6;
+  readonly number: 1 | 2 | 3 | 4;
 }
 export interface PlacedBench extends Placed {
   /** +1: faces +x (toward the east track); -1: faces -x. */
@@ -27,7 +27,13 @@ export const LAMP_ZN = 360;
 export const SIGN_ZS = [114, 190, 270, 348] as const;
 export const BENCH_ZS = [150, 270] as const;
 
-export const LAMPS: readonly Placed[] = ISLANDS.flatMap((i) => {
+/**
+ * Furniture rows are laid out for the 10 m sister islands (A, C). The 6.9 m Flagship platforms FW / FE get their own
+ * furniture with the platform redesign (Flagship phase 1, Task 4); until then nothing stands on them.
+ */
+const FURNISHED = ISLANDS.filter((i) => i.zMax === PLATFORM_END.endZ);
+
+export const LAMPS: readonly Placed[] = FURNISHED.flatMap((i) => {
   const out: Placed[] = [];
   for (let z = LAMP_Z0; z <= LAMP_ZN + 0.1; z += LAMP_PITCH) {
     out.push({ x: i.centerX - LAMP_OFFSET, z }, { x: i.centerX + LAMP_OFFSET, z });
@@ -35,18 +41,19 @@ export const LAMPS: readonly Placed[] = ISLANDS.flatMap((i) => {
   return out;
 });
 
-export const SIGNS: readonly PlacedSign[] = ISLANDS.flatMap((i) => {
-  const west = TRACKS.find((t) => t.island === i.id && t.side === 'west');
-  const east = TRACKS.find((t) => t.island === i.id && t.side === 'east');
+export const SIGNS: readonly PlacedSign[] = FURNISHED.flatMap((i) => {
+  const serving = (side: 'west' | 'east') => TRACKS.find((t) => t.serves.some((s) => s.island === i.id && s.side === side));
+  const west = serving('west')?.platformNumber;
+  const east = serving('east')?.platformNumber;
   const out: PlacedSign[] = [];
   if (!west || !east) return out;
   for (const z of SIGN_ZS) {
-    out.push({ x: i.centerX - SIGN_OFFSET, z, number: west.platformNumber }, { x: i.centerX + SIGN_OFFSET, z, number: east.platformNumber });
+    out.push({ x: i.centerX - SIGN_OFFSET, z, number: west }, { x: i.centerX + SIGN_OFFSET, z, number: east });
   }
   return out;
 });
 
-export const BENCHES: readonly PlacedBench[] = ISLANDS.flatMap((i) =>
+export const BENCHES: readonly PlacedBench[] = FURNISHED.flatMap((i) =>
   BENCH_ZS.flatMap((z) => [
     { x: i.centerX - BENCH_OFFSET, z, facing: -1 as const },
     { x: i.centerX + BENCH_OFFSET, z, facing: 1 as const },

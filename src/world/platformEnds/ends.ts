@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ISLANDS, PLATFORM_END as PE } from '../../layout';
-import { END_LAMPS } from './data';
+import { PLATFORM_END as PE } from '../../layout';
+import { END_ISLANDS, END_LAMPS } from './data';
 import { at, ball, box, lathe, plate, strut, type Bags, type Geo } from './kit';
 import type { EnamelAtlas } from './textures';
 
@@ -25,14 +25,14 @@ function wedge(x0: number, x1: number, zA: number, zB: number, yBot: number, yA:
   return g;
 }
 
-/** Staff ramp, locked gate, end railing, enamel plates and the end lamp standards for every island. */
+/** Staff ramp, locked gate, end railing, enamel plates and the end lamp standards for every sister island (A, C). */
 export function buildEnds(b: Bags, atlas: EnamelAtlas): void {
   const { ramp } = PE;
   const hw = ramp.width / 2;
   const railZ = PE.endZ - 0.22; // 379.78: just beyond the 4D barrier run and nav limit
   const GROUND = -1.75;
 
-  for (const isl of ISLANDS) {
+  for (const isl of END_ISLANDS) {
     const cx = isl.centerX;
 
     // ------------------------------------------------------------------------------------ ramp body

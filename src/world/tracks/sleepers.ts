@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RAIL } from '../../layout';
 import type { TrackGraph } from '../../tracks/graph';
 
 export interface SleeperSet {
@@ -52,6 +53,8 @@ export function buildSleepers(g: TrackGraph, opts: { cx: number; cz: number; max
   for (const pi of order) {
     const d = g.paths[pi]!;
     const path = d.path;
+    // wider-gauge lines (the Flagship's F) get proportionally longer timbers
+    const halfLen = opts.halfLen + ((d.gauge ?? RAIL.gauge) - RAIL.gauge) / 2;
     for (let s = 0.3; s < path.length; s += opts.spacing) {
       const p = path.poseAt(s);
       if (p.z < opts.zMin) continue;
@@ -96,8 +99,8 @@ export function buildSleepers(g: TrackGraph, opts: { cx: number; cz: number; max
           }
         }
       }
-      const left = opts.halfLen + eL;
-      const right = opts.halfLen + eR;
+      const left = halfLen + eL;
+      const right = halfLen + eR;
       const hl = (left + right) / 2;
       const shift = (right - left) / 2;
       const sx = p.x + c * shift;

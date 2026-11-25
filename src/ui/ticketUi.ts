@@ -165,7 +165,7 @@ function cardHtml(t: Ticket): string {
     <div class="gm-f gm-d" style="left:36px;top:78px;font-size:17px;letter-spacing:0.2em;color:#3a2a4a">Grand Meridian</div>
     <div class="gm-f gm-lbl" style="left:36px;top:110px">To</div>
     <div class="gm-f gm-d" style="left:34px;top:122px;font-size:${size.toFixed(1)}px;letter-spacing:0.06em;color:#2c1d3c">${esc(dest)}</div>
-    <div class="gm-f" style="left:36px;top:182px"><div class="gm-lbl">Platform</div><div class="gm-val gm-d" style="margin-top:5px">${t.platform}</div></div>
+    <div class="gm-f" style="left:36px;top:182px"><div class="gm-lbl">Platform</div><div class="gm-val gm-d" style="margin-top:5px">${t.platform ?? 'F'}</div></div>
     <div class="gm-f" style="left:122px;top:182px"><div class="gm-lbl">Departs</div><div class="gm-val gm-d" style="margin-top:5px">${esc(t.departs)}</div></div>
     <div class="gm-f" style="left:218px;top:182px"><div class="gm-lbl">Car</div><div class="gm-val gm-d" style="margin-top:5px">${car}</div></div>
     <div class="gm-f" style="left:282px;top:182px"><div class="gm-lbl">Seat</div><div class="gm-val gm-d" style="margin-top:5px">${seat}</div></div>
@@ -310,7 +310,7 @@ export class TicketUI {
       this.badge.innerHTML = '';
       return;
     }
-    this.badge.innerHTML = `<div class="t">First Class · ${esc(t.serial)}</div><div class="d">${esc(t.destination)}</div><div class="p">Platform ${t.platform} · ${esc(t.departs)}</div>`;
+    this.badge.innerHTML = `<div class="t">First Class · ${esc(t.serial)}</div><div class="d">${esc(t.destination)}</div><div class="p">Platform ${t.platform ?? 'F'} · ${esc(t.departs)}</div>`;
     // While the big card is up (or sliding in) the badge appears only after it lands.
     if (this.state === 'idle') this.badge.classList.add('show');
   }

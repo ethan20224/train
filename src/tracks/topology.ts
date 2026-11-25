@@ -2,15 +2,16 @@
  * The Grand Meridian throat network, expressed as continuous paths. Every path is oriented OUTWARD
  * (away from the platform buffer stops). See graph.ts for the data API this feeds.
  *
- * Layout summary (z = metres north of the concourse; x = east):
- *   z 108.4..~396   six straight platform tracks T1..T6 (untouched: ramps / signals of the platform ends live here)
- *   z 396..~700     the throat: six scissors crossovers (4 turnouts + 1 diamond each), a big T3/T4 centre scissors
- *                   (hub heart), outer lanes drift in (T1/T6 S-bends), merge onto 4 main lines (4.5 m centres)
- *   z 700..780      main-line scissors M1/M2, M2/M3, M3/M4 (any platform reaches any main)
- *   z 780..~1400    fan-out: M1/M2 curve west, M3/M4 east (R >= 410); a second junction splits M2 / M3
- *                   into M2b / M3b which cross M1 / M4 on FLAT DIAMONDS; all lines vanish into the haze
- *   goods line G    leaves T6 east of the throat, climbs at 2.4 % onto a stone viaduct and crosses OVER the main
- *                   lines (grade-separated flyover), then sweeps north-west over the fan-out lines
+ * Layout summary (z = metres north of the concourse; x = east), Flagship station (spec §8):
+ *   F               the Flagship's own 3.0 m-gauge line: dead straight at x = 0 from its buffer stop to z 2000 (the haze).
+ *                   No pointwork, no crossings: nothing else comes near it.
+ *   z 108.4..~396   four straight standard-gauge platform tracks T1, T2 (west) and T5, T6 (east)
+ *   z 396..~700     the throat, re-laid as TWO INDEPENDENT HALVES flanking F: per side one scissors (X2W / X2E) between the
+ *                   outer lane and the middle line; the outer track drifts in (T1 / T6 S-bend onto the Q lane at |x| 17.5)
+ *                   and merges onto the middle line, which S-bends in to its main line at |x| 6.75
+ *   z ~864..        the two main lines fan out west / east (R >= 410) and vanish into the haze
+ *   goods line G    leaves T6 east of the throat, climbs at 2.4 % onto a stone viaduct and sweeps north-EAST, away from
+ *                   the mains (it never comes west of x = 12)
  *   carriage yard   west, lead off the outer-west lane (Q1) at z 574 -> ladder -> 5 sidings with buffer stops
  *   east spurs      two short dead-end spurs off the outer-east lane (Q6)
  */
@@ -33,6 +34,8 @@ export const THROAT_Z0 = 392;
 export const THROAT_Z1 = 870;
 
 export const TRACK_START_Z = 108.4;
+/** The Flagship line runs straight on to here (beyond the haze). */
+export const F_END_Z = 2000;
 /** Path arc length at which a train's nose stops on platform k's track (nose z = RAIL.trainStopNoseZ). Per platform so a track can differ. */
 export const platformStopS = (_k: number): number => RAIL.trainStopNoseZ - TRACK_START_Z;
 
@@ -69,6 +72,7 @@ export function defineNetwork(): NetworkDefs {
       ...(o.startKind ? { startKind: o.startKind } : {}),
       ...(o.endKind ? { endKind: o.endKind } : {}),
       ...(o.label ? { label: o.label } : {}),
+      ...(o.gauge !== undefined ? { gauge: o.gauge } : {}),
     };
     defs.push(d);
     byId.set(id, d);
@@ -81,47 +85,47 @@ export function defineNetwork(): NetworkDefs {
 
   const farPaths: string[] = [];
   // ---------------------------------------------------------------------------------------------------
-  // The six platform paths (they continue as the throat lanes / main lines)
+  // The Flagship line F: straight at x = 0 from the buffer stop into the haze, its own 3.0 m gauge
   // ---------------------------------------------------------------------------------------------------
-  // West: T1 (outer) -> Q1 lane -> merges into T2's line (M1); T2 (mid) -> M1 line; T3 (in) -> M2 line.
-  // East mirrors: T6 -> Q6 -> merges into T5's line (M4); T5 -> M4; T4 -> M3.
+  {
+    const f = TRACKS.find((t) => t.id === 'F')!;
+    const b = new PathBuilder({ x: f.centerX, z: TRACK_START_Z, h: 0 });
+    b.toZ(F_END_Z);
+    add('F', 'platform', new TrackPath({ x: f.centerX, z: TRACK_START_Z, h: 0 }, b.segs, RAIL.topY), {
+      rank: 0,
+      startKind: 'buffer',
+      endKind: 'far',
+      gauge: f.gauge,
+    });
+    farPaths.push('F');
+  }
+
+  // ---------------------------------------------------------------------------------------------------
+  // The four standard platform paths (they continue as the throat lanes / main lines), two independent halves
+  // ---------------------------------------------------------------------------------------------------
+  // West: T1 (outer) -> Q1 lane -> merges into T2's line; T2 (mid) -> west main line.
+  // East mirrors: T6 -> Q6 -> merges into T5's line; T5 -> east main line.
   interface Side {
     sg: -1 | 1;
     out: string;
     mid: string;
-    inn: string;
     dz: number;
-    fanOut: number; // outer main turn angle
-    fanIn: number;
+    fanOut: number; // main line turn angle
   }
   const sides: Side[] = [
-    { sg: -1, out: 'T1', mid: 'T2', inn: 'T3', dz: 0, fanOut: (38 * Math.PI) / 180, fanIn: (14 * Math.PI) / 180 },
-    { sg: 1, out: 'T6', mid: 'T5', inn: 'T4', dz: 4, fanOut: (38 * Math.PI) / 180, fanIn: (14 * Math.PI) / 180 },
+    { sg: -1, out: 'T1', mid: 'T2', dz: 0, fanOut: (38 * Math.PI) / 180 },
+    { sg: 1, out: 'T6', mid: 'T5', dz: 4, fanOut: (38 * Math.PI) / 180 },
   ];
   const FAN_Z = 864;
   const Q_X = 17.5;
   const M_OUT = 6.75;
-  const M_IN = 2.25;
 
   for (const S of sides) {
     const { sg, dz } = S;
     const toC = -sg; // direction toward the centre line
     const xo = Math.abs(tx(S.out));
     const xm = Math.abs(tx(S.mid));
-    const xi = Math.abs(tx(S.inn));
-    // --- T_in (inner platform track) -> M_in
-    {
-      const b = new PathBuilder({ x: sg * xi, z: TRACK_START_Z, h: 0 });
-      b.toZ(642 + dz * 2).sbend(toC * (xi - M_IN), run(xi - M_IN, 3.5), R_MAIN).toZ(FAN_Z + dz);
-      const e = b.end;
-      b.arc(R_FAN + 4.5, sg * S.fanIn);
-      const hh = sg * S.fanIn;
-      void e;
-      b.straight(farEnd(1385, hh, b.end.z));
-      add(S.inn, 'platform', new TrackPath({ x: sg * xi, z: TRACK_START_Z, h: 0 }, b.segs, RAIL.topY), { rank: 0, startKind: 'buffer', endKind: 'far' });
-      farPaths.push(S.inn);
-    }
-    // --- T_mid -> M_out
+    // --- T_mid -> main line
     {
       const b = new PathBuilder({ x: sg * xm, z: TRACK_START_Z, h: 0 });
       b.toZ(644 + dz).sbend(toC * (xm - M_OUT), run(xm - M_OUT, 3.5), R_MAIN).toZ(FAN_Z + dz);
@@ -130,7 +134,7 @@ export function defineNetwork(): NetworkDefs {
       add(S.mid, 'platform', new TrackPath({ x: sg * xm, z: TRACK_START_Z, h: 0 }, b.segs, RAIL.topY), { rank: 0, startKind: 'buffer', endKind: 'far' });
       farPaths.push(S.mid);
     }
-    // --- T_out -> Q lane -> merge into M_out line
+    // --- T_out -> Q lane -> merge into the main line
     {
       const b = new PathBuilder({ x: sg * xo, z: TRACK_START_Z, h: 0 });
       b.toZ(402).sbend(toC * (xo - Q_X), run(xo - Q_X, 2.5), R_MAIN);
@@ -138,9 +142,7 @@ export function defineNetwork(): NetworkDefs {
       add(S.out, 'platform', new TrackPath({ x: sg * xo, z: TRACK_START_Z, h: 0 }, b.segs, RAIL.topY), { rank: 0, startKind: 'buffer', endKind: 'far' });
     }
   }
-  // NOTE: T1 / T6 end on the M_out line, they are not far ends (the line they join continues).
-  const westQ = P('T1');
-  void westQ;
+  // NOTE: T1 / T6 end on the main line, they are not far ends (the line they join continues).
 
   /** Crossover (S-bend) from path `a` at z0 to path `b` at z0 + run; both must be straight, heading 0 there. */
   const xover = (id: string, a: string, b: string, z0: number, role: PathRole = 'crossover', R = R_MAIN, runLen?: number): void => {
@@ -164,41 +166,11 @@ export function defineNetwork(): NetworkDefs {
     xover(`${name}b`, b, a, z0, 'crossover', R_MAIN, runLen);
   };
 
-  for (const S of sides) {
-    const { dz } = S;
-    const east = S.sg > 0 ? 'E' : 'W';
-    scissors(`X1${east}`, S.mid, S.inn, 398 + dz); // first scissors between the two inner tracks
-    scissors(`X2${east}`, S.out, S.mid, 498 + dz * 2); // outer lane <-> middle
-    scissors(`X3${east}`, S.mid, S.inn, 566 + dz * 2); // second middle <-> inner, after the outer lane has joined (so west <-> east works end to end)
-  }
-  // The hub heart: T3 <-> T4 long scissors across the centre line.
-  scissors('XC', 'T3', 'T4', 470, run(15, 3));
-  // Main-line scissors: M1/M2 (west), M3/M4 (east), M2/M3 (centre).
-  scissors('XM1', 'T2', 'T3', 790, run(4.5));
-  scissors('XM3', 'T5', 'T4', 794, run(4.5));
-  scissors('XMC', 'T3', 'T4', 722, run(4.5));
+  for (const S of sides) scissors(`X2${S.sg > 0 ? 'E' : 'W'}`, S.out, S.mid, 498 + S.dz * 2); // outer lane <-> middle
 
   // ---------------------------------------------------------------------------------------------------
-  // Second junction (fan-out): M2b / M3b branch off and cross M1 / M4 on flat diamonds
-  // ---------------------------------------------------------------------------------------------------
-  for (const [inn, sg, sOff, extra] of [['T3', -1, 70, 40], ['T4', 1, 120, 44]] as const) {
-    const p = P(inn);
-    const sArcEnd = (() => {
-      // end of the fan arc = start of the last (straight) segment
-      const bp = p.breakpoints();
-      return bp[bp.length - 2]!;
-    })();
-    const sb = sArcEnd + sOff;
-    const pose = p.poseAt(sb);
-    const b = new PathBuilder(pose);
-    b.arc(450, sg * ((extra * Math.PI) / 180));
-    b.straight(farEnd(1385, b.end.h, b.end.z));
-    add(`${inn}b`, 'branch', new TrackPath(pose, b.segs, RAIL.topY), { endKind: 'far', minRadius: 400, rank: 3 });
-    farPaths.push(`${inn}b`);
-  }
-
-  // ---------------------------------------------------------------------------------------------------
-  // Goods line + flyover: leaves T6 at z 394, climbs on a 2.4 % ramp, crosses OVER the main lines, sweeps NW
+  // Goods line: leaves T6 at z 394, climbs on a 2.4 % ramp onto a stone viaduct and sweeps north-EAST, away from the
+  // mains and the F line (it never comes west of x = 12)
   // ---------------------------------------------------------------------------------------------------
   {
     const t6 = P('T6');
@@ -207,9 +179,9 @@ export function defineNetwork(): NetworkDefs {
     const b = new PathBuilder(p0);
     b.sbend(21.5, run(21.5, 4), R_MAIN);
     b.toZ(650);
-    b.arc(250, (-29 * Math.PI) / 180);
+    b.arc(250, (29 * Math.PI) / 180);
     b.straight(70);
-    b.arc(300, (29 * Math.PI) / 180);
+    b.arc(300, (-29 * Math.PI) / 180);
     b.straight(farEnd(1385, 0, b.end.z));
     const ramp: Ramp = { s0: 12, s1: 312, rise: 5.9, blend: 40 };
     add('G', 'goods', new TrackPath(p0, b.segs, RAIL.topY, [ramp]), { endKind: 'far', rank: 3, label: 'goods' });

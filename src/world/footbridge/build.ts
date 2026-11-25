@@ -14,17 +14,23 @@ export interface BridgeParts {
 }
 
 const F = FOOTBRIDGE;
-const X0 = -31.0;
-const X1 = 31.0;
+// ends inside the shed roof arc at the raised height (the roof is only ~12.9 m high at x +-31)
+const X0 = FOOTBRIDGE.structureXMin;
+const X1 = FOOTBRIDGE.structureXMax;
 const ZS = F.zMin + 0.1; // south girder centre line
 const ZN = F.zMax - 0.1;
-const Y_BOT = 6.3;
-const Y_TOP = 8.25;
 const DECK = F.deckTopY;
+/**
+ * The structure was drawn for a deck at y 7.0; it is lifted bodily to the current deck height (Flagship phase 1:
+ * the bridge was raised and moved over the Grove). Placeholder until the footbridge rebuild (phase 1, Task 5).
+ */
+const LIFT = DECK - 7.0;
+const Y_BOT = 6.3 + LIFT;
+const Y_TOP = 8.25 + LIFT;
 const GAPS = F.stairCentersX.map((c) => [c - 1.62, c + 1.62] as const);
 
 // canopy arch (YZ): springing at the parapet top, semicircle-ish
-const SPRING_Y = 8.3;
+const SPRING_Y = 8.3 + LIFT;
 const HALF = (F.zMax - F.zMin) / 2 - 0.1;
 const RISE = 1.75;
 const ARC_R = (HALF * HALF + RISE * RISE) / (2 * RISE);
@@ -125,9 +131,9 @@ function columnGeometry(): THREE.BufferGeometry {
 }
 
 function stair(p: BridgeParts, c: number): void {
-  const N = 40;
+  const N = Math.round((F.stairTopZ - F.stairBottomZ) / 0.3);
   const rise = DECK / N;
-  const z0s = F.stairBottomZ;
+  const z0s = F.stairTopZ - 0.3 * N;
   const hw = F.stairHalfWidth;
   const sx = hw + 0.06; // stringer / balustrade line
   for (let k = 0; k < N; k++) {
@@ -140,8 +146,8 @@ function stair(p: BridgeParts, c: number): void {
   // stringers (iron plates with a moulded top edge)
   for (const s of [-1, 1]) {
     const x = c + s * sx;
-    p.iron.push(beamYZ(z0s - 0.1, -0.12, F.stairTopZ + 0.15, DECK - 0.12 + 0.15 * (7 / 12), 0.42, 0.09, x));
-    p.iron.push(beamYZ(z0s - 0.1, 0.1, F.stairTopZ + 0.15, DECK + 0.1 + 0.15 * (7 / 12), 0.05, 0.13, x));
+    p.iron.push(beamYZ(z0s - 0.1, -0.12, F.stairTopZ + 0.15, DECK - 0.12 + 0.15 * F.stairSlope, 0.42, 0.09, x));
+    p.iron.push(beamYZ(z0s - 0.1, 0.1, F.stairTopZ + 0.15, DECK + 0.1 + 0.15 * F.stairSlope, 0.05, 0.13, x));
   }
   // balustrades: posts every 3 treads, brass rail, X lattice, lower rail
   const slope = DECK / (F.stairTopZ - z0s);
@@ -208,10 +214,11 @@ function stair(p: BridgeParts, c: number): void {
   const px0 = c - sx;
   const px1 = c + sx;
   p.iron.push(box(px0 - 0.04, px1 + 0.04, 0, 0.18, bz - 0.06, bz + 0.06));
-  for (const yy of [1.8, 3.6, 5.3]) p.iron.push(box(px0 - 0.04, px1 + 0.04, yy, yy + 0.1, bz - 0.06, bz + 0.06));
+  const tiers = [1.8, 3.6, 5.3].map((y) => (y * Y_BOT) / 6.3);
+  for (const yy of tiers) p.iron.push(box(px0 - 0.04, px1 + 0.04, yy, yy + 0.1, bz - 0.06, bz + 0.06));
   for (let yi = 0; yi < 4; yi++) {
-    const ya = yi === 0 ? 0.18 : [1.8, 3.6, 5.3][yi - 1]! + 0.1;
-    const yb = [1.8, 3.6, 5.3, Y_BOT][yi]!;
+    const ya = yi === 0 ? 0.18 : tiers[yi - 1]! + 0.1;
+    const yb = [...tiers, Y_BOT][yi]!;
     p.iron.push(beam([px0, ya], [px1, yb], 0.07, 0.1, bz, 0));
     p.iron.push(beam([px0, yb], [px1, ya], 0.07, 0.1, bz, 0));
     p.iron.push(box(c - 0.04, c + 0.04, ya, yb, bz - 0.05, bz + 0.05));
@@ -253,7 +260,7 @@ export function buildBridgeParts(): BridgeParts {
   girderBand(p, X0, X1, ZN, Y_BOT, Y_TOP);
   const gaps = GAPS;
   const segs: [number, number][] = [];
-  let cur = X0;
+  let cur: number = X0;
   for (const [a, b] of gaps) {
     segs.push([cur, a]);
     cur = b;
@@ -282,9 +289,9 @@ export function buildBridgeParts(): BridgeParts {
   const dz0 = F.zMin + 0.2;
   const dz1 = F.zMax - 0.2;
   p.wood.push(box(X0, X1, DECK - 0.12, DECK, dz0, dz1));
-  for (let x = X0 + 0.65; x < X1; x += 1.3) p.iron.push(box(x - 0.06, x + 0.06, 6.45, DECK - 0.12, dz0, dz1));
-  for (const z of [ZC - 0.7, ZC + 0.7]) p.iron.push(box(X0, X1, 6.5, DECK - 0.12, z - 0.07, z + 0.07));
-  p.iron.push(box(X0, X1, 6.4, 6.5, dz0, dz1));
+  for (let x = X0 + 0.65; x < X1; x += 1.3) p.iron.push(box(x - 0.06, x + 0.06, 6.45 + LIFT, DECK - 0.12, dz0, dz1));
+  for (const z of [ZC - 0.7, ZC + 0.7]) p.iron.push(box(X0, X1, 6.5 + LIFT, DECK - 0.12, z - 0.07, z + 0.07));
+  p.iron.push(box(X0, X1, 6.4 + LIFT, 6.5 + LIFT, dz0, dz1));
   // brass plank seams
   for (let x = X0 + 1.3; x < X1; x += 1.3) p.brass.push(box(x - 0.012, x + 0.012, DECK, DECK + 0.004, dz0, dz1));
   p.brass.push(box(X0, X1, DECK, DECK + 0.004, ZC - 0.015, ZC + 0.015));
@@ -315,7 +322,7 @@ export function buildBridgeParts(): BridgeParts {
   // --- piers + brackets ---
   const col = columnGeometry();
   for (const pr of BRIDGE_PIERS) {
-    p.iron.push(col.clone().translate(pr.x, 0, pr.z));
+    p.iron.push(col.clone().scale(1, Y_BOT / 6.3, 1).translate(pr.x, 0, pr.z));
     for (const s of [-1, 1] as const) {
       p.iron.push(bracketGeometry(s).translate(pr.x, Y_BOT, pr.z < ZC ? ZS : ZN));
     }
@@ -323,11 +330,11 @@ export function buildBridgeParts(): BridgeParts {
   // abutment brackets at the shed walls
   for (const sx of [-1, 1]) {
     for (const zc of [ZS, ZN]) {
-      p.iron.push(bracketGeometry(-sx as 1 | -1, 1.5, 1.35).translate(sx * 30.95, Y_BOT, zc));
+      p.iron.push(bracketGeometry(-sx as 1 | -1, 1.5, 1.35).translate(sx * (X1 - 0.05), Y_BOT, zc));
     }
-    p.iron.push(box(sx * 31.0 - 0.18, sx * 31.0 + 0.18, 5.4, 7.0, F.zMin + 0.2, F.zMax - 0.2));
-    p.brass.push(box(sx * 31.0 - 0.2, sx * 31.0 + 0.2, 7.0, 7.03, F.zMin + 0.2, F.zMax - 0.2));
-    p.brass.push(disc(sx * 30.8, 6.2, ZC, 0.2, 0.06, 18).rotateY(0));
+    p.iron.push(box(sx * X1 - 0.18, sx * X1 + 0.18, 5.4 + LIFT, 7.0 + LIFT, F.zMin + 0.2, F.zMax - 0.2));
+    p.brass.push(box(sx * X1 - 0.2, sx * X1 + 0.2, 7.0 + LIFT, 7.03 + LIFT, F.zMin + 0.2, F.zMax - 0.2));
+    p.brass.push(disc(sx * (X1 - 0.2), 6.2 + LIFT, ZC, 0.2, 0.06, 18).rotateY(0));
   }
   void PIER_DX;
 

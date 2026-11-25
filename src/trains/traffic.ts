@@ -12,7 +12,7 @@
  * Positions: route distance u of the LEADER (nose for arrival / shuntOut, tail for departure / shuntIn).
  * The consist points are at u - d (leader nose) or u - L + d (leader tail), d = distance from the nose.
  */
-import { PLATFORM_SAFETY, RAIL, TRACKS } from '../layout';
+import { FLAGSHIP_TRACK, PLATFORM_SAFETY, RAIL, TRACKS, flagshipLength } from '../layout';
 import { type RoutePath, type Step, RoutePath as RP } from '../tracks/graph';
 import { Interlocking, CLEAR_MARGIN } from '../tracks/interlocking';
 import { network } from '../tracks/network';
@@ -40,6 +40,14 @@ export interface TrafficOptions {
   /** Platform k holds a dwelling train from t = 0 (nose at the stop, full normal dwell). */
   startDocked?: number;
 }
+
+/** Today's station traffic (spec §8): only the Flagship runs, on F; the sister tracks sit idle until Phase 8. */
+export const stationTrafficOptions = (): TrafficOptions => ({
+  trainLength: (k) => (k === FLAGSHIP_TRACK ? flagshipLength() : 154),
+  activePlatforms: [FLAGSHIP_TRACK],
+  maxActive: 1,
+  yard: false,
+});
 
 export type Kind = 'arrival' | 'dwell' | 'departure' | 'shuntIn' | 'stabled' | 'shuntOut';
 export type TPhase = 'cruiseIn' | 'brake' | 'dwell' | 'accel' | 'cruiseOut';
@@ -122,6 +130,8 @@ export class Traffic {
   readonly opts: TrafficOptions;
   private readonly allowed: Set<number>;
   private readonly holds: boolean[];
+  /** Trains whose `held` flag was raised by a platform hold (cleared on the first non-held dwell step). */
+  private readonly heldByHold = new Set<number>();
 
   constructor(
     private readonly rnd: () => number = Math.random,
@@ -277,6 +287,7 @@ export class Traffic {
 
   private deactivate(tr: Train): void {
     this.il.releaseAll(tr.id);
+    this.heldByHold.delete(tr.id);
     tr.active = false;
     tr.platform = null;
     tr.route = null;
@@ -585,36 +596,41 @@ export class Traffic {
     tr.u = Math.min(u, tr.profile.uEnd + 400);
     tr.v = v;
     this.il.releaseBehind(tr.id, tr.u - tr.length);
-    void CLEAR_MARGIN;
   }
 
   /**
-   * Docked: the train owns the platform edge plus every edge / node its body still covers (a train longer than the
-   * platform edge stands across the throat points, which stay locked); everything else is released.
+   * Docked: the train owns the platform edge plus every edge / node its body still covers, or cleared by less than
+   * CLEAR_MARGIN (the same rule as the progressive release behind a moving train: a train longer than the platform
+   * edge stands across the throat points, which stay locked); everything else is released.
    */
-  private dockClaim(tr: Train): void {
+  private dockClaim(tr: Train): { edges: number[]; nodes: number[] } {
     const first = this.firstEdge[tr.platform!]!;
     const route = tr.route!;
     const rear = Math.max(0, route.length - tr.length);
     const edges: number[] = [];
     const nodes: number[] = [];
     for (const pc of route.pieces) {
-      if (pc.u1 > rear + 0.01 && pc.u0 < route.length - 0.01) edges.push(pc.edge);
-      if (pc.nodeEnd >= 0 && pc.u1 > rear + 0.01 && pc.u1 <= route.length + 0.01) nodes.push(pc.nodeEnd);
+      if (pc.u1 > rear - CLEAR_MARGIN && pc.u0 < route.length - 0.01) edges.push(pc.edge);
+      if (pc.nodeEnd >= 0 && pc.u1 > rear - CLEAR_MARGIN && pc.u1 <= route.length + 0.01) nodes.push(pc.nodeEnd);
     }
     this.il.releaseExcept(tr.id, first, { edges, nodes });
     this.il.edgeOwner[first] = tr.id;
+    return { edges, nodes };
   }
 
   /** Boot-time: a dwelling train stands on platform k (nose at the stop) with a full normal dwell. */
   private startDock(k: number): void {
     const tr = this.freeSlot();
-    if (!tr || !this.allowed.has(k)) return;
+    if (!tr || !this.allowed.has(k)) {
+      console.warn(`traffic.startDock: cannot dock on platform ${TRACKS[k]?.id ?? k} (${tr ? 'not in activePlatforms' : 'no free train'})`);
+      return;
+    }
     const length = this.lengthFor(k);
     for (const far of this.shuffled(this.farIdx)) {
       const route = this.arrivalRoute(far, k);
       if (!route) continue;
-      if (!this.il.reserve(tr.id, route, route.pieceIndex(Math.max(0, route.length - length)))) continue;
+      // own what the body covers plus CLEAR_MARGIN behind the rear, as a train that had just arrived would
+      if (!this.il.reserve(tr.id, route, route.pieceIndex(Math.max(0, route.length - length - CLEAR_MARGIN)))) continue;
       this.activate(tr, 'dwell', length);
       tr.platform = k;
       tr.dwell = rand(this.rnd, 25, 40);
@@ -629,9 +645,12 @@ export class Traffic {
       tr.age = 0;
       this.lastPlatform = k;
       this.stats.arrivals++;
-      this.dockClaim(tr);
+      const claimed = this.dockClaim(tr);
+      // the train is already standing there: its points are in position at boot (no blades moving under it)
+      for (const n of claimed.nodes) this.il.points[n]!.pos = this.il.points[n]!.target;
       return;
     }
+    console.warn(`traffic.startDock: no free arrival route to platform ${TRACKS[k]!.id}; nothing docked`);
   }
 
   /**
@@ -663,8 +682,11 @@ export class Traffic {
       }
       tr.dwell = Math.max(tr.dwell, tr.dwellT + HOLD_REMAIN);
       tr.held = true;
+      this.heldByHold.add(tr.id);
       return;
     }
+    // first step after a hold is released: the hold's flag goes (a blocked route below may raise it again)
+    if (this.heldByHold.delete(tr.id)) tr.held = false;
     if (!tr.nextRoute && tr.dwellT >= tr.dwell - DEPART_LEAD) {
       // choose a destination and reserve the route; if blocked, extend the dwell and retry
       const toYard = this.opts.yard && this.stabledCount() < 2 && this.rnd() < 0.25;
@@ -702,6 +724,7 @@ export class Traffic {
         tr.held = true;
         return;
       }
+      tr.held = false; // route set: no longer held for a blocked route
     }
     if (tr.nextRoute && tr.dwellT >= tr.dwell && this.il.pointsReady(tr.nextRoute)) {
       const route = tr.nextRoute;

@@ -75,9 +75,10 @@ export interface CameraPreset {
 
 const EYE = PLAYER.eyeHeight;
 const BALCONY_EYE = LOUNGE_ROOM.floorY + PLAYER.eyeHeight;
-const islandB = ISLANDS.find((i) => i.id === 'B');
-const t3 = TRACKS.find((t) => t.id === 'T3');
-if (!islandB || !t3) throw new Error('layout is missing island B / track T3');
+// Temporary compositions on the Flagship platforms (Task 7 of the Flagship phase 1 finalises the presets).
+const islandFW = ISLANDS.find((i) => i.id === 'FW')!;
+const trackF = TRACKS.find((t) => t.id === 'F')!;
+const islandC = ISLANDS.find((i) => i.id === 'C')!;
 
 const startPos: Vec3 = [START_POSE.position[0], START_POSE.position[1] + EYE, START_POSE.position[2]];
 // Direction for the start pose: three.js YXZ euler (pitch about X, yaw about Y) applied to -Z.
@@ -117,11 +118,10 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'Centred on the middle arch, looking through to the shed and tracks beyond.',
   },
   platform: {
-    // On island B, left of the camera is T3 where a train stands (nose at RAIL.trainStopNoseZ);
-    // looking back toward the concourse arches.
-    position: [islandB.centerX + 3, EYE, 168],
-    target: [t3.centerX + 5, 3.4, RAIL.trainStopNoseZ - 12],
-    intent: 'Standing on platform 3/4 alongside the train on T3, looking back toward the concourse.',
+    // On FW beside the Flagship track F (nose at RAIL.trainStopNoseZ), looking back toward the concourse arches.
+    position: [islandFW.xMax - 1.2, EYE, 168],
+    target: [trackF.centerX - 1, 3.4, RAIL.trainStopNoseZ - 12],
+    intent: 'Standing on the Flagship platform FW alongside track F, looking back toward the concourse.',
   },
   shed: {
     position: [0, 16, SHED.zMin + 10],
@@ -130,9 +130,9 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'High view under the roof, down the axis of the trusses.',
   },
   haze: {
-    position: [islandB.centerX, EYE, 330],
-    target: [islandB.centerX, 3.2, 700],
-    intent: 'Island B near the shed end, looking north where tracks dissolve into golden fog.',
+    position: [islandFW.centerX, EYE, 330],
+    target: [islandFW.centerX, 3.2, 700],
+    intent: 'On FW near the shed end, looking north where the tracks dissolve into golden fog.',
   },
   lounge: {
     // Inside the room, just past the doors, looking toward the south-west windows: sun beams, drapes, the seating group.
@@ -164,9 +164,9 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'Approaching the centre bank of ticket gates, arches and board beyond.',
   },
   bridge: {
-    position: [islandB.centerX + 3, EYE, FOOTBRIDGE.stairBottomZ - 26],
-    target: [islandB.centerX, FOOTBRIDGE.deckTopY - 1, FOOTBRIDGE.centerZ],
-    intent: 'From island B looking north at the footbridge spanning the shed, stair rising toward it.',
+    position: [islandFW.xMax - 1.0, EYE, FOOTBRIDGE.stairBottomZ - 26],
+    target: [islandFW.centerX, FOOTBRIDGE.deckTopY - 1, FOOTBRIDGE.centerZ],
+    intent: 'From FW looking north at the footbridge spanning the shed over the Grove, stair rising toward it.',
   },
   bridgedeck: {
     position: [6, FOOTBRIDGE.deckTopY + EYE, FOOTBRIDGE.centerZ],
@@ -174,9 +174,9 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'On the bridge deck looking down and south over the tracks toward the concourse.',
   },
   platformend: {
-    position: [islandB.centerX + 2.5, EYE, PLATFORM_END.endZ - 14],
-    target: [islandB.centerX - 1, 0.6, PLATFORM_END.endZ + 6],
-    intent: 'Island B near its far end: staff ramp, locked gate, warning signs, starter signals, mirrors.',
+    position: [islandC.centerX + 2.5, EYE, PLATFORM_END.endZ - 14],
+    target: [islandC.centerX - 1, 0.6, PLATFORM_END.endZ + 6],
+    intent: 'Island C near its far end: staff ramp, locked gate, warning signs, starter signals, mirrors.',
   },
   shops: {
     // Inside the aisle (between colonnade face x -24 and shopfront face x -27.2) so no column blocks the view.
@@ -190,10 +190,10 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'East aisle: coffee & pastries counter, travellers\u2019 conveniences beyond.',
   },
   throat: {
-    position: [islandB.centerX + 1.5, EYE + 0.3, PLATFORM_END.endZ - 1.2],
-    target: [islandB.centerX - 4, -1.5, PLATFORM_END.endZ + 80],
+    position: [islandFW.xMax - 0.8, EYE + 0.3, islandFW.zMax - 1.2],
+    target: [islandFW.centerX - 8, -1.5, islandFW.zMax + 80],
     fov: 55,
-    intent: 'From the end of island B looking out over the station throat: pointwork, gantries, lines fanning out.',
+    intent: 'From the far end of FW looking out over the west half of the throat: pointwork, gantries, lines fanning out.',
   },
   throatbridge: {
     position: [-6, FOOTBRIDGE.deckTopY + EYE, FOOTBRIDGE.zMax - 0.7],
@@ -310,7 +310,7 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     position: [-4.5, EYE, LAB.zMin + 7.6],
     target: [0.8, 1.3, LAB.zMin + 12.0],
     fov: 62,
-    intent: 'Flagship lab: on island B outside the west window ribbon, looking in through the glass.',
+    intent: 'Flagship lab: on platform FW outside the west window ribbon, looking in through the glass.',
   },
 };
 

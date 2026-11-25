@@ -23,13 +23,13 @@ const CELLS = C_TIME + C_DEST + C_PLAT + C_REM;
 
 const START: Entry[] = [
   { time: '06:49', dest: 'ELSEWHERE', plat: '2', rem: 'BOARDING' },
-  { time: '06:52', dest: 'HOLLOW BAY', plat: '5', rem: 'ON TIME' },
+  { time: '06:52', dest: 'HOLLOW BAY', plat: '3', rem: 'ON TIME' },
   { time: '06:58', dest: 'THE LAST SUMMER', plat: '1', rem: 'ON TIME' },
   { time: '07:04', dest: 'MERIDIAN', plat: '3', rem: 'DELAYED' },
-  { time: '07:11', dest: 'VESPER FALLS', plat: '6', rem: 'ON TIME' },
+  { time: '07:11', dest: 'VESPER FALLS', plat: '1', rem: 'ON TIME' },
   { time: '07:20', dest: 'ASHGROVE', plat: '4', rem: 'ON TIME' },
   { time: '07:26', dest: 'HALCYON', plat: '2', rem: 'ON TIME' },
-  { time: '07:35', dest: 'NOWHERE JUNCTION', plat: '5', rem: '—' },
+  { time: '07:35', dest: 'NOWHERE JUNCTION', plat: '3', rem: '—' },
 ];
 
 export const DESTS = [
@@ -214,7 +214,7 @@ export function buildBoard(renderer: THREE.WebGLRenderer): BoardRig {
     const nxt = rows[row + 1] ? toMin(rows[row + 1]!.time) : own + 20;
     const mins = Math.min(own + 1 + Math.floor(rand() * 3), Math.max(own, nxt - 1));
     const time = `${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-    return { time, dest, plat: String(1 + Math.floor(rand() * 6)), rem: REMARKS[Math.floor(rand() * REMARKS.length)]! };
+    return { time, dest, plat: String(1 + Math.floor(rand() * 4)) /* sister platforms 1..4; the Flagship's row: board redesign, later task */, rem: REMARKS[Math.floor(rand() * REMARKS.length)]! };
   };
 
   const rowChars = (e: Entry): string[] => (pad(e.time, C_TIME) + pad(e.dest, C_DEST) + pad(e.plat.padStart(C_PLAT - 1, ' '), C_PLAT) + pad(e.rem, C_REM)).split('');

@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
-import { ISLANDS, PLATFORM_SAFETY as PS, RAIL, SHED, TRACKS } from '../layout';
-import { LOCO_LENGTH, CAR_LENGTH, CAR_COUNT, GAP } from '../trains/trainModel';
+import { FLAGSHIP, FLAGSHIP_DOORS, ISLANDS, PLATFORM_SAFETY as PS, RAIL, SHED, TRACKS, platformEdges } from '../layout';
 import { trainControl } from '../trains/scheduler';
 import { finish, mesh, tinted } from './shed/common';
 import { buildLeaf, buildRun, emptyParts, LEAF_HALF, type RunParts } from './safety/parts';
 import { buildEdgeLight } from './safety/edgeLight';
 
 /**
- * Phase 4D: half-height platform edge doors (brass + bevelled glass, matching the ticket gates) on both long
- * edges of every island, plus a glowing edge line that pulses amber when a train approaches / leaves.
+ * Phase 4D: half-height platform edge doors (brass + bevelled glass, matching the ticket gates) along every served
+ * platform face (platformEdges(): F has one on FW and one on FE, driven together), plus a glowing edge line that
+ * pulses amber when a train approaches / leaves. Sister faces use PLATFORM_SAFETY.sisterDoorOffsets; the Flagship faces
+ * use FLAGSHIP_DOORS (all at the standard leaf width until the Flagship platform doors are rebuilt, phase 1 Task 4).
  * Draw calls: 4 static (dark/wood/brass/glass) + 3 leaf instanced (brass/dark/glass) + 1 edge-light = 8.
  */
 const LEAF_OFFSET = 0.115; // leaves run on the track side of the posts, hidden behind the fixed bays
@@ -22,33 +23,36 @@ function place(parts: RunParts, into: RunParts, m: THREE.Matrix4): void {
 }
 
 export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
-  if (LOCO_LENGTH !== PS.consist.locoLength || CAR_LENGTH !== PS.consist.carLength || CAR_COUNT !== PS.consist.carCount || GAP !== PS.consist.gap) {
-    throw new Error('safety: PLATFORM_SAFETY.consist is out of sync with trains/trainModel.ts');
-  }
   const root = new THREE.Group();
   root.name = 'safety';
 
-  // ---------------------------------------------------------------- door z centres (world)
-  const doorZ = PS.doorOffsets.map((o) => RAIL.trainStopNoseZ + o).filter((z) => z - PS.openingWidth / 2 > PS.zMin + 0.4 && z + PS.openingWidth / 2 < PS.zMax - 0.4);
-  const nDoors = doorZ.length;
+  // ---------------------------------------------------------------- platform faces + door z centres (world)
+  const edges = platformEdges();
+  const runZMax = (track: number): number => (TRACKS[track]!.id === 'F' ? PS.flagshipZMax : PS.zMax);
+  const offsetsFor = (track: number): readonly number[] => (TRACKS[track]!.id === 'F' ? FLAGSHIP_DOORS.map((d) => d.offset) : PS.sisterDoorOffsets);
+  const doorZs: number[][] = edges.map((e) => {
+    const zMax = runZMax(e.track);
+    return offsetsFor(e.track)
+      .map((o) => FLAGSHIP.noseZ + o)
+      .filter((z) => z - PS.openingWidth / 2 > PS.zMin + 0.4 && z + PS.openingWidth / 2 < zMax - 0.4);
+  });
 
   // ---------------------------------------------------------------- static geometry
   const all = emptyParts();
   const edgeX: number[] = [];
   const edgeDir: number[] = [];
-  TRACKS.forEach((tr) => {
-    const isl = ISLANDS.find((i) => i.id === tr.island)!;
-    const west = tr.side === 'west';
-    const x = west ? isl.xMin + PS.barrierInset : isl.xMax - PS.barrierInset;
+  edges.forEach((e, k) => {
+    const west = e.side === 'west';
+    const x = west ? e.island.xMin + PS.barrierInset : e.island.xMax - PS.barrierInset;
     edgeX.push(x);
     edgeDir.push(west ? -1 : 1);
-    place(buildRun(PS.zMin, PS.zMax, doorZ), all, new THREE.Matrix4().makeTranslation(x, 0, 0));
+    place(buildRun(PS.zMin, runZMax(e.track), doorZs[k]!), all, new THREE.Matrix4().makeTranslation(x, 0, 0));
   });
   // Cross-platform north edge facing the buffer stops: fixed panels only (run rotated to lie along x).
   const crossSegs: [number, number][] = [
     [SHED.xMin + 0.3, ISLANDS[0]!.xMin + PS.barrierInset],
-    ...[0, 1].map((i): [number, number] => [ISLANDS[i]!.xMax - PS.barrierInset, ISLANDS[i + 1]!.xMin + PS.barrierInset]),
-    [ISLANDS[2]!.xMax - PS.barrierInset, SHED.xMax - 0.3],
+    ...ISLANDS.slice(0, -1).map((isl, i): [number, number] => [isl.xMax - PS.barrierInset, ISLANDS[i + 1]!.xMin + PS.barrierInset]),
+    [ISLANDS[ISLANDS.length - 1]!.xMax - PS.barrierInset, SHED.xMax - 0.3],
   ];
   const crossM = new THREE.Matrix4().makeRotationY(Math.PI / 2);
   for (const [x0, x1] of crossSegs) {
@@ -78,7 +82,12 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
 
   // ---------------------------------------------------------------- door leaves (instanced; one shared matrix buffer)
   const leaf = buildLeaf();
-  const count = TRACKS.length * nDoors * 2;
+  const base0: number[] = []; // first leaf instance of each edge
+  let count = 0;
+  for (const d of doorZs) {
+    base0.push(count);
+    count += d.length * 2;
+  }
   const mk = (geo: THREE.BufferGeometry, mat: THREE.Material, cast: boolean, shared?: THREE.InstancedMesh): THREE.InstancedMesh => {
     const m = new THREE.InstancedMesh(geo, mat, count);
     if (shared) m.instanceMatrix = shared.instanceMatrix;
@@ -95,16 +104,19 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   root.add(lBrass, lDark, lGlass);
 
   const mx = new THREE.Matrix4();
+  /** Pose the leaves of every face served by track k at opening o. */
   const setLeaves = (k: number, o: number): void => {
     const e = ease(o);
     const slide = e * PS.openingWidth * 0.5;
-    const x = edgeX[k]! + edgeDir[k]! * LEAF_OFFSET;
-    for (let j = 0; j < nDoors; j++) {
-      const base = (k * nDoors + j) * 2;
-      const d = doorZ[j]!;
-      lBrass.setMatrixAt(base, mx.makeTranslation(x, 0, d - LEAF_HALF - slide));
-      lBrass.setMatrixAt(base + 1, mx.makeTranslation(x, 0, d + LEAF_HALF + slide));
-    }
+    edges.forEach((ed, ei) => {
+      if (ed.track !== k) return;
+      const x = edgeX[ei]! + edgeDir[ei]! * LEAF_OFFSET;
+      doorZs[ei]!.forEach((d, j) => {
+        const base = base0[ei]! + j * 2;
+        lBrass.setMatrixAt(base, mx.makeTranslation(x, 0, d - LEAF_HALF - slide));
+        lBrass.setMatrixAt(base + 1, mx.makeTranslation(x, 0, d + LEAF_HALF + slide));
+      });
+    });
   };
   for (let k = 0; k < TRACKS.length; k++) setLeaves(k, 0);
   lBrass.instanceMatrix.needsUpdate = true;
@@ -135,21 +147,25 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
       const tgt = phase === 'dwell' && st!.t >= PS.openDelay && st!.t < st!.dwell - PS.closedBeforeDeparture - PS.slideTime ? 1 : 0;
       if (tgt !== wantOpen[k]) {
         wantOpen[k] = tgt;
-        // one soft sound for the door group nearest the camera
-        const ex = edgeX[k]!;
-        let bj = 0;
+        // one soft sound for the door group nearest the camera (over every face of this track)
+        let bx = 0;
+        let bz = 0;
         let bd = 1e9;
-        for (let j = 0; j < nDoors; j++) {
-          const dd = Math.hypot(cam.x - ex, cam.z - doorZ[j]!);
-          if (dd < bd) {
-            bd = dd;
-            bj = j;
+        edges.forEach((ed, ei) => {
+          if (ed.track !== k) return;
+          for (const dz of doorZs[ei]!) {
+            const dd = Math.hypot(cam.x - edgeX[ei]!, cam.z - dz);
+            if (dd < bd) {
+              bd = dd;
+              bx = edgeX[ei]!;
+              bz = dz;
+            }
           }
-        }
+        });
         if (bd < SOUND_RANGE && bd < soundDist) {
           soundDist = bd;
           soundOpen = tgt === 1;
-          soundPos.set(ex, 0.8, doorZ[bj]!);
+          soundPos.set(bx, 0.8, bz);
         }
       }
       const prev = open[k]!;
@@ -164,21 +180,23 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
       if (st && phase) {
         if (phase === 'brake') active = true;
         else if (phase === 'cruiseIn') active = st.nose < RAIL.trainStopNoseZ + 600;
-        else if (phase === 'accel' || phase === 'cruiseOut') active = st.nose < PS.zMax + 1;
+        else if (phase === 'accel' || phase === 'cruiseOut') active = st.nose < runZMax(k) + 1;
       }
       const L0 = level[k]!;
       const L = L0 + ((active ? 1 : 0) - L0) * (1 - Math.exp(-f.dt / 0.7));
       level[k] = L;
       const p = ease(pulse);
-      const c = edge.uCol[k]!;
       const lv = ease(clamp01(L));
       const intensity = IDLE.i + (AMBER.i * (0.55 + 0.75 * p) - IDLE.i) * lv;
-      c.set(
-        (IDLE.r + (AMBER.r - IDLE.r) * lv) * intensity,
-        (IDLE.g + (AMBER.g - IDLE.g) * lv) * intensity,
-        (IDLE.b + (AMBER.b - IDLE.b) * lv) * intensity,
-        IDLE.h + (AMBER.h - IDLE.h) * lv,
-      );
+      edges.forEach((ed, ei) => {
+        if (ed.track !== k) return;
+        edge.uCol[ei]!.set(
+          (IDLE.r + (AMBER.r - IDLE.r) * lv) * intensity,
+          (IDLE.g + (AMBER.g - IDLE.g) * lv) * intensity,
+          (IDLE.b + (AMBER.b - IDLE.b) * lv) * intensity,
+          IDLE.h + (AMBER.h - IDLE.h) * lv,
+        );
+      });
     }
     if (leavesDirty) lBrass.instanceMatrix.needsUpdate = true;
     if (soundDist < 1e9) ctx.audio.gate(soundPos, soundOpen);

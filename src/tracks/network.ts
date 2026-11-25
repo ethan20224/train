@@ -101,34 +101,45 @@ function build(): Network {
     const q = p.poseAt(Math.min(s, p.length - 5));
     catchPoints.push({ id: i, x: q.x, z: q.z, heading: q.h, side: 1, pathId: d.id });
   });
-  // gantries over the throat
+  // gantries over the throat: one per half (west / east) at each station, never spanning the Flagship line F (its towers
+  // stand far taller than a gantry, and its body stands under z 430 / 520 while docked)
   const gantries: GantryInfo[] = [];
   const signals: SignalInfo[] = [];
-  [430, 520, 610, 700].forEach((z, gi) => {
-    const spans: GantryInfo['spans'] = [];
-    for (const e of graph.edges) {
-      const d = graph.paths[e.pathIdx]!;
-      if (d.role === 'siding' || d.role === 'lead' || d.role === 'spur' || d.role === 'goods' || d.role === 'crossover') continue;
-      const pa = d.path.poseAt(e.s0);
-      const pb = d.path.poseAt(e.s1);
-      if (Math.min(pa.z, pb.z) > z || Math.max(pa.z, pb.z) < z) continue;
-      const q = d.path.project(0, z, e.s0, e.s1);
-      const pq = d.path.poseAt(q.s);
-      if (Math.abs(pq.z - z) > 3 || Math.abs(pq.x) > 40) continue;
-      spans.push({ edge: e.id, x: pq.x, y: d.path.yAt(q.s), heading: pq.h });
-    }
-    spans.sort((a, b) => a.x - b.x);
-    const xs = spans.map((s) => s.x);
-    const gSignals: SignalInfo[] = [];
-    for (const sp of spans) {
-      for (const dir of [1, -1] as const) {
-        const sg: SignalInfo = { id: signals.length, gantry: gi, edge: sp.edge, dir, x: sp.x, z, y: sp.y, heading: sp.heading };
-        signals.push(sg);
-        gSignals.push(sg);
+  const LEG_MARGIN = 3;
+  /** The inner leg stands in the gap beside the innermost span, clear of the Flagship platforms (|x| <= 10). */
+  const INNER_LEG = 2.0;
+  for (const z of [430, 520, 610, 700]) {
+    for (const half of [-1, 1] as const) {
+      const spans: GantryInfo['spans'] = [];
+      for (const e of graph.edges) {
+        const d = graph.paths[e.pathIdx]!;
+        if (d.role === 'siding' || d.role === 'lead' || d.role === 'spur' || d.role === 'goods' || d.role === 'crossover') continue;
+        if (d.gauge !== undefined) continue; // the Flagship line carries no gantry signals
+        const pa = d.path.poseAt(e.s0);
+        const pb = d.path.poseAt(e.s1);
+        if (Math.min(pa.z, pb.z) > z || Math.max(pa.z, pb.z) < z) continue;
+        const q = d.path.project(0, z, e.s0, e.s1);
+        const pq = d.path.poseAt(q.s);
+        if (Math.abs(pq.z - z) > 3 || Math.abs(pq.x) > 40 || Math.sign(pq.x) !== half) continue;
+        spans.push({ edge: e.id, x: pq.x, y: d.path.yAt(q.s), heading: pq.h });
       }
+      if (spans.length === 0) continue;
+      spans.sort((a, b) => a.x - b.x);
+      const xs = spans.map((s) => s.x);
+      const gi = gantries.length;
+      const gSignals: SignalInfo[] = [];
+      for (const sp of spans) {
+        for (const dir of [1, -1] as const) {
+          const sg: SignalInfo = { id: signals.length, gantry: gi, edge: sp.edge, dir, x: sp.x, z, y: sp.y, heading: sp.heading };
+          signals.push(sg);
+          gSignals.push(sg);
+        }
+      }
+      const xMin = half < 0 ? Math.min(...xs) - LEG_MARGIN : Math.min(...xs) - INNER_LEG;
+      const xMax = half < 0 ? Math.max(...xs) + INNER_LEG : Math.max(...xs) + LEG_MARGIN;
+      gantries.push({ id: gi, z, xMin, xMax, spans, signals: gSignals });
     }
-    gantries.push({ id: gi, z, xMin: Math.min(...xs) - 3, xMax: Math.max(...xs) + 3, spans, signals: gSignals });
-  });
+  }
   // elevated spans (viaduct)
   const viaducts: ViaductInfo[] = [];
   for (const d of graph.paths) {

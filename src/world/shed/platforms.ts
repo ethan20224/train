@@ -86,13 +86,18 @@ export function buildPlatforms(ctx: BuildContext): THREE.Object3D {
   const railG = finish(ctx, [railGeo], 'railSteel');
   const railMat = tinted(ctx, 'railSteel', 0x7a7e86, { roughness: 0.75 });
   const railMats: THREE.Matrix4[] = [];
-  for (const t of TRACKS) for (const s of [-1, 1]) railMats.push(T(t.centerX + (s * RAIL.gauge) / 2, RAIL_BASE, TRACK_START));
+  for (const t of TRACKS) for (const s of [-1, 1]) railMats.push(T(t.centerX + (s * t.gauge) / 2, RAIL_BASE, TRACK_START));
   root.add(instanced(railG, railMat, railMats, false));
 
   // Sleepers (instanced) out to z = 900; beyond that the haze swallows them.
   const sleeperGeo = finish(ctx, [box(-1.3, 1.3, -0.15, 0, -0.13, 0.13)], 'sleeperWood');
   const sMats: THREE.Matrix4[] = [];
-  for (const t of TRACKS) for (let z = TRACK_START + 0.3; z < TRACK_END; z += 0.65) sMats.push(T(t.centerX, RAIL_BASE - 0.0, z));
+  const widen = new THREE.Matrix4();
+  for (const t of TRACKS) {
+    // wider-gauge track (the Flagship's F): timbers lengthened by the extra gauge
+    widen.makeScale((2.6 + t.gauge - RAIL.gauge) / 2.6, 1, 1);
+    for (let z = TRACK_START + 0.3; z < TRACK_END; z += 0.65) sMats.push(T(t.centerX, RAIL_BASE - 0.0, z).multiply(widen));
+  }
   root.add(instanced(sleeperGeo, ctx.materials.get('sleeperWood'), sMats, false));
 
   return root;

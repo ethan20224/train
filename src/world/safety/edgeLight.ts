@@ -1,16 +1,18 @@
 import * as THREE from 'three';
-import { ISLANDS, PLATFORM_SAFETY as PS, TRACKS } from '../../layout';
+import { PLATFORM_END, PLATFORM_SAFETY as PS, platformEdges } from '../../layout';
 
-/** x of the glowing strip centre for each track edge (index = TRACKS index). */
-export function edgeLightX(k: number): number {
-  const tr = TRACKS[k]!;
-  const isl = ISLANDS.find((i) => i.id === tr.island)!;
-  return tr.side === 'west' ? isl.xMin + PS.edgeLightInset : isl.xMax - PS.edgeLightInset;
+/** Platform faces carrying an edge strip (index = platformEdges() index; F has one on each of FW / FE). */
+const EDGES = platformEdges();
+
+/** x of the glowing strip centre for platform edge e (index into platformEdges()). */
+export function edgeLightX(e: number): number {
+  const { island: isl, side } = EDGES[e]!;
+  return side === 'west' ? isl.xMin + PS.edgeLightInset : isl.xMax - PS.edgeLightInset;
 }
 
 const VERT = /* glsl */ `
 #include <fog_pars_vertex>
-uniform vec4 uCol[6];
+uniform vec4 uCol[${EDGES.length}];
 attribute float aEdge;
 varying vec2 vUv;
 varying vec4 vCol;
@@ -43,9 +45,9 @@ export interface EdgeLight {
   uCol: THREE.Vector4[];
 }
 
-/** One mesh (one draw call) holding the six edge strips; per-edge colour/intensity lives in a uniform array. */
+/** One mesh (one draw call) holding every edge strip; per-edge colour/intensity lives in a uniform array. */
 export function buildEdgeLight(): EdgeLight {
-  const n = TRACKS.length;
+  const n = EDGES.length;
   const pos = new Float32Array(n * 4 * 3);
   const uv = new Float32Array(n * 4 * 2);
   const edge = new Float32Array(n * 4);
@@ -54,11 +56,13 @@ export function buildEdgeLight(): EdgeLight {
   const y = 0.012;
   for (let k = 0; k < n; k++) {
     const x = edgeLightX(k);
+    // the strip ends where the island ends (A / C: 379.4, as before; FW / FE run on to their own end)
+    const zMax = EDGES[k]!.island.zMax - (PLATFORM_END.endZ - PS.edgeLightZMax);
     const v = [
       [x - W / 2, PS.edgeLightZMin, 0, 0],
       [x + W / 2, PS.edgeLightZMin, 1, 0],
-      [x - W / 2, PS.edgeLightZMax, 0, 1],
-      [x + W / 2, PS.edgeLightZMax, 1, 1],
+      [x - W / 2, zMax, 0, 1],
+      [x + W / 2, zMax, 1, 1],
     ] as const;
     v.forEach(([vx, vz, u, w], i) => {
       pos.set([vx, y, vz], (k * 4 + i) * 3);

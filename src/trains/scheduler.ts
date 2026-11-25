@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { BuildContext, FrameInfo, TrainVoice, WorldModule } from '../core/types';
-import { RAIL, TRACKS } from '../layout';
+import { FLAGSHIP_TRACK, RAIL, TRACKS } from '../layout';
 import { interlocking, network } from '../tracks/network';
 import { buildTrainModel, poseTrain, setLivery, LIVERY_COUNT, VEHICLES } from './trainModel';
-import { Traffic, type TrafficOptions, type Train, type TrackStateOut, type TPhase } from './traffic';
+import { Traffic, stationTrafficOptions, type TrafficOptions, type Train, type TrackStateOut, type TPhase } from './traffic';
 
 /**
  * Three.js glue for the traffic simulation (src/trains/traffic.ts): pooled articulated train models, voices,
@@ -65,13 +65,14 @@ interface Slot {
 }
 
 const seedRandom = (): (() => number) => Math.random;
-/** Today's traffic: 154 m stock on all six platforms with the yard in use. */
-const TRAFFIC_OPTIONS: TrafficOptions = { trainLength: () => 154, activePlatforms: TRACKS.map((_, i) => i), maxActive: 6, yard: true };
 
 export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   const root = new THREE.Group();
   root.name = 'trains';
   const screenshotMode = new URLSearchParams(window.location.search).has('cam');
+  // Only the Flagship runs (428.4 m on F, no yard, one train). Until Task 3 replaces the model, the old 154 m streamliner
+  // is drawn at the nose end of the Flagship's slot. Screenshots start with it docked.
+  const trafficOptions: TrafficOptions = { ...stationTrafficOptions(), ...(screenshotMode ? { startDocked: FLAGSHIP_TRACK } : {}) };
 
   const stats = { voicesCreated: 0, voicesDisposed: 0 };
   let livery = 0;
@@ -115,25 +116,12 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     onDepart(t) {
       slots[t.id]!.voice?.depart();
     },
-  }, interlocking, TRAFFIC_OPTIONS);
-
-  // Yard stock: two stabled sets visible in the sidings from the start.
-  traffic.stable('Y2', 30);
-  traffic.stable('Y4', 60);
+  }, interlocking, trafficOptions);
 
   if (screenshotMode) {
-    // platform 3 dwelling (long), platform 5 braking, a third set snaking through the hub centre crossover
-    const idx = (id: string): number => TRACKS.findIndex((t) => t.id === id);
-    const a = traffic.spawnArrival(idx('T3'), { far: 'T4', dwell: 150, force: true });
-    if (a && a.profile) {
-      a.t = a.profile.duration - 0.001;
-      a.u = a.profile.uEnd;
-      a.v = 0;
-      a.waiting = false;
-      traffic.update(0.01); // arrives: releases its route, keeps platform 3
-    }
-    for (const far of ['T4', 'T4b', 'T3']) if (traffic.spawnArrival(idx('T2'), { far, noseZ: 520, dwell: 120, force: true })) break;
-    traffic.spawnArrival(idx('T5'), { far: 'T5', noseZ: 235, dwell: 120, force: true });
+    // the Flagship standing at its platforms for a long dwell
+    const docked = traffic.trainOnPlatform(FLAGSHIP_TRACK);
+    if (docked) docked.dwell = 150;
     traffic.setNextArrival(70);
   }
 

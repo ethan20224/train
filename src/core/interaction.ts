@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BOOKING_OFFICE, CONCIERGE, GATES, PLAYER } from '../layout';
+import { BOOKING_OFFICE, CONCIERGE, FLAGSHIP_TRACK, GATES, PLAYER } from '../layout';
 import { LIFTS } from '../layoutMetro';
 import {
   LIFT_STOPS, LIFT_STOP_LABELS, liftCallButtonPos, liftDoorDir, liftFloorButtonPos, lifts,
@@ -225,7 +225,7 @@ export class Interaction {
     const free = trainControl.freeTracks();
     const occupied = trainControl.occupiedTracks();
     const pool = trainControl.hasFreeSlot() && free.length > 0 ? free : occupied.length > 0 ? occupied : free;
-    const track = pool.length > 0 ? pick(pool) : Math.floor(Math.random() * 6);
+    const track = pool.length > 0 ? pick(pool) : FLAGSHIP_TRACK;
     const onBoard = new Set(boardControl?.destinations() ?? []);
     const dests = DESTS.filter((x) => !onBoard.has(x));
     const ticket = buildTicket(pick(dests.length > 0 ? dests : DESTS), track);
@@ -236,7 +236,7 @@ export class Interaction {
     boardControl?.forceRow({
       time: `${pad2(Number(h))}:${pad2(Number(m))}`,
       dest: ticket.destination,
-      plat: String(ticket.platform),
+      plat: ticket.platform === null ? 'F' : String(ticket.platform), // the Flagship's own platforms (board redesign: later task)
       rem: 'BOARDING',
     });
     trainControl.requestTrain(track);

@@ -44,16 +44,30 @@ test('mid-stair height is ~3 (ramp 6 -> 0 over z 8..20)', () => {
   near(heightAt(5, 20)!, 0, 0.01, 'stair foot');
 });
 
-test('cannot walk into track T3 from island B (even with a huge single move)', () => {
-  const t3 = TRACKS.find((t) => t.id === 'T3')!;
-  assert.equal(heightAt(t3.centerX, 200), null, 'T3 centre must not be walkable');
-  const p = walk(v(0, 200), new Vector3(t3.centerX, 0, 200));
-  const islandB = ISLANDS.find((i) => i.id === 'B')!;
-  assert.ok(p.x >= islandB.xMin + PLAYER.platformEdgeInset - 1e-6, `stopped at island edge, got x=${p.x}`);
-  const jump = resolve(v(0, 200), new Vector3(t3.centerX - 5, 0, 200)); // 12.5 m teleport attempt
-  assert.ok(jump.x >= islandB.xMin + PLAYER.platformEdgeInset - 1e-6, `no tunnelling, got x=${jump.x}`);
-  const jump2 = resolve(v(0, 200), new Vector3(-20, 0, 200)); // straight onto island A
-  assert.ok(jump2.x >= -4.4 - 1e-6, `no tunnelling to island A, got x=${jump2.x}`);
+const FW = ISLANDS.find((i) => i.id === 'FW')!;
+const FE = ISLANDS.find((i) => i.id === 'FE')!;
+const FW_IN = FW.xMax - PLAYER.platformEdgeInset; // -3.7: east walkable limit of FW
+const FE_IN = FE.xMin + PLAYER.platformEdgeInset; // 3.7
+
+test('cannot step from FW or FE onto the Flagship track F (even with a huge single move)', () => {
+  const f = TRACKS.find((t) => t.id === 'F')!;
+  assert.equal(f.centerX, 0);
+  for (const z of [120, 200, 300, 450, 540]) {
+    for (const x of [-3.09, -2, 0, 2, 3.09]) assert.equal(heightAt(x, z), null, `F track (${x}, ${z}) must not be walkable`);
+  }
+  for (const z of [150, 300, 500]) {
+    const w = walk(v(FW.centerX, z), new Vector3(0, 0, z));
+    assert.ok(w.x <= FW_IN + 1e-6, `FW -> F stopped at the edge, got x=${w.x} (z ${z})`);
+    const e = walk(v(FE.centerX, z), new Vector3(0, 0, z));
+    assert.ok(e.x >= FE_IN - 1e-6, `FE -> F stopped at the edge, got x=${e.x} (z ${z})`);
+    const jump = resolve(v(FW.centerX, z), new Vector3(FE.centerX, 0, z)); // across the Flagship in one call
+    assert.ok(jump.x <= FW_IN + 1e-6, `no tunnelling FW -> FE, got x=${jump.x}`);
+    const jump2 = resolve(v(FE.centerX, z), new Vector3(-20, 0, z)); // FE straight to island A
+    assert.ok(jump2.x >= FE_IN - 1e-6, `no tunnelling FE -> A, got x=${jump2.x}`);
+  }
+  // nor from the sister tracks' side: T2 / T5 gaps are not walkable either
+  assert.equal(heightAt(-12.5, 200), null, 'T2');
+  assert.equal(heightAt(12.5, 200), null, 'T5');
 });
 
 test('cannot pass through a column; slides around it', () => {
@@ -78,11 +92,11 @@ test('cannot step off the balcony edge outside the stair opening; can through it
   near(through.y, 4, 0.01, 'height at z=12 is 4');
 });
 
-test('full route: balcony -> stair -> concourse -> centre arch -> island B z = 370', () => {
+test('full route: balcony -> stair -> concourse -> centre arch -> cross platform -> FW z = 540 and back', () => {
   const waypoints: Array<[number, number]> = [
-    [0, 3], [0, 22], [10, 40], [14, 70], [14, 86], [0, 90], [0, 96], [0, 101], [0, 104], [0, 112], [3, 130], [3, 370],
+    [0, 3], [0, 22], [10, 40], [14, 70], [14, 86], [0, 90], [0, 96], [0, 101], [0, 104], [-5, 104], [-5, 112], [-4.2, 130], [-4.2, 540],
   ];
-  tickets.set(TICKET); // the gate lanes are open only with a ticket
+  tickets.set(TICKET); // the gate lanes are open only with a ticket (override forces the gated path)
   let p = v(...(waypoints[0] as [number, number]));
   for (const [x, z] of waypoints.slice(1)) {
     p = walk(p, new Vector3(x, 0, z));
@@ -90,9 +104,23 @@ test('full route: balcony -> stair -> concourse -> centre arch -> island B z = 3
     near(p.z, z, 0.15, `reached z of waypoint ${x},${z}`);
   }
   near(p.y, 0, 1e-6, 'ends at platform level');
-  const end = walk(p, new Vector3(3, 0, 500));
-  near(end.z, 379.5, 1e-3, 'island B ends at z = 379.5');
+  const end = walk(p, new Vector3(-4.2, 0, 700));
+  near(end.z, FW.zMax - PLAYER.platformEndInset, 1e-3, 'FW ends at z = 544.5');
+  assert.ok(end.z < 545, 'cannot pass z 545');
+  assert.equal(heightAt(-4.2, 545.2), null, 'beyond the FW end is not walkable');
+  assert.equal(heightAt(4.2, 545.2), null, 'beyond the FE end is not walkable');
+  const back = walk(end, new Vector3(-4.2, 0, 130));
+  near(back.z, 130, 0.02, 'walked back along FW');
+  const cross = walk(walk(back, new Vector3(-5, 0, 104)), new Vector3(5, 0, 104));
+  near(cross.x, 5, 0.02, 'cross platform joins FW to FE');
+  const fe = walk(walk(cross, new Vector3(5, 0, 112)), new Vector3(4.2, 0, 540));
+  near(fe.z, 540, 0.02, 'walked FE to z 540');
+  near(walk(fe, new Vector3(4.2, 0, 700)).z, FE.zMax - PLAYER.platformEndInset, 1e-3, 'FE ends at z = 544.5');
   tickets.set(null);
+});
+
+test('islands A / C still end at z = 379.5', () => {
+  for (const x of [-20, 20]) near(walk(v(x + 2.4, 370), new Vector3(x + 2.4, 0, 500)).z, 379.5, 1e-3, `island at x ${x}`);
 });
 
 function fuzz(label: string, start: Vector3, n: number, seed0: number, holdTicket: boolean): Set<number> {
@@ -119,86 +147,121 @@ test('fuzz: 200k random moves from the balcony never leave the walkable set (no 
 });
 
 // --------------------------------------------------------------------------------------------------------------------
-// Phase 4: levels, footbridge, gates
+// Phase 4: levels, footbridge, gates (footbridge relocated over the Grove, Phase 1 flagship station)
 // --------------------------------------------------------------------------------------------------------------------
-const B = FOOTBRIDGE.stairCentersX[1]; // island B stair centre x = 0
 const deckY = FOOTBRIDGE.deckTopY;
+const DECK_Z = FOOTBRIDGE.centerZ - 0.5; // a walking line on the deck
+const BOT = FOOTBRIDGE.stairBottomZ;
+const TOP = FOOTBRIDGE.stairTopZ;
+const BLOCK = FOOTBRIDGE.stairHalfWidth + PLAYER.radius;
+/** Walking lanes beside stair k, on its island: [west lane x, east lane x]. */
+const lanes = (k: number): [number, number] => {
+  const isl = ISLANDS[k]!;
+  const c = FOOTBRIDGE.stairCentersX[k]!;
+  return [(isl.xMin + PLAYER.platformEdgeInset + c - BLOCK) / 2, (c + BLOCK + isl.xMax - PLAYER.platformEdgeInset) / 2];
+};
 
-test('deck over island B resolves to the right level from above and from below', () => {
-  near(heightAt(0, 228, deckY)!, deckY, 1e-9, 'deck from above');
-  near(heightAt(0, 228, 0)!, 0, 1e-9, 'ground under the deck from below');
-  assert.equal(heightAt(0, 228, 3.5), null, 'mid-air between deck and ground is not walkable');
-  const above = walk(v(0, 227.5, deckY), new Vector3(3, 0, 228.6));
-  near(above.y, deckY, 1e-9, 'stays on the deck');
-  const below = walk(v(0, 227.5, 0), new Vector3(3, 0, 228.6));
-  near(below.y, 0, 1e-9, 'stays on the ground');
-  assert.equal(heightAt(0, 228), 0, 'no nearY = lowest level');
+test('old deck at z 228 is gone; new deck over the Grove (z 268, y 11.3)', () => {
+  for (const x of [-20, -6.55, 0, 6.55, 20]) {
+    assert.equal(heightAt(x, 228, 7), null, `old deck (${x}, 228) at y 7`);
+    assert.equal(heightAt(x, 228, 11.3), null, `nothing at y 11.3 over z 228 (${x})`);
+  }
+  assert.equal(FOOTBRIDGE.centerZ, 268);
+  near(heightAt(0, DECK_Z, deckY)!, deckY, 1e-9, 'deck over the Flagship track');
+  near(heightAt(-4.2, DECK_Z, deckY)!, deckY, 1e-9, 'deck over FW');
 });
 
-test('climb and descend every bridge stair (real stepping through resolve)', () => {
-  for (const c of FOOTBRIDGE.stairCentersX) {
-    let p = v(c, 200, 0);
-    p = walk(p, new Vector3(c, 0, FOOTBRIDGE.stairBottomZ - 0.5));
-    near(p.y, 0, 1e-6, `stair ${c}: at the foot`);
-    p = walk(p, new Vector3(c, 0, 227.5));
-    near(p.z, 227.5, 0.02, `stair ${c}: reached the deck z`);
-    near(p.y, deckY, 1e-6, `stair ${c}: arrived on the deck`);
-    // monotone climb
-    let q = v(c, FOOTBRIDGE.stairBottomZ - 0.5, 0);
+test('deck over FW resolves to the right level from above and from below', () => {
+  near(heightAt(-4.2, DECK_Z, deckY)!, deckY, 1e-9, 'deck from above');
+  near(heightAt(-4.2, DECK_Z, 0)!, 0, 1e-9, 'FW under the deck from below');
+  assert.equal(heightAt(-4.2, DECK_Z, 5.5), null, 'mid-air between deck and ground is not walkable');
+  assert.equal(heightAt(0, DECK_Z, 0), null, 'under the deck over F is track, not floor');
+  const above = walk(v(-4.2, DECK_Z, deckY), new Vector3(-3.9, 0, DECK_Z + 1.1));
+  near(above.y, deckY, 1e-9, 'stays on the deck');
+  const below = walk(v(-4.2, DECK_Z, 0), new Vector3(-3.9, 0, DECK_Z + 1.1));
+  near(below.y, 0, 1e-9, 'stays on the ground');
+  assert.equal(heightAt(-4.2, DECK_Z), 0, 'no nearY = lowest level');
+});
+
+test('climb and descend every bridge stair: A, FW, FE, C (real stepping through resolve)', () => {
+  assert.equal(FOOTBRIDGE.stairCentersX.length, 4);
+  for (const [k, c] of FOOTBRIDGE.stairCentersX.entries()) {
+    const id = ISLANDS[k]!.id;
+    let p = v(c, BOT - 25, 0);
+    p = walk(p, new Vector3(c, 0, BOT - 0.5));
+    near(p.y, 0, 1e-6, `stair ${id}: at the foot`);
+    p = walk(p, new Vector3(c, 0, DECK_Z));
+    near(p.z, DECK_Z, 0.02, `stair ${id}: reached the deck z`);
+    near(p.y, deckY, 1e-6, `stair ${id}: arrived on the deck`);
+    let q = v(c, BOT - 0.5, 0);
     let prevY = q.y;
-    for (let z = FOOTBRIDGE.stairBottomZ - 0.5; z < FOOTBRIDGE.stairTopZ + 0.5; z += 0.08) {
+    for (let z = BOT - 0.5; z < TOP + 0.5; z += 0.08) {
       q = resolve(q, new Vector3(c, 0, z + 0.08));
-      assert.ok(q.y >= prevY - 1e-9, `stair ${c}: y dropped while climbing at z=${z}`);
-      assert.ok(q.y - prevY < 0.06, `stair ${c}: y jumped ${q.y - prevY}`);
+      assert.ok(q.y >= prevY - 1e-9, `stair ${id}: y dropped while climbing at z=${z}`);
+      assert.ok(q.y - prevY < 0.06, `stair ${id}: y jumped ${q.y - prevY}`);
       prevY = q.y;
     }
-    near(q.y, deckY, 1e-6, `stair ${c}: top`);
-    // back down
-    const d = walk(p, new Vector3(c, 0, 200));
-    near(d.y, 0, 1e-6, `stair ${c}: descended to ground`);
-    near(d.z, 200, 0.02, `stair ${c}: descended all the way`);
+    near(q.y, deckY, 1e-6, `stair ${id}: top`);
+    const d = walk(p, new Vector3(c, 0, BOT - 25));
+    near(d.y, 0, 1e-6, `stair ${id}: descended to ground`);
+    near(d.z, BOT - 25, 0.02, `stair ${id}: descended all the way`);
   }
 });
 
-test('cannot cross the deck to another stair top without walking the deck; can cross it end to end', () => {
-  let p = v(-20, 227.5, deckY);
-  p = walk(p, new Vector3(20, 0, 227.5));
-  near(p.x, 20, 0.02, 'crossed the deck');
-  near(p.y, deckY, 1e-9, 'still at deck level');
-  const down = walk(p, new Vector3(20, 0, 205));
-  near(down.y, 0, 1e-6, 'descended the C stair');
+test('footbridge: climb the FW stair to y 11.3, cross the deck to the FE stair, descend onto FE', () => {
+  const fw = FOOTBRIDGE.stairCentersX[1]!;
+  const fe = FOOTBRIDGE.stairCentersX[2]!;
+  let p = walk(v(fw, BOT - 5, 0), new Vector3(fw, 0, DECK_Z));
+  near(p.y, 11.3, 1e-6, 'on the deck at y 11.3');
+  p = walk(p, new Vector3(fe, 0, DECK_Z));
+  near(p.x, fe, 0.02, 'crossed over the Flagship track');
+  near(p.y, 11.3, 1e-9, 'still on the deck');
+  p = walk(p, new Vector3(fe, 0, BOT - 5));
+  near(p.y, 0, 1e-6, 'descended to platform level');
+  near(p.z, BOT - 5, 0.02, 'standing on FE south of the stair');
+  assert.ok(p.x > FE.xMin && p.x < FE.xMax, 'on FE');
+  // and island A -> deck -> island C end to end
+  let q = walk(v(-20, BOT - 5, 0), new Vector3(-20, 0, DECK_Z));
+  q = walk(q, new Vector3(20, 0, DECK_Z));
+  near(q.x, 20, 0.02, 'crossed the deck A -> C');
+  q = walk(q, new Vector3(20, 0, BOT - 5));
+  near(q.y, 0, 1e-6, 'descended the C stair');
 });
 
 test('cannot fall off the deck edges (south rail, north rail, ends)', () => {
-  const edgeS = walk(v(5, 227.5, deckY), new Vector3(5, 0, 215));
+  const edgeS = walk(v(-4, DECK_Z, deckY), new Vector3(-4, 0, FOOTBRIDGE.zMin - 13));
   near(edgeS.y, deckY, 1e-9, 'south: still on the deck');
   assert.ok(edgeS.z >= FOOTBRIDGE.zMin, `south edge z=${edgeS.z}`);
-  const edgeN = walk(v(5, 227.5, deckY), new Vector3(5, 0, 240));
+  const edgeN = walk(v(-4, DECK_Z, deckY), new Vector3(-4, 0, FOOTBRIDGE.zMax + 12));
   near(edgeN.y, deckY, 1e-9, 'north: still on the deck');
   assert.ok(edgeN.z <= FOOTBRIDGE.zMax, `north edge z=${edgeN.z}`);
-  const endE = walk(v(5, 227.5, deckY), new Vector3(40, 0, 227.5));
+  const overF = walk(v(0, DECK_Z, deckY), new Vector3(0, 0, FOOTBRIDGE.zMin - 13));
+  near(overF.y, deckY, 1e-9, 'over F: the south rail holds');
+  const endE = walk(v(5, DECK_Z, deckY), new Vector3(40, 0, DECK_Z));
   near(endE.y, deckY, 1e-9, 'east end: still on the deck');
   assert.ok(endE.x <= FOOTBRIDGE.walkXMax, `east end x=${endE.x}`);
-  const endW = walk(v(-5, 227.5, deckY), new Vector3(-40, 0, 227.5));
+  const endW = walk(v(-5, DECK_Z, deckY), new Vector3(-40, 0, DECK_Z));
   assert.ok(endW.x >= FOOTBRIDGE.walkXMin && endW.y === deckY, `west end x=${endW.x}`);
-  const big = resolve(v(5, 227.5, deckY), new Vector3(5, 0, 100));
+  const big = resolve(v(0, DECK_Z, deckY), new Vector3(0, 0, 100));
   near(big.y, deckY, 1e-9, 'one big move cannot drop off the deck');
 });
 
-test('cannot walk under a stair (either side, or from the north)', () => {
-  for (const c of FOOTBRIDGE.stairCentersX) {
-    const fromWest = walk(v(c - 3.5, 220, 0), new Vector3(c, 0, 220));
-    assert.ok(fromWest.x <= c - FOOTBRIDGE.stairHalfWidth - PLAYER.radius + 1e-6, `stair ${c}: west side x=${fromWest.x}`);
+test('cannot walk under a stair (either side, or from the north); lanes beside each stair pass', () => {
+  const zMid = (BOT + TOP) / 2;
+  for (const [k, c] of FOOTBRIDGE.stairCentersX.entries()) {
+    const id = ISLANDS[k]!.id;
+    const [wl, el] = lanes(k);
+    const fromWest = walk(v(wl, zMid, 0), new Vector3(c, 0, zMid));
+    assert.ok(fromWest.x <= c - BLOCK + 1e-6, `stair ${id}: west side x=${fromWest.x}`);
     near(fromWest.y, 0, 1e-9, 'west side stays at ground');
-    const fromEast = walk(v(c + 3.5, 220, 0), new Vector3(c, 0, 220));
-    assert.ok(fromEast.x >= c + FOOTBRIDGE.stairHalfWidth + PLAYER.radius - 1e-6, `stair ${c}: east side x=${fromEast.x}`);
-    const fromNorth = walk(v(c, 228.5, 0), new Vector3(c, 0, 218));
-    assert.ok(fromNorth.z >= FOOTBRIDGE.stairTopZ - 1e-6 && fromNorth.y === 0, `stair ${c}: from the north z=${fromNorth.z} y=${fromNorth.y}`);
-    // each side of the island is passable beside the stair (route around it)
-    const west = walk(v(c - 3.5, 205, 0), new Vector3(c - 3.5, 0, 240));
-    near(west.z, 240, 0.02, `stair ${c}: west lane passes the stair`);
-    const east = walk(v(c + 3.5, 205, 0), new Vector3(c + 3.5, 0, 240));
-    near(east.z, 240, 0.02, `stair ${c}: east lane passes the stair`);
+    const fromEast = walk(v(el, zMid, 0), new Vector3(c, 0, zMid));
+    assert.ok(fromEast.x >= c + BLOCK - 1e-6, `stair ${id}: east side x=${fromEast.x}`);
+    const fromNorth = walk(v(c, TOP + 2.3, 0), new Vector3(c, 0, zMid));
+    assert.ok(fromNorth.z >= TOP - 1e-6 && fromNorth.y === 0, `stair ${id}: from the north z=${fromNorth.z} y=${fromNorth.y}`);
+    const west = walk(v(wl, BOT - 5, 0), new Vector3(wl, 0, TOP + 8));
+    near(west.z, TOP + 8, 0.02, `stair ${id}: west lane passes the stair`);
+    const east = walk(v(el, BOT - 5, 0), new Vector3(el, 0, TOP + 8));
+    near(east.z, TOP + 8, 0.02, `stair ${id}: east lane passes the stair`);
   }
 });
 
@@ -245,11 +308,14 @@ test('never trapped: a lane that closes while the player is inside still lets th
   assert.ok(after.z < GATES.zMin, 'once out and ticketless, the lane is closed again');
 });
 
-test('fuzz on the deck, on island A under the bridge, and through the gates (both ticket states)', () => {
-  const lv1 = fuzz('deck/no-ticket', v(0, 227.5, deckY), 100000, 4242, false);
-  assert.deepEqual([...lv1].sort((a, b) => a - b).filter((n) => n === 7).length, 1, 'fuzz stayed on the deck level at least');
+test('fuzz on the deck, on island A and FW under the bridge, and through the gates (both ticket states)', () => {
+  const deckLevel = Math.round(deckY);
+  const lv1 = fuzz('deck/no-ticket', v(0, DECK_Z, deckY), 100000, 4242, false);
+  assert.ok(lv1.has(deckLevel), 'fuzz stayed on the deck level at least');
   const lv2 = fuzz('islandA/ticket', v(-20, 150, 0), 150000, 99, true);
-  assert.ok(lv2.has(0) && lv2.has(7), `ticket fuzz visited ground and deck levels: ${[...lv2]}`);
+  assert.ok(lv2.has(0) && lv2.has(deckLevel), `ticket fuzz visited ground and deck levels: ${[...lv2]}`);
+  const lv3 = fuzz('FW/no-ticket', v(-6.55, 240, 0), 150000, 5150, false);
+  assert.ok(lv3.has(0), `FW fuzz: ${[...lv3]}`);
   fuzz('gates/ticket', v(0, 85), 100000, 31337, true);
   fuzz('gates/no-ticket', v(0, 85), 100000, 4, false);
   tickets.set(null);

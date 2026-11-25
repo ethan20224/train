@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BuildContext } from '../core/types';
-import { PLATFORM_SAFETY, RAIL } from '../layout';
+import { RAIL } from '../layout';
 import { box, cap, loft, merge, mirrorX, sideShape, xCyl, type V2 } from './geom';
 import { contactShadowTexture, glowAtlas, lettersTexture, windowAtlas } from './textures';
 
@@ -15,6 +15,9 @@ export const CAR_COUNT = 5;
 export const GAP = 1;
 export const TRAIN_LENGTH = LOCO_LENGTH + CAR_COUNT * CAR_LENGTH + CAR_COUNT * GAP; // 154
 export const LIVERY_COUNT = 3;
+/** Carriage door leaf width and car-local door centres (this model only; it is retired by the Flagship, Phase 1 Task 3). */
+const CAR_DOOR_WIDTH = 1.3;
+const CAR_DOOR_LOCAL_Z = [1.1, 23.9] as const;
 const LIVERY_COLORS = [0x0a0a0c, 0x0b2a1d, 0x0b1430];
 export const LIVERY_NAMES = ['black-gold', 'deep-green-gold', 'midnight-blue-gold'] as const;
 
@@ -279,9 +282,9 @@ function buildCar(p: Parts, z0: number, tail: boolean, index: number): void {
       g.gold.push(box(...gx(W - 0.01, W + 0.03), y0, y1, zr, zr + t));
     }
     // vestibule doors: gold outline + recessed panel hairlines, centre split, handles, narrow window.
-    // Door centres come from PLATFORM_SAFETY (shared with the platform edge doors).
-    const half = PLATFORM_SAFETY.carDoorWidth / 2;
-    const doorCs = tail ? [PLATFORM_SAFETY.carDoorLocalZ[0]] : PLATFORM_SAFETY.carDoorLocalZ;
+    // Door centres match PLATFORM_SAFETY.sisterDoorOffsets (frozen from this consist).
+    const half = CAR_DOOR_WIDTH / 2;
+    const doorCs = tail ? [CAR_DOOR_LOCAL_Z[0]] : CAR_DOOR_LOCAL_Z;
     for (const c of doorCs) {
       const a = c - half;
       const b = c + half;

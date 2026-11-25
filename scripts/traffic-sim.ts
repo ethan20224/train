@@ -1,8 +1,11 @@
 // Node simulation of the traffic director over the real network (no rendering). Run: npx tsx scripts/traffic-sim.ts [minutes] [seed]
 import assert from 'node:assert/strict';
+import * as TrafficMod from '../src/trains/traffic';
 import { Traffic, type TrafficOptions, type TrackStateOut } from '../src/trains/traffic';
 import { THROAT_Z0, THROAT_Z1 } from '../src/tracks/topology';
-import { PLATFORM_SAFETY, RAIL, TRACKS } from '../src/layout';
+import { CLEAR_MARGIN } from '../src/tracks/interlocking';
+import * as Layout from '../src/layout';
+import { PLATFORM_SAFETY, RAIL, TRACKS, flagshipLength } from '../src/layout';
 
 function mulberry(a: number) {
   return () => {
@@ -16,7 +19,9 @@ function mulberry(a: number) {
 const minutes = Number(process.argv[2] ?? 30);
 const seed = Number(process.argv[3] ?? 7);
 const ALL = TRACKS.map((_, i) => i);
-/** Today's behaviour: 154 m stock, all six platforms, yard on. */
+const FLAGSHIP_TRACK = (Layout as Record<string, unknown>).FLAGSHIP_TRACK as number;
+const kOf = (id: string): number => TRACKS.findIndex((t) => t.id === id);
+/** Stress config: 154 m stock on every platform, yard on. */
 const LEGACY: TrafficOptions = { trainLength: () => 154, activePlatforms: ALL, maxActive: 6, yard: true };
 const dt = 0.05;
 let fails = 0;
@@ -41,7 +46,7 @@ function checkTrain(tf: Traffic, tr: Traffic['trains'][number]): void {
   }
 }
 
-// ================================================================================== main: legacy 6-platform sim
+// ================================================================================== main: all-platforms stress sim
 {
   const tf = new Traffic(mulberry(seed), {}, undefined, LEGACY);
   tf.stable('Y2', 30);
@@ -214,6 +219,168 @@ test('hold: placed after the departure route was reserved, the reservation is ca
     departed = tr.kind === 'departure';
   }
   assert.ok(departed, 'never departed after release');
+});
+
+
+test('station config: the scheduler options run only the Flagship on F (428.4 m), docking at the stop', () => {
+  const opts = (TrafficMod as Record<string, unknown>).stationTrafficOptions as (() => TrafficOptions) | undefined;
+  assert.ok(opts, 'traffic.ts must export stationTrafficOptions()');
+  const o = opts();
+  assert.deepEqual(o.activePlatforms, [FLAGSHIP_TRACK]);
+  assert.equal(o.maxActive, 1);
+  assert.equal(o.yard, false);
+  assert.equal(o.trainLength(FLAGSHIP_TRACK), flagshipLength());
+  assert.equal(o.trainLength(kOf('T2')), 154);
+  const tf = new Traffic(mulberry(21), {}, undefined, o);
+  const before = fails;
+  let stops = 0;
+  let stopErr = 0;
+  for (let step = 0; step < 1800 / dt; step++) {
+    tf.update(dt);
+    assert.ok(tf.activeCount() <= 1, 'more than one train');
+    for (const tr of tf.trains) {
+      if (!tr.active || !tr.route) continue;
+      if (tr.platform !== null) assert.equal(tr.platform, FLAGSHIP_TRACK);
+      assert.ok(tr.kind !== 'shuntIn' && tr.kind !== 'stabled' && tr.kind !== 'shuntOut', `yard move ${tr.kind}`);
+      assert.ok(tr.routeName === 'F>F' || tr.routeName === 'F', `route ${tr.routeName}`);
+      checkTrain(tf, tr);
+      if (tr.kind === 'dwell') {
+        stops++;
+        stopErr = Math.max(stopErr, Math.abs(tf.noseZ(tr) - RAIL.trainStopNoseZ));
+      }
+    }
+  }
+  assert.ok(stops > 0 && tf.stats.departures >= 1, `stops ${stops} departures ${tf.stats.departures}`);
+  assert.ok(stopErr < 0.05, `nose error ${stopErr}`);
+  assert.equal(fails, before, 'reservation invariants violated');
+});
+
+/** Every interlocking resource free and no reservation left. */
+function assertAllFree(tf: Traffic, label: string): void {
+  const e = tf.il.edgeOwner.findIndex((o) => o !== -1);
+  const n = tf.il.nodeOwner.findIndex((o) => o !== -1);
+  assert.equal(e, -1, `${label}: edge ${e} still owned by ${tf.il.edgeOwner[e]}`);
+  assert.equal(n, -1, `${label}: node ${n} still owned by ${tf.il.nodeOwner[n]}`);
+  assert.equal(tf.il.reservations.size, 0, `${label}: reservations left`);
+  assert.ok(tf.il.points.every((p) => !p.locked), `${label}: a point is still locked`);
+}
+
+test('long train despawn: every edge / node owner is -1 afterwards (F and the throat-spanning T2)', () => {
+  for (const k of [FLAGSHIP_TRACK, kOf('T2')]) {
+    let tf!: Traffic;
+    let checked = 0;
+    tf = new Traffic(mulberry(13), {
+      onDespawn() {
+        if (tf.activeCount() === 0) {
+          assertAllFree(tf, `after despawn on ${TRACKS[k]!.id}`);
+          checked++;
+        }
+      },
+    }, undefined, { trainLength: () => 428.4, activePlatforms: [k], maxActive: 1, yard: false, startDocked: k });
+    for (let step = 0; step < 1500 / dt && checked < 2; step++) tf.update(dt);
+    assert.ok(checked >= 1, `${TRACKS[k]!.id}: no despawn observed`);
+  }
+});
+
+test('long train + another active platform: no other train is ever routed through its body', () => {
+  // 428.4 m on T2 stands across the X2W scissors (z 498..) while 154 m trains use T1 through the same half of the throat.
+  const kL = kOf('T2');
+  const kS = kOf('T1');
+  const tf = new Traffic(mulberry(17), {}, undefined, { trainLength: (k) => (k === kL ? 428.4 : 154), activePlatforms: [kL, kS], maxActive: 2, yard: false, startDocked: kL });
+  const before = fails;
+  let overlap = 0;
+  let bodyNodesSeen = 0;
+  for (let step = 0; step < 3600 / dt; step++) {
+    tf.update(dt);
+    const long = tf.trains.find((x) => x.active && x.length === 428.4 && x.route);
+    for (const tr of tf.trains) if (tr.active && tr.route) checkTrain(tf, tr);
+    if (!long) continue;
+    // resources under (or within CLEAR_MARGIN of) the long body
+    const rear = Math.max(0, long.u - long.length);
+    const body = new Set<string>();
+    for (const pc of long.route!.pieces) {
+      if (pc.u1 > rear - CLEAR_MARGIN && pc.u0 < long.u - 0.01) body.add(`e${pc.edge}`);
+      if (pc.nodeEnd >= 0 && pc.u1 > rear - CLEAR_MARGIN && pc.u1 <= long.u + 0.01) body.add(`n${pc.nodeEnd}`);
+    }
+    bodyNodesSeen = Math.max(bodyNodesSeen, [...body].filter((b) => b[0] === 'n').length);
+    for (const other of tf.trains) {
+      if (!other.active || other === long || !other.route) continue;
+      if (long.kind === 'dwell' && other.v > 0.01) overlap++;
+      const res = tf.il.reservations.get(other.id);
+      const routes = [other.route, other.nextRoute, res?.route].filter((r): r is NonNullable<typeof r> => !!r);
+      for (const r of routes) {
+        for (const pc of r.pieces) {
+          if (tf.il.edgeOwner[pc.edge] === other.id) assert.ok(!body.has(`e${pc.edge}`), `train ${other.id} holds edge ${pc.edge} under the long body`);
+          if (pc.nodeEnd >= 0 && tf.il.nodeOwner[pc.nodeEnd] === other.id) assert.ok(!body.has(`n${pc.nodeEnd}`), `train ${other.id} holds node ${pc.nodeEnd} under the long body`);
+        }
+      }
+    }
+  }
+  assert.ok(bodyNodesSeen >= 1, 'the long body never covered a throat node (test does not exercise the case)');
+  assert.ok(overlap > 100, `the short trains never moved while the long one dwelt (${overlap})`);
+  assert.ok(tf.stats.arrivals > 6, `only ${tf.stats.arrivals} arrivals`);
+  assert.equal(fails, before, 'reservation invariants violated');
+});
+
+test('hold release: tr.held clears on the first non-held step', () => {
+  const tf = new Traffic(mulberry(9), {}, undefined, holdOpts);
+  const tr = tf.trainOnPlatform(holdOpts.startDocked!)!;
+  for (let i = 0; i < 5 / dt; i++) tf.update(dt);
+  tf.setHold(holdOpts.startDocked!, true);
+  for (let i = 0; i < 60 / dt; i++) tf.update(dt);
+  assert.equal(tr.held, true, 'held while the hold is on');
+  tf.setHold(holdOpts.startDocked!, false);
+  tf.update(dt);
+  assert.equal(tr.held, false, 'still flagged held one step after release');
+});
+
+test('startDock: points under the standing body are already in position at t = 0', () => {
+  const k = kOf('T2');
+  let diverging = 0;
+  for (let seed = 1; seed <= 16; seed++) {
+    const tf = new Traffic(mulberry(seed), {}, undefined, { trainLength: () => 428.4, activePlatforms: [k], maxActive: 1, yard: false, startDocked: k });
+    const tr = tf.trainOnPlatform(k)!;
+    assert.ok(tr, 'not docked');
+    let owned = 0;
+    tf.il.nodeOwner.forEach((o, n) => {
+      if (o !== tr.id) return;
+      owned++;
+      const p = tf.il.points[n]!;
+      if (p.target === 1) diverging++;
+      assert.equal(p.pos, p.target, `seed ${seed} node ${n}: blades at ${p.pos}, target ${p.target} under a standing train`);
+    });
+    assert.ok(owned >= 1, 'the 428.4 m body on T2 should cover throat nodes');
+    tf.update(dt);
+    checkTrain(tf, tr);
+  }
+  assert.ok(diverging >= 1, 'no seed docked across a diverging point (test does not exercise the snap)');
+});
+
+test('dockClaim keeps a node the rear cleared by less than CLEAR_MARGIN', () => {
+  const k = kOf('T2');
+  const g = new Traffic(mulberry(1)).g;
+  // first node on T2 north of the platform ends (the X2W scissors toe)
+  const pi = g.indexOfPath('T2');
+  const node = g.pathEdges[pi]!.map((e) => g.nodes[g.edges[e]!.b]!).filter((n) => n.kind !== 'end').sort((a, b) => a.z - b.z)[0]!;
+  const zNode = node.z;
+  const len = zNode - RAIL.trainStopNoseZ - CLEAR_MARGIN / 2; // rear stops 1.5 m short of the node
+  const tf = new Traffic(mulberry(3), {}, undefined, { trainLength: () => len, activePlatforms: [k], maxActive: 1, yard: false, startDocked: k });
+  const tr = tf.trainOnPlatform(k)!;
+  assert.ok(tr, 'not docked');
+  assert.equal(tf.il.nodeOwner[node.id], tr.id, `node at z ${zNode.toFixed(2)} (rear at ${(RAIL.trainStopNoseZ + len).toFixed(2)}) not claimed`);
+});
+
+test('startDock: a failed dock warns', () => {
+  const warn = console.warn;
+  const msgs: string[] = [];
+  console.warn = (...a: unknown[]) => void msgs.push(a.map(String).join(' '));
+  try {
+    const tf = new Traffic(mulberry(3), {}, undefined, { trainLength: () => 154, activePlatforms: [kOf('T5')], maxActive: 1, yard: false, startDocked: kOf('T1') });
+    assert.equal(tf.activeCount(), 0);
+  } finally {
+    console.warn = warn;
+  }
+  assert.ok(msgs.some((m) => /startDock/.test(m)), `no warning: ${JSON.stringify(msgs)}`);
 });
 
 for (const [name, fn] of tests) {

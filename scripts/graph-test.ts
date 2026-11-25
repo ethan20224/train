@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { network } from '../src/tracks/network';
 import { angleDiff } from '../src/tracks/geom';
 import { R_MAIN, R_YARD } from '../src/tracks/topology';
+import { FLAGSHIP, TRACKS } from '../src/layout';
 
 const g = network.graph;
 let n = 0;
@@ -57,12 +58,45 @@ console.log(`     max gradient ${(maxGrade * 100).toFixed(2)} %`);
 assert.ok(maxGrade <= 0.025);
 ok('gradient <= 2.5 %');
 
-// platform tracks straight through z 392, grade separation clearance
-for (const t of ['T1', 'T2', 'T3', 'T4', 'T5', 'T6']) {
+// platform tracks: T1, T2, F, T5, T6, straight through z 392
+const PLATFORM_IDS = TRACKS.map((t) => t.id);
+assert.deepEqual(PLATFORM_IDS, ['T1', 'T2', 'F', 'T5', 'T6'], 'platform tracks');
+assert.deepEqual(g.paths.filter((d) => d.role === 'platform').map((d) => d.id).sort(), [...PLATFORM_IDS].sort(), 'platform-role paths');
+for (const t of PLATFORM_IDS) {
   const p = g.pathById(t).path;
   for (let s = 0; s < 283; s += 5) assert.ok(Math.abs(p.poseAt(s).h) < 1e-12, `${t} not straight at s=${s}`);
 }
-ok('platform tracks T1..T6 are straight up to z 392');
+ok('platform tracks T1, T2, F, T5, T6 are straight up to z 392');
+
+// the Flagship line: straight at x = 0 for its whole length, 3.0 m gauge, touches no other path
+{
+  const F = g.pathById('F');
+  assert.equal(F.gauge, FLAGSHIP.gauge, 'F gauge');
+  assert.equal(F.startKind, 'buffer');
+  assert.equal(F.endKind, 'far');
+  assert.ok(network.farPaths.includes('F'), 'F is a far path');
+  for (const sg of F.path.segs) assert.ok(Math.abs(sg.k) < 1e-12, 'F has a curved segment');
+  for (let s = 0; s <= F.path.length; s += 1) {
+    const q = F.path.poseAt(s);
+    assert.ok(Math.abs(q.x) < 1e-9 && Math.abs(q.h) < 1e-12, `F leaves x = 0 at s=${s}`);
+  }
+  assert.ok(F.path.poseAt(F.path.length).z >= 2000 - 1e-6, 'F runs on to z 2000');
+  const fi = g.indexOfPath('F');
+  assert.equal(g.pathEdges[fi]!.length, 1, `F is split into ${g.pathEdges[fi]!.length} edges (a node on it)`);
+  const e = g.edges[g.pathEdges[fi]![0]!]!;
+  for (const n of [e.a, e.b]) assert.equal(g.nodes[n]!.kind, 'end', 'F end nodes');
+  for (const o of network.overpasses) assert.ok(o.over !== 'F' && o.under !== 'F', `overpass with F: ${o.over}/${o.under}`);
+  // nothing else comes within the broad-gauge envelope (body 6.0 m + 1 m) of the F line north of the buffers
+  for (const d of g.paths) {
+    if (d.id === 'F') continue;
+    for (let s = 0; s <= d.path.length; s += 1) {
+      const q = d.path.poseAt(s);
+      assert.ok(Math.abs(q.x) > FLAGSHIP.bodyWidth / 2 + 1.6 + 1, `${d.id} within the F envelope at (${q.x.toFixed(2)}, ${q.z.toFixed(1)})`);
+    }
+  }
+}
+ok('F: straight at x = 0 to z 2000, 3.0 m gauge, a single edge between buffer and far end, no other path near it');
+
 for (const o of network.overpasses) assert.ok(o.clearance >= 5.5, `overpass clearance ${o.clearance}`);
 console.log(`     ${network.overpasses.length} grade-separated crossings, min clearance ${Math.min(...network.overpasses.map((o) => o.clearance)).toFixed(2)} m`);
 ok('flyover clearance >= 5.5 m rail-to-rail');
@@ -78,34 +112,62 @@ for (const d of g.paths) for (let s = 0; s <= d.path.length; s += 1) {
 ok('signal box / lamp hut footprints stay clear (2 m margin); only platform tracks below z 392');
 
 // Route coverage. Movements obey point rules (no branch-to-branch, no reversing), so inbound / outbound sets differ.
+// The throat is two independent halves (T1/T2 west, T5/T6 east) flanking the F line; nothing crosses between them.
 import { Traffic } from '../src/trains/traffic';
 const tf = new Traffic(() => 0.5);
-const plat = [0, 1, 2, 3, 4, 5];
+const kOf = (id: string): number => TRACKS.findIndex((t) => t.id === id);
+const plat = TRACKS.map((_, k) => k);
 const sidings = ['Y0', 'Y1', 'Y2', 'Y3', 'Y4'];
+const xFar = (far: string): number => {
+  const p = g.pathById(far).path;
+  return p.poseAt(p.length).x;
+};
 let depOk = 0;
 let arrOk = 0;
 const arrBy = new Map<string, number>();
-const platArr = new Array(6).fill(0);
+const platDep = new Array(TRACKS.length).fill(0);
+const platArr = new Array(TRACKS.length).fill(0);
 for (const k of plat) {
+  const side = Math.sign(TRACKS[k]!.centerX);
   for (const far of network.farPaths) {
-    if (far === 'G' && k !== 5) continue; // the goods line leaves platform 6's own lead (z 394): only T6 can use it
-    assert.ok(tf.departureRoute(k, far, 0), `no departure route platform ${k + 1} -> ${far}`); // any platform reaches any main line / far end
-    depOk++;
-    if (tf.arrivalRoute(far, k, 0)) {
+    const dep = !!tf.departureRoute(k, far, 0);
+    const arr = !!tf.arrivalRoute(far, k, 0);
+    if (far === 'G') assert.equal(dep, k === kOf('T6'), `goods line G from platform ${TRACKS[k]!.id}: ${dep}`);
+    if (far === 'F' || k === kOf('F')) assert.equal(dep && arr, far === 'F' && k === kOf('F'), `F reached / left by ${TRACKS[k]!.id} / ${far}`);
+    if (Math.sign(xFar(far)) !== side && far !== 'F') assert.ok(!dep && !arr, `${TRACKS[k]!.id} crosses the F line to ${far}`);
+    if (dep) {
+      depOk++;
+      platDep[k]++;
+    }
+    if (arr) {
       arrOk++;
-      arrBy.set(far, (arrBy.get(far) ?? 0) + 1);
       platArr[k]++;
+      arrBy.set(far, (arrBy.get(far) ?? 0) + 1);
     }
   }
 }
-for (const k of plat) assert.ok(platArr[k] >= 2, `platform ${k + 1} has only ${platArr[k]} arrival origins`);
-for (const far of network.farPaths) assert.ok((arrBy.get(far) ?? 0) >= (far === 'G' ? 1 : 2), `far end ${far} reaches only ${arrBy.get(far) ?? 0} platforms`);
+for (const k of plat) assert.ok(platDep[k] >= 1 && platArr[k] >= 1, `platform ${TRACKS[k]!.id}: ${platDep[k]} departures, ${platArr[k]} arrival origins`);
+for (const far of network.farPaths) if (far !== 'G') assert.ok((arrBy.get(far) ?? 0) >= 1, `far end ${far} reaches no platform`);
 const yardOut = plat.filter((k) => sidings.some((sd) => tf.shuntInRoute(k, sd, 0)));
 const yardIn = plat.filter((k) => sidings.some((sd) => tf.shuntOutRoute(sd, k, 0)));
-for (const sd of sidings) assert.ok(plat.some((k) => tf.shuntInRoute(k, sd, 0)) && plat.some((k) => tf.shuntOutRoute(sd, k, 0)), `siding ${sd} unreachable`);
-console.log(`     departures: all ${depOk} platform->far-end routes exist (goods line G from platform 6 only); arrivals: ${arrOk}/${6 * network.farPaths.length}`);
-console.log(`     arrival origins per platform: ${platArr.join(' ')}; yard shunt-in from platforms ${yardOut.map((k) => k + 1).join(',')}, shunt-out to platforms ${yardIn.map((k) => k + 1).join(',')}`);
-ok('any platform reaches any main line / far end; every platform and far end has arrival routes; yard connected both ways');
+// the yard lead leaves T1's own lane and the goods line leaves T6's own lead: structurally attached there
+const attachedTo = (id: string): string[] => {
+  const p0 = g.pathById(id).path.poseAt(0);
+  return g.paths.filter((d) => d.id !== id && d.path.project(p0.x, p0.z).d < 1e-3).map((d) => d.id);
+};
+assert.deepEqual(attachedTo('Y0'), ['T1'], 'yard lead attaches to T1');
+assert.deepEqual(attachedTo('G'), ['T6'], 'goods line attaches to T6');
+const west = plat.filter((k) => TRACKS[k]!.centerX < 0 && k !== kOf('F'));
+assert.ok(yardOut.includes(kOf('T1')) && yardOut.every((k) => west.includes(k)), `yard shunt-in from ${yardOut.map((k) => TRACKS[k]!.id)}`);
+assert.ok(yardIn.includes(kOf('T1')) && yardIn.every((k) => west.includes(k)), `yard shunt-out to ${yardIn.map((k) => TRACKS[k]!.id)}`);
+for (const sd of sidings) assert.ok(tf.shuntInRoute(kOf('T1'), sd, 0) && tf.shuntOutRoute(sd, kOf('T1'), 0), `siding ${sd} unreachable from T1`);
+{
+  const G = g.pathById('G').path;
+  for (let s = 0; s <= G.length; s += 1) assert.ok(G.poseAt(s).x >= 12, `G comes west of x = 12 at s=${s}`);
+}
+console.log(`     departures ${depOk}, arrivals ${arrOk} over ${TRACKS.length} platforms x ${network.farPaths.length} far ends (${network.farPaths.join(', ')})`);
+console.log(`     per platform dep/arr: ${plat.map((k) => `${TRACKS[k]!.id} ${platDep[k]}/${platArr[k]}`).join(', ')}; yard from ${yardOut.map((k) => TRACKS[k]!.id).join(',')}`);
+ok('every platform reaches a far end; halves never cross the F line; F only to / from its own far end; G only from T6 (never west of x 12); yard lead only off T1 (west half only)');
 
 const cross = g.nodes.filter((x) => x.kind === 'crossing').length;
 const tOut = g.nodes.filter((x) => x.kind === 'turnout').length;

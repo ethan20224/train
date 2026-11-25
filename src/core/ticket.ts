@@ -1,4 +1,4 @@
-import { TRACKS } from '../layout';
+import { TRACKS, type TrackDef } from '../layout';
 
 /**
  * Ticket state store (Phase 4 spec "Systems"). Dependency-free so Node tests can import it.
@@ -7,8 +7,8 @@ import { TRACKS } from '../layout';
  */
 export interface Ticket {
   destination: string;
-  /** Platform number 1..6 (see TRACKS / spec platform numbering). */
-  platform: number;
+  /** Public platform number 1..4 (sister tracks), or null for the Flagship's track F (its platforms carry the train's name). */
+  platform: TrackDef['platformNumber'];
   /** Index into TRACKS. */
   track: number;
   /** Departure time as printed, e.g. "6:52". */
