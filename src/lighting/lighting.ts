@@ -78,6 +78,16 @@ function fitSunShadow(sun: THREE.DirectionalLight, dir: THREE.Vector3, min: THRE
   return fitSunShadowPoints(sun, dir, pts);
 }
 
+/** The renderer whose static (autoUpdate off) shadow map requestStaticShadowRefresh() re-renders. */
+let staticShadowRenderer: THREE.WebGLRenderer | null = null;
+/**
+ * Re-render the static sun shadow map once, on the next frame (e.g. when the Flagship comes to rest or starts to leave:
+ * it casts into the static map only while docked). Cheap to call more than once per frame.
+ */
+export function requestStaticShadowRefresh(): void {
+  if (staticShadowRenderer) staticShadowRenderer.shadowMap.needsUpdate = true;
+}
+
 export type SunMode = 'surface' | 'deep';
 /** Re-aims the single sun and refits its static shadow camera. Caller sets renderer.shadowMap.needsUpdate. */
 export function setSunMode(sun: THREE.DirectionalLight, mode: SunMode): void {
@@ -122,6 +132,7 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
   // disc, which keeps window-grid patterns crisp-ish. VSM needs 2 extra RG16F targets at this size and bleeds.
   ctx.renderer.shadowMap.type = THREE.PCFShadowMap;
   ctx.renderer.shadowMap.autoUpdate = false;
+  staticShadowRenderer = ctx.renderer;
 
   const sun = new THREE.DirectionalLight(SUN_COLOR, SUN_INTENSITY);
   sun.name = 'sun';

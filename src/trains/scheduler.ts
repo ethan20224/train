@@ -7,6 +7,8 @@ import { buildRoomProxyCubemap } from '../flagship/exterior/roomProxy';
 import { applyFlagshipEnv, captureFlagshipEnv, createFlagshipExteriorMaterials } from '../flagship/exterior/materials';
 import { buildFlagshipModel, poseFlagship, type VehicleDef } from '../flagship/exterior/body';
 import { buildFlagshipDoors, type FlagshipDoorId } from '../flagship/exterior/doors';
+import { buildFlagshipNameplate } from '../flagship/exterior/nameplate';
+import { requestStaticShadowRefresh } from '../lighting/lighting';
 import { Traffic, stationTrafficOptions, type TrafficOptions, type Train, type TrackStateOut, type TPhase } from './traffic';
 
 /**
@@ -91,6 +93,27 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   const doors = buildFlagshipDoors(exteriorMats);
   model.add(doors.group);
   const doorIds = Object.keys(doors.sections) as FlagshipDoorId[];
+  const nameplate = buildFlagshipNameplate();
+  model.add(nameplate);
+  /**
+   * The Flagship casts into the static sun shadow map only while it stands docked: its opaque body meshes (every LOD;
+   * not the glass, the moving door leaves or the nameplate) cast while docked, and the static map is refreshed once when
+   * it comes to rest and once when it starts to leave, so a moving train never leaves a ghost shadow behind.
+   */
+  const casters: THREE.Mesh[] = [];
+  for (const l of lodNodes) {
+    l.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !(m.material as THREE.Material).transparent) casters.push(m);
+    });
+  }
+  let castingDocked = false;
+  const setDockedShadow = (on: boolean): void => {
+    if (on === castingDocked) return;
+    castingDocked = on;
+    for (const m of casters) m.castShadow = on;
+    requestStaticShadowRefresh();
+  };
   /** Door opening as driven by platform safety, and a debug override (`?flagshipDoors=open|<t>`, holdFlagshipDoors()). */
   let doorT = 0;
   const doorParam = new URLSearchParams(window.location.search).get('flagshipDoors');
@@ -135,7 +158,9 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   if (screenshotMode) {
     // the Flagship standing at its platforms for a long dwell
     const docked = traffic.trainOnPlatform(FLAGSHIP_TRACK);
-    if (docked) docked.dwell = 150;
+    // `?flagshipDwell=<s>` (shots of the departure / the empty track), else a long dwell
+    const dwellParam = Number(new URLSearchParams(window.location.search).get('flagshipDwell'));
+    if (docked) docked.dwell = Number.isFinite(dwellParam) && dwellParam > 0 ? dwellParam : 150;
     traffic.setNextArrival(70);
   }
 
@@ -177,6 +202,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   });
   w.__meridian.traffic = traffic;
   w.__meridian.flagshipDoors = () => doors.state();
+  w.__meridian.flagshipShadow = () => ({ casting: castingDocked, casters: casters.filter((m) => m.castShadow).length });
   /** Debug: hold every Flagship door open (true), at an opening t in [0, 1] (number), or hand them back to safety (false). */
   w.__meridian.holdFlagshipDoors = (on: boolean | number) => {
     doorForced = typeof on === 'number' ? on : on ? 1 : null;
@@ -257,6 +283,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   const update = (f: FrameInfo): void => {
     traffic.update(f.dt);
     const t = owner !== null ? traffic.trains[owner] : undefined;
+    setDockedShadow(!!t && t.active && t.kind === 'dwell' && traffic.phaseOf(t) === 'dwell' && model.visible);
     if (!t || !t.active || !t.route) return;
     poseOne(t, vehicles);
     voice?.setSpeed(t.v);
@@ -292,6 +319,8 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     model.visible = wasVisible;
     applyFlagshipEnv(exteriorMats, env);
     doors.applyEnv();
+    (nameplate.material as THREE.MeshPhysicalMaterial).envMap = env;
+    (nameplate.material as THREE.MeshPhysicalMaterial).needsUpdate = true;
     // Upload every LOD level now (geometry + programs), so a level first needed mid-run never hitches or shows up as a
     // GPU resource change: render the model alone, all levels forced visible, into a 1x1 target.
     const lods: THREE.LOD[] = [];

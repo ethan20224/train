@@ -66,6 +66,7 @@ export const PRESET_NAMES = [
   'flagshipside',
   'flagshipportal',
   'flagshipdoor',
+  'flagshipnameplate',
   'flagshipbridge',
   'shops',
   'shopseast',
@@ -234,6 +235,13 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     target: [2.9, 2.0, guestFwdZ + 0.4],
     fov: 50,
     intent: 'Close on the forward guest door from FE: bronze leaves flush with the skin, the fine reveal, the doorway when open.',
+  },
+  flagshipnameplate: {
+    // FE at the barrier beside the Atrium portal: the small engraved brass nameplate on the Bow side of the portal.
+    position: [4.3, EYE, atriumZ - 3.4],
+    target: [3.0, 1.42, atriumZ - 1.975],
+    fov: 32,
+    intent: 'Close on the Flagship nameplate beside the Atrium portal: a small engraved brass plate, emblem only, flush on the bronze flank.',
   },
   flagshipbridge: {
     // On the footbridge deck over the Grove, looking down the roofline north: glass roofs, Promenade strip, towers, the Dome.

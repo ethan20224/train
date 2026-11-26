@@ -21,9 +21,15 @@ const browser = await launch();
     let meshes = 0;
     const mats = new Set();
     const doorMats = new Set();
-    // the door leaves (one shared mesh per material, flagship-doors) are counted apart from the body
-    model?.traverse((o) => { if (o.isMesh) { meshes++; (o.parent?.name === 'flagship-doors' ? doorMats : mats).add(o.material); } });
-    return { t: m.time, act: tr.trains.filter((x) => x.active), meshes, materials: mats.size, doorMaterials: doorMats.size, oldTrain: !!m.scene.getObjectByName('train-0') }; // the retired streamliner's pooled holders
+    // the door leaves (one shared mesh per material, flagship-doors) and the nameplate are counted apart from the body
+    let plates = 0;
+    model?.traverse((o) => {
+      if (!o.isMesh) return;
+      meshes++;
+      if (o.name === 'flagship-nameplate') plates++;
+      else (o.parent?.name === 'flagship-doors' ? doorMats : mats).add(o.material);
+    });
+    return { t: m.time, act: tr.trains.filter((x) => x.active), meshes, materials: mats.size, doorMaterials: doorMats.size, plates, oldTrain: !!m.scene.getObjectByName('train-0') }; // the retired streamliner's pooled holders
   });
   console.log(`at load (t=${s.t.toFixed(2)} s): ${JSON.stringify(s.act.map((x) => ({ track: x.track, kind: x.kind, phase: x.phase, noseZ: +x.noseZ.toFixed(4), visible: x.visible })))}, model meshes ${s.meshes}, materials ${s.materials} + door leaves ${s.doorMaterials}`);
   check(s.act.length === 1, `expected exactly one active train at load, got ${s.act.length}`);
@@ -34,6 +40,7 @@ const browser = await launch();
   check(a?.visible === true, 'docked train not visible');
   check(s.meshes > 0 && s.materials > 0 && s.materials <= 8, `model materials ${s.materials} / meshes ${s.meshes} (want 1..8 materials)`);
   check(s.doorMaterials > 0 && s.doorMaterials <= 5, `door leaf materials ${s.doorMaterials} (want 1..5: one draw call each for every leaf)`);
+  check(s.plates === 1, `nameplate meshes ${s.plates} (want 1: both sides in one draw call)`);
   check(!s.oldTrain, 'the retired streamliner is still in the scene');
   check(errors.length === 0, `console errors at load: ${errors.join(' | ')}`);
   await context.close();
