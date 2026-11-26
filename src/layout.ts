@@ -516,6 +516,20 @@ export const FLAGSHIP_DOORS: readonly { id: 'guestFwd' | 'atrium' | 'guestAft'; 
   { id: 'guestAft', offset: doorAt('suites2'), width: 1.4, opening: 1.6 },
 ];
 
+/**
+ * The Flagship's own door leaves (Phase 2 Task 4): plug-sliding, bi-parting. Opening runs over `time` seconds: the leaves
+ * pull in `pull` metres along the skin normal during the first `pullFrac` of it, then slide along the skin into pockets.
+ * They start opening `afterPlatform` s after the platform edge doors are fully open and are shut `beforePlatform` s
+ * before the platform doors start closing.
+ */
+export const FLAGSHIP_DOOR_MOTION = {
+  time: 1.6,
+  pull: 0.03,
+  pullFrac: 0.22,
+  afterPlatform: 0.3,
+  beforePlatform: 0.5,
+} as const;
+
 // ---------------------------------------------------------------------------
 // Sun & atmosphere
 // ---------------------------------------------------------------------------

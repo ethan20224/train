@@ -7,7 +7,7 @@ import { plain } from './common';
 
 /**
  * The Flagship boarding point at each Atrium portal (spec §8), on FW and FE: an oxblood wool runner bound with brass
- * edge rods from the platform centre line to the 4.0 m portal opening, two rows of polished brass stanchions with
+ * edge rods from the walkway edge to the platform edge at the 4.0 m portal opening, two rows of polished brass stanchions with
  * braided rope swagged between them, and a walnut concierge lectern with a small brass desk lamp (emissive shade, no
  * real light). Placement and collision circles live in layoutData.ts (BOARDING_POINTS, shedObstacles).
  * Draw calls: carpet, brass, walnut, rope, leather, pages, shade = 7.
@@ -152,7 +152,7 @@ function ropeTexture(): THREE.CanvasTexture {
   return t;
 }
 
-/** Local frame of a boarding point: +x toward the door, origin on the centre line at the door's z. */
+/** Local frame of a boarding point: +x toward the door, origin at the head of the runner at the door's z. */
 function frameOf(b: BoardingPoint): THREE.Matrix4 {
   const m = new THREE.Matrix4().makeRotationY(b.dir > 0 ? 0 : Math.PI);
   m.setPosition(b.runnerX0, 0, b.doorZ);
@@ -218,7 +218,7 @@ export function buildBoardingPoint(lib: MaterialLibrary): THREE.Group {
         put(brass, clip, F);
       }
     }
-    // brass nosing across the head of the runner (on the centre line) and a slim threshold strip at the door end
+    // brass nosing across the head of the runner and a slim threshold strip at the platform edge
     {
       for (const x of [0.012, L - 0.012]) {
         const nose = new THREE.CylinderGeometry(0.022, 0.022, hw * 2 + 0.05, 18, 1, false, Math.PI / 2, Math.PI);

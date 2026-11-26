@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
-import { FLAGSHIP, FLAGSHIP_DOORS, FLAGSHIP_TRACK, ISLANDS, PLATFORM_SAFETY as PS, RAIL, SHED, TRACKS, platformEdges } from '../layout';
+import { FLAGSHIP, FLAGSHIP_DOORS, FLAGSHIP_DOOR_MOTION as DM, FLAGSHIP_TRACK, ISLANDS, PLATFORM_SAFETY as PS, RAIL, SHED, TRACKS, platformEdges } from '../layout';
 import { buildFlagshipTicket, buildTicket, tickets } from '../core/ticket';
 import { trainControl } from '../trains/scheduler';
 import { finish, mesh, tinted } from './shed/common';
@@ -158,10 +158,33 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   const soundPos = new THREE.Vector3();
   /** True while this module holds the Flagship at the platform because the player stands in an open doorway. */
   let holding = false;
+  /**
+   * The Flagship's own doors (linear 0..1 over FLAGSHIP_DOOR_MOTION.time), sequenced with the platform doors: they open
+   * once the platform doors have stood fully open `afterPlatform` s, and are shut `beforePlatform` s before the platform
+   * doors start closing (the platform doors wait for them).
+   */
+  let trainDoor = 0;
+  let trainWant = 0;
+  let platFullFor = 0;
+  let trainShutFor = 1e9;
   const w = window as unknown as { __meridian?: Record<string, unknown> & { feet?: THREE.Vector3 } };
   /** Is the player (feet, else camera) inside one of track k's door openings (each door's own clear opening)? */
   const inOpening = (k: number, px: number, pz: number): boolean =>
     edges.some((ed, ei) => ed.track === k && Math.abs(px - edgeX[ei]!) <= THRESHOLD_DEPTH && doors[ei]!.some((d) => Math.abs(pz - d.z) <= d.half));
+  /** A soft door sound at the Flagship door nearest the camera (either side), when its doors start to move. */
+  const trainDoorSound = (cam: THREE.Vector3, opening: boolean): void => {
+    let bd = 1e9;
+    for (const d of FLAGSHIP_DOORS) {
+      for (const sx of [-1, 1]) {
+        const dd = Math.hypot(cam.x - sx * FLAGSHIP.bodyWidth / 2, cam.z - (FLAGSHIP.noseZ + d.offset));
+        if (dd < bd) {
+          bd = dd;
+          soundPos.set(sx * FLAGSHIP.bodyWidth / 2, 1.4, FLAGSHIP.noseZ + d.offset);
+        }
+      }
+    }
+    if (bd < SOUND_RANGE) ctx.audio.gate(soundPos, opening);
+  };
   const IDLE = { r: 1.0, g: 0.52, b: 0.16, i: 0.32, h: 0.25 };
   const AMBER = { r: 1.0, g: 0.4, b: 0.03, i: 1.5, h: 1.0 };
 
@@ -180,13 +203,28 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
       // --- doors: Flagship only, while it dwells and the player holds its ticket; never shut on the player
       let tgt = 0;
       if (k === FLAGSHIP_TRACK) {
-        const scheduled = phase === 'dwell' && ticketF && st!.t >= PS.openDelay && st!.t < st!.dwell - PS.closedBeforeDeparture - PS.slideTime;
-        const blocking = phase === 'dwell' && open[k]! > 0 && inOpening(k, player.x, player.z);
+        const dwelling = phase === 'dwell';
+        const closeAt = dwelling ? st!.dwell - PS.closedBeforeDeparture - PS.slideTime : 0;
+        const scheduled = dwelling && ticketF && st!.t >= PS.openDelay && st!.t < closeAt;
+        const blocking = dwelling && open[k]! > 0 && inOpening(k, player.x, player.z);
         if (blocking !== holding) {
           holding = blocking;
           trainControl.setHold(k, 'doorway', blocking);
         }
+        // the train's own doors: after the platform doors stand open, shut well before they close; never off the dwell
+        platFullFor = dwelling && open[k]! >= 1 ? platFullFor + f.dt : 0;
+        const trainSched = dwelling && ticketF && st!.t < closeAt - DM.beforePlatform - DM.time;
+        const tw = dwelling && platFullFor >= DM.afterPlatform && (trainSched || blocking) ? 1 : 0;
+        if (tw !== trainWant) {
+          trainWant = tw;
+          trainDoorSound(cam, tw === 1);
+        }
+        trainDoor = dwelling ? clamp01(trainDoor + ((tw ? 1 : -1) * f.dt) / DM.time) : 0;
+        trainShutFor = trainDoor > 0 ? 0 : trainShutFor + f.dt;
+        trainControl.setFlagshipDoors(trainDoor);
         tgt = scheduled || blocking ? 1 : 0;
+        // the platform doors wait for the train's doors to shut (and settle) before closing
+        if (!tgt && dwelling && open[k]! > 0 && (trainDoor > 0 || trainShutFor < DM.beforePlatform)) tgt = 1;
       }
       if (tgt !== wantOpen[k]) {
         wantOpen[k] = tgt;
@@ -247,7 +285,7 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
 
   // Debug / test hooks: read-only snapshot; hand the player a ticket for track k (null clears it), as the desk would.
   if (w.__meridian) {
-    w.__meridian.safety = () => ({ open: Array.from(open), level: Array.from(level), edgeI: edge.uCol.map((c) => c.x), holding });
+    w.__meridian.safety = () => ({ open: Array.from(open), level: Array.from(level), edgeI: edge.uCol.map((c) => c.x), holding, trainDoor });
     w.__meridian.setTicket = (k: number | null) =>
       tickets.set(k === null ? null : k === FLAGSHIP_TRACK ? buildFlagshipTicket('Test') : buildTicket('Test', k));
   }

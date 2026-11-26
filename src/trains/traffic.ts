@@ -12,7 +12,7 @@
  * Positions: route distance u of the LEADER (nose for arrival / shuntOut, tail for departure / shuntIn).
  * The consist points are at u - d (leader nose) or u - L + d (leader tail), d = distance from the nose.
  */
-import { FLAGSHIP_SCHEDULE, FLAGSHIP_TRACK, PLATFORM_SAFETY, RAIL, TRACKS, flagshipLength } from '../layout';
+import { FLAGSHIP_DOOR_MOTION, FLAGSHIP_SCHEDULE, FLAGSHIP_TRACK, PLATFORM_SAFETY, RAIL, TRACKS, flagshipLength } from '../layout';
 import { type RoutePath, type Step, RoutePath as RP } from '../tracks/graph';
 import { Interlocking, CLEAR_MARGIN } from '../tracks/interlocking';
 import { network } from '../tracks/network';
@@ -23,7 +23,10 @@ export const RESERVED_DWELL = 90;
 export const POOL = 7;
 const DEPART_LEAD = 14; // s before the end of the dwell the departure route is reserved
 /** While a platform is held, at least this long always remains before the train could depart (doors reclose, then a margin). */
-const HOLD_REMAIN = PLATFORM_SAFETY.closedBeforeDeparture + 2;
+// (also long enough that the Flagship's own doors stay open while held: they shut, then the platform doors, before the
+// doors-closed margin begins)
+const HOLD_REMAIN =
+  PLATFORM_SAFETY.closedBeforeDeparture + PLATFORM_SAFETY.slideTime + FLAGSHIP_DOOR_MOTION.beforePlatform + FLAGSHIP_DOOR_MOTION.time + 2;
 const SPAWN_DIST = 700;
 const REQUEST_SPAWN_DIST = 600;
 /** A ticket request that cannot spawn (and is not waiting on a departing train) is dropped after this long (sim s). */

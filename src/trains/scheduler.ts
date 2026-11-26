@@ -6,6 +6,7 @@ import { applyInteriorMapping } from '../flagship/exterior/interiorMap';
 import { buildRoomProxyCubemap } from '../flagship/exterior/roomProxy';
 import { applyFlagshipEnv, captureFlagshipEnv, createFlagshipExteriorMaterials } from '../flagship/exterior/materials';
 import { buildFlagshipModel, poseFlagship, type VehicleDef } from '../flagship/exterior/body';
+import { buildFlagshipDoors, type FlagshipDoorId } from '../flagship/exterior/doors';
 import { Traffic, stationTrafficOptions, type TrafficOptions, type Train, type TrackStateOut, type TPhase } from './traffic';
 
 /**
@@ -35,6 +36,8 @@ export interface TrainControl {
    * clearing a reason leaves the others in force.
    */
   setHold(track: number, reason: string, on: boolean): void;
+  /** The Flagship's own doors, all together (0 shut .. 1 open over FLAGSHIP_DOOR_MOTION.time); driven by platform safety. */
+  setFlagshipDoors(t: number): void;
 }
 export const trainControl: TrainControl = {
   freeTracks: () => [],
@@ -44,6 +47,7 @@ export const trainControl: TrainControl = {
   reservedTracks: () => [],
   trackStates: () => [],
   setHold: () => {},
+  setFlagshipDoors: () => {},
 };
 
 /** Read-only per-track train state (index = TRACKS index). The returned array and its entries are reused; do not retain. */
@@ -83,6 +87,16 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   const { group: model, vehicles } = buildFlagshipModel(exteriorMats);
   model.visible = false;
   root.add(model);
+  const lodNodes = model.children.filter((o): o is THREE.LOD => (o as THREE.LOD).isLOD);
+  const doors = buildFlagshipDoors(exteriorMats);
+  model.add(doors.group);
+  const doorIds = Object.keys(doors.sections) as FlagshipDoorId[];
+  /** Door opening as driven by platform safety, and a debug override (`?flagshipDoors=open|<t>`, holdFlagshipDoors()). */
+  let doorT = 0;
+  const doorParam = new URLSearchParams(window.location.search).get('flagshipDoors');
+  let doorForced: number | null = doorParam === 'open' ? 1 : doorParam !== null && Number.isFinite(Number(doorParam)) ? Number(doorParam) : null;
+  let doorShown = -1;
+  let doorPosed = -1;
   const anchor = new THREE.Object3D();
   anchor.name = 'voiceAnchor';
   anchor.position.set(0, 1 - RAIL.topY, VOICE_ANCHOR_Z); // model frame: rail top at y 0
@@ -135,6 +149,9 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   trainControl.reservedTracks = () => traffic.trains.filter((x) => x.active && x.reserved && x.platform !== null).map((x) => x.platform!);
   trainControl.requestTrain = (k: number) => traffic.requestTrain(k);
   trainControl.setHold = (k: number, reason: string, on: boolean) => traffic.setHold(k, reason, on);
+  trainControl.setFlagshipDoors = (t: number) => {
+    doorT = t;
+  };
 
   const w = window as unknown as { __meridian: Record<string, unknown> };
   w.__meridian.trains = () => ({
@@ -159,6 +176,11 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     })),
   });
   w.__meridian.traffic = traffic;
+  w.__meridian.flagshipDoors = () => doors.state();
+  /** Debug: hold every Flagship door open (true), at an opening t in [0, 1] (number), or hand them back to safety (false). */
+  w.__meridian.holdFlagshipDoors = (on: boolean | number) => {
+    doorForced = typeof on === 'number' ? on : on ? 1 : null;
+  };
 
   /** Test hook: for the active train, the distance (m) of each rendered bogie point (every section) to the route path. */
   const bogieDeviation = (): { max: number; points: number } => {
@@ -238,6 +260,20 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     if (!t || !t.active || !t.route) return;
     poseOne(t, vehicles);
     voice?.setSpeed(t.v);
+    // doors: pose when the opening changes; show each door's leaves only while its section is cut (LOD 0 / 1)
+    const dt = doorForced ?? doorT;
+    if (dt !== doorPosed) {
+      doorPosed = dt;
+      for (const id of doorIds) for (const side of ['west', 'east'] as const) doors.setOpen(id, side, dt);
+    }
+    let shown = 0;
+    doorIds.forEach((id, k) => {
+      if (lodNodes[doors.sections[id]]!.getCurrentLevel() < 2) shown |= 1 << k;
+    });
+    if (shown !== doorShown) {
+      doorShown = shown;
+      doorIds.forEach((id, k) => doors.setShown(id, (shown & (1 << k)) !== 0));
+    }
   };
 
   // pose the docked train before the first frame (shadow / environment captures see it in place)
@@ -255,6 +291,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     const env = captureFlagshipEnv(c.renderer, c.scene, at);
     model.visible = wasVisible;
     applyFlagshipEnv(exteriorMats, env);
+    doors.applyEnv();
     // Upload every LOD level now (geometry + programs), so a level first needed mid-run never hitches or shows up as a
     // GPU resource change: render the model alone, all levels forced visible, into a 1x1 target.
     const lods: THREE.LOD[] = [];

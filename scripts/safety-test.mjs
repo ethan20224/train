@@ -5,7 +5,10 @@
 //  - while the player stands in the atrium opening, they stay open past the dwell's end (the train is held);
 //  - holds are reason-keyed: an extra 'aboard' hold keeps the train after the player leaves the doorway;
 //  - once every hold clears they shut >= 5 s before the train departs and never open outside the dwell;
-//  - the sister-track doors (islands A / C) never open; the F edge light rises on departure; no console errors.
+//  - the sister-track doors (islands A / C) never open; the F edge light rises on departure; no console errors;
+//  - the Flagship's own doors (flagshipDoors()) open only after the platform doors stand fully open (+0.3 s), stay open
+//    while the player is in the doorway, are shut >= 0.5 s before the platform doors start closing, are only ever open
+//    while the platform doors are fully open, and never open while the train moves.
 import { launch, open } from './lib.mjs';
 const arg = (n, d) => process.argv.find((a) => a.startsWith(`--${n}=`))?.split('=')[1] ?? d;
 const TS = Number(arg('timescale', 2));
@@ -27,7 +30,8 @@ await page.evaluate((F) => {
     const t = m.traffic.trainOnPlatform(F);
     const sf = m.safety();
     const others = sf.open.filter((_, k) => k !== F);
-    rec.rows.push([m.time, t ? m.traffic.phaseOf(t) : null, t ? t.dwellT : 0, t ? t.dwell : 0, sf.open[F], sf.level[F], Math.max(0, ...others), sf.holding ? 1 : 0, m.ticket?.track ?? -1]);
+    const fd = m.flagshipDoors();
+    rec.rows.push([m.time, t ? m.traffic.phaseOf(t) : null, t ? t.dwellT : 0, t ? t.dwell : 0, sf.open[F], sf.level[F], Math.max(0, ...others), sf.holding ? 1 : 0, m.ticket?.track ?? -1, fd.atrium.east, Math.max(fd.atrium.west, fd.guestFwd.east, fd.guestFwd.west, fd.guestAft.east, fd.guestAft.west)]);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -47,13 +51,19 @@ check(Math.max(...a.map((x) => x[4])) === 0, `F doors opened without a ticket ($
 
 // B: Flagship ticket -> open
 await page.evaluate((F) => window.__meridian.setTicket(F), F);
-await waitSim(3.3); // openDelay has already elapsed: slide time (1.2 s) + margin
+await waitSim(5); // openDelay has already elapsed: platform slide (1.2 s) + 0.3 s + train doors (1.6 s) + margin
 await mark('opened');
 const b = await rowsBetween('ticket', 'opened');
 const fullAt = b.find((x) => x[4] >= 0.999);
 const tTicket = b[0]?.[0];
 console.log(`ticket F: first open +${((b.find((x) => x[4] > 0.001)?.[0] ?? NaN) - tTicket).toFixed(2)} s, fully open +${((fullAt?.[0] ?? NaN) - tTicket).toFixed(2)} s (sim)`);
 check(!!fullAt, 'F doors did not open with a Flagship ticket during the dwell');
+const trainFirst = b.find((x) => x[9] > 0.001)?.[0];
+const trainFull = b.find((x) => x[9] >= 0.999)?.[0];
+console.log(`train atrium doors: first open +${((trainFirst ?? NaN) - (fullAt?.[0] ?? NaN)).toFixed(2)} s after the platform doors stood open, fully open +${((trainFull ?? NaN) - tTicket).toFixed(2)} s after the ticket`);
+check(trainFull !== undefined, 'the Flagship atrium doors did not open after the platform doors');
+check(trainFirst !== undefined && fullAt && trainFirst - fullAt[0] >= 0.28, `the Flagship doors started opening only ${(trainFirst - fullAt?.[0]).toFixed(2)} s after the platform doors stood open`);
+check(b.filter((x) => x[0] >= (trainFull ?? Infinity)).every((x) => x[10] >= 0.999), 'not every Flagship door (both sides) opened with the atrium');
 
 // C: player in the atrium opening (FW east face) past the end of the dwell
 const pos = await page.evaluate((z) => {
@@ -74,6 +84,7 @@ check(cLate.length > 10, 'did not sample past the dwell end');
 check(c.every((x) => x[1] === 'dwell'), 'train left while the player stood in the doorway');
 check(Math.min(...c.map((x) => x[4])) >= 0.999, 'doors closed on the player standing in the opening');
 check(cLate.every((x) => x[7] === 1), 'safety did not hold the train while the player stood in the opening');
+check(Math.min(...c.map((x) => x[9])) >= 0.999, 'the Flagship doors closed while the player stood in the doorway');
 
 // D: holds are reason-keyed: a second reason ('aboard') set while the player is in the doorway keeps the train after the
 // player steps away (the 'doorway' reason clears, 'aboard' stays); clearing it lets the train go.
@@ -100,10 +111,18 @@ check(lastOpen === undefined || tDepart - lastOpen >= 5, `doors shut only ${tDep
 check(nonDwellOpen < 0.001, `doors open outside the dwell (${nonDwellOpen})`);
 check(depLevel > 0.9, `edge light did not rise on departure (${depLevel})`);
 check(d.every((x) => x[7] === 0), 'doorway hold still on after the player left');
+// the train's doors shut first: the last moment they were open is >= 0.5 s before the platform doors start closing
+const platCloseStart = d.find((x, i) => i > 0 && x[4] < 0.999 && d[i - 1][4] >= 0.999)?.[0];
+const trainLastOpen = d.filter((x) => x[9] > 0.001).at(-1)?.[0];
+console.log(`train doors last open ${trainLastOpen === undefined || platCloseStart === undefined ? 'n/a' : (platCloseStart - trainLastOpen).toFixed(2) + ' s'} before the platform doors started closing`);
+check(platCloseStart !== undefined, 'platform doors never started closing after the release');
+check(trainLastOpen !== undefined && platCloseStart - trainLastOpen >= 0.49, `the Flagship doors were open ${platCloseStart - trainLastOpen} s before the platform doors closed`);
 
 // Sister doors: never open at any point.
 const all = await page.evaluate(() => window.__rec.rows);
 check(Math.max(...all.map((x) => x[6])) === 0, 'a sister-track (A / C) door opened');
+check(all.every((x) => x[1] === 'dwell' || (x[9] === 0 && x[10] === 0)), 'a Flagship door was open while the train was not dwelling');
+check(all.every((x) => (x[9] === 0 && x[10] === 0) || x[4] >= 0.999), 'a Flagship door was open while the platform doors were not fully open');
 await page.evaluate(() => window.__meridian.setTicket(null));
 check(errors.length === 0, `console errors: ${errors.join(' | ')}`);
 console.log('rows', all.length, 'errors', errors.length ? errors.join('\n') : 'none');

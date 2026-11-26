@@ -42,17 +42,17 @@ interface PN {
   ny: number;
 }
 /** Point on the section outline at signed arc length sigma (0 = crown centre, + east, - west). */
-function atSigma(h: HalfProfile, sigma: number): PN {
+export function atSigma(h: HalfProfile, sigma: number): PN {
   const p = h.at(h.marks.total - Math.abs(sigma));
   return sigma >= 0 ? p : { x: -p.x, y: p.y, nx: -p.nx, ny: p.ny };
 }
 /** |sigma| at height y on the body part of the flank. */
-const sigmaAtY = (h: HalfProfile, y: number): number => h.marks.total - h.tAtY(y);
+export const sigmaAtY = (h: HalfProfile, y: number): number => h.marks.total - h.tAtY(y);
 /** |sigma| of the skin's lower edge (start of the body, above the skirt chamfer). */
 const sigmaBody = (h: HalfProfile): number => h.marks.total - h.marks.body;
 
 /** Profile rows (sigma) over [lo, hi] for a LOD, both halves, plus extra must-have values. */
-function baseRows(h: HalfProfile, lo: number, hi: number, lod: LodSpec, must: readonly number[] = []): number[] {
+export function baseRows(h: HalfProfile, lo: number, hi: number, lod: LodSpec, must: readonly number[] = []): number[] {
   const T = h.marks.total;
   const tl = h.samples(0, T, lod.maxTurn, lod.maxLen);
   const all = new Set<number>([lo, hi, ...must.filter((m) => m > lo && m < hi)]);
@@ -65,7 +65,7 @@ function baseRows(h: HalfProfile, lo: number, hi: number, lod: LodSpec, must: re
 }
 
 // ------------------------------------------------------------------------------------------------ holes in (sigma, z)
-interface Hole {
+export interface Hole {
   s0: number;
   s1: number;
   z0: number;
@@ -74,7 +74,7 @@ interface Hole {
   op: Opening;
 }
 /** z interval of a rounded-rectangle hole at row sigma (sigma within [s0, s1]). */
-function holeSpan(h: Hole, s: number): [number, number] {
+export function holeSpan(h: Hole, s: number): [number, number] {
   const d = Math.max(0, Math.min(s - h.s0, h.s1 - s));
   let inset = 0;
   if (h.r > 0 && d < h.r) {
@@ -84,7 +84,7 @@ function holeSpan(h: Hole, s: number): [number, number] {
   return [h.z0 + inset, h.z1 - inset];
 }
 /** Rows needed by a hole: its edges and the rows through its rounded corners. */
-function holeRows(h: Hole, steps: number): number[] {
+export function holeRows(h: Hole, steps: number): number[] {
   const out = [h.s0, h.s1];
   if (h.r > 0) {
     const n = Math.max(1, steps);
@@ -96,10 +96,10 @@ function holeRows(h: Hole, steps: number): number[] {
   }
   return out;
 }
-const uniq = (v: number[]): number[] => v.sort((a, b) => a - b).filter((x, i, arr) => i === 0 || x - arr[i - 1]! > 1e-7);
+export const uniq = (v: number[]): number[] => v.sort((a, b) => a - b).filter((x, i, arr) => i === 0 || x - arr[i - 1]! > 1e-7);
 
 /** Opening -> hole in (sigma, z) on profile h. Flank openings: one side; roof openings: symmetric about the crown. */
-function holeOf(h: HalfProfile, o: Opening): Hole | null {
+export function holeOf(h: HalfProfile, o: Opening): Hole | null {
   if (o.side === 'end') return null;
   if (o.side === 'roof') {
     const a = sigmaAtY(h, o.y0);
@@ -190,7 +190,7 @@ function stripWindow(buf: Buf, h: HalfProfile, rows: readonly number[], g: Hole,
 }
 
 /** The hole shrunk by d (rounded corners shrink with it). */
-const insetHole = (hl: Hole, d: number): Hole => ({ ...hl, s0: hl.s0 + d, s1: hl.s1 - d, z0: hl.z0 + d, z1: hl.z1 - d, r: Math.max(0, hl.r - d) });
+export const insetHole = (hl: Hole, d: number): Hole => ({ ...hl, s0: hl.s0 + d, s1: hl.s1 - d, z0: hl.z0 + d, z1: hl.z1 - d, r: Math.max(0, hl.r - d) });
 
 /** The band of a hole between insets d0 and d1 (d0 < d1): gasket and reveal rings round the glass. */
 function stripRing(buf: Buf, h: HalfProfile, base: readonly number[], hl: Hole, d0: number, d1: number, steps: number, o: StripOpts): void {
@@ -245,6 +245,74 @@ function holeReturns(buf: Buf, h: HalfProfile, rows: readonly number[], hl: Hole
     const n: V3 = [tx, ty, 0];
     buf.quad(put(s, z0, 0, n), put(s, z1, 0, n), put(s, z1, depth, n), put(s, z0, depth, n));
   }
+}
+
+// ------------------------------------------------------------------------------------------------ doorways
+/** Shared by the body (fixed doorway) and doors.ts (the moving leaves). Metres. */
+export const DOORWAY = {
+  /** Reveal between the skin edge and the leaves (a black seal shows in it). */
+  gap: 0.006,
+  /** Leaf face offset behind the skin (flush: 2 mm) and leaf thickness. */
+  leafOff: 0.002,
+  leafThickness: 0.03,
+  /** The z-side jambs start this deep, behind the sliding leaves (the pocket mouth). */
+  pocketMouth: 0.07,
+  /** Jamb depth to the plane of the lit room. */
+  depth: 0.16,
+} as const;
+/** The Atrium's two-storey portal (vs. a one-storey guest door). */
+export const isPortal = (o: Opening): boolean => o.kind === 'door' && o.y1 > GZ.guestDoorTop + 1e-6;
+
+/**
+ * A doorway in the skin: the fixed part of a door. Jambs return into the body (their z sides start behind the sliding
+ * leaves, so the leaves can run into their pockets), a champagne sill, a dark backing in each pocket, and the lit room
+ * behind (interior-mapped). The leaves (portal included) close straight to the skin edge: the seal line is the only
+ * outline. (A fixed metal frame ring in the skin plane was tried: its long, thin brushed triangles glint at grazing.)
+ */
+function doorway(bk: Buckets, h: HalfProfile, rows: readonly number[], hl: Hole, lod: LodSpec, seed: number): void {
+  const o = hl.op;
+  const portal = isPortal(o);
+  const D = DOORWAY.depth;
+  // a black seal in the reveal round the leaves, with a lip behind their edges (no slits); shallower than the leaves
+  // once they have pulled in to slide
+  stripRing(bk.get('rubber'), h, rows, hl, -0.03, DOORWAY.gap + 0.012, lod.cornerSteps, { off: -0.006 });
+  // a short return round the skin edge closes the step down to the seal (no see-through slit at grazing)
+  holeReturns(bk.get('rubber'), h, rows, hl, 0.008);
+  // pocket backings either side (dark, behind the leaves' travel)
+  const lw = (hl.z1 - hl.z0) / 2 + 0.12;
+  for (const [za, zb] of [[hl.z0 - lw, hl.z0 + 0.005], [hl.z1 - 0.005, hl.z1 + lw]] as const) {
+    stripHole(bk.get('rubber'), h, rows, { ...hl, z0: za, z1: zb, r: 0 }, { off: -(DOORWAY.pocketMouth + 0.004) });
+  }
+  // jambs: z sides from the pocket mouth to the room plane, head from the skin, sill (champagne) from the skin
+  const jamb = bk.get('rubber'); // dark reveals (a lit metal soffit sparkles at grazing)
+  const rs = rows.filter((s) => s >= hl.s0 - 1e-7 && s <= hl.s1 + 1e-7);
+  const put = (b: Buf, s: number, z: number, d: number, n: V3): number => {
+    const p = atSigma(h, s);
+    return b.vertex([p.x - d * p.nx, p.y - d * p.ny, z], n, z / BT, d / BT);
+  };
+  for (let k = 0; k < rs.length - 1; k++) {
+    const sa = rs[k]!;
+    const sb = rs[k + 1]!;
+    const [a0, a1] = holeSpan(hl, sa);
+    const [b0, b1] = holeSpan(hl, sb);
+    for (const [za, zb, sgn] of [[a0, b0, 1], [a1, b1, -1]] as const) {
+      const n: V3 = [0, 0, sgn];
+      const d0 = DOORWAY.pocketMouth;
+      jamb.quad(put(jamb, sa, za, d0, n), put(jamb, sa, za, D, n), put(jamb, sb, zb, D, n), put(jamb, sb, zb, d0, n));
+    }
+  }
+  const bottomS = Math.abs(hl.s0) > Math.abs(hl.s1) ? hl.s0 : hl.s1;
+  for (const [s, sgn] of [[hl.s0, 1], [hl.s1, -1]] as const) {
+    const [z0, z1] = holeSpan(hl, s);
+    if (z1 - z0 < 1e-6) continue;
+    const p = atSigma(h, s);
+    const n: V3 = [sgn * (s >= 0 ? -p.ny : p.ny), sgn * (s >= 0 ? p.nx : -p.nx), 0];
+    const b = s === bottomS ? bk.get('champagne') : jamb;
+    const d0 = portal ? 0.004 : 0; // behind the portal frame (no edge-on sliver in front of it)
+    b.quad(put(b, s, z0, d0, n), put(b, s, z1, d0, n), put(b, s, z1, D, n), put(b, s, z0, D, n));
+  }
+  // the lit room behind the doorway
+  stripWindow(bk.get('windows'), h, rows, hl, hl, portal ? 6 : 3, -(seed + 1), -D); // negative seed: no glass, no reflection
 }
 
 // ------------------------------------------------------------------------------------------------ pinstripes
@@ -417,19 +485,15 @@ export function sectionBuckets(i: number, lodIdx: 0 | 1 | 2): Buckets {
       continue;
     }
     if (o.kind === 'dome') continue; // the bubble covers it (below)
-    if (o.kind === 'door' && o.y1 <= GZ.guestDoorTop + 1e-6) {
-      // guest door: a flush bronze leaf; the reveal shows round it as a fine dark line
-      if (lod.gaskets) {
-        stripHole(bk.get('bronze'), h, rows, hl, { off: -0.002 }, 0.004);
-        stripHole(bk.get('rubber'), h, rows, hl, { off: -0.02 });
-        holeReturns(bk.get('rubber'), h, rows, hl, 0.02);
-      } else stripHole(bk.get('bronze'), h, rows, hl, { off: -0.002 });
+    if (o.kind === 'door') {
+      // the doorway: the moving leaves live in doors.ts; the body carries the jambs, sill, pockets and the lit room
+      doorway(bk, h, rows, hl, lod, (i * 131.7 + holes.indexOf(hl) * 7.31) % 997);
       continue;
     }
     // Windows are opaque and interior-mapped (interiorMap.ts): a lit room with parallax inside each pane. In the Bow,
     // openings in front of the observation room's bulkhead are clear glass that looks into the room itself.
     const inBowRoom = i === 0 && o.side !== 'roof' && o.z1 <= E.bowRoomDepth + 0.35;
-    const roomDepth = o.kind === 'curtain' || o.kind === 'door' ? 6 : o.side === 'roof' ? 3 : 2.8;
+    const roomDepth = o.kind === 'curtain' ? 6 : o.side === 'roof' ? 3 : 2.8;
     const seed = (i * 131.7 + holes.indexOf(hl) * 7.31) % 997;
     // flush glazing (4 mm behind the skin) inside a fine champagne reveal and a 25 mm black gasket
     const REVEAL = 0.008;
@@ -446,17 +510,7 @@ export function sectionBuckets(i: number, lodIdx: 0 | 1 | 2): Buckets {
     if (lod.gaskets) holeReturns(bk.get('rubber'), h, rows, hl, 0.006);
     if (!lod.lines) continue;
     const ch = bk.get('champagne');
-    if (o.kind === 'door') {
-      // the Atrium's two-storey portal: champagne frame, centre meeting stile, transom at the Deck-2 floor
-      const fw = 0.08;
-      const inner: Hole = { s0: hl.s0 + fw, s1: hl.s1 - fw, z0: hl.z0 + fw, z1: hl.z1 - fw, r: 0, op: o };
-      const fr = uniq([...rows.filter((s) => s >= hl.s0 && s <= hl.s1), inner.s0, inner.s1]);
-      stripSolid(ch, h, fr, hl.z0, hl.z1, [inner], { off: -0.0015 });
-      const zc = (o.z0 + o.z1) / 2;
-      stripHole(ch, h, fr, { ...inner, z0: zc - 0.03, z1: zc + 0.03 }, { off: -0.0015 });
-      const sw = sigmaAtY(h, E.waistLineY) * Math.sign(hl.s0 + hl.s1);
-      stripHole(ch, h, fr, { ...inner, s0: sw - 0.035, s1: sw + 0.035 }, { off: -0.0015 });
-    } else if (o.kind === 'curtain' || o.kind === 'roofGlass') {
+    if (o.kind === 'curtain' || o.kind === 'roofGlass') {
       // slim champagne mullions / glazing bars dividing the glass into ~2 m bays
       const n = Math.max(1, Math.round((o.z1 - o.z0) / 2.0));
       const w = o.kind === 'curtain' ? 0.035 : 0.03;
@@ -558,7 +612,13 @@ export function sectionBuckets(i: number, lodIdx: 0 | 1 | 2): Buckets {
   if (lod.lines) {
     const brass = bk.get('brass');
     const zEnd = jointEnd ?? ze;
-    for (const sx of [1, -1] as const) flankRibbon(brass, h, sx, [[zs, E.waistLineY], [zEnd, E.waistLineY]]);
+    // the waist line breaks across the Atrium portal (its leaves carry their own inlay)
+    const portalZ = openings.filter((o) => isPortal(o) && o.side === 'east').map((o) => [o.z0, o.z1] as const);
+    let za = zs;
+    for (const [p0, p1] of [...portalZ, [zEnd, zEnd] as const]) {
+      if (p0 > za) for (const sx of [1, -1] as const) flankRibbon(brass, h, sx, [[za, E.waistLineY], [p0, E.waistLineY]]);
+      za = p1;
+    }
     const yOwn = h.upper.shoulderY;
     const lowerBefore = sec.decks === 3 && i > 0 && decksOf(i - 1) === 2;
     const lowerAfter = sec.decks === 3 && i < N - 1 && decksOf(i + 1) === 2;

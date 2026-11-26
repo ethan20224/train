@@ -1,4 +1,4 @@
-import { FLAGSHIP, FLAGSHIP_DOORS, FOOTBRIDGE, ISLANDS, PLATFORM_END, PLATFORM_SAFETY, SHED, TRACKS, type IslandPlatform } from '../../layout';
+import { FLAGSHIP, FLAGSHIP_DOORS, FOOTBRIDGE, ISLANDS, PLATFORM_END, PLATFORM_SAFETY, PLAYER, SHED, TRACKS, type IslandPlatform } from '../../layout';
 
 /**
  * Pure-data placement of platform furniture, shared by the renderer (furniture.ts) and
@@ -95,7 +95,7 @@ export const BENCHES: readonly PlacedBench[] = [
 ];
 
 // ---------------------------------------------------------------------------------------------------------------
-// Boarding point at the Atrium portal (spec §8): carpet runner from the platform centre line to the 4.0 m portal
+// Boarding point at the Atrium portal (spec §8): carpet runner from the walkway edge to the platform edge at the 4.0 m portal
 // opening, two rows of brass stanchions with rope flanking it, a walnut concierge lectern at the head of the runner.
 // ---------------------------------------------------------------------------------------------------------------
 export interface BoardingPoint {
@@ -103,7 +103,7 @@ export interface BoardingPoint {
   /** +1: the door lies toward +x (FW). */
   readonly dir: 1 | -1;
   readonly doorZ: number;
-  /** Runner x extent: from the platform centre line to just short of the portal sill. */
+  /** Runner x extent: from the walkway's edge to the platform edge at the portal sill. */
   readonly runnerX0: number;
   readonly runnerX1: number;
   readonly runnerHalfW: number;
@@ -113,16 +113,22 @@ export interface BoardingPoint {
   /** Lectern centre and yaw (front = local -z, toward the south; yawed toward the walkway the guest arrives on). */
   readonly lectern: { readonly x: number; readonly z: number; readonly yaw: number };
 }
-export const RUNNER_HALF_W = 1.35;
-export const STANCHION_ROW_DZ = 1.72;
+export const RUNNER_HALF_W = 1.2;
+export const STANCHION_ROW_DZ = 1.55;
 export const STANCHION_R = 0.17;
+/** Clear walkway kept between the sister-side walkable limit and the boarding point's stanchion heads (m). */
+const BOARDING_WALKWAY = 2.5;
 export const BOARDING_POINTS: readonly BoardingPoint[] = FLAGSHIP_ISLANDS.map((i) => {
   const dir = towardF(i);
   const c = i.centerX;
   const barrierX = dir > 0 ? i.xMax - PLATFORM_SAFETY.barrierInset : i.xMin + PLATFORM_SAFETY.barrierInset;
-  // the runner runs right up to the portal sill (over the glowing edge strip, as a laid carpet would)
-  const runnerX1 = barrierX - dir * 0.1;
-  const p0 = c + dir * 0.12;
+  // the runner is laid from the walkway's edge right across to the platform edge at the portal sill (over the glowing
+  // edge strip and under the platform doors' leaves, which ride 0.12 m up), so it reads as a runner, not a mat
+  const edgeX = dir > 0 ? i.xMax : i.xMin;
+  const runnerX1 = edgeX - dir * 0.02;
+  // the stanchion rows start at the walkway's edge: the walkable sister-side limit plus the clear walkway and a post
+  const outer = dir > 0 ? i.xMin + PLAYER.platformEdgeInset : i.xMax - PLAYER.platformEdgeInset;
+  const p0 = outer + dir * (BOARDING_WALKWAY + STANCHION_R + 0.06);
   const p1 = barrierX - dir * 0.52;
   const n = Math.max(2, Math.round(Math.abs(p1 - p0) / 1.15) + 1);
   const postXs = Array.from({ length: n }, (_, k) => p0 + ((p1 - p0) * k) / (n - 1));
@@ -130,7 +136,7 @@ export const BOARDING_POINTS: readonly BoardingPoint[] = FLAGSHIP_ISLANDS.map((i
     island: i.id,
     dir,
     doorZ: ATRIUM_Z,
-    runnerX0: c,
+    runnerX0: p0 - dir * 0.18,
     runnerX1,
     runnerHalfW: RUNNER_HALF_W,
     rowDz: STANCHION_ROW_DZ,

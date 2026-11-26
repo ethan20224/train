@@ -159,7 +159,9 @@ test('startDocked: train k begins in dwell at the stop at t=0', () => {
 });
 
 const holdOpts: TrafficOptions = { trainLength: () => 428.4, activePlatforms: [2], maxActive: 1, yard: false, startDocked: 2 };
-const MIN_REMAIN = PLATFORM_SAFETY.closedBeforeDeparture + 2;
+// doors-closed margin + 2 s, plus the Flagship's own doors shutting before the platform doors (traffic.ts HOLD_REMAIN)
+const MIN_REMAIN =
+  PLATFORM_SAFETY.closedBeforeDeparture + PLATFORM_SAFETY.slideTime + Layout.FLAGSHIP_DOOR_MOTION.beforePlatform + Layout.FLAGSHIP_DOOR_MOTION.time + 2;
 
 test('hold: setHold(k,true) during dwell keeps it docked for 1800 s; release -> departs within dwell remainder', () => {
   const tf = new Traffic(mulberry(9), {}, undefined, holdOpts);

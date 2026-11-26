@@ -64,6 +64,8 @@ export const PRESET_NAMES = [
   'flagshipbow',
   'flagshipbow34',
   'flagshipside',
+  'flagshipportal',
+  'flagshipdoor',
   'flagshipbridge',
   'shops',
   'shopseast',
@@ -90,6 +92,7 @@ const trackF = TRACKS.find((t) => t.id === 'F')!;
 const islandC = ISLANDS.find((i) => i.id === 'C')!;
 /** Back edge of the cross platform (just clear of the arch wall): the farthest point in front of the Bow. */
 const CROSS_PLATFORM_Z = 102.6;
+const guestFwdZ = FLAGSHIP.noseZ + FLAGSHIP_DOORS.find((d) => d.id === 'guestFwd')!.offset;
 const atriumZ = FLAGSHIP.noseZ + FLAGSHIP_DOORS.find((d) => d.id === 'atrium')!.offset;
 
 const startPos: Vec3 = [START_POSE.position[0], START_POSE.position[1] + EYE, START_POSE.position[2]];
@@ -217,6 +220,20 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     target: [-1.2, 3.6, 175],
     fov: 62,
     intent: 'Standing on FE beside the Bow, three-quarter view north-west along the body: one seamless bronze skin stepping down from the Bow tower.',
+  },
+  flagshipportal: {
+    // FE, a little south of the Atrium portal, looking across at it: two storeys of bronze-framed glass in the flank.
+    position: [8.6, EYE, atriumZ - 8.5],
+    target: [2.6, 3.4, atriumZ + 1.0],
+    fov: 60,
+    intent: 'On FE beside the boarding point: the Atrium portal, two-storey bronze-framed glass leaves flush in the curved flank, the atrium glowing behind.',
+  },
+  flagshipdoor: {
+    // FE just south of the forward guest door, close and oblique: the flush bronze leaves and their reveal.
+    position: [6.2, EYE, guestFwdZ - 5.5],
+    target: [2.9, 2.0, guestFwdZ + 0.4],
+    fov: 50,
+    intent: 'Close on the forward guest door from FE: bronze leaves flush with the skin, the fine reveal, the doorway when open.',
   },
   flagshipbridge: {
     // On the footbridge deck over the Grove, looking down the roofline north: glass roofs, Promenade strip, towers, the Dome.
