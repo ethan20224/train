@@ -168,6 +168,10 @@ export interface SectionPlan {
   floors: { 1: FloorZone[]; 2: FloorZone[]; 3: FloorZone[] };
   /** Roof-glass light well: bottom x range in the top ceiling (default: centred under the glass). */
   wellBottom?: [number, number];
+  /** Stern end-wall bands (decks) built by a section module instead (e.g. with a door). */
+  endWallSkip?: (1 | 2 | 3)[];
+  /** z of cross walls a section module builds at void ends: wall runs stop there without caps. */
+  crossWallZ?: number[];
 }
 
 const PRIVATE: ReadonlySet<FlagshipSectionId> = new Set(['grandSuites1', 'grandSuites2', 'suites1', 'suites2']);
@@ -704,14 +708,33 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
     for (const h of holesOf(k)) {
       const hc = clipW({ x0: Math.max(h.x0, zr.x0), x1: Math.min(h.x1, zr.x1), z0: Math.max(h.z0, zr.z0), z1: Math.min(h.z1, zr.z1) }, Cl[k - 1]!);
       const yb: number = Cl[k - 1]!;
-      if (hc.x0 > -w(yb, hc.z0) + 1e-3) slabEdge.poly([[hc.x0, yb, hc.z0], [hc.x0, yb, hc.z1], [hc.x0, yTop, hc.z1], [hc.x0, yTop, hc.z0]], [1, 0, 0]);
-      if (hc.x1 < w(yb, hc.z0) - 1e-3) slabEdge.poly([[hc.x1, yb, hc.z0], [hc.x1, yb, hc.z1], [hc.x1, yTop, hc.z1], [hc.x1, yTop, hc.z0]], [-1, 0, 0]);
+      // only where the other side is slab: subtract neighbouring holes from each edge
+      const others = holesOf(k).filter((o) => o !== h);
+      const freeIv = (lo: number, hi: number, covered: (o: Rect2) => [number, number] | null): [number, number][] => {
+        let iv: [number, number][] = [[lo, hi]];
+        for (const o of others) {
+          const c = covered(o);
+          if (!c) continue;
+          iv = iv.flatMap(([p, q]): [number, number][] => (c[1] <= p || c[0] >= q ? [[p, q]] : [...(c[0] > p ? [[p, c[0]] as [number, number]] : []), ...(c[1] < q ? [[c[1], q] as [number, number]] : [])]));
+        }
+        return iv.filter(([p, q]) => q - p > 1e-6);
+      };
+      for (const [x, dir] of [[hc.x0, 1], [hc.x1, -1]] as const) {
+        if (dir > 0 ? !(hc.x0 > -w(yb, hc.z0) + 1e-3) : !(hc.x1 < w(yb, hc.z0) - 1e-3)) continue;
+        const beyond = x - dir * 1e-4;
+        for (const [z0, z1] of freeIv(hc.z0, hc.z1, (o) => (beyond > o.x0 && beyond < o.x1 ? [o.z0, o.z1] : null)))
+          slabEdge.poly([[x, yb, z0], [x, yb, z1], [x, yTop, z1], [x, yTop, z0]], [dir, 0, 0]);
+      }
       const xr = (y: number, z: number): [number, number] => [Math.max(h.x0, -w(y, z)), Math.min(h.x1, w(y, z))];
       for (const [z, dir, ok] of [[hc.z0, 1, hc.z0 > zr.z0 + 1e-6], [hc.z1, -1, hc.z1 < zr.z1 - 1e-6]] as const) {
         if (!ok) continue;
+        const beyond = z - dir * 1e-4;
         const [b0, b1] = xr(yb, z);
         const [t0, t1] = xr(yTop, z);
-        slabEdge.poly([[b0, yb, z], [b1, yb, z], [t1, yTop, z], [t0, yTop, z]], [0, 0, dir]);
+        for (const [p0, p1] of freeIv(Math.min(b0, t0), Math.max(b1, t1), (o) => (beyond > o.z0 && beyond < o.z1 ? [o.x0, o.x1] : null))) {
+          const cl = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+          slabEdge.poly([[cl(p0, b0, b1), yb, z], [cl(p1, b0, b1), yb, z], [cl(p1, t0, t1), yTop, z], [cl(p0, t0, t1), yTop, z]], [0, 0, dir]);
+        }
       }
     }
   }
@@ -933,6 +956,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
   const capAt = (z: number, deck3: boolean): boolean => {
     if (Math.abs(z - plan.za) < 1e-9 || Math.abs(z - plan.zb) < 1e-9) return false;
     if (frameEdges.some((f) => Math.abs(f - z) < 1e-9)) return false; // butts an architrave (deeper than the run)
+    if (plan.crossWallZ?.some((c) => Math.abs(c - z) < 1e-9)) return false; // butts a cross wall
     if (deck3 && (Math.abs(z - plan.za3) < 1e-9 || Math.abs(z - plan.zb3) < 1e-9)) return false;
     return true;
   };
@@ -1001,7 +1025,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
   }
   if (i === N - 1) {
     // the Stern: closed end wall per deck band (the drawing room comes later)
-    for (let d = 0; d < plan.decks; d++) endWall(plan.zb, -1, F[d]!, IX.ceil[d]!, F[d]! + IX.datum);
+    for (let d = 0; d < plan.decks; d++) if (!plan.endWallSkip?.includes((d + 1) as 1 | 2 | 3)) endWall(plan.zb, -1, F[d]!, IX.ceil[d]!, F[d]! + IX.datum);
   }
   if (i === 0) {
     // the Bow: a glazed screen behind the glass nose (bronze frame and mullions at the deck lines)

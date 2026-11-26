@@ -2,8 +2,12 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../src/core/types';
-import { FLAGSHIP, FLAGSHIP_SECTION_IDS, flagshipOpenings, flagshipSectionLocal, type FlagshipSectionId } from '../src/layout';
-import { IX, bodyHalfWidth, buildShell, type SectionBuild } from '../src/flagship/interior/section';
+import { FLAGSHIP, FLAGSHIP_SECTION_IDS, PLAYER, flagshipOpenings, flagshipSectionLocal, type FlagshipSectionId } from '../src/layout';
+import { IX, bodyHalfWidth, buildShell, flagshipDockedOffset, innerHalfWidth, type SectionBuild, type SectionPlan } from '../src/flagship/interior/section';
+import { PROMENADE, buildPromenade, type PromenadeBuild } from '../src/flagship/interior/promenade';
+import { STAIR, STAIR_RUN } from '../src/flagship/interior/stairs';
+import { BAL } from '../src/flagship/interior/joinery';
+import { heightAt, resolve, setTrainRegions } from '../src/player/navigation';
 import { INTERIOR_MATS } from '../src/flagship/interior/materials';
 
 let passed = 0;
@@ -157,7 +161,8 @@ export function envelope(build: SectionBuild, label: string): void {
     const pos = m.geometry.getAttribute('position');
     for (let k = 0; k < pos.count; k++) {
       v.fromBufferAttribute(pos, k);
-      assert.ok(v.z >= za - 1e-4 && v.z <= zb + 1e-4, `${label} ${m.name}: z ${v.z.toFixed(3)} outside ${za}..${zb}`);
+      // door leaves sit in their reveal up to 5 cm behind an end wall (still >= 0.15 m inside the Stern / Bow skin)
+      assert.ok(v.z >= za - 0.0501 && v.z <= zb + 0.0501, `${label} ${m.name}: z ${v.z.toFixed(3)} outside ${za}..${zb}`);
       assert.ok(v.y >= FLAGSHIP.deckFloorAboveRail[0] - 1e-4, `${label} ${m.name}: below deck 1 (${v.y})`);
       const env = bodyHalfWidth(v.y, v.z);
       const margin = env - Math.abs(v.x) - need;
@@ -224,6 +229,229 @@ test('bake anchors: cove runs along every ceiling, sun boost in glass-roofed sec
     const glassRoof = flagshipOpenings(id).some((o) => o.side === 'roof');
     assert.equal(b.anchors.sunBoost > 1, glassRoof, `${id}: sun boost ${b.anchors.sunBoost}`);
   }
+});
+
+// ------------------------------------------------------------------------------------------------ Task 2: Promenade
+const prom = buildPromenade(stubLib);
+setTrainRegions(prom.flatMap((b) => b.regions), flagshipDockedOffset(), () => true);
+const [OX, OY, OZ] = flagshipDockedOffset();
+const W = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x + OX, y + OY, z + OZ);
+const Y2 = IX.floor[1] + OY;
+
+test('Promenade sections: hygiene and envelope', () => {
+  assert.equal(prom.length, 15);
+  for (const b of prom) {
+    hygiene(b, `prom ${b.id}`);
+    envelope(b, `prom ${b.id}`);
+  }
+  const tris = prom.map((b) => b.meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count / 3, 0));
+  console.log(`     triangles: ${(tris.reduce((a, b) => a + b, 0) / 1e6).toFixed(2)} M total, draw calls ${prom.reduce((n, b) => n + b.meshes.length, 0)}`);
+});
+
+/** Walk feet from `p` through waypoints (train-local x, z) with nav resolve; returns the trail of feet positions. */
+function walk(p: THREE.Vector3, wps: [number, number][], label: string): THREE.Vector3[] {
+  const trail: THREE.Vector3[] = [p.clone()];
+  let cur = p.clone();
+  for (const [lx, lz] of wps) {
+    const tx = lx + OX;
+    const tz = lz + OZ;
+    let stuck = 0;
+    for (let k = 0; k < 20000; k++) {
+      const dx = tx - cur.x;
+      const dz = tz - cur.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.02) break;
+      const st = Math.min(0.2, d);
+      const next = new THREE.Vector3(cur.x + (dx / d) * st, cur.y, cur.z + (dz / d) * st);
+      const res = resolve(cur, next);
+      const moved = Math.hypot(res.x - cur.x, res.z - cur.z);
+      cur = res;
+      trail.push(cur.clone());
+      if (moved < 1e-4) {
+        if (++stuck > 3) throw new Error(`${label}: stuck at local (${(cur.x - OX).toFixed(2)}, ${(cur.y - OY).toFixed(2)}, ${(cur.z - OZ).toFixed(2)}) heading for (${lx}, ${lz})`);
+      } else stuck = 0;
+    }
+  }
+  return trail;
+}
+const push = (p: THREE.Vector3, lx: number, lz: number): THREE.Vector3 => {
+  // try to walk straight at a target; return where nav stops us
+  let cur = p.clone();
+  for (let k = 0; k < 400; k++) {
+    const tx = lx + OX, tz = lz + OZ;
+    const dx = tx - cur.x, dz = tz - cur.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.02) break;
+    const st = Math.min(0.2, d);
+    const res = resolve(cur, new THREE.Vector3(cur.x + (dx / d) * st, cur.y, cur.z + (dz / d) * st));
+    if (Math.hypot(res.x - cur.x, res.z - cur.z) < 1e-5) break;
+    cur = res;
+  }
+  return cur;
+};
+const L = (id: string): PromenadeBuild => prom.find((b) => b.id === id)!;
+const cx = PROMENADE.centreX;
+const atr = L('atrium');
+const atrZ = { l1: (atr.layout.z0 - 0.3 + 1.6), l2: atr.layout.z1 - 0.85 - 1.0 };
+const promRoute: [number, number][] = [
+  [cx, atrZ.l1], [0, atrZ.l1], [0, atrZ.l2], [cx, atrZ.l2], [cx, IX.sternEndZ - 0.45],
+];
+
+test('walk the whole Promenade nose -> tail and back on Deck 2', () => {
+  const start = W(cx, IX.floor[1], 11.2);
+  assert.ok(heightAt(start.x, start.z, Y2) !== null, 'start on the Bow overlook is walkable');
+  const there = walk(start, promRoute, 'nose->tail');
+  const end = there[there.length - 1]!;
+  assert.ok(end.z - OZ > IX.sternEndZ - 0.5, `reached the Stern (${(end.z - OZ).toFixed(2)})`);
+  for (const q of there) assert.ok(Math.abs(q.y - Y2) < 1e-6, `left Deck 2 at local z ${(q.z - OZ).toFixed(2)} (y ${q.y})`);
+  const back = walk(end, [[cx, atrZ.l2], [0, atrZ.l2], [0, atrZ.l1], [cx, atrZ.l1], [cx, 11.2]], 'tail->nose');
+  const b = back[back.length - 1]!;
+  assert.ok(b.z - OZ < 11.3, `back at the Bow (${(b.z - OZ).toFixed(2)})`);
+  for (const q of back) assert.ok(Math.abs(q.y - Y2) < 1e-6, 'stayed on Deck 2 on the way back');
+  const len = there.reduce((s, q, k) => (k ? s + q.distanceTo(there[k - 1]!) : 0), 0);
+  console.log(`     walked ${len.toFixed(0)} m nose->tail`);
+});
+
+test('every stair, both ways (Deck 1 <-> 2, Deck 2 <-> 3, the Atrium stair)', () => {
+  let n = 0;
+  for (const b of prom) {
+    for (const s of b.stairs) {
+      const zA = s.spec.zFoot;
+      const zB = zA + STAIR_RUN;
+      const xs = (STAIR.x0 + STAIR.x1) / 2;
+      if (s.spec.kind === 'down') {
+        const top = W(cx, IX.floor[1], zB + 0.6);
+        const down = walk(top, [[xs, zB + 0.6], [xs, zA - 1.2]], `${b.id} stair down`);
+        const foot = down[down.length - 1]!;
+        assert.ok(Math.abs(foot.y - (IX.floor[0] + OY)) < 1e-6, `${b.id}: reached Deck 1 (y ${foot.y})`);
+        const up = walk(foot, [[xs, zB + 0.6], [cx, zB + 0.6]], `${b.id} stair up`);
+        assert.ok(Math.abs(up[up.length - 1]!.y - Y2) < 1e-6, `${b.id}: back on the Promenade`);
+      } else {
+        const foot = W(cx, IX.floor[1], zA - 0.6);
+        const upT = walk(foot, [[xs, zA - 0.6], [xs, zB + 1.2]], `${b.id} stair to Deck 3`);
+        const head = upT[upT.length - 1]!;
+        assert.ok(Math.abs(head.y - (IX.floor[2] + OY)) < 1e-6, `${b.id}: reached Deck 3 (y ${head.y})`);
+        const dn = walk(head, [[xs, zA - 0.6], [cx, zA - 0.6]], `${b.id} stair from Deck 3`);
+        assert.ok(Math.abs(dn[dn.length - 1]!.y - Y2) < 1e-6, `${b.id}: back down on the Promenade`);
+      }
+      n++;
+    }
+  }
+  // the Atrium's provisional stair: landing 2 -> the hall -> back
+  const ax = (1.45 + 0.07 + 2.72) / 2;
+  const l2a = atr.layout.z1 - 0.85 - 2.0;
+  const fromL2 = walk(W(cx, IX.floor[1], atrZ.l2), [[ax, atrZ.l2], [ax, l2a - STAIR_RUN - 1.0]], 'atrium stair down');
+  const hall = fromL2[fromL2.length - 1]!;
+  assert.ok(Math.abs(hall.y - (IX.floor[0] + OY)) < 1e-6, `atrium stair reaches the hall (y ${hall.y})`);
+  const back = walk(hall, [[ax, atrZ.l2], [cx, atrZ.l2]], 'atrium stair up');
+  assert.ok(Math.abs(back[back.length - 1]!.y - Y2) < 1e-6);
+  n++;
+  assert.ok(n >= 10, `${n} stairs`);
+  // spacing: a Deck 1 <-> 2 stair at least every two sections (section indices, the Atrium included)
+  const idx = prom.map((b, i) => (b.stairs.some((s) => s.spec.kind === 'down') || b.id === 'atrium' ? i : -1)).filter((i) => i >= 0);
+  for (let k = 1; k < idx.length; k++) assert.ok(idx[k]! - idx[k - 1]! <= 2, `stairs at sections ${idx.join(',')}`);
+  assert.ok(idx[0]! <= 1 && idx[idx.length - 1]! >= 13);
+  assert.ok(prom.filter((b) => b.stairs.some((s) => s.spec.kind === 'up')).every((b) => FLAGSHIP.sections[FLAGSHIP_SECTION_IDS.indexOf(b.id)]!.decks === 3), 'Deck 2 <-> 3 only in towers');
+  console.log(`     ${n} stairs walked both ways; Deck 1<->2 stairs at sections ${idx.join(',')}`);
+});
+
+test('cannot enter voids or closed rooms', () => {
+  const edge = PROMENADE.walk[1];
+  for (const b of prom) {
+    const v = b.layout.void;
+    // every closed door on the inboard wall
+    for (const d of b.layout.doors) {
+      const q = push(W(cx, IX.floor[1], d.z), 2.0, d.z);
+      assert.ok(q.x - OX <= edge + 1e-3, `${b.id}: walked through door ${d.label} to x ${(q.x - OX).toFixed(2)}`);
+      assert.ok(Math.abs(q.y - Y2) < 1e-6);
+    }
+    if (v && (v.kind === 'gallery' || v.kind === 'grove')) {
+      const zm = (v.z0 + v.z1) / 2;
+      const q = push(W(cx, IX.floor[1], zm), 2.0, zm);
+      assert.ok(q.x - OX <= edge + 1e-3 && Math.abs(q.y - Y2) < 1e-6, `${b.id}: into the void (${(q.x - OX).toFixed(2)})`);
+    }
+    if (v?.kind === 'bow') {
+      const q = push(W(cx, IX.floor[1], 12), cx, 4);
+      assert.ok(q.z - OZ >= v.z1 + 0.1 + 0.4 - 1e-3, `bow: over the balustrade to z ${(q.z - OZ).toFixed(2)}`);
+    }
+    if (v?.kind === 'atrium') {
+      const zc = (atrZ.l1 + atrZ.l2) / 2;
+      const w = push(W(0, IX.floor[1], zc), -2.5, zc);
+      const e = push(W(0, IX.floor[1], zc), 2.5, zc);
+      assert.ok(w.x - OX >= -PROMENADE.bridgeHalf + 0.1 + 0.4 - 1e-3 && e.x - OX <= PROMENADE.bridgeHalf - 0.1 - 0.4 + 1e-3, `atrium bridge edges ${(w.x - OX).toFixed(2)} / ${(e.x - OX).toFixed(2)}`);
+      assert.ok(Math.abs(w.y - Y2) < 1e-6 && Math.abs(e.y - Y2) < 1e-6);
+    }
+    // stair lobbies are closed: push through every partition from the lobby
+    for (const s of b.stairs) {
+      const zA = s.spec.zFoot;
+      if (s.spec.kind === 'down') {
+        const lob = W(0, IX.floor[0], zA - 1.3);
+        assert.ok(heightAt(lob.x, lob.z, IX.floor[0] + OY) !== null, `${b.id}: lobby walkable`);
+        for (const [tx, tz] of [[0, zA - 6], [-2.6, zA + 3], [2.6, zA + 3], [-4, zA - 1.3], [4, zA - 1.3]] as const) {
+          const q = push(lob, tx, tz);
+          assert.ok(Math.abs(q.y - (IX.floor[0] + OY)) < 1e-6, `${b.id}: left Deck 1`);
+          const lz = q.z - OZ, lx = q.x - OX;
+          const insideTunnel = lx > STAIR.x0 && lx < STAIR.x1 && lz > zA - 0.5;
+          assert.ok((lz >= zA - STAIR.lobby + 0.4 - 1e-3 && lz <= zA - 0.4 + 1e-3) || insideTunnel, `${b.id}: out of the lobby to (${lx.toFixed(2)}, ${lz.toFixed(2)})`);
+          assert.ok(Math.abs(lx) <= 2.4 + 1e-3);
+        }
+      }
+    }
+  }
+});
+
+test('section joints are continuous: same wall profile, slabs and walkable Promenade across every joint', () => {
+  for (let i = 0; i + 1 < FLAGSHIP.sections.length; i++) {
+    const a = prom[i]!, b = prom[i + 1]!;
+    const pa = a.group.userData.plan as SectionPlan, pb = b.group.userData.plan as SectionPlan;
+    assert.ok(Math.abs(pa.zb - pb.za) < 1e-9, `${a.id}|${b.id}: shells meet at mid-joint`);
+    const zm = pa.zb;
+    for (let y = IX.floor[0]; y <= IX.ceil[1]; y += 0.1) {
+      const wa = innerHalfWidth(i, y, zm), wb = innerHalfWidth(i + 1, y, zm);
+      assert.ok(Math.abs(wa - wb) < 1e-6, `${a.id}|${b.id}: wall at y ${y.toFixed(1)}: ${wa} vs ${wb}`);
+    }
+    const inH = (p: SectionPlan, k: 2 | 3, x: number): boolean => p.holes[k].some((h) => x > h.x0 && x < h.x1 && zm > h.z0 - 1e-9 && zm < h.z1 + 1e-9);
+    for (let x = -2.7; x <= 2.7; x += 0.1) assert.equal(inH(pa, 2, x), inH(pb, 2, x), `${a.id}|${b.id}: Deck-2 slab differs at x ${x.toFixed(1)}`);
+    // the Promenade is walkable straight across the joint (no step, no gap)
+    const q = walk(W(cx, IX.floor[1], zm - 1.0), [[cx, zm + 1.0]], `joint ${a.id}|${b.id}`);
+    assert.ok(Math.abs(q[q.length - 1]!.z - OZ - (zm + 1.0)) < 0.03, `${a.id}|${b.id}: blocked at the joint`);
+  }
+});
+
+test('balustrades stand exactly at the nav edges', () => {
+  let n = 0;
+  for (const b of prom) {
+    for (const r of b.balustrades) {
+      const len = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]);
+      if (len < 1.2) continue;
+      const yW = r.y + OY;
+      for (let t = 0.5; t <= len - 0.5; t += 0.5) {
+        const px = r.a[0] + ((r.b[0] - r.a[0]) * t) / len;
+        const pz = r.a[1] + ((r.b[1] - r.a[1]) * t) / len;
+        const at = (d: number): [number, number] => [px + r.toWalk[0] * d + OX, pz + r.toWalk[1] * d + OZ];
+        const face = BAL.capHW; // inner face of the cap
+        const [ix, iz] = at(face + PLAYER.wallClearance + 0.02);
+        const [ox, oz] = at(face + PLAYER.wallClearance - 0.03);
+        const [vx, vz] = at(-0.4);
+        assert.ok(heightAt(ix, iz, yW) !== null, `${b.id}: not walkable just inside the nav edge at (${(ix - OX).toFixed(2)}, ${(iz - OZ).toFixed(2)})`);
+        assert.ok(heightAt(ox, oz, yW) === null || Math.abs(heightAt(ox, oz, yW)! - yW) > 0.5, `${b.id}: walkable inside the clearance at (${(ox - OX).toFixed(2)}, ${(oz - OZ).toFixed(2)})`);
+        const hv = heightAt(vx, vz, yW);
+        assert.ok(hv === null || Math.abs(hv - yW) > 0.5, `${b.id}: walkable beyond the balustrade at (${(vx - OX).toFixed(2)}, ${(vz - OZ).toFixed(2)})`);
+        n++;
+      }
+    }
+  }
+  assert.ok(n > 100, `${n} balustrade samples`);
+});
+
+test('regions vanish while the Flagship is away (docked gate)', () => {
+  let docked = true;
+  setTrainRegions(prom.flatMap((b) => b.regions), flagshipDockedOffset(), () => docked);
+  const p = W(cx, IX.floor[1], 250);
+  assert.ok(heightAt(p.x, p.z, Y2) !== null);
+  docked = false;
+  assert.equal(heightAt(p.x, p.z, Y2), null);
+  setTrainRegions([], flagshipDockedOffset(), () => false);
 });
 
 console.log(`\n${passed} flagship interior checks passed`);

@@ -74,6 +74,7 @@ export const PRESET_NAMES = [
   'throatbridge',
   'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'disc', 'lifts', 'lift', 'twin', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'labroom', 'labgallery', 'labwindow',
+  'promenade', 'promenadejoint', 'promenadebridge',
 ] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
@@ -388,6 +389,25 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     target: [0.8, 1.3, LAB.zMin + 12.0],
     fov: 62,
     intent: 'Flagship lab: on platform FW outside the west window ribbon, looking in through the glass.',
+  },
+  // Flagship Phase 3: the Deck-2 Promenade (world = train-local + (0, -1.1, noseZ) while docked)
+  promenade: {
+    position: [-1.75, flagshipDeckY(2) + EYE, FLAGSHIP.noseZ + 8 * 28.6 + 3.5],
+    target: [-1.2, flagshipDeckY(2) + 1.45, FLAGSHIP.noseZ + 8 * 28.6 + 24],
+    fov: 70,
+    intent: 'Flagship Promenade, Deck 2 mid-train (Dining II) looking aft: travertine and the green runner, walnut-panelled inboard wall with numbered doors, the glass strip overhead, windows on the right.',
+  },
+  promenadejoint: {
+    position: [-1.95, flagshipDeckY(2) + EYE, FLAGSHIP.noseZ + 5 * 28.6 - 6.5],
+    target: [-1.0, flagshipDeckY(2) + 1.3, FLAGSHIP.noseZ + 5 * 28.6 + 8],
+    fov: 70,
+    intent: 'Flagship Promenade at the Spa | Grove joint: floor, runner, panels, handrail and ceiling run on without a seam as the walk opens onto the Grove gallery.',
+  },
+  promenadebridge: {
+    position: [0.2, flagshipDeckY(2) + EYE, FLAGSHIP.noseZ + 6 * 28.6 + 4.5],
+    target: [-1.6, flagshipDeckY(1) + 1.6, FLAGSHIP.noseZ + 6 * 28.6 + 15],
+    fov: 70,
+    intent: 'Flagship Atrium bridge: standing on the 2.2 m bridge looking aft and down past the glass balustrade to the hall and the west two-storey portal.',
   },
 };
 

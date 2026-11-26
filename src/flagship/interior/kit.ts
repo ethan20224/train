@@ -545,13 +545,13 @@ export function numerals(acc: Acc, text: string, origin: V3, right: V3, out: V3,
           const [u1, v1] = line[k + 1]!;
           const P0 = vadd(origin, vadd(vscale(right, x + u0 * 0.78 * s), vscale(up, v0 * s)));
           const P1 = vadd(origin, vadd(vscale(right, x + u1 * 0.78 * s), vscale(up, v1 * s)));
-          // successive strokes stand 1.1 mm apart in depth so their overlapping joints are never coplanar
-          const dk = depth + (stroke++ % 3) * 0.0011;
+          // successive strokes step 1.05 mm in depth (a 7-cycle, so closed loops never meet themselves at one depth)
+          const dk = depth + (stroke++ % 7) * 0.00105;
           const c0 = vadd(P0, vscale(out, dk / 2));
           const c1 = vadd(P1, vscale(out, dk / 2));
           // extend each stroke by half its width so joints close; back face (toward the plane) omitted
           const dir = vnorm(vsub(c1, c0));
-          bar(acc, vsub(c0, vscale(dir, w * 0.45)), vadd(c1, vscale(dir, w * 0.45)), w, dk, [2], out);
+          bar(acc, vsub(c0, vscale(dir, w * 0.3)), vadd(c1, vscale(dir, w * 0.3)), w, dk, [2], out);
         }
       }
     }

@@ -254,11 +254,50 @@ function inObstacle(x: number, z: number, y: number): boolean {
 
 interface Hit { readonly g: number; readonly region: Region }
 const NO_KEEP: ReadonlySet<Region> = new Set();
-let dynamicRegions: () => readonly Region[] = () => [];
+let metroRegions: () => readonly Region[] = () => [];
 /** Movers, doors and other time-varying regions (metro runtime). Called on every query: keep it cheap. */
 export function setDynamicRegions(fn: () => readonly Region[]): void {
-  dynamicRegions = fn;
+  metroRegions = fn;
 }
+
+/**
+ * The Flagship's interior regions (Phase 3): authored train-local (x across, y above the rail top, z from the nose) and
+ * mapped here to the world through the docked pose (a translation: track F is straight). Each is gated with `when` on
+ * `docked()` (a connector: nobody standing aboard is ever trapped by the gate itself). The list is skipped outright for
+ * points outside its bounding box, so the station's queries pay nothing for it.
+ */
+let trainRegions: readonly Region[] = [];
+const trainBox = { xMin: 0, xMax: 0, zMin: 0, zMax: 0 };
+export function setTrainRegions(local: readonly Region[], offset: readonly [number, number, number], docked: () => boolean): void {
+  const [ox, oy, oz] = offset;
+  trainRegions = local.map((r): Region => ({
+    ...r,
+    xMin: r.xMin + ox,
+    xMax: r.xMax + ox,
+    zMin: r.zMin + oz,
+    zMax: r.zMax + oz,
+    y: r.y + oy,
+    ...(r.ramp
+      ? { ramp: { ...r.ramp, from: r.ramp.from + (r.ramp.axis === 'x' ? ox : oz), to: r.ramp.to + (r.ramp.axis === 'x' ? ox : oz), yFrom: r.ramp.yFrom + oy, yTo: r.ramp.yTo + oy } }
+      : {}),
+    ...(r.holes
+      ? { holes: r.holes.map((h) => (h.kind === 'rect' ? { ...h, xMin: h.xMin + ox, xMax: h.xMax + ox, zMin: h.zMin + oz, zMax: h.zMax + oz } : h.kind === 'circle' ? { ...h, cx: h.cx + ox, cz: h.cz + oz } : { ...h, cx: h.cx + ox, cz: h.cz + oz })) }
+      : {}),
+    when: r.when ? () => docked() && r.when!() : docked,
+  }));
+  trainBox.xMin = Math.min(...trainRegions.map((r) => r.xMin), 0);
+  trainBox.xMax = Math.max(...trainRegions.map((r) => r.xMax), 0);
+  trainBox.zMin = Math.min(...trainRegions.map((r) => r.zMin), 0);
+  trainBox.zMax = Math.max(...trainRegions.map((r) => r.zMax), 0);
+}
+/** Dynamic regions for a query at (x, z): the metro's, plus the train's when the point is near it. */
+function dynamicAt(x: number, z: number): readonly Region[] {
+  const m = metroRegions();
+  if (trainRegions.length === 0 || x < trainBox.xMin || x > trainBox.xMax || z < trainBox.zMin || z > trainBox.zMax) return m;
+  return m.length === 0 ? trainRegions : [...m, ...trainRegions];
+}
+/** Every dynamic region (for carry / conveyor lookups, which only the metro uses). */
+const dynamicRegions = (): readonly Region[] => metroRegions();
 
 /**
  * Best region at (x, z) for a player whose feet are at `nearY` (undefined = the level closest to y = 0).
@@ -267,7 +306,7 @@ export function setDynamicRegions(fn: () => readonly Region[]): void {
 function pick(x: number, z: number, nearY: number | undefined, lanes: boolean, keep: ReadonlySet<Region>): Hit | null {
   let best: Hit | null = null;
   let bestD = Infinity;
-  for (const list of [REGIONS, dynamicRegions()]) {
+  for (const list of [REGIONS, dynamicAt(x, z)]) {
     for (const r of list) {
       if (r.gate && !lanes) continue;
       if (r.when && !r.when() && !keep.has(r)) continue;
@@ -295,7 +334,7 @@ function groundAt(x: number, z: number, nearY: number | undefined, lanes: boolea
 /** Connectors containing the feet position: they stay walkable for this move (nobody is trapped when a door closes). */
 function connectorsAt(p: Vector3): ReadonlySet<Region> {
   let keep: Set<Region> | null = null;
-  for (const list of [REGIONS, dynamicRegions()]) {
+  for (const list of [REGIONS, dynamicAt(p.x, p.z)]) {
     for (const r of list) {
       if (!r.when || !inRegion(r, p.x, p.z) || Math.abs(groundY(r, p.x, p.z) - p.y) > LEVEL_TOLERANCE) continue;
       (keep ??= new Set()).add(r);

@@ -96,6 +96,22 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   const nameplate = buildFlagshipNameplate();
   model.add(nameplate);
   /**
+   * The interior (Phase 3): shell + Promenade + stairs for all 15 sections, in the model's frame so it rides with the
+   * train; its walkable regions go to navigation through the docked pose, gated on the train standing docked. Until
+   * section streaming lands (Task 3) it is built only on request: `?flagshipInterior=1` or any `?cam=promenade*`.
+   */
+  const qs = new URLSearchParams(window.location.search);
+  const interiorOn = qs.get('flagshipInterior') === '1' || (qs.get('cam') ?? '').startsWith('promenade');
+  let interiorDocked = (): boolean => false;
+  if (interiorOn) {
+    const { buildFlagshipInterior } = await import('../flagship/interior/promenade');
+    const { flagshipDockedOffset } = await import('../flagship/interior/section');
+    const { setTrainRegions } = await import('../player/navigation');
+    const interior = buildFlagshipInterior(ctx.materials);
+    model.add(interior.group);
+    setTrainRegions(interior.regions, flagshipDockedOffset(), () => interiorDocked());
+  }
+  /**
    * The Flagship casts into the static sun shadow map only while it stands docked: its opaque body meshes (every LOD;
    * not the glass, the moving door leaves or the nameplate) cast while docked, and the static map is refreshed once when
    * it comes to rest and once when it starts to leave, so a moving train never leaves a ghost shadow behind.
@@ -163,6 +179,11 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     if (docked) docked.dwell = Number.isFinite(dwellParam) && dwellParam > 0 ? dwellParam : 150;
     traffic.setNextArrival(70);
   }
+
+  interiorDocked = (): boolean => {
+    const t = owner !== null ? traffic.trains[owner] : undefined;
+    return !!t && t.active && t.kind === 'dwell' && traffic.phaseOf(t) === 'dwell';
+  };
 
   // ----------------------------------------------------------------------------------------- API
   const stateBuf: TrackStateOut[] = TRACKS.map((_, i) => ({ track: i, phase: null, t: 0, dwell: 0, nose: 0, speed: 0, held: false, moving: null }));
