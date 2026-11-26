@@ -51,6 +51,9 @@ export interface WallHole {
   u1: number;
   y0: number;
   y1: number;
+  /** Per-hole reveal depth (a niche) and whether it has a sill face. */
+  reveal?: number;
+  sill?: boolean;
 }
 
 /**
@@ -94,11 +97,12 @@ export function planarWall(ctx: ShellContext, p: Plane, u0: number, u1: number, 
       (isW ? wal : pla).uvPoly(pts, pts.map(uv), n);
     }
   }
-  if (reveal > 0) {
+  if (reveal > 0 || holes.some((h) => h.reveal)) {
     const ret = ctx.parts.get('trim', 'flagshipWalnut', 'vertex');
     for (const h of holes) {
       // sides and head of the reveal, from the face back to the leaf plane
-      const back = -reveal;
+      const back = -(h.reveal ?? reveal);
+      if (h.sill) ret.poly([planePoint(p, h.u0, h.y0, 0), planePoint(p, h.u1, h.y0, 0), planePoint(p, h.u1, h.y0, back), planePoint(p, h.u0, h.y0, back)], [0, 1, 0]);
       ret.poly([planePoint(p, h.u0, h.y0, 0), planePoint(p, h.u0, h.y1, 0), planePoint(p, h.u0, h.y1, back), planePoint(p, h.u0, h.y0, back)], uN(p));
       ret.poly([planePoint(p, h.u1, h.y0, 0), planePoint(p, h.u1, h.y1, 0), planePoint(p, h.u1, h.y1, back), planePoint(p, h.u1, h.y0, back)], vscale(uN(p), -1));
       ret.poly([planePoint(p, h.u0, h.y1, 0), planePoint(p, h.u1, h.y1, 0), planePoint(p, h.u1, h.y1, back), planePoint(p, h.u0, h.y1, back)], [0, -1, 0]);

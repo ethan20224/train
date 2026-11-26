@@ -20,10 +20,16 @@ export type InteriorMatName =
   | 'woolBorder'
   | 'bronze'
   | 'glassInterior'
-  | 'shadowGap';
+  | 'shadowGap'
+  | 'leather'
+  | 'lampShade'
+  | 'painting'
+  | 'fern'
+  | 'moss';
 
 export const INTERIOR_MATS: readonly InteriorMatName[] = [
   'flagshipWalnut', 'flagshipTravertine', 'flagshipPlaster', 'flagshipBoucle', 'brass', 'wool', 'woolBorder', 'bronze', 'glassInterior', 'shadowGap',
+  'leather', 'lampShade', 'painting', 'fern', 'moss',
 ];
 
 /** Library material each interior material derives from (shared tile size / texture set). */
@@ -38,6 +44,11 @@ export const INTERIOR_BASE: Record<InteriorMatName, MaterialName> = {
   bronze: 'brass',
   glassInterior: 'glass',
   shadowGap: 'flagshipPlaster',
+  leather: 'flagshipPlaster',
+  lampShade: 'flagshipBoucle',
+  painting: 'flagshipPlaster',
+  fern: 'flagshipBoucle',
+  moss: 'flagshipBoucle',
 };
 
 export interface InteriorMaterials {
@@ -48,6 +59,102 @@ export interface InteriorMaterials {
 }
 
 const cache = new WeakMap<MaterialLibrary, InteriorMaterials>();
+
+/** A plain material with a script-drawn canvas map (no canvas in node: plain colour). */
+function canvasMat(name: string, draw: (c: CanvasRenderingContext2D, w: number, h: number) => void, cutout: boolean): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ name, color: 0xffffff, roughness: cutout ? 0.85 : 0.7, metalness: 0 });
+  if (typeof document !== 'undefined') {
+    const cv = document.createElement('canvas');
+    cv.width = cutout ? 256 : 512;
+    cv.height = 512;
+    const ctx = cv.getContext('2d');
+    if (ctx) {
+      draw(ctx, cv.width, cv.height);
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 4;
+      m.map = t;
+    }
+  }
+  if (cutout) {
+    m.alphaTest = 0.5;
+    m.side = THREE.DoubleSide;
+  }
+  return m;
+}
+
+/** An atlas of four small oil landscapes (2 x 2): golden-hour skies, hills, water; each painting uses one cell. */
+function paintingCanvas(c: CanvasRenderingContext2D, w: number, h: number): void {
+  let seed = 7;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const pal = [
+    ['#e9b46a', '#c9774a', '#5e4a3a', '#2f3a33'],
+    ['#d9c49a', '#a7b0a0', '#56685c', '#2b3530'],
+    ['#f0c27a', '#d98c5f', '#7a4e3a', '#3a2a24'],
+    ['#c8d2cf', '#e6cfa0', '#6f7a5c', '#38402f'],
+  ];
+  for (let k = 0; k < 4; k++) {
+    const x0 = (k % 2) * (w / 2);
+    const y0 = Math.floor(k / 2) * (h / 2);
+    const cw = w / 2;
+    const ch = h / 2;
+    const p = pal[k]!;
+    const g = c.createLinearGradient(0, y0, 0, y0 + ch);
+    g.addColorStop(0, p[0]!);
+    g.addColorStop(0.55, p[1]!);
+    g.addColorStop(1, p[2]!);
+    c.fillStyle = g;
+    c.fillRect(x0, y0, cw, ch);
+    // a low sun
+    c.fillStyle = 'rgba(255,236,190,0.85)';
+    c.beginPath();
+    c.arc(x0 + cw * (0.25 + rnd() * 0.5), y0 + ch * 0.45, ch * 0.07, 0, Math.PI * 2);
+    c.fill();
+    // three ranges of hills, darker toward the front
+    for (let r = 0; r < 3; r++) {
+      c.fillStyle = r === 2 ? p[3]! : `rgba(60,50,40,${0.25 + r * 0.2})`;
+      c.beginPath();
+      const base = y0 + ch * (0.55 + r * 0.13);
+      c.moveTo(x0, y0 + ch);
+      for (let x = 0; x <= cw; x += cw / 24) c.lineTo(x0 + x, base - Math.sin(x / cw * (3 + r) + rnd()) * ch * 0.06 - rnd() * ch * 0.02);
+      c.lineTo(x0 + cw, y0 + ch);
+      c.fill();
+    }
+    // brush texture
+    for (let i = 0; i < 900; i++) {
+      c.fillStyle = `rgba(${rnd() > 0.5 ? '255,240,210' : '40,30,20'},${0.04 + rnd() * 0.05})`;
+      c.fillRect(x0 + rnd() * cw, y0 + rnd() * ch, 2 + rnd() * 7, 1 + rnd() * 2);
+    }
+  }
+}
+
+/** A fern frond on transparent ground: a curved rachis with tapering pinnae. */
+function fernCanvas(c: CanvasRenderingContext2D, w: number, h: number): void {
+  c.clearRect(0, 0, w, h);
+  const n = 26;
+  for (let i = 0; i < n; i++) {
+    const t = i / n;
+    const y = h * (0.97 - t * 0.92);
+    const x = w * 0.5 + Math.sin(t * 2.2) * w * 0.06;
+    const len = w * 0.42 * Math.sin(Math.PI * Math.min(1, t * 1.15 + 0.08)) * (1 - t * 0.35);
+    for (const side of [-1, 1]) {
+      c.fillStyle = `hsl(${92 + t * 18}, ${45 + t * 10}%, ${22 + t * 14}%)`;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.quadraticCurveTo(x + side * len * 0.5, y - h * 0.035, x + side * len, y - h * 0.05);
+      c.quadraticCurveTo(x + side * len * 0.5, y + h * 0.008, x, y + h * 0.012);
+      c.fill();
+    }
+  }
+  c.strokeStyle = '#3d5222';
+  c.lineWidth = 3;
+  c.beginPath();
+  for (let i = 0; i <= 20; i++) {
+    const t = i / 20;
+    c.lineTo(w * 0.5 + Math.sin(t * 2.2) * w * 0.06, h * (0.99 - t * 0.94));
+  }
+  c.stroke();
+}
 
 /** One interior material set per library (clones are made once and shared by every section). */
 export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
@@ -61,9 +168,24 @@ export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
     if (roughness !== undefined) m.roughness = roughness;
     return m;
   };
-  // deep bottle-green wool (bouclé loop texture, finer read at runner scale); a cream wool border
-  derived.set('wool', tint('flagshipBoucle', 'flagshipWool', 0x2c4636, 1.0));
-  derived.set('woolBorder', tint('flagshipBoucle', 'flagshipWoolBorder', 0xd9c6a4, 1.0));
+  // warm oxblood wool (bouclé loop texture) with a camel border
+  derived.set('wool', tint('flagshipBoucle', 'flagshipWool', 0x7a2a22, 1.0));
+  derived.set('woolBorder', tint('flagshipBoucle', 'flagshipWoolBorder', 0xc49a63, 1.0));
+  // cognac leather: smooth, semi-satin
+  derived.set('leather', tint('flagshipPlaster', 'flagshipLeather', 0x9a5528, 0.5));
+  // reading-lamp shades: warm linen that glows (emissive; no real lights)
+  {
+    const m = tint('flagshipBoucle', 'flagshipLampShade', 0xf4e2c0, 1.0);
+    if ('emissive' in m) {
+      m.emissive = new THREE.Color(0xffb35c);
+      m.emissiveIntensity = 1.6;
+    }
+    m.side = THREE.DoubleSide;
+    derived.set('lampShade', m);
+  }
+  derived.set('moss', tint('flagshipBoucle', 'flagshipMoss', 0x4f6a2a, 1.0));
+  derived.set('painting', canvasMat('flagshipPainting', paintingCanvas, false));
+  derived.set('fern', canvasMat('flagshipFern', fernCanvas, true));
   // dark lacquered bronze: the brass with a deeper, browner colour and a satin finish
   derived.set('bronze', tint('brass', 'flagshipBronze', 0x5b3d22, 0.38));
   // shadow gap: matte near-black plaster (reveals between panels and frames)

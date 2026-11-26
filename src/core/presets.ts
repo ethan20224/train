@@ -74,7 +74,7 @@ export const PRESET_NAMES = [
   'throatbridge',
   'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'disc', 'lifts', 'lift', 'twin', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'labroom', 'labgallery', 'labwindow',
-  'promenade', 'promenadejoint', 'promenadebridge',
+  'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
 ] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
@@ -408,6 +408,13 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     target: [-1.6, flagshipDeckY(1) + 1.6, FLAGSHIP.noseZ + 6 * 28.6 + 15],
     fov: 70,
     intent: 'Flagship Atrium bridge: standing on the 2.2 m bridge looking aft and down past the glass balustrade to the hall and the west two-storey portal.',
+  },
+  promenadebay: {
+    // Dining II's banquette recess (local z ~244.4)
+    position: [-2.25, flagshipDeckY(2) + 1.15, FLAGSHIP.noseZ + 241.0],
+    target: [0.2, flagshipDeckY(2) + 0.75, FLAGSHIP.noseZ + 245.4],
+    fov: 66,
+    intent: 'Flagship Promenade at sitting height: a panelled bay off the walk with a cognac leather banquette, side table and glowing reading lamp, facing the windows.',
   },
 };
 

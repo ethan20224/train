@@ -52,13 +52,13 @@ export const IX = {
     FLAGSHIP.deckFloorAboveRail[1] + FLAGSHIP.clearCeiling,
     FLAGSHIP.deckFloorAboveRail[2] + FLAGSHIP.clearCeiling,
   ] as const,
-  /** Walnut wainscot height above a wall band's floor; plaster frieze above. */
-  datum: 2.4,
+  /** Walnut dado height above a wall band's floor (chair rail); warm plaster above. */
+  datum: 1.1,
   /** Tower walls taper to the two-deck profile over this distance from an end next to a lower section. */
   taper: 2.8,
   /** Window / door architrave width and projection. */
-  frameW: 0.07,
-  frameD: 0.022,
+  frameW: 0.045,
+  frameD: 0.014,
   /** Ceiling cove recess: width, depth (up) and gap to the wall. */
   coveW: 0.3,
   coveUp: 0.12,
@@ -333,9 +333,8 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
   const trim = parts.get('trim', 'flagshipWalnut', 'vertex');
   const brass = parts.get('brass', 'brass', 'vertex');
   const bronze = parts.get('bronze', 'bronze', 'vertex');
-  const liner = parts.get('liner', 'flagshipWalnut', 'lightmap');
+  const liner = parts.get('liner', 'flagshipPlaster', 'lightmap'); // light reveals: only the 45 mm architrave reads as walnut
   const glass = parts.get('glazing', 'glassInterior', 'vertex');
-  const mullion = parts.get('mullions', 'bronze', 'vertex');
   const tWal = TILE_V(mats, 'flagshipWalnut');
   const tPla = TILE_V(mats, 'flagshipPlaster');
 
@@ -601,66 +600,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
       fl.poly([W(s, p.z0, yF, 0), W(s, p.z1, yF, 0), W(s, p.z1, yF, outOff), W(s, p.z0, yF, outOff)], UP);
       continue;
     }
-    // glazing: one fan per pane, just inside the liner end; brass mullions on long panes
-    const gOff = outOff + 0.012;
-    const outline = roundedRect(p.z0, p.z1, p.y0, p.y1, rr, 4);
-    const inward = (q: V3): V3 => Nw(s, q[2], q[1]);
-    // fan over a grid-friendly split: vertical strips so the pane follows the wall's curvature
-    const zs = uniqSorted([p.z0, p.z1, ...outline.map(([z]) => z)]);
-    for (let k = 0; k + 1 < zs.length; k++) {
-      const za = zs[k]!;
-      const zb = zs[k + 1]!;
-      const ylim = (z: number): [number, number] => {
-        let lo = p.y0;
-        let hi = p.y1;
-        if (z < p.z0 + rr) {
-          const d = Math.sqrt(Math.max(0, rr * rr - (p.z0 + rr - z) ** 2));
-          lo = p.y0 + rr - d;
-          hi = p.y1 - rr + d;
-        } else if (z > p.z1 - rr) {
-          const d = Math.sqrt(Math.max(0, rr * rr - (z - (p.z1 - rr)) ** 2));
-          lo = p.y0 + rr - d;
-          hi = p.y1 - rr + d;
-        }
-        return [lo, hi];
-      };
-      const [la, ha] = ylim(za);
-      const [lb, hb] = ylim(zb);
-      const rows = curveRows(Math.min(la, lb), Math.max(ha, hb));
-      // build as quads between interpolated bottom / top lines
-      const nr = Math.max(1, rows.length - 1);
-      for (let r = 0; r < nr; r++) {
-        const t0 = r / nr;
-        const t1 = (r + 1) / nr;
-        const ya0 = la + (ha - la) * t0;
-        const ya1 = la + (ha - la) * t1;
-        const yb0 = lb + (hb - lb) * t0;
-        const yb1 = lb + (hb - lb) * t1;
-        const q: V3[] = [W(s, za, ya0, gOff), W(s, zb, yb0, gOff), W(s, zb, yb1, gOff), W(s, za, ya1, gOff)];
-        glass.poly(q, inward(q[0]!));
-      }
-    }
-    const inner = p.z1 - p.z0;
-    const nMul = p.o.kind === 'ribbon' || p.o.kind === 'curtain' ? Math.max(0, Math.round(inner / 1.9) - 1) : 0;
-    for (let m = 1; m <= nMul; m++) {
-      const zm = p.z0 + (inner * m) / (nMul + 1);
-      const ys = curveRows(p.y0, p.y1);
-      for (let r = 0; r + 1 < ys.length; r++) {
-        const ya = ys[r]!;
-        const yb = ys[r + 1]!;
-        const capA = r === 0 ? [] : [];
-        void capA;
-        // a slim bronze mullion standing on the glass, from the sill liner to the head liner
-        const d0 = gOff + 0.003;
-        const d1 = gOff + 0.03;
-        const hw = 0.016;
-        const pts = (z: number, y: number, d: number): V3 => W(s, z, y, d);
-        const nn = Nw(s, zm, (ya + yb) / 2);
-        mullion.poly([pts(zm - hw, ya, d1), pts(zm + hw, ya, d1), pts(zm + hw, yb, d1), pts(zm - hw, yb, d1)], nn);
-        mullion.poly([pts(zm - hw, ya, d0), pts(zm - hw, yb, d0), pts(zm - hw, yb, d1), pts(zm - hw, ya, d1)], [0, 0, -1]);
-        mullion.poly([pts(zm + hw, ya, d0), pts(zm + hw, yb, d0), pts(zm + hw, yb, d1), pts(zm + hw, ya, d1)], [0, 0, 1]);
-      }
-    }
+    // no inner pane: the exterior glazing is the one pane (seen from inside, its frame is this liner)
   }
 
   // ---------------------------------------------------------------- floors, slabs, ceilings
@@ -886,10 +826,12 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
       const zb = t.z0 + ((t.z1 - t.z0) * k) / nb;
       // glazing bar under the glass (top face rests on it)
       const y0 = wt.yTop - 0.035;
-      bronze.poly([[t.x0, y0, zb - 0.02], [t.x1, y0, zb - 0.02], [t.x1, y0, zb + 0.02], [t.x0, y0, zb + 0.02]], DOWN);
-      bronze.poly([[t.x0, y0, zb - 0.02], [t.x1, y0, zb - 0.02], [t.x1, wt.yTop - 0.001, zb - 0.02], [t.x0, wt.yTop - 0.001, zb - 0.02]], [0, 0, -1]);
-      bronze.poly([[t.x0, y0, zb + 0.02], [t.x1, y0, zb + 0.02], [t.x1, wt.yTop - 0.001, zb + 0.02], [t.x0, wt.yTop - 0.001, zb + 0.02]], [0, 0, 1]);
+      brass.poly([[t.x0, y0, zb - 0.02], [t.x1, y0, zb - 0.02], [t.x1, y0, zb + 0.02], [t.x0, y0, zb + 0.02]], DOWN);
+      brass.poly([[t.x0, y0, zb - 0.02], [t.x1, y0, zb - 0.02], [t.x1, wt.yTop - 0.001, zb - 0.02], [t.x0, wt.yTop - 0.001, zb - 0.02]], [0, 0, -1]);
+      brass.poly([[t.x0, y0, zb + 0.02], [t.x1, y0, zb + 0.02], [t.x1, wt.yTop - 0.001, zb + 0.02], [t.x0, wt.yTop - 0.001, zb + 0.02]], [0, 0, 1]);
     }
+    // cove light along both long edges of the well (hidden in the splay)
+    for (const x of [b.x0, b.x1]) anchors.cove.push([[x * 0.92 + t.x0 * 0.0, yB + 0.08, b.z0 + 0.2], [x * 0.92, yB + 0.08, b.z1 - 0.2]]);
     anchors.sunBoost = 1.6;
     cuts.push({ source: wt.o, side: 'roof', z0: t.z0, z1: t.z1, y0: wt.yTop, y1: wt.yTop });
   }

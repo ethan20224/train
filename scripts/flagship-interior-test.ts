@@ -7,6 +7,7 @@ import { IX, bodyHalfWidth, buildShell, flagshipDockedOffset, innerHalfWidth, ty
 import { PROMENADE, buildPromenade, type PromenadeBuild } from '../src/flagship/interior/promenade';
 import { STAIR, STAIR_RUN } from '../src/flagship/interior/stairs';
 import { BAL } from '../src/flagship/interior/joinery';
+import { BAY } from '../src/flagship/interior/bays';
 import { heightAt, resolve, setTrainRegions } from '../src/player/navigation';
 import { INTERIOR_MATS } from '../src/flagship/interior/materials';
 
@@ -442,6 +443,31 @@ test('balustrades stand exactly at the nav edges', () => {
     }
   }
   assert.ok(n > 100, `${n} balustrade samples`);
+});
+
+test('bays: a rhythm of places along the walk, planters are obstacles, the walk stays >= 2.0 m clear', () => {
+  let nb = 0;
+  for (const b of prom) {
+    const two = FLAGSHIP.sections[FLAGSHIP_SECTION_IDS.indexOf(b.id)]!.decks === 2;
+    if (b.id === 'atrium') continue;
+    const inboard = b.bays.filter((x) => x.kind !== 'planter');
+    const planters = b.bays.filter((x) => x.kind === 'planter');
+    assert.ok(planters.length >= 1, `${b.id}: no planter`);
+    if (two && !b.layout.void) assert.ok(inboard.length >= 1 && b.bays.length >= 3, `${b.id}: ${b.bays.length} bays`);
+    // no stretch of more than ~9.5 m of plain walk without a place
+    const zs = b.bays.map((x) => (x.z0 + x.z1) / 2).sort((p, q) => p - q);
+    for (let k = 1; k < zs.length; k++) assert.ok(zs[k]! - zs[k - 1]! < 9.5, `${b.id}: ${(zs[k]! - zs[k - 1]!).toFixed(1)} m between bays`);
+    for (const p of planters) {
+      const zc = (p.z0 + p.z1) / 2;
+      assert.ok(PROMENADE.xInboard - BAY.planterFront >= 2.0 - 1e-9, 'clear walk beside a planter');
+      const onP = W(-2.6, IX.floor[1], zc);
+      assert.equal(heightAt(onP.x, onP.z, Y2), null, `${b.id}: planter at ${zc.toFixed(1)} is walkable`);
+      const beside = W(cx + 0.3, IX.floor[1], zc);
+      assert.ok(heightAt(beside.x, beside.z, Y2) !== null, `${b.id}: walk blocked beside the planter`);
+    }
+    nb += b.bays.length;
+  }
+  console.log(`     ${nb} bays`);
 });
 
 test('regions vanish while the Flagship is away (docked gate)', () => {

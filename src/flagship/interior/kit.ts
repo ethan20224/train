@@ -567,3 +567,49 @@ export function numeralsWidth(text: string, h: number): number {
   const adv = 0.78 * s + w * 1.6;
   return text.length * adv - w * 1.6;
 }
+
+/**
+ * A surface of revolution about the vertical axis through (cx, y0, cz): `prof` lists (radius, height) bottom to top;
+ * smooth normals from the profile. A point with radius 0 closes the surface there (no cap needed).
+ */
+export function lathe(acc: Acc, cx: number, y0: number, cz: number, prof: [number, number][], seg = 16, scale: [number, number] = [1, 1]): void {
+  const P = prof.map(([r, y]) => [r * scale[0], y * scale[1]] as [number, number]);
+  // profile normals (outward), averaged at interior points
+  const segN = (k: number): [number, number] => {
+    const [r0, y0p] = P[k]!;
+    const [r1, y1p] = P[k + 1]!;
+    const dr = r1 - r0;
+    const dy = y1p - y0p;
+    const l = Math.hypot(dr, dy) || 1;
+    return [dy / l, -dr / l];
+  };
+  const nAt = (k: number): [number, number] => {
+    const a = k > 0 ? segN(k - 1) : null;
+    const b = k < P.length - 1 ? segN(k) : null;
+    const n = a && b ? [a[0] + b[0], a[1] + b[1]] : (a ?? b)!;
+    const l = Math.hypot(n[0]!, n[1]!) || 1;
+    return [n[0]! / l, n[1]! / l];
+  };
+  for (let k = 0; k + 1 < P.length; k++) {
+    const [ra, ya] = P[k]!;
+    const [rb, yb] = P[k + 1]!;
+    if (Math.abs(ra - rb) < 1e-9 && Math.abs(ya - yb) < 1e-9) continue;
+    const na = nAt(k);
+    const nb = nAt(k + 1);
+    const sn = segN(k);
+    for (let j = 0; j < seg; j++) {
+      const t0 = (j / seg) * Math.PI * 2;
+      const t1 = ((j + 1) / seg) * Math.PI * 2;
+      const pt = (r: number, y: number, t: number): V3 => [cx + r * Math.cos(t), y0 + y, cz + r * Math.sin(t)];
+      const nv = (n: [number, number], t: number): V3 => vnorm([n[0] * Math.cos(t), n[1], n[0] * Math.sin(t)]);
+      const tm = (t0 + t1) / 2;
+      const hint: V3 = [sn[0] * Math.cos(tm), sn[1], sn[0] * Math.sin(tm)];
+      const pts: V3[] = [pt(ra, ya, t0), pt(ra, ya, t1), pt(rb, yb, t1), pt(rb, yb, t0)];
+      const nrs: V3[] = [nv(na, t0), nv(na, t1), nv(nb, t1), nv(nb, t0)];
+      const uvs: V2[] = [[j / seg, k / P.length], [(j + 1) / seg, k / P.length], [(j + 1) / seg, (k + 1) / P.length], [j / seg, (k + 1) / P.length]];
+      if (ra < 1e-9) acc.uvPoly([pts[0]!, pts[2]!, pts[3]!], [uvs[0]!, uvs[2]!, uvs[3]!], hint, [nrs[0]!, nrs[2]!, nrs[3]!]);
+      else if (rb < 1e-9) acc.uvPoly([pts[0]!, pts[1]!, pts[2]!], [uvs[0]!, uvs[1]!, uvs[2]!], hint, [nrs[0]!, nrs[1]!, nrs[2]!]);
+      else acc.uvPoly(pts, uvs, hint, nrs);
+    }
+  }
+}
