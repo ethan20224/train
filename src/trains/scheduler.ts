@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { BuildContext, FrameInfo, TrainVoice, WorldModule } from '../core/types';
 import { FLAGSHIP_TRACK, ISLANDS, RAIL, TRACKS, flagshipLength } from '../layout';
 import { interlocking, network } from '../tracks/network';
+import { applyInteriorMapping } from '../flagship/exterior/interiorMap';
+import { buildRoomProxyCubemap } from '../flagship/exterior/roomProxy';
 import { applyFlagshipEnv, captureFlagshipEnv, createFlagshipExteriorMaterials } from '../flagship/exterior/materials';
 import { buildFlagshipModel, poseFlagship, type VehicleDef } from '../flagship/exterior/body';
 import { Traffic, stationTrafficOptions, type TrafficOptions, type Train, type TrackStateOut, type TPhase } from './traffic';
@@ -75,6 +77,9 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
 
   const stats = { voicesCreated: 0, voicesDisposed: 0 };
   const exteriorMats = createFlagshipExteriorMaterials(ctx.materials, null);
+  // interior-mapped windows: one small warm room rendered into a cubemap at load, ray-traced per pane
+  const roomCube = buildRoomProxyCubemap(ctx.renderer, ctx.materials);
+  exteriorMats.windows = applyInteriorMapping(exteriorMats.glass, roomCube, { roomDepth: 2.8, gain: 0.8 });
   const { group: model, vehicles } = buildFlagshipModel(exteriorMats);
   model.visible = false;
   root.add(model);

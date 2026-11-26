@@ -23,6 +23,8 @@ export interface FlagshipExteriorMaterials {
   skirt: THREE.MeshPhysicalMaterial;
   /** Gasket / reveal black. */
   rubber: THREE.MeshStandardMaterial;
+  /** Opaque interior-mapped window glass (Task 3: applyInteriorMapping); a plain opaque clone until the cube exists. */
+  windows: THREE.MeshPhysicalMaterial;
   /** Lit interior seen through the glass (vertex-coloured warm gradient; Task 3's window shader supersedes it). */
   interior: THREE.MeshBasicMaterial;
 }
@@ -167,14 +169,20 @@ export function createFlagshipExteriorMaterials(_lib: MaterialLibrary, env: THRE
 
   const interior = new THREE.MeshBasicMaterial({ name: 'flagshipInterior', vertexColors: true, fog: true });
 
-  const mats: FlagshipExteriorMaterials = { bronze, champagne, brass, glass, skirt, rubber, interior };
+  const windows = glass.clone();
+  windows.name = 'flagshipWindows';
+  windows.transparent = false;
+  windows.depthWrite = true;
+  windows.opacity = 1;
+
+  const mats: FlagshipExteriorMaterials = { bronze, champagne, brass, glass, skirt, rubber, interior, windows };
   applyFlagshipEnv(mats, env);
   return mats;
 }
 
 /** Point every reflective exterior material at `env` (null: fall back to scene.environment). */
 export function applyFlagshipEnv(mats: FlagshipExteriorMaterials, env: THREE.Texture | null): void {
-  for (const m of [mats.bronze, mats.champagne, mats.brass, mats.glass, mats.skirt, mats.rubber]) {
+  for (const m of [mats.bronze, mats.champagne, mats.brass, mats.glass, mats.skirt, mats.rubber, mats.windows]) {
     m.envMap = env;
     m.needsUpdate = true;
   }

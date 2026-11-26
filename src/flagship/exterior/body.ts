@@ -164,6 +164,31 @@ function stripHole(buf: Buf, h: HalfProfile, rows: readonly number[], hl: Hole, 
   }
 }
 
+/**
+ * Interior-mapped window glass over a hole: each vertex carries its position in the opening (metres: along the train,
+ * up the flank or across the roof) and the opening's size, plus the room's seed and depth.
+ */
+function stripWindow(buf: Buf, h: HalfProfile, rows: readonly number[], g: Hole, full: Hole, depth: number, seed: number, off: number): void {
+  const o = full.op;
+  const roof = o.side === 'roof';
+  const W = full.z1 - full.z0;
+  const H = roof ? full.s1 - full.s0 : o.y1 - o.y0;
+  const put = (s: number, z: number): number => {
+    const p = atSigma(h, s);
+    const q: V3 = [p.x + off * p.nx, p.y + off * p.ny, z];
+    const v = roof ? s - full.s0 : p.y - o.y0;
+    return buf.roomVertex(q, [p.nx, p.ny, 0], [z - full.z0, v, W, H], [seed, depth]);
+  };
+  const rs = uniq([g.s0, g.s1, ...rows.filter((s) => s > g.s0 && s < g.s1)]);
+  for (let k = 0; k < rs.length - 1; k++) {
+    const sa = rs[k]!;
+    const sb = rs[k + 1]!;
+    const [a0, a1] = holeSpan(g, sa);
+    const [b0, b1] = holeSpan(g, sb);
+    buf.quad(put(sa, a0), put(sa, a1), put(sb, b1), put(sb, b0));
+  }
+}
+
 /** The hole shrunk by d (rounded corners shrink with it). */
 const insetHole = (hl: Hole, d: number): Hole => ({ ...hl, s0: hl.s0 + d, s1: hl.s1 - d, z0: hl.z0 + d, z1: hl.z1 - d, r: Math.max(0, hl.r - d) });
 
@@ -384,7 +409,6 @@ export function sectionBuckets(i: number, lodIdx: 0 | 1 | 2): Buckets {
   for (const hl of holes) {
     const o = hl.op;
     const deckY = o.side === 'roof' ? null : ([o.y0, o.y1] as const);
-    const glow = deckY ? deckGlow(2.6) : (): RGB => [0.42, 0.22, 0.09];
     if (!cut) {
       // LOD 2: lit glazing bands painted on the solid skin
       if (o.kind === 'door') continue;
@@ -402,25 +426,23 @@ export function sectionBuckets(i: number, lodIdx: 0 | 1 | 2): Buckets {
       } else stripHole(bk.get('bronze'), h, rows, hl, { off: -0.002 });
       continue;
     }
-    // a lit box behind each opening (back wall + side walls), so the hollow body never shows through the glass; in the
-    // Bow, openings in front of the observation room's bulkhead look into the room itself
+    // Windows are opaque and interior-mapped (interiorMap.ts): a lit room with parallax inside each pane. In the Bow,
+    // openings in front of the observation room's bulkhead are clear glass that looks into the room itself.
     const inBowRoom = i === 0 && o.side !== 'roof' && o.z1 <= E.bowRoomDepth + 0.35;
-    const depth = o.kind === 'curtain' ? 1.6 : o.side === 'roof' ? 1.2 : 1.1;
+    const roomDepth = o.kind === 'curtain' || o.kind === 'door' ? 6 : o.side === 'roof' ? 3 : 2.8;
+    const seed = (i * 131.7 + holes.indexOf(hl) * 7.31) % 997;
     // flush glazing (4 mm behind the skin) inside a fine champagne reveal and a 25 mm black gasket
     const REVEAL = 0.008;
     const GASKET = 0.025;
+    let g = hl;
     if (lod.gaskets) {
       stripRing(bk.get('champagne'), h, rows, hl, 0, REVEAL, lod.cornerSteps, { off: -0.002 });
       stripRing(bk.get('rubber'), h, rows, hl, REVEAL, REVEAL + GASKET, lod.cornerSteps, { off: -0.003 });
-      const g = insetHole(hl, REVEAL + GASKET);
-      stripHole(bk.get('glass'), h, uniq([...rows, ...holeRows(g, lod.cornerSteps)]), g, { off: -0.004 });
-    } else stripHole(bk.get('glass'), h, rows, hl, { off: -0.004 });
-    if (!inBowRoom) stripHole(bk.get('interior'), h, rows, hl, { off: -depth, color: glow });
-    // box walls: one even, dimmer tone (no bright edge that could read as a light strip)
-    const mid = glow([0, deckY ? deckY[0] + (deckY[1] - deckY[0]) * 0.45 : 7, (o.z0 + o.z1) / 2]);
-    const wallC: RGB = [mid[0] * 0.5, mid[1] * 0.5, mid[2] * 0.5];
-    const wallGlow = (): RGB => wallC;
-    if (!inBowRoom) holeReturns(bk.get('interior'), h, rows, hl, depth, 0.006, wallGlow);
+      g = insetHole(hl, REVEAL + GASKET);
+    }
+    const gRows = uniq([...rows, ...holeRows(g, lod.cornerSteps)]);
+    if (inBowRoom) stripHole(bk.get('glass'), h, gRows, g, { off: -0.004 });
+    else stripWindow(bk.get('windows'), h, gRows, g, hl, roomDepth, seed, -0.004);
     if (lod.gaskets) holeReturns(bk.get('rubber'), h, rows, hl, 0.006);
     if (!lod.lines) continue;
     const ch = bk.get('champagne');

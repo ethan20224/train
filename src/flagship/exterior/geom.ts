@@ -6,8 +6,8 @@ import { BRUSH_TILE, type FlagshipExteriorMaterials } from './materials';
  * parametric grids with analytic (finite-difference) normals, so neighbouring surfaces built from the same analytic
  * description shade seamlessly. Everything is train-local (x, y above the rail, z from the nose).
  */
-export type Bucket = 'bronze' | 'champagne' | 'brass' | 'glass' | 'skirt' | 'rubber' | 'interior';
-export const BUCKETS: readonly Bucket[] = ['bronze', 'skirt', 'champagne', 'brass', 'rubber', 'interior', 'glass'];
+export type Bucket = 'bronze' | 'champagne' | 'brass' | 'glass' | 'skirt' | 'rubber' | 'interior' | 'windows';
+export const BUCKETS: readonly Bucket[] = ['bronze', 'skirt', 'champagne', 'brass', 'rubber', 'interior', 'windows', 'glass'];
 
 export type V3 = [number, number, number];
 export type RGB = [number, number, number];
@@ -18,6 +18,9 @@ export class Buf {
   readonly uv: number[] = [];
   readonly col: number[] = [];
   readonly idx: number[] = [];
+  /** Interior-mapped windows only: (u, v, w, h) and (seed, depth) per vertex (see interiorMap.ts). */
+  readonly room: number[] = [];
+  readonly room2: number[] = [];
   get count(): number {
     return this.pos.length / 3;
   }
@@ -28,6 +31,12 @@ export class Buf {
     this.uv.push(u, v);
     if (c) this.col.push(c[0], c[1], c[2]);
     return this.count - 1;
+  }
+  /** A window vertex with its room coordinates. */
+  roomVertex(p: V3, n: V3, room: readonly [number, number, number, number], room2: readonly [number, number]): number {
+    this.room.push(...room);
+    this.room2.push(...room2);
+    return this.vertex(p, n, p[2] / 0.6, 0);
   }
   /** Triangle a-b-c, flipped if its geometric normal disagrees with the vertex normals. */
   tri(a: number, b: number, c: number): void {
@@ -77,6 +86,8 @@ export class Buckets {
       dst.nor.push(...src.nor);
       dst.uv.push(...src.uv);
       dst.col.push(...src.col);
+      dst.room.push(...src.room);
+      dst.room2.push(...src.room2);
       for (const i of src.idx) dst.idx.push(i + base);
     }
   }
@@ -198,6 +209,11 @@ export function bucketsToGroup(bk: Buckets, mats: FlagshipExteriorMaterials, nam
       if (src.col.length !== src.pos.length) throw new Error(`flagship ${name}: interior bucket without colours`);
       geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(src.col), 3));
     }
+    if (b === 'windows') {
+      if (src.room.length !== src.count * 4) throw new Error(`flagship ${name}: window bucket without room coordinates`);
+      geo.setAttribute('aRoom', new THREE.BufferAttribute(new Float32Array(src.room), 4));
+      geo.setAttribute('aRoom2', new THREE.BufferAttribute(new Float32Array(src.room2), 2));
+    }
     const count = src.count;
     geo.setIndex(count > 65535 ? new THREE.Uint32BufferAttribute(src.idx, 1) : new THREE.Uint16BufferAttribute(src.idx, 1));
     geo.computeBoundingBox();
@@ -205,7 +221,7 @@ export function bucketsToGroup(bk: Buckets, mats: FlagshipExteriorMaterials, nam
     const mesh = new THREE.Mesh(geo, mats[b]);
     mesh.name = `${name}-${b}`;
     mesh.castShadow = false; // trains never bake into the static sun map
-    mesh.receiveShadow = b !== 'glass' && b !== 'interior';
+    mesh.receiveShadow = b !== 'glass' && b !== 'interior' && b !== 'windows';
     mesh.userData.noShadow = true;
     if (b === 'glass') mesh.renderOrder = 2;
     g.add(mesh);
