@@ -27,6 +27,8 @@ const DEPART_LEAD = 14; // s before the end of the dwell the departure route is 
 // doors-closed margin begins)
 const HOLD_REMAIN =
   PLATFORM_SAFETY.closedBeforeDeparture + PLATFORM_SAFETY.slideTime + FLAGSHIP_DOOR_MOTION.beforePlatform + FLAGSHIP_DOOR_MOTION.time + 2;
+/** Hold reasons that owe a minimum dwell remainder once released (s): the train leaves no sooner after the player steps off (spec 7). */
+export const RELEASE_REMAIN: Readonly<Record<string, number>> = { aboard: 30 };
 const SPAWN_DIST = 700;
 const REQUEST_SPAWN_DIST = 600;
 /** A ticket request that cannot spawn (and is not waiting on a departing train) is dropped after this long (sim s). */
@@ -152,6 +154,8 @@ export class Traffic {
   private readonly holds: Set<string>[];
   /** Trains whose `held` flag was raised by a platform hold (cleared on the first non-held dwell step). */
   private readonly heldByHold = new Set<number>();
+  /** Per platform: minimum dwell remainder owed by a just-released hold reason (see RELEASE_REMAIN). */
+  private readonly releaseRemain: number[] = [];
 
   constructor(
     private readonly rnd: () => number = Math.random,
@@ -710,7 +714,11 @@ export class Traffic {
     const h = this.holds[k];
     if (!h) return;
     if (on) h.add(reason);
-    else h.delete(reason);
+    else if (h.delete(reason)) {
+      // spec 7: after the player steps off, the train leaves no sooner than RELEASE_REMAIN[reason] s later
+      const r = RELEASE_REMAIN[reason];
+      if (r !== undefined) this.releaseRemain[k] = Math.max(this.releaseRemain[k] ?? 0, r);
+    }
   }
   isHeld(k: number): boolean {
     return (this.holds[k]?.size ?? 0) > 0;
@@ -743,6 +751,19 @@ export class Traffic {
     }
     // first step after a hold is released: the hold's flag goes (a blocked route below may raise it again)
     if (this.heldByHold.delete(tr.id)) tr.held = false;
+    // a released reason with a minimum remainder ('aboard': 30 s): the dwell runs at least that long from now; a
+    // departure route already reserved for an earlier end is given back (it is reserved again DEPART_LEAD before)
+    const rem = this.releaseRemain[k] ?? 0;
+    if (rem > 0) {
+      this.releaseRemain[k] = 0;
+      if (tr.dwell < tr.dwellT + rem) {
+        tr.dwell = tr.dwellT + rem;
+        if (tr.nextRoute) {
+          tr.nextRoute = null;
+          this.dockClaim(tr);
+        }
+      }
+    }
     if (!tr.nextRoute && tr.dwellT >= tr.dwell - DEPART_LEAD) {
       // choose a destination and reserve the route; if blocked, extend the dwell and retry
       const toYard = this.opts.yard && this.stabledCount() < 2 && this.rnd() < 0.25;

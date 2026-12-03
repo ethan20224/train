@@ -121,15 +121,21 @@ const smooth = (t: number): number => {
  * Inner-skin half-width of section i at (y, z): body - 0.2. Two-deck sections and every Deck-1/2 wall at a joint use
  * the two-deck profile; tower walls taper to it over IX.taper next to a lower neighbour; Deck 3 is pure tower.
  */
+/** Taper weight (0 = pure tower profile) of tower section i at z. */
+function taperAt(i: number, z: number): number {
+  const [z0, z1] = SEC_Z[i]!;
+  let s = 0;
+  if (i > 0 && FLAGSHIP.sections[i - 1]!.decks === 2) s = Math.max(s, smooth(1 - (z - z0) / IX.taper));
+  if (i < N - 1 && FLAGSHIP.sections[i + 1]!.decks === 2) s = Math.max(s, smooth(1 - (z1 - z) / IX.taper));
+  return s;
+}
+
 export function innerHalfWidth(i: number, y: number, z: number): number {
   const decks = FLAGSHIP.sections[i]!.decks;
   const w2 = envHalf(2, y) - IX.wallInset;
   if (decks === 2 || y <= E.waistY) return w2;
   const wT = envHalf(3, y) - IX.wallInset;
-  const [z0, z1] = SEC_Z[i]!;
-  let s = 0;
-  if (i > 0 && FLAGSHIP.sections[i - 1]!.decks === 2) s = Math.max(s, smooth(1 - (z - z0) / IX.taper));
-  if (i < N - 1 && FLAGSHIP.sections[i + 1]!.decks === 2) s = Math.max(s, smooth(1 - (z1 - z) / IX.taper));
+  const s = taperAt(i, z);
   if (s === 0) return wT;
   // the target: the two-deck profile up to the Deck-2 ceiling, the tower profile shifted in by the same step above
   // it (continuous through every height, so a void's wall never kinks sideways at a deck line)
@@ -350,9 +356,26 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
     const dz = (w(y, z + e) - w(y, z - e)) / (2 * e);
     return vnorm([-s, dy, dz]);
   };
+  // Arc length up the untapered skin, tabulated (arcY is called per UV vertex; integrating from the waist each time
+  // dominated the build). Tapered tower ends integrate as before.
+  const ARC_H = 0.05;
+  const arcTable: number[] = [E.waistY];
+  const zMid = (SEC_Z[i]![0] + SEC_Z[i]![1]) / 2;
+  const arcPlain = (y: number): number => {
+    const f = (y - E.waistY) / ARC_H;
+    const k = Math.floor(f);
+    while (arcTable.length <= k + 1) {
+      const j = arcTable.length - 1;
+      const m = E.waistY + (j + 0.5) * ARC_H;
+      const d = (w(m + 1e-3, zMid) - w(m - 1e-3, zMid)) / 2e-3;
+      arcTable.push(arcTable[j]! + Math.sqrt(1 + d * d) * ARC_H);
+    }
+    return arcTable[k]! + (arcTable[k + 1]! - arcTable[k]!) * (f - k);
+  };
   const arcY = (y: number, z: number, s: number): number => {
     // arc length along the wall from y 0 (analytic enough for UVs)
     if (y <= E.waistY) return y;
+    if (!tower || taperAt(i, z) === 0) return arcPlain(y);
     let acc = E.waistY;
     const n = Math.max(1, Math.ceil((y - E.waistY) / 0.05));
     const h = (y - E.waistY) / n;

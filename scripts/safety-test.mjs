@@ -3,7 +3,8 @@
 //  - without a ticket the F doors stay shut through the dwell;
 //  - with a Flagship ticket they open during the dwell (~openDelay after the ticket, slide time later fully open);
 //  - while the player stands in the atrium opening, they stay open past the dwell's end (the train is held);
-//  - holds are reason-keyed: an extra 'aboard' hold keeps the train after the player leaves the doorway;
+//  - boarding: standing on Deck 1 raises the 'aboard' hold (the 'doorway' one clears), the train stays and every door stays open;
+//  - stepping off releases it: the train leaves no sooner than 30 s later;
 //  - once every hold clears they shut >= 5 s before the train departs and never open outside the dwell;
 //  - the sister-track doors (islands A / C) never open; the F edge light rises on departure; no console errors;
 //  - the Flagship's own doors (flagshipDoors()) open only after the platform doors stand fully open (+0.3 s), stay open
@@ -86,17 +87,23 @@ check(Math.min(...c.map((x) => x[4])) >= 0.999, 'doors closed on the player stan
 check(cLate.every((x) => x[7] === 1), 'safety did not hold the train while the player stood in the opening');
 check(Math.min(...c.map((x) => x[9])) >= 0.999, 'the Flagship doors closed while the player stood in the doorway');
 
-// D: holds are reason-keyed: a second reason ('aboard') set while the player is in the doorway keeps the train after the
-// player steps away (the 'doorway' reason clears, 'aboard' stays); clearing it lets the train go.
-await page.evaluate((F) => window.__meridian.traffic.setHold(F, 'aboard', true), F);
+// D: boarding for real: from the doorway into the Atrium's Deck-1 hall. Safety raises the 'aboard' hold itself (the
+// 'doorway' reason clears); the train stays, both sets of doors stay open, however long the player stays aboard.
+await page.waitForFunction(() => window.__meridian.flagshipSections().built.every(Boolean), undefined, { timeout: 60000 });
+await page.evaluate(() => window.__meridian.feet.set(-1.5, 0, 111 + 185.6));
+await mark('aboard');
+await waitSim(16);
+await mark('aboardEnd');
+const held2 = await page.evaluate((F) => { const t = window.__meridian.traffic.trainOnPlatform(F); const sf = window.__meridian.safety(); return { kind: t?.kind, reasons: window.__meridian.traffic.holdReasons(F), holding: sf.holding, aboard: sf.aboard, feet: window.__meridian.feet.toArray() }; }, F);
+const ab = await rowsBetween('aboard', 'aboardEnd');
+console.log(`aboard on Deck 1: ${JSON.stringify(held2)}; min platform-door open ${Math.min(...ab.map((x) => x[4])).toFixed(3)}, min train-door open ${Math.min(...ab.slice(5).map((x) => x[9])).toFixed(3)}`);
+check(Math.abs(held2.feet[0] + 1.5) < 0.05 && Math.abs(held2.feet[1]) < 0.01, `player not standing on Deck 1: ${held2.feet}`);
+check(held2.kind === 'dwell' && ab.every((x) => x[1] === 'dwell'), `train left while the player was aboard (${held2.kind})`);
+check(held2.aboard === true && held2.reasons.length === 1 && held2.reasons[0] === 'aboard' && held2.holding === false, `hold reasons aboard: ${held2.reasons} holding ${held2.holding} aboard ${held2.aboard}`);
+check(Math.min(...ab.map((x) => x[4])) >= 0.999 && Math.min(...ab.slice(5).map((x) => x[9])) >= 0.999, 'doors closed while the player was aboard');
+// step off: the train may go, but no sooner than 30 s later; doors shut >= 5 s before it moves
 await page.evaluate(() => window.__meridian.feet.set(-6.5, 0, 111 + 185.6));
-await waitSim(12);
-const held2 = await page.evaluate((F) => { const t = window.__meridian.traffic.trainOnPlatform(F); return { kind: t?.kind, reasons: window.__meridian.traffic.holdReasons(F), holding: window.__meridian.safety().holding }; }, F);
-console.log(`stepped off with 'aboard' held: ${JSON.stringify(held2)}`);
-check(held2.kind === 'dwell', `train left while 'aboard' was still held (${held2.kind})`);
-check(held2.reasons.length === 1 && held2.reasons[0] === 'aboard' && held2.holding === false, `hold reasons after stepping off: ${held2.reasons}`);
 await mark('release');
-await page.evaluate((F) => window.__meridian.traffic.setHold(F, 'aboard', false), F);
 await page.waitForFunction((F) => { const t = window.__meridian.traffic.trains.find((x) => x.active); return t && t.kind === 'departure' && window.__meridian.traffic.phaseOf(t) === 'accel' && window.__meridian.time > 0; }, F, { timeout: 120000 });
 await waitSim(20);
 await mark('end');
@@ -107,6 +114,9 @@ const nonDwellOpen = Math.max(0, ...d.filter((x) => x[1] !== 'dwell').map((x) =>
 const depLevel = Math.max(0, ...d.filter((x) => x[1] === 'accel' || x[1] === 'cruiseOut').map((x) => x[5]));
 console.log(`stepped off: doors last open ${lastOpen === undefined ? 'n/a' : (tDepart - lastOpen).toFixed(2) + ' s'} before departure; max open outside dwell ${nonDwellOpen}; edge level on departure ${depLevel.toFixed(2)}`);
 check(tDepart !== undefined, 'train did not depart after the player stepped away');
+const tRelease = d[0]?.[0];
+console.log(`stepped off at sim ${tRelease?.toFixed(1)}, departed ${(tDepart - tRelease).toFixed(1)} s later`);
+check(tDepart - tRelease >= 29.9, `departed only ${(tDepart - tRelease).toFixed(1)} s after the player stepped off (spec: >= 30 s)`);
 check(lastOpen === undefined || tDepart - lastOpen >= 5, `doors shut only ${tDepart - lastOpen} s before departure`);
 check(nonDwellOpen < 0.001, `doors open outside the dwell (${nonDwellOpen})`);
 check(depLevel > 0.9, `edge light did not rise on departure (${depLevel})`);

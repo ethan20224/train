@@ -381,7 +381,8 @@ export function flagshipOpenings(id: FlagshipSectionId): readonly Opening[] {
     out.push({ side: 'west', ...o }, { side: 'east', ...o });
   };
   const doors = FLAGSHIP_DOORS.filter((d) => d.offset > z0 && d.offset < z1);
-  const doorGaps = doors.map((d) => [d.offset - d.width / 2 - 0.6, d.offset + d.width / 2 + 0.6] as const);
+  // glass stays clear of each door's leaf pockets (leaves slide width / 2 behind the skin; dark backing 0.12 m beyond)
+  const doorGaps = doors.map((d) => [d.offset - Math.max(d.width / 2 + 0.6, d.width + 0.32), d.offset + Math.max(d.width / 2 + 0.6, d.width + 0.32)] as const);
   for (const d of doors) {
     const portal = d.id === 'atrium';
     both({ deck: 1, z0: r9(d.offset - d.width / 2), z1: r9(d.offset + d.width / 2), y0: FLAGSHIP.deckFloorAboveRail[0], y1: portal ? G.portalTop : G.guestDoorTop, kind: 'door', r: 0.06 });
@@ -402,7 +403,9 @@ export function flagshipOpenings(id: FlagshipSectionId): readonly Opening[] {
       const deck = (k + 1) as 1 | 2 | 3;
       const za = deck === 1 ? a : deck === 2 ? (lowerBefore ? z0 + 1.6 : a) : aUp;
       const zb = deck === 1 ? b : deck === 2 ? (lowerAfter ? z1 - 1.6 : b) : bUp;
-      const gaps = deck === 3 ? [] : doors.map((d) => [d.offset - d.width / 2 - 0.35, d.offset + d.width / 2 + 0.35] as const);
+      // keep the glass clear of the portal's leaf pockets (each leaf slides width / 2 behind the skin, its dark pocket
+      // backing 0.12 m beyond): seen through clear glass once the real interior shows, they read as black slabs
+      const gaps = deck === 3 ? [] : doors.map((d) => [d.offset - d.width - 0.32, d.offset + d.width + 0.32] as const);
       for (const [p, q] of cutGaps(za, zb, gaps)) both({ deck, z0: r9(p), z1: r9(q), y0: band[0], y1: band[1], kind: 'curtain', r: 0.12 });
     });
     out.push({ side: 'roof', deck: 3, z0: r9(z0 + 1.2), z1: r9(z1 - 1.2), y0: crownYAt(roofY, G.glassRoofHalf), y1: roofY, kind: 'roofGlass', r: 0.3 });

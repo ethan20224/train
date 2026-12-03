@@ -412,7 +412,27 @@ test('holds are reason-keyed: departure blocked while any reason holds; clearing
     tf.update(dt);
     if (tr.kind === 'departure') departed = i * dt;
   }
-  assert.ok(departed >= MIN_REMAIN - 0.2 && departed <= MIN_REMAIN + 3, `departed ${departed} s after the last reason cleared`);
+  // spec 7: the last reason was 'aboard' (the player stepped off): the train leaves no sooner than 30 s later
+  const owed = Math.max(MIN_REMAIN, TrafficMod.RELEASE_REMAIN.aboard!);
+  assert.ok(departed >= owed - 0.2 && departed <= owed + 3, `departed ${departed} s after the last reason ('aboard') cleared, expected ~${owed}`);
+});
+
+test("a released 'doorway' hold alone owes only the doors-closed margin; 'aboard' owes 30 s", () => {
+  for (const [reason, owed] of [['doorway', MIN_REMAIN], ['aboard', Math.max(MIN_REMAIN, TrafficMod.RELEASE_REMAIN.aboard!)]] as const) {
+    const tf = new Traffic(mulberry(9), {}, undefined, holdOpts);
+    const k = holdOpts.startDocked!;
+    const tr = tf.trainOnPlatform(k)!;
+    for (let i = 0; i < 2 / dt; i++) tf.update(dt);
+    tf.setHold(k, reason, true);
+    for (let i = 0; i < 100 / dt; i++) tf.update(dt);
+    tf.setHold(k, reason, false);
+    let departed = -1;
+    for (let i = 0; i < 60 / dt && departed < 0; i++) {
+      tf.update(dt);
+      if (tr.kind === 'departure') departed = i * dt;
+    }
+    assert.ok(departed >= owed - 0.2 && departed <= owed + 3, `${reason}: departed ${departed} s after release, expected ~${owed}`);
+  }
 });
 
 test('timetable (spec §7): station Flagship dwell 420-540 s, away 120-180 s, approach 60-90 s, over 3 cycles', () => {

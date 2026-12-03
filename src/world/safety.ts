@@ -6,6 +6,7 @@ import { trainControl } from '../trains/scheduler';
 import { finish, mesh, tinted } from './shed/common';
 import { buildLeaf, buildRun, emptyParts, STANDARD_HALF_OPEN, type DoorSpec, type RunParts } from './safety/parts';
 import { buildEdgeLight } from './safety/edgeLight';
+import { flagshipDoorState, inThreshold, isAboard } from '../flagship/boarding';
 
 /**
  * Phase 4D: half-height platform edge doors (brass + bevelled glass, matching the ticket gates) along every served
@@ -158,6 +159,8 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   const soundPos = new THREE.Vector3();
   /** True while this module holds the Flagship at the platform because the player stands in an open doorway. */
   let holding = false;
+  /** True while the player stands in the train's regions ('aboard' hold: the train never leaves with them). */
+  let aboard = false;
   /**
    * The Flagship's own doors (linear 0..1 over FLAGSHIP_DOOR_MOTION.time), sequenced with the platform doors: they open
    * once the platform doors have stood fully open `afterPlatform` s, and are shut `beforePlatform` s before the platform
@@ -206,15 +209,22 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
         const dwelling = phase === 'dwell';
         const closeAt = dwelling ? st!.dwell - PS.closedBeforeDeparture - PS.slideTime : 0;
         const scheduled = dwelling && ticketF && st!.t >= PS.openDelay && st!.t < closeAt;
-        const blocking = dwelling && open[k]! > 0 && inOpening(k, player.x, player.z);
+        const blocking = dwelling && open[k]! > 0 && (inOpening(k, player.x, player.z) || inThreshold(player.x, player.y, player.z));
         if (blocking !== holding) {
           holding = blocking;
           trainControl.setHold(k, 'doorway', blocking);
         }
+        const ab = isAboard(player);
+        if (ab !== aboard) {
+          aboard = ab;
+          trainControl.setHold(k, 'aboard', ab);
+        }
+        // aboard: both sets of doors stay open (the way off is never shut while the train is held for the player)
+        const keep = blocking || (dwelling && aboard);
         // the train's own doors: after the platform doors stand open, shut well before they close; never off the dwell
         platFullFor = dwelling && open[k]! >= 1 ? platFullFor + f.dt : 0;
         const trainSched = dwelling && ticketF && st!.t < closeAt - DM.beforePlatform - DM.time;
-        const tw = dwelling && platFullFor >= DM.afterPlatform && (trainSched || blocking) ? 1 : 0;
+        const tw = dwelling && platFullFor >= DM.afterPlatform && (trainSched || keep) ? 1 : 0;
         if (tw !== trainWant) {
           trainWant = tw;
           trainDoorSound(cam, tw === 1);
@@ -222,7 +232,9 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
         trainDoor = dwelling ? clamp01(trainDoor + ((tw ? 1 : -1) * f.dt) / DM.time) : 0;
         trainShutFor = trainDoor > 0 ? 0 : trainShutFor + f.dt;
         trainControl.setFlagshipDoors(trainDoor);
-        tgt = scheduled || blocking ? 1 : 0;
+        flagshipDoorState.train = trainDoor;
+        flagshipDoorState.platform = open[k]!;
+        tgt = scheduled || keep ? 1 : 0;
         // the platform doors wait for the train's doors to shut (and settle) before closing
         if (!tgt && dwelling && open[k]! > 0 && (trainDoor > 0 || trainShutFor < DM.beforePlatform)) tgt = 1;
       }
@@ -285,7 +297,7 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
 
   // Debug / test hooks: read-only snapshot; hand the player a ticket for track k (null clears it), as the desk would.
   if (w.__meridian) {
-    w.__meridian.safety = () => ({ open: Array.from(open), level: Array.from(level), edgeI: edge.uCol.map((c) => c.x), holding, trainDoor });
+    w.__meridian.safety = () => ({ open: Array.from(open), level: Array.from(level), edgeI: edge.uCol.map((c) => c.x), holding, aboard, trainDoor });
     w.__meridian.setTicket = (k: number | null) =>
       tickets.set(k === null ? null : k === FLAGSHIP_TRACK ? buildFlagshipTicket('Test') : buildTicket('Test', k));
   }

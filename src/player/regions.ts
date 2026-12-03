@@ -27,6 +27,12 @@ export interface Region extends Rect {
   readonly holes?: readonly Shape[];
   /** Connector: walkable only while this returns true (a player already standing in it is never trapped). */
   readonly when?: () => boolean;
+  /**
+   * With `when`: keep it open for someone already standing in it only if they are not ALSO standing on ungated ground
+   * there (a door threshold overlapping the platform edge: whoever is on the platform strip is not trapped, so a shut
+   * door stays shut for them).
+   */
+  readonly strict?: boolean;
   /** Moving walkway: signed velocity (m/s) along `axis` applied to whoever stands here. */
   readonly conveyor?: { readonly axis: 'x' | 'z'; readonly speed: () => number };
   /** Dynamic movers only: this floor's displacement since the previous frame; riders are carried by it. */

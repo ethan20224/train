@@ -264,7 +264,8 @@ export function setDynamicRegions(fn: () => readonly Region[]): void {
  * The Flagship's interior regions (Phase 3): authored train-local (x across, y above the rail top, z from the nose) and
  * mapped here to the world through the docked pose (a translation: track F is straight). Each is gated with `when` on
  * `docked()` (a connector: nobody standing aboard is ever trapped by the gate itself). The list is skipped outright for
- * points outside its bounding box, so the station's queries pay nothing for it.
+ * points outside its bounding box, so the station's queries pay nothing for it. Called again whenever the list grows
+ * (sections are built lazily by the SectionManager; the boarding thresholds come first).
  */
 let trainRegions: readonly Region[] = [];
 const trainBox = { xMin: 0, xMax: 0, zMin: 0, zMax: 0 };
@@ -289,6 +290,16 @@ export function setTrainRegions(local: readonly Region[], offset: readonly [numb
   trainBox.xMax = Math.max(...trainRegions.map((r) => r.xMax), 0);
   trainBox.zMin = Math.min(...trainRegions.map((r) => r.zMin), 0);
   trainBox.zMax = Math.max(...trainRegions.map((r) => r.zMax), 0);
+}
+/**
+ * True when feet at world (x, y, z) stand in any of the train's regions (gates ignored: someone standing aboard is aboard
+ * whether or not the train could be boarded right now). Door thresholds (strict) do not count: they overlap the platform
+ * edge, and platform safety holds the doors and the train for anyone in them ('doorway').
+ */
+export function inTrainRegion(x: number, y: number, z: number): boolean {
+  if (trainRegions.length === 0 || x < trainBox.xMin || x > trainBox.xMax || z < trainBox.zMin || z > trainBox.zMax) return false;
+  for (const r of trainRegions) if (!r.strict && inRegion(r, x, z) && Math.abs(groundY(r, x, z) - y) <= LEVEL_TOLERANCE) return true;
+  return false;
 }
 /** Dynamic regions for a query at (x, z): the metro's, plus the train's when the point is near it. */
 function dynamicAt(x: number, z: number): readonly Region[] {
@@ -334,11 +345,26 @@ function groundAt(x: number, z: number, nearY: number | undefined, lanes: boolea
 /** Connectors containing the feet position: they stay walkable for this move (nobody is trapped when a door closes). */
 function connectorsAt(p: Vector3): ReadonlySet<Region> {
   let keep: Set<Region> | null = null;
+  let strict: Region[] | null = null;
   for (const list of [REGIONS, dynamicAt(p.x, p.z)]) {
     for (const r of list) {
       if (!r.when || !inRegion(r, p.x, p.z) || Math.abs(groundY(r, p.x, p.z) - p.y) > LEVEL_TOLERANCE) continue;
-      (keep ??= new Set()).add(r);
+      if (r.strict) (strict ??= []).push(r);
+      else (keep ??= new Set()).add(r);
     }
+  }
+  if (strict) {
+    // strict connectors are kept only for someone not also on ungated ground at the same level
+    let solid = false;
+    for (const list of [REGIONS, dynamicAt(p.x, p.z)]) {
+      for (const r of list) {
+        if (r.when || r.gate || !inRegion(r, p.x, p.z) || Math.abs(groundY(r, p.x, p.z) - p.y) > LEVEL_TOLERANCE) continue;
+        solid = true;
+        break;
+      }
+      if (solid) break;
+    }
+    if (!solid) for (const r of strict) (keep ??= new Set()).add(r);
   }
   return keep ?? NO_KEEP;
 }

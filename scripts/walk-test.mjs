@@ -4,6 +4,7 @@
 // ticket (quiet station) -> booking window closed ("No departures") -> Concierge bell books the Flagship (suite ticket,
 // board row 1) -> gate lane -> FW -> footbridge: FW stair (flights + landings) -> deck over the Grove (y 11.3)
 // -> FE stair -> FE, then the F track edge. Asserts stair descent, landings, deck height, no collisions, no track walking.
+// Then boards the Flagship through the Atrium portal and runs the Promenade to the Bow and nose -> tail (frame times).
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -47,7 +48,7 @@ if (!locked) {
 
 const state = () => page.evaluate(() => {
   const m = window.__meridian;
-  return { x: m.camera.position.x, y: m.camera.position.y, z: m.camera.position.z, yaw: m.camera.rotation.y, fx: m.feet.x, fy: m.feet.y, fz: m.feet.z };
+  return { x: m.camera.position.x, y: m.camera.position.y, z: m.camera.position.z, yaw: m.camera.rotation.y, pitch: m.camera.rotation.x, fx: m.feet.x, fy: m.feet.y, fz: m.feet.z };
 });
 const look = async (dyaw) => { // positive dyaw = turn left (yaw increases); mouse right => yaw decreases
   const mx = -dyaw / 0.002;
@@ -55,11 +56,23 @@ const look = async (dyaw) => { // positive dyaw = turn left (yaw increases); mou
 };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const samples = [];
+const aboardSamples = [];
+let sink = samples; // goto() records into this (the boarding segment keeps its samples apart: Deck 1 is off-island)
 let shotN = 0;
 const shot = async (name) => page.screenshot({ path: path.join(outDir, `${String(++shotN).padStart(2, '0')}_${name}.png`) });
 
 /** Walk toward (tx,tz) holding W (+ optional Shift / strafe), steering by mouse. Stops within `tol` m. */
-async function goto(tx, tz, { run = false, tol = 0.8, strafe = null, maxMs = 60000, label = '', bump = false } = {}) {
+async function goto(tx, tz, { run = false, tol = 0.8, strafe = null, maxMs = 60000, label = '', bump = false, turnFirst = false, settle = false } = {}) {
+  if (turnFirst) {
+    // face the target standing still (no arcing across a void or down a stair while turning)
+    for (let k = 0; k < 60; k++) {
+      const s = await state();
+      const err = wrap(Math.atan2(-(tx - s.fx), -(tz - s.fz)) - s.yaw);
+      if (Math.abs(err) < 0.06) break;
+      await look(Math.max(-0.35, Math.min(0.35, err)));
+      await page.waitForTimeout(30);
+    }
+  }
   await page.keyboard.down('KeyW');
   if (run) await page.keyboard.down('ShiftLeft');
   if (strafe) await page.keyboard.down(strafe);
@@ -73,10 +86,10 @@ async function goto(tx, tz, { run = false, tol = 0.8, strafe = null, maxMs = 600
       if (!stillPos || Math.hypot(s.fx - stillPos.fx, s.fz - stillPos.fz) > 0.05) { stillPos = s; still = Date.now(); }
       else if (Date.now() - still > 2000) break;
     }
-    samples.push({ ...s, label });
+    sink.push({ ...s, label });
     const dx = tx - s.fx, dz = tz - s.fz;
     if (Math.hypot(dx, dz) < tol) break;
-    if (Date.now() - t0 > (bump ? Math.max(maxMs, 40000) : maxMs)) { if (!bump) check(false, `timeout walking to (${tx},${tz}) from (${s.fx.toFixed(1)},${s.fz.toFixed(1)})`); break; }
+    if (Date.now() - t0 > (bump ? Math.max(maxMs, 40000) : maxMs)) { if (!bump) check(false, `timeout walking to (${tx},${tz}) from (${s.fx.toFixed(1)},${s.fz.toFixed(1)}) feet y ${s.fy.toFixed(2)} yaw ${s.yaw.toFixed(2)} pitch ${s.pitch?.toFixed(2)}`); break; }
     const want = Math.atan2(-dx, -dz);
     let err = wrap(want - s.yaw);
     // Strafing offsets the heading: compensate so the net travel still points at the target.
@@ -88,6 +101,7 @@ async function goto(tx, tz, { run = false, tol = 0.8, strafe = null, maxMs = 600
   if (strafe) await page.keyboard.up(strafe);
   if (run) await page.keyboard.up('ShiftLeft');
   await page.keyboard.up('KeyW');
+  if (settle) await page.waitForTimeout(450); // let the walk velocity die away before the next leg
 }
 
 // --- route ---------------------------------------------------------------------------------------------------
@@ -102,6 +116,17 @@ const waitFor = async (fn, ms, label, arg) => {
   }
 };
 
+// --board-only: skip the station route (ticket handed over, feet set on FE south of the portal) and board directly
+if (process.argv.includes('--board-only')) {
+  await page.evaluate(([F, x]) => { window.__meridian.setTicket(F); window.__meridian.feet.set(x, 0, 276); }, [L.TRACKS.indexOf('F'), FE.xMin + 1.1]);
+  await page.waitForTimeout(500);
+  await boardFlagship();
+  console.log(`console errors: ${errors.length}${errors.length ? '\n' + errors.join('\n') : ''}`);
+  check(errors.length === 0, 'console errors');
+  console.log(failures === 0 ? 'WALK TEST PASS (board only)' : `WALK TEST FAIL (${failures})`);
+  await browser.close();
+  process.exit(failures ? 1 : 0);
+}
 // 0. lounge start: balcony, y = 6, facing the hall
 const s0 = await state();
 check(Math.abs(s0.fy - 6) < 1e-6 && Math.abs(s0.fz - 3) < 1e-6, `start pose feet (${s0.fx}, ${s0.fy}, ${s0.fz})`);
@@ -267,6 +292,66 @@ await goto(-6, 160, { run: true, bump: true, maxMs: 3500, label: 'bump-track' })
 const trackSide = await state();
 console.log(`bump into the F track edge: stopped at x=${trackSide.fx.toFixed(2)} (FE ${FE.xMin}..${FE.xMax})`);
 check(trackSide.fx >= FE.xMin, 'walked off FE onto the Flagship track');
+const finFE = await state();
+
+// 10. BOARD THE FLAGSHIP (Phase 3 Task 3): along FE to the Atrium portal; with the ticket the doors open; through the
+// east threshold into the Deck-1 hall (the 'aboard' hold rises), up the Atrium stair onto the Promenade, run to the
+// Bow, then nose -> tail. An in-page recorder logs every frame interval: none may exceed 50 ms while aboard.
+async function boardFlagship() {
+  const R = JSON.parse(execFileSync(path.join(root, 'node_modules/.bin/tsx'), [path.join(root, 'scripts/dump-flagship-route.ts')], { encoding: 'utf8' }));
+  const FT = L.TRACKS.indexOf('F');
+  // the walk to here took minutes: make sure the train is (still) standing there, with room for the boarding
+  await waitFor((F) => { const t = window.__meridian.traffic.trainOnPlatform(F); return t && t.kind === 'dwell' && window.__meridian.traffic.phaseOf(t) === 'dwell'; }, 240000, 'the Flagship docked', FT);
+  await page.evaluate((F) => { const t = window.__meridian.traffic.trainOnPlatform(F); if (t) t.dwell = Math.max(t.dwell, t.dwellT + 120); }, FT);
+  sink = aboardSamples;
+  // round the concierge podium and the stanchions: come down FE outside them, then up the carpet to the portal
+  await goto(FE.xMin + 1.1, R.portalZ - 16, { run: true, tol: 0.4, label: 'fe-portal' }); // inside the footbridge stair block
+  await goto(FE.xMax - 2.2, R.portalZ - 8, { run: true, tol: 0.4, label: 'fe-portal' });
+  await goto(FE.xMax - 2.2, R.portalZ, { tol: 0.3, label: 'fe-portal' });
+  await goto(FE.xMin + 1.1, R.portalZ, { tol: 0.3, label: 'fe-portal' });
+  const doorsOpen = await waitFor(() => { const m = window.__meridian; return m.safety().open.some((o) => o >= 0.999) && m.flagshipDoors().atrium.east >= 0.999; }, 20000, 'Flagship doors open with the ticket');
+  check(!!doorsOpen, 'doors did not open for the ticket holder');
+  await waitFor(() => window.__meridian.flagshipSections().built.every(Boolean), 30000, 'every interior section built');
+  // frame recorder (frame intervals while aboard)
+  await page.evaluate(() => {
+    const r = (window.__frames = { on: false, dts: [], spikes: [], last: 0 });
+    const loop = (t) => { if (r.on && r.last) { const d = t - r.last; r.dts.push(d); if (d > 50) r.spikes.push([Math.round(d), Math.round(window.__meridian.feet.z * 10) / 10]); } r.last = t; requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  });
+  await shot('board_portal');
+  await goto(1.2, R.portalZ, { tol: 0.3, label: 'board' });
+  const hall = await state();
+  const hold = await page.evaluate((F) => ({ reasons: window.__meridian.traffic.holdReasons(F), aboard: window.__meridian.safety().aboard }), FT);
+  console.log(`boarded: feet (${hall.fx.toFixed(2)}, ${hall.fy.toFixed(2)}, ${hall.fz.toFixed(2)}), holds ${JSON.stringify(hold)}`);
+  check(Math.abs(hall.fx - 1.2) < 0.35 && Math.abs(hall.fy) < 0.02, `did not board onto Deck 1 (feet ${hall.fx.toFixed(2)}, ${hall.fy.toFixed(2)})`);
+  check(hold.aboard && hold.reasons.includes('aboard'), `no 'aboard' hold on Deck 1: ${JSON.stringify(hold)}`);
+  await shot('aboard_hall');
+  await page.evaluate(() => { window.__frames.on = true; });
+  await goto(R.stair[0][0], R.stair[0][1], { tol: 0.25, label: 'atrium-stair' });
+  await goto(R.stair[1][0], R.stair[1][1], { tol: 0.25, label: 'atrium-stair' });
+  const top = await state();
+  check(Math.abs(top.fy - R.deck2Y) < 0.02, `top of the Atrium stair: feet y ${top.fy.toFixed(2)}`);
+  // run the long straights, walk the short turns on the Atrium landings and bridge (no overshoot down the stair)
+  const leg = async (x, z, label) => { const s0 = await state(); const far = Math.hypot(x - s0.fx, z - s0.fz) > 15; await goto(x, z, { run: far, tol: far ? 0.6 : 0.25, label, maxMs: 180000, turnFirst: true, settle: true }); };
+  for (const [x, z] of R.toNose) await leg(x, z, 'to-nose');
+  const nose = await state();
+  await shot('promenade_bow');
+  for (const [x, z] of R.toTail) await leg(x, z, 'nose-tail');
+  const tail = await state();
+  await shot('promenade_stern');
+  await page.evaluate(() => { window.__frames.on = false; });
+  const fr = await page.evaluate(() => { const d = window.__frames.dts; const s = [...d].sort((a, b) => a - b); return { n: d.length, max: s.at(-1) ?? 0, p99: s[Math.floor(s.length * 0.99)] ?? 0, mean: d.reduce((a, b) => a + b, 0) / Math.max(1, d.length), over50: d.filter((x) => x > 50).length, spikes: window.__frames.spikes.slice(0, 12) }; });
+  const secs = await page.evaluate(() => window.__meridian.flagshipSections().stats);
+  console.log(`aboard walk: nose at z ${nose.fz.toFixed(1)}, tail at z ${tail.fz.toFixed(1)}; ${fr.n} frames, mean ${fr.mean.toFixed(1)} ms (${(1000 / fr.mean).toFixed(0)} fps), p99 ${fr.p99.toFixed(1)} ms, max ${fr.max.toFixed(1)} ms, > 50 ms: ${fr.over50} ${JSON.stringify(fr.spikes)}; sections ${JSON.stringify(secs)}`);
+  check(nose.fz < R.toNose.at(-1)[1] + 0.5, `did not reach the Bow (z ${nose.fz.toFixed(1)})`);
+  check(tail.fz > R.toTail.at(-1)[1] - 0.5, `did not reach the Stern (z ${tail.fz.toFixed(1)})`);
+  check(aboardSamples.filter((q) => ['to-nose', 'nose-tail'].includes(q.label)).every((q) => Math.abs(q.fy - R.deck2Y) < 0.02), 'left Deck 2 on the Promenade walk');
+  check(fr.n > 300 && fr.over50 === 0, `${fr.over50} frames over 50 ms while walking aboard (max ${fr.max.toFixed(1)} ms)`);
+  const trainsAfter = await page.evaluate((F) => { const t = window.__meridian.traffic.trainOnPlatform(F); return t ? window.__meridian.traffic.phaseOf(t) : null; }, FT);
+  check(trainsAfter === 'dwell', `the Flagship left with the player aboard (${trainsAfter})`);
+  sink = samples;
+}
+await boardFlagship();
 
 // --- assertions ----------------------------------------------------------------------------------------------
 const ys = samples.filter((s) => s.fz >= 8 && s.fz <= 20 && s.label !== 'balcony' || s.label === 'stair').map((s) => s.fy);
@@ -299,8 +384,8 @@ check(climbOk && climb.length > 10, 'feet y dropped while climbing the bridge st
 const deckSamples = samples.filter((s) => s.label === 'deck');
 const offDeck = deckSamples.filter((s) => Math.abs(s.fy - FB.deckTopY) >= 0.02);
 check(deckSamples.length > 5 && offDeck.length === 0, `deck samples left y ${FB.deckTopY}: ${offDeck.slice(0, 5).map((s) => `(${s.fx.toFixed(2)}, ${s.fy.toFixed(2)}, ${s.fz.toFixed(2)})`).join(' ')}`);
-const fin = await state();
-console.log(`final feet (${fin.fx.toFixed(1)}, ${fin.fy.toFixed(2)}, ${fin.fz.toFixed(1)})`);
+const fin = finFE;
+console.log(`final feet before boarding (${fin.fx.toFixed(1)}, ${fin.fy.toFixed(2)}, ${fin.fz.toFixed(1)})`);
 check(fin.fx >= FE.xMin && fin.fx <= FE.xMax && Math.abs(fin.fy) < 0.02, 'ended outside FE');
 console.log(`console errors: ${errors.length}${errors.length ? '\n' + errors.join('\n') : ''}`);
 check(errors.length === 0, 'console errors');

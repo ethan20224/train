@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BuildContext, FrameInfo, TrainVoice, WorldModule } from '../core/types';
-import { FLAGSHIP_TRACK, ISLANDS, RAIL, TRACKS, flagshipLength } from '../layout';
+import { FLAGSHIP, FLAGSHIP_TRACK, ISLANDS, RAIL, TRACKS, flagshipLength } from '../layout';
 import { interlocking, network } from '../tracks/network';
 import { applyInteriorMapping } from '../flagship/exterior/interiorMap';
 import { buildRoomProxyCubemap } from '../flagship/exterior/roomProxy';
@@ -9,6 +9,10 @@ import { buildFlagshipModel, poseFlagship, type VehicleDef } from '../flagship/e
 import { buildFlagshipDoors, type FlagshipDoorId } from '../flagship/exterior/doors';
 import { buildFlagshipNameplate } from '../flagship/exterior/nameplate';
 import { requestStaticShadowRefresh } from '../lighting/lighting';
+import { SHADOW_LAYER, SectionManager } from '../flagship/interior/sectionManager';
+import { flagshipDockedOffset } from '../flagship/interior/section';
+import { boardingRegions, isAboard } from '../flagship/boarding';
+import { heightAt, setTrainRegions } from '../player/navigation';
 import { Traffic, stationTrafficOptions, type TrafficOptions, type Train, type TrackStateOut, type TPhase } from './traffic';
 
 /**
@@ -96,21 +100,84 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   const nameplate = buildFlagshipNameplate();
   model.add(nameplate);
   /**
-   * The interior (Phase 3): shell + Promenade + stairs for all 15 sections, in the model's frame so it rides with the
-   * train; its walkable regions go to navigation through the docked pose, gated on the train standing docked. Until
-   * section streaming lands (Task 3) it is built only on request: `?flagshipInterior=1` or any `?cam=promenade*`.
+   * The interior (Phase 3): shell + Promenade + stairs per section, in the model's frame so it rides with the train,
+   * streamed by the SectionManager (built lazily, shown by tier, compiled ahead). Its walkable regions (plus the
+   * boarding thresholds and Deck-1 landings) go to navigation through the docked pose, gated on the train standing
+   * docked. Exterior windows of a section whose real interior shows turn to clear glass; the exterior's gasket returns
+   * (seen as hairlines in every window from inside) hide while the camera is inside the body.
    */
-  const qs = new URLSearchParams(window.location.search);
-  const interiorOn = qs.get('flagshipInterior') === '1' || (qs.get('cam') ?? '').startsWith('promenade');
-  let interiorDocked = (): boolean => false;
-  if (interiorOn) {
-    const { buildFlagshipInterior } = await import('../flagship/interior/promenade');
-    const { flagshipDockedOffset } = await import('../flagship/interior/section');
-    const { setTrainRegions } = await import('../player/navigation');
-    const interior = buildFlagshipInterior(ctx.materials);
-    model.add(interior.group);
-    setTrainRegions(interior.regions, flagshipDockedOffset(), () => interiorDocked());
+  const interiorDocked = (): boolean => {
+    const t = owner !== null ? traffic.trains[owner] : undefined;
+    return !!t && t.active && t.kind === 'dwell' && traffic.phaseOf(t) === 'dwell';
+  };
+  const dockedOffset = flagshipDockedOffset();
+  const boarding = boardingRegions();
+  // clear glass for a section whose real interior shows: the fake-room shader yields; open doorways' room quads go
+  const yieldGlass = exteriorMats.glass.clone();
+  yieldGlass.name = 'flagshipWindowsYield';
+  {
+    const glassCompile = exteriorMats.glass.onBeforeCompile;
+    yieldGlass.onBeforeCompile = (sh, r) => {
+      glassCompile.call(exteriorMats.glass, sh, r);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec2 aRoom2;\nvarying float vYieldSeed;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvYieldSeed = aRoom2.x;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vYieldSeed;')
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vYieldSeed < 0.0) discard; // an open doorway: the real room behind');
+    };
+    yieldGlass.customProgramCacheKey = () => 'flagshipWindowsYield';
   }
+  const windowMeshes: THREE.Mesh[][] = lodNodes.map(() => []);
+  const rubberMeshes: THREE.Mesh[] = [];
+  lodNodes.forEach((l, i) => {
+    l.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (m.material === exteriorMats.windows) windowMeshes[i]!.push(m);
+      if (m.material === exteriorMats.rubber) rubberMeshes.push(m);
+    });
+  });
+  let compileScene: THREE.Scene | null = null;
+  const uploadTarget = new THREE.WebGLRenderTarget(1, 1);
+  const sections = new SectionManager(ctx.materials, {
+    onBuilt: (_b, all) => {
+      setTrainRegions([...boarding, ...all], dockedOffset, interiorDocked);
+      shadowRefreshIn = 0.6; // debounced: one refresh after a run of builds
+    },
+    onVisible: (i, on) => {
+      for (const m of windowMeshes[i]!) m.material = on ? yieldGlass : exteriorMats.windows;
+    },
+    compile: (g) => {
+      if (!compileScene) return;
+      ctx.renderer.compile(g, ctx.camera, compileScene);
+      // upload its buffers now too (into a 1x1 target, nothing culled): showing it later never uploads mid-walk
+      const culled: THREE.Object3D[] = [];
+      g.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && o.frustumCulled) {
+          o.frustumCulled = false;
+          culled.push(o);
+        }
+      });
+      const prev = ctx.renderer.getRenderTarget();
+      ctx.renderer.setRenderTarget(uploadTarget);
+      ctx.renderer.render(g, ctx.camera);
+      ctx.renderer.setRenderTarget(prev);
+      for (const o of culled) o.frustumCulled = true;
+    },
+  });
+  model.add(sections.group, sections.shadowGroup);
+  sections.shadowGroup.visible = false; // casts only while docked (setDockedShadow)
+  /** Seconds until the static sun map is re-rendered for newly built sections' shadow proxies (< 0: nothing pending). */
+  let shadowRefreshIn = -1;
+  setTrainRegions(boarding, dockedOffset, interiorDocked);
+  let rubberShown = true;
+  const camLocal = new THREE.Vector3();
+  const feetAboard = (): boolean => {
+    const f = (window as unknown as { __meridian?: { feet?: THREE.Vector3 } }).__meridian?.feet;
+    return !!f && interiorDocked() && isAboard(f);
+  };
+
   /**
    * The Flagship casts into the static sun shadow map only while it stands docked: its opaque body meshes (every LOD;
    * not the glass, the moving door leaves or the nameplate) cast while docked, and the static map is refreshed once when
@@ -128,6 +195,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     if (on === castingDocked) return;
     castingDocked = on;
     for (const m of casters) m.castShadow = on;
+    sections.shadowGroup.visible = on;
     requestStaticShadowRefresh();
   };
   /** Door opening as driven by platform safety, and a debug override (`?flagshipDoors=open|<t>`, holdFlagshipDoors()). */
@@ -180,11 +248,6 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     traffic.setNextArrival(70);
   }
 
-  interiorDocked = (): boolean => {
-    const t = owner !== null ? traffic.trains[owner] : undefined;
-    return !!t && t.active && t.kind === 'dwell' && traffic.phaseOf(t) === 'dwell';
-  };
-
   // ----------------------------------------------------------------------------------------- API
   const stateBuf: TrackStateOut[] = TRACKS.map((_, i) => ({ track: i, phase: null, t: 0, dwell: 0, nose: 0, speed: 0, held: false, moving: null }));
   trainControl.freeTracks = () => traffic.freePlatforms().filter((k) => !traffic.trains.some((x) => x.active && x.reserved && x.platform === k));
@@ -223,6 +286,9 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   });
   w.__meridian.traffic = traffic;
   w.__meridian.flagshipDoors = () => doors.state();
+  w.__meridian.flagshipSections = () => sections.snapshot();
+  /** Debug: walkable ground at world (x, z) for feet near y (navigation.heightAt). */
+  w.__meridian.heightAt = (x: number, z: number, y?: number) => heightAt(x, z, y);
   w.__meridian.flagshipShadow = () => ({ casting: castingDocked, casters: casters.filter((m) => m.castShadow).length });
   /** Debug: hold every Flagship door open (true), at an opening t in [0, 1] (number), or hand them back to safety (false). */
   w.__meridian.holdFlagshipDoors = (on: boolean | number) => {
@@ -305,8 +371,22 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     traffic.update(f.dt);
     const t = owner !== null ? traffic.trains[owner] : undefined;
     setDockedShadow(!!t && t.active && t.kind === 'dwell' && traffic.phaseOf(t) === 'dwell' && model.visible);
+    if (shadowRefreshIn >= 0) {
+      shadowRefreshIn -= f.dt;
+      if (shadowRefreshIn < 0 && castingDocked) requestStaticShadowRefresh();
+    }
     if (!t || !t.active || !t.route) return;
     poseOne(t, vehicles);
+    // interior streaming from the camera in the train's frame
+    model.updateMatrixWorld();
+    camLocal.copy(f.camera.position);
+    model.worldToLocal(camLocal);
+    sections.update(camLocal, feetAboard(), f.dt);
+    const inBody = Math.abs(camLocal.x) < FLAGSHIP.bodyWidth / 2 && camLocal.z > 0 && camLocal.z < flagshipLength() && camLocal.y > 0 && camLocal.y < 9.5;
+    if (inBody === rubberShown) {
+      rubberShown = !inBody;
+      for (const m of rubberMeshes) m.visible = rubberShown;
+    }
     voice?.setSpeed(t.v);
     // doors: pose when the opening changes; show each door's leaves only while its section is cut (LOD 0 / 1)
     const dt = doorForced ?? doorT;
@@ -339,6 +419,21 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     const env = captureFlagshipEnv(c.renderer, c.scene, at);
     model.visible = wasVisible;
     applyFlagshipEnv(exteriorMats, env);
+    yieldGlass.envMap = env;
+    yieldGlass.needsUpdate = true;
+    compileScene = c.scene;
+    // the sun's shadow camera(s) also render the interior's shadow-proxy layer
+    c.scene.traverse((o) => {
+      const l = o as THREE.DirectionalLight;
+      if (l.isDirectionalLight && l.castShadow) l.shadow.camera.layers.enable(SHADOW_LAYER);
+    });
+    // the yielded glass's program, compiled now (first sight of a real interior from the platform never compiles)
+    if (windowMeshes[0]![0]) {
+      const m0 = windowMeshes[0]![0]!;
+      m0.material = yieldGlass;
+      c.renderer.compile(m0, c.camera, c.scene);
+      m0.material = exteriorMats.windows;
+    }
     doors.applyEnv();
     (nameplate.material as THREE.MeshPhysicalMaterial).envMap = env;
     (nameplate.material as THREE.MeshPhysicalMaterial).needsUpdate = true;

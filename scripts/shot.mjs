@@ -120,7 +120,8 @@ try {
 
     const out = path.join(outDir, `${name}.png`);
     await page.screenshot({ path: out });
-    const m = await page.evaluate(() => window.__meridian);
+    // only the numbers: serialising the whole debug object (traffic graph, interior, closures) can exceed V8's max string
+    const m = await page.evaluate(() => { const w = window.__meridian; return { fps: w.fps, drawCalls: w.drawCalls, triangles: w.triangles }; });
     console.log(
       `${name.padEnd(10)} fps ${m.fps.toFixed(1).padStart(5)}  draw calls ${String(m.drawCalls).padStart(4)}  triangles ${m.triangles.toLocaleString('en-US').padStart(9)}  -> ${path.relative(root, out)}`,
     );
