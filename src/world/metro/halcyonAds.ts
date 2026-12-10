@@ -149,63 +149,63 @@ function withClippedCell(
 // ---- Poster 1: LEICA (Optical precision, Swiss grid, single vermilion dot) -----------------------------------------
 
 function drawLeica(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
-  // Warm museum paper ground
+  // Rich archival warm museum stone-paper ground (calibrated so ACES tone-mapping never washes it out)
   const bg = ctx.createLinearGradient(x, y, x, y + h);
-  bg.addColorStop(0, '#eeeae2');
-  bg.addColorStop(1, '#e3ded4');
+  bg.addColorStop(0, '#dad4c8');
+  bg.addColorStop(1, '#cbc4b6');
   ctx.fillStyle = bg;
   ctx.fillRect(x, y, w, h);
 
   // Subtle architectural drafting hairlines anchoring the Swiss grid
   const pad = 68;
   const splitX = x + Math.round(w * 0.445);
-  ctx.strokeStyle = 'rgba(20, 22, 26, 0.08)';
-  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = 'rgba(20, 22, 26, 0.14)';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.moveTo(splitX, y + pad);
   ctx.lineTo(splitX, y + h - pad);
   ctx.stroke();
 
   // Top-left: Iconic Leica vermilion roundel + refined wordmark
-  const lx = x + pad + 34;
-  const ly = y + pad + 34;
-  ctx.fillStyle = '#c41e24';
+  const lx = x + pad + 36;
+  const ly = y + pad + 36;
+  ctx.fillStyle = '#bd191f';
   ctx.beginPath();
-  ctx.arc(lx, ly, 34, 0, Math.PI * 2);
+  ctx.arc(lx, ly, 36, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#f8f6f2';
+  ctx.fillStyle = '#f8f5ef';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `italic 500 22px Georgia, "Times New Roman", serif`;
+  ctx.font = `italic 600 23px Georgia, "Times New Roman", serif`;
   setTracking(ctx, 0.5);
   ctx.fillText('Leica', lx, ly + 1);
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#5c5a55';
+  ctx.fillStyle = '#3c3a35';
   setTracking(ctx, 4.5);
-  ctx.font = `500 16px ${SANS}`;
-  ctx.fillText('WETZLAR  ·  OPTIK', lx + 54, ly + 1);
+  ctx.font = `600 17px ${SANS}`;
+  ctx.fillText('WETZLAR  ·  OPTIK', lx + 56, ly + 1);
 
-  // Left editorial typography (generous Swiss whitespace)
+  // Left editorial typography (generous Swiss whitespace, crisp dark architectural ink)
   const textX = x + pad;
   const headY = y + h * 0.50;
-  ctx.strokeStyle = '#181a1d';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#121417';
+  ctx.lineWidth = 2.6;
   ctx.beginPath();
-  ctx.moveTo(textX, headY - 62);
-  ctx.lineTo(textX + 64, headY - 62);
+  ctx.moveTo(textX, headY - 64);
+  ctx.lineTo(textX + 68, headY - 64);
   ctx.stroke();
 
-  setTracking(ctx, -1.5);
-  ctx.fillStyle = '#15171a';
-  ctx.font = `300 76px ${SANS}`;
+  setTracking(ctx, -1.6);
+  ctx.fillStyle = '#101215';
+  ctx.font = `400 80px ${SANS}`;
   ctx.fillText('See only', textX, headY);
-  ctx.font = `500 76px ${SANS}`;
-  ctx.fillText('what remains.', textX, headY + 84);
+  ctx.font = `600 80px ${SANS}`;
+  ctx.fillText('what remains.', textX, headY + 86);
 
   setTracking(ctx, 2.8);
-  ctx.fillStyle = '#605e58';
-  ctx.font = `500 15px ${SANS}`;
+  ctx.fillStyle = '#3d3b36';
+  ctx.font = `600 16px ${SANS}`;
   ctx.fillText('M12  ·  SUMMILUX-M 1:1.4/50 ASPH.', textX, y + h - pad - 8);
 
   // Right 55%: Precision machined rangefinder optical lens & 9-blade iris diagram
@@ -619,111 +619,109 @@ function drawAppleMark(ctx: CanvasRenderingContext2D, cx: number, cy: number, s:
 }
 
 function drawApple(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
-  // Serene warm architectural alabaster / titanium studio gradient
+  // Architectural brushed obsidian-titanium studio ground (Apple Pro / Fifth Avenue monochrome luxury)
   const bg = ctx.createLinearGradient(x, y, x + w, y + h);
-  bg.addColorStop(0, '#f0ede7');
-  bg.addColorStop(0.55, '#e6e2da');
-  bg.addColorStop(1, '#d8d2c6');
+  bg.addColorStop(0, '#1e2024');
+  bg.addColorStop(0.55, '#15171b');
+  bg.addColorStop(1, '#0e1013');
   ctx.fillStyle = bg;
   ctx.fillRect(x, y, w, h);
 
-  // Subtle diagonal studio daylight wash across the backdrop
-  const wash = ctx.createLinearGradient(x + w * 0.2, y, x + w * 0.9, y + h * 0.85);
-  wash.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
-  wash.addColorStop(0.45, 'rgba(255, 255, 255, 0.0)');
-  wash.addColorStop(1, 'rgba(130, 122, 110, 0.08)');
-  ctx.fillStyle = wash;
+  // Subtle sculptural overhead studio rim-light wash behind the titanium monolith
+  const sx = x + w * 0.695;
+  const sy = y + h * 0.50;
+  const halo = ctx.createRadialGradient(sx - 40, sy - 90, 30, sx, sy, h * 0.68);
+  halo.addColorStop(0, 'rgba(218, 212, 200, 0.16)');
+  halo.addColorStop(0.5, 'rgba(180, 184, 194, 0.05)');
+  halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = halo;
   ctx.fillRect(x, y, w, h);
 
-  // Left typographic zone: huge calm negative space
-  const padX = 96;
+  // Left typographic zone: huge calm negative space, crisp silver-white mark & light grotesque
+  const padX = 94;
   const tx = x + padX;
-  drawAppleMark(ctx, tx + 22, y + h * 0.355, 26, '#1d1d1f');
+  drawAppleMark(ctx, tx + 24, y + h * 0.34, 29, '#f0eee9');
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   setTracking(ctx, -1.8);
-  ctx.fillStyle = '#1d1d1f';
-  ctx.font = `300 72px ${SANS}`;
+  ctx.fillStyle = '#f2f0ec';
+  ctx.font = `300 78px ${SANS}`;
   ctx.fillText('Light,', tx, y + h * 0.515);
-  ctx.font = `500 72px ${SANS}`;
-  ctx.fillText('refined.', tx, y + h * 0.515 + 78);
+  ctx.font = `500 78px ${SANS}`;
+  ctx.fillText('refined.', tx, y + h * 0.515 + 84);
 
-  setTracking(ctx, 3.2);
-  ctx.fillStyle = '#736f68';
-  ctx.font = `500 14px ${SANS}`;
-  ctx.fillText('DESIGNED IN CALIFORNIA', tx, y + h - 86);
+  setTracking(ctx, 3.4);
+  ctx.fillStyle = '#8b8a86';
+  ctx.font = `500 15px ${SANS}`;
+  ctx.fillText('DESIGNED IN CALIFORNIA', tx, y + h - 84);
 
-  // Right 56%: Sculptural titanium & ultra-clear optical glass monolith (echoes Apple Fifth Avenue)
-  const sx = x + w * 0.695;
-  const sy = y + h * 0.50;
-  const sw = 276;
-  const sh = 556;
-  const rad = 36;
+  // Right 56%: Precision-milled natural-titanium & dark smoked-glass monolith catching a diagonal noon light beam
+  const sw = 286;
+  const sh = 568;
+  const rad = 38;
 
-  // Soft layered studio shadow cast down-right
-  for (let i = 0; i < 4; i++) {
-    const blur = 18 + i * 24;
-    ctx.save();
-    ctx.fillStyle = `rgba(38, 35, 30, ${0.075 - i * 0.015})`;
-    ctx.beginPath();
-    ctx.roundRect(sx - sw / 2 + 24 + i * 14, sy - sh / 2 + 26 + i * 16, sw + blur * 0.35, sh + blur * 0.3, rad + 6);
-    ctx.fill();
-    ctx.restore();
-  }
+  // Soft studio ambient ground shadow
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.beginPath();
+  ctx.roundRect(sx - sw / 2 + 26, sy - sh / 2 + 30, sw + 12, sh + 10, rad + 6);
+  ctx.fill();
+  ctx.restore();
 
-  // Machined brushed-titanium outer chamfered chassis
+  // Chamfered brushed warm-titanium outer chassis rim
   const rimG = ctx.createLinearGradient(sx - sw / 2, sy - sh / 2, sx + sw / 2, sy + sh / 2);
-  rimG.addColorStop(0, '#fcfbf8');
-  rimG.addColorStop(0.28, '#c5c1b9');
-  rimG.addColorStop(0.55, '#8c8983');
-  rimG.addColorStop(0.82, '#d5d1c8');
-  rimG.addColorStop(1, '#6f6c67');
+  rimG.addColorStop(0, '#f4f0e8');
+  rimG.addColorStop(0.24, '#b8b1a4');
+  rimG.addColorStop(0.52, '#5c5954');
+  rimG.addColorStop(0.78, '#cbc4b7');
+  rimG.addColorStop(1, '#4b4945');
   ctx.fillStyle = rimG;
   ctx.beginPath();
   ctx.roundRect(sx - sw / 2, sy - sh / 2, sw, sh, rad);
   ctx.fill();
 
   // Precision dark micro-gasket reveal
-  ctx.fillStyle = '#252629';
+  ctx.fillStyle = '#0c0d0f';
   ctx.beginPath();
-  ctx.roundRect(sx - sw / 2 + 6, sy - sh / 2 + 6, sw - 12, sh - 12, rad - 5);
+  ctx.roundRect(sx - sw / 2 + 7, sy - sh / 2 + 7, sw - 14, sh - 14, rad - 5);
   ctx.fill();
 
-  // Frosted architectural glass monolith face catching a calm diagonal noon beam
+  // Dark optical smoked-glass face refracting a razor-clean diagonal architectural light ribbon
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(sx - sw / 2 + 10, sy - sh / 2 + 10, sw - 20, sh - 20, rad - 8);
+  ctx.roundRect(sx - sw / 2 + 12, sy - sh / 2 + 12, sw - 24, sh - 24, rad - 8);
   ctx.clip();
 
   const paneG = ctx.createLinearGradient(sx - sw / 2, sy - sh / 2, sx + sw / 2, sy + sh / 2);
-  paneG.addColorStop(0, '#cfd4da');
-  paneG.addColorStop(0.35, '#e8e6e1');
-  paneG.addColorStop(0.68, '#b9c0c8');
-  paneG.addColorStop(1, '#98a0aa');
+  paneG.addColorStop(0, '#2a2e35');
+  paneG.addColorStop(0.4, '#1b1e23');
+  paneG.addColorStop(0.75, '#121418');
+  paneG.addColorStop(1, '#1e2126');
   ctx.fillStyle = paneG;
   ctx.fillRect(sx - sw / 2, sy - sh / 2, sw, sh);
 
-  // Soft diagonal optical refraction ribbon across the glass
-  const beamG = ctx.createLinearGradient(sx - sw * 0.6, sy - sh * 0.35, sx + sw * 0.55, sy + sh * 0.25);
+  // Diagonal frosted-light specular beam across the smoked glass
+  const beamG = ctx.createLinearGradient(sx - sw * 0.65, sy - sh * 0.35, sx + sw * 0.6, sy + sh * 0.22);
   beamG.addColorStop(0, 'rgba(255, 255, 255, 0)');
-  beamG.addColorStop(0.36, 'rgba(255, 255, 255, 0.56)');
-  beamG.addColorStop(0.52, 'rgba(248, 252, 255, 0.18)');
-  beamG.addColorStop(0.75, 'rgba(255, 255, 255, 0)');
+  beamG.addColorStop(0.32, 'rgba(235, 232, 224, 0.24)');
+  beamG.addColorStop(0.46, 'rgba(255, 252, 246, 0.52)');
+  beamG.addColorStop(0.56, 'rgba(220, 228, 240, 0.14)');
+  beamG.addColorStop(0.78, 'rgba(255, 255, 255, 0)');
   ctx.fillStyle = beamG;
   ctx.beginPath();
-  ctx.moveTo(sx - sw, sy - sh * 0.1);
-  ctx.lineTo(sx + sw, sy - sh * 0.45);
-  ctx.lineTo(sx + sw, sy + sh * 0.08);
+  ctx.moveTo(sx - sw, sy - sh * 0.08);
+  ctx.lineTo(sx + sw, sy - sh * 0.44);
+  ctx.lineTo(sx + sw, sy + sh * 0.06);
   ctx.lineTo(sx - sw, sy + sh * 0.42);
   ctx.closePath();
   ctx.fill();
 
-  // Whisper-subtle translucent glass edge highlight inside perimeter
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-  ctx.lineWidth = 2;
+  // Hairline inner specular chamfer glint along top-left glass edge
+  ctx.strokeStyle = 'rgba(248, 244, 236, 0.42)';
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.roundRect(sx - sw / 2 + 11, sy - sh / 2 + 11, sw - 22, sh - 22, rad - 9);
+  ctx.roundRect(sx - sw / 2 + 13, sy - sh / 2 + 13, sw - 26, sh - 26, rad - 9);
   ctx.stroke();
   ctx.restore();
 }
@@ -731,8 +729,8 @@ function drawApple(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 // ---- Poster 4: HOLLOW BAY — DIRECT FROM MERIDIAN DEEP (2035 Swiss-editorial echo of 1910 Art Deco poster) ----------
 
 function drawHollowBay(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
-  // Warm pale architectural mineral paper base
-  ctx.fillStyle = '#efeae0';
+  // Warm archival mineral paper base (calibrated for rich contrast under gallery backlighting)
+  ctx.fillStyle = '#e3ddd0';
   ctx.fillRect(x, y, w, h);
 
   const pad = 64;
@@ -741,27 +739,27 @@ function drawHollowBay(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
   // ---- Top Swiss rail masthead ----
   const mastY = y + pad + 26;
   // Meridian Line ink-blue roundel
-  ctx.fillStyle = '#204bb5';
+  ctx.fillStyle = '#1d46ad';
   ctx.beginPath();
-  ctx.arc(x + pad + 19, mastY, 19, 0, Math.PI * 2);
+  ctx.arc(x + pad + 20, mastY, 20, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#f8f6f2';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   setTracking(ctx, 0);
-  ctx.font = `700 20px ${SANS}`;
-  ctx.fillText('M', x + pad + 19, mastY + 1);
+  ctx.font = `700 21px ${SANS}`;
+  ctx.fillText('M', x + pad + 20, mastY + 1);
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#22252a';
+  ctx.fillStyle = '#181b20';
   setTracking(ctx, 4.2);
-  ctx.font = `600 18px ${SANS}`;
-  ctx.fillText('MERIDIAN DEEP  ·  COASTAL NETWORK', x + pad + 54, mastY + 1);
+  ctx.font = `600 20px ${SANS}`;
+  ctx.fillText('MERIDIAN DEEP  ·  COASTAL NETWORK', x + pad + 56, mastY + 1);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#68655e';
+  ctx.fillStyle = '#3b3935';
   setTracking(ctx, 3.0);
-  ctx.font = `400 18px ${SANS}`;
+  ctx.font = `500 20px ${SANS}`;
   ctx.fillText('2035', x + w - pad, mastY + 1);
 
   // Crisp divider line below masthead
@@ -919,29 +917,29 @@ function drawHollowBay(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
   ctx.fillText('HOLLOW BAY', x + pad - 4, titleY);
 
   // Oxblood / terracotta editorial accent rule
-  const accY = titleY + 76;
-  ctx.fillStyle = '#a43632';
-  ctx.fillRect(x + pad, accY, Math.round(innerW * 0.28), 4.5);
+  const accY = titleY + 74;
+  ctx.fillStyle = '#9c2f2b';
+  ctx.fillRect(x + pad, accY, Math.round(innerW * 0.30), 6);
 
   // Subtitle
-  ctx.fillStyle = '#33363d';
-  setTracking(ctx, 7.5);
-  ctx.font = `400 32px ${SANS}`;
-  ctx.fillText('DIRECT FROM MERIDIAN DEEP', x + pad, accY + 56);
+  ctx.fillStyle = '#1b1e24';
+  setTracking(ctx, 7.0);
+  ctx.font = `500 36px ${SANS}`;
+  ctx.fillText('DIRECT FROM MERIDIAN DEEP', x + pad, accY + 58);
 
   // Hairline bottom divider & 3-column Swiss timetable micro-footer
   const footRuleY = y + h - pad - 48;
-  ctx.strokeStyle = 'rgba(20, 23, 28, 0.25)';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = 'rgba(20, 23, 28, 0.34)';
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.moveTo(x + pad, footRuleY);
   ctx.lineTo(x + w - pad, footRuleY);
   ctx.stroke();
 
   const footY = y + h - pad - 14;
-  ctx.fillStyle = '#5c5a54';
+  ctx.fillStyle = '#33322e';
   setTracking(ctx, 3.2);
-  ctx.font = `500 16px ${SANS}`;
+  ctx.font = `600 18px ${SANS}`;
   ctx.textAlign = 'left';
   ctx.fillText('MERIDIAN LINE · COASTAL EXPRESS', x + pad, footY);
   ctx.textAlign = 'center';
@@ -1078,8 +1076,8 @@ function patchPrintMaterial(mat: THREE.MeshStandardMaterial): void {
     vec2 edge = min(vAdLocalUv, 1.0 - vAdLocalUv);
     float vig = smoothstep(0.0, 0.045, edge.x) * smoothstep(0.0, 0.045, edge.y);
     float edgeShade = mix(0.86, 1.0, vig);
-    // Calibrated gallery backlight (< 1.0 so bright paper never triggers ugly bloom halos), gently adapting to day/night.
-    float gain = mix(0.68, ${(0.68 * ADS.nightGain).toFixed(3)}, uAdNight);
+    // Calibrated gallery backlight (< 1.0 so bright paper stays velvety and never blooms), gently adapting to day/night.
+    float gain = mix(0.42, ${(0.42 * ADS.nightGain).toFixed(3)}, uAdNight);
     vec3 tint = mix(vec3(1.0, 0.99, 0.97), vec3(1.03, 0.95, 0.86), uAdGolden * 0.55);
     tint = mix(tint, vec3(0.95, 0.97, 1.02), uAdNight * 0.35);
     totalEmissiveRadiance += diffuseColor.rgb * tint * gain * edgeShade;
