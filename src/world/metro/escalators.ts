@@ -3,7 +3,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { ESCALATOR, ESCALATOR_VIS as V, escalatorUnits, type EscalatorUnit } from '../../layoutMetro';
 import { escalators } from '../../metro/escalators';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
+import type { MaterialLibrary } from '../../core/types';
+import type { MetroAssets } from './assets';
 import type { MetroMaterialSet } from './materials';
+import { partsByMat, triCountOf, voidMaterial } from './threshold/glbParts';
 import { installSharedVoidLight } from './voidLight';
 
 /**
@@ -349,7 +352,8 @@ function combplate(linc: number, end: 0 | 1): THREE.BufferGeometry {
 }
 
 interface UnitGeo { metal: THREE.BufferGeometry; glass: THREE.BufferGeometry; strip: THREE.BufferGeometry }
-function buildUnit(u: EscalatorUnit): UnitGeo {
+/** `glbEnds`: the flight's two ends (newel, handrail loop, combplate) come from the Blender `esc:newel` (buildEscalatorNewels) instead of this code. */
+function buildUnit(u: EscalatorUnit, glbEnds: boolean): UnitGeo {
   const H = Math.abs(u.yFrom - u.yTo);
   const linc = H / S;
   const run = breaks(linc).run;
@@ -382,7 +386,7 @@ function buildUnit(u: EscalatorUnit): UnitGeo {
     // base / skirt deck along the incline, butting against the newel piers (which are full height and carry the end)
     metal.add(sweep(samples(-D.newelGap, run + D.newelGap, linc), roundRect(bx0, bx1, V.baseBottom, V.baseTop, D.baseR, 1), 'round'), STAINLESS);
     // newel piers: satin stainless, rounded section, the outer end a true rounded nose (v = 0 top, v = -H bottom)
-    for (const [a, b, nose, vEnd] of [[-V.newelLength, -D.newelGap, -1, 0], [run + D.newelGap, run + V.newelLength, 1, -H]] as const) {
+    if (!glbEnds) for (const [a, b, nose, vEnd] of [[-V.newelLength, -D.newelGap, -1, 0], [run + D.newelGap, run + V.newelLength, 1, -H]] as const) {
       const top = V.railProfileBottom + 0.005;
       const body = nose < 0 ? flat(a + D.noseLen, b, vEnd) : flat(a, b - D.noseLen, vEnd);
       metal.add(sweep(body, roundRect(bx0, bx1, V.baseBottom, top, D.newelCornerR, 6), 'round'), NEWEL);
@@ -394,7 +398,7 @@ function buildUnit(u: EscalatorUnit): UnitGeo {
     // handrail: stainless profile + black rubber, ending over the newel pier where the rubber loops down into it
     metal.add(sweep(samples(-D.railOverrun, run + D.railOverrun, linc), rect(gx - V.railProfileHalf, gx + V.railProfileHalf, V.railProfileBottom, V.railProfileTop)), STAINLESS);
     metal.add(sweep(samples(-D.railOverrun, run + D.railOverrun, linc), ellipse(gx, V.rubberCentreV, V.rubberHalfW, V.rubberHalfH, D.rubberSides), true), RUBBER);
-    for (const [uEnd, dir, vEnd] of [[-D.railOverrun, -1, 0], [run + D.railOverrun, 1, -H]] as const) {
+    if (!glbEnds) for (const [uEnd, dir, vEnd] of [[-D.railOverrun, -1, 0], [run + D.railOverrun, 1, -H]] as const) {
       const pts: THREE.Vector3[] = [];
       const r = V.handrailLoopR;
       for (let i = 0; i <= D.loopArcSteps; i++) { const a = (i / D.loopArcSteps) * (Math.PI / 2); pts.push(new THREE.Vector3(gx, vEnd + V.rubberCentreV - r + r * Math.cos(a), uEnd + dir * r * Math.sin(a))); }
@@ -404,7 +408,7 @@ function buildUnit(u: EscalatorUnit): UnitGeo {
     const sx = V.skirtX * sg;
     strip.add(sweep(samples(0, run, linc), rect(sx - D.stripOffset * sg - D.stripHalfT, sx - D.stripOffset * sg + D.stripHalfT, V.stripV0, V.stripV1)), [1, 1, 1]);
   }
-  for (const end of [0, 1] as const) metal.add(combplate(linc, end), CHAMPAGNE, KIND_COMB);
+  if (!glbEnds) for (const end of [0, 1] as const) metal.add(combplate(linc, end), CHAMPAGNE, KIND_COMB);
   return { metal: metal.geometry()!, glass: glass.geometry()!, strip: strip.geometry()! };
 }
 
@@ -606,7 +610,7 @@ export function buildEscalators(kit: MetroMaterialSet & { deep: MetroMaterialSet
     const sel = units.filter((u) => ids.includes(u.flight));
     const metalParts: THREE.BufferGeometry[] = [], glassParts: THREE.BufferGeometry[] = [], stripParts: THREE.BufferGeometry[] = [];
     for (const u of sel) {
-      const g = buildUnit(u);
+      const g = buildUnit(u, voidLit);
       const mat = unitMatrix(u);
       for (const [list, geo] of [[metalParts, g.metal], [glassParts, g.glass], [stripParts, g.strip]] as const) { geo.applyMatrix4(mat); list.push(geo); }
     }
@@ -664,4 +668,42 @@ export function buildEscalators(kit: MetroMaterialSet & { deep: MetroMaterialSet
     deepMaterials: [...new Set<THREE.MeshStandardMaterial>([...d.mats, kit.deep.glass, kit.deep.stainless, kit.deep.champagne])],
     stats: { voidCalls: v.calls, deepCalls: d.calls, triangles: v.tris + d.tris },
   };
+}
+
+/** Void flights F1 to F4 take their ends from the Blender newel (`esc:newel`: glass-balustrade ending, steel nose, handrail dive, comb). */
+const GLB_END_FLIGHTS: readonly string[] = ['F1', 'F2', 'F3', 'F4'];
+
+/**
+ * One `esc:newel` per flight end, instanced per GLB material (body steel, comb + rail satin steel, glass, comb light, lip + rubber
+ * black glass: 5 draw calls). The node's origin is the unit centreline at the end plane at step-line height; +X runs along the flight
+ * away from the steps (the top end is the same node turned 180 degrees about Y). Materials are keyed off `userData.mat`.
+ */
+export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary): { group: THREE.Group; stats: { calls: number; triangles: number } } {
+  const group = new THREE.Group();
+  group.name = 'metroVoidEscalatorNewels';
+  const units = escalatorUnits().filter((u) => GLB_END_FLIGHTS.includes(u.flight));
+  const ends: THREE.Matrix4[] = [];
+  const T = new THREE.Matrix4(), Ry = new THREE.Matrix4();
+  for (const u of units) {
+    const H = Math.abs(u.yFrom - u.yTo), run = breaks(H / S).run, um = unitMatrix(u);
+    // top end: +X (away from the steps) = unit -z; bottom end: +X = unit +z
+    ends.push(um.clone().multiply(T.makeTranslation(0, 0, 0)).multiply(Ry.makeRotationY(Math.PI / 2)));
+    ends.push(um.clone().multiply(T.makeTranslation(0, -H, run)).multiply(Ry.makeRotationY(-Math.PI / 2)));
+  }
+  let calls = 0, triangles = 0;
+  for (const part of partsByMat(assets.node('esc:newel'))) {
+    const isEmit = part.mat === 'metroEmit';
+    if (isEmit) part.geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(part.geo.getAttribute('position').count * 3).fill(1), 3));
+    const mat = isEmit ? (lib.get('metroEmit') as THREE.MeshStandardMaterial) : voidMaterial(lib, part.mat, { tag: 'newel' });
+    const mesh = new THREE.InstancedMesh(part.geo, mat, ends.length);
+    mesh.name = `escNewel:${part.mat}`;
+    ends.forEach((m, i) => mesh.setMatrixAt(i, m));
+    if (isEmit) for (let i = 0; i < ends.length; i++) mesh.setColorAt(i, new THREE.Color(1.8, 1.4, 0.97));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false; mesh.userData.noShadow = true;
+    mesh.renderOrder = mat.transparent ? 2 : 0;
+    group.add(mesh);
+    calls++; triangles += triCountOf(part.geo) * ends.length;
+  }
+  return { group, stats: { calls, triangles } };
 }

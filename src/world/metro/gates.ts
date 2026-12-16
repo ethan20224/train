@@ -80,7 +80,7 @@ export function buildThresholdFixtures(
   };
 
   // ---- fare line (instanced gates, fixed barriers) and the ticket-hall dressing ----------------------------------------
-  const hall = buildTicketHall(options.anisotropy ?? 8);
+  const hall = buildTicketHall(options.anisotropy ?? 8, options.assets, lib);
   const barrierSteel = buildFareBarriers((g) => { glassStatic.add(g); });
   const fareGates = buildFareGates(options.assets, lib, { onSpeedGate: options.onSpeedGate });
   group.add(hall.group, fareGates.group);

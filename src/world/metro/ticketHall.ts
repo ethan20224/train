@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 import { OCULUS, THRESHOLD, TICKET_HALL as TH } from '../../layoutMetro';
 import { LINE_COLORS } from '../../metro/trainModel';
-import { boxMM, sweep, v3, type Frame, type P2 } from '../concourse/geo';
-import { FARE_TINT, RAMP_STOPS, ramped, type TintedPart } from './threshold/fareTint';
+import type { MaterialLibrary } from '../../core/types';
+import type { MetroAssets } from './assets';
+import { partsByMat, triCountOf, voidMaterial } from './threshold/glbParts';
+import type { TintedPart } from './threshold/fareTint';
 
 /**
  * Ticket-hall dressing of the Threshold annulus (layout: TICKET_HALL in src/layoutMetro.ts):
- *  - the station identity, backlit lettering on the north drum wall, seen by riders stepping off F3, with a thin three-line colour rule below it;
- *  - two wayfinding totems, one per F3 landing: stainless frame, frosted-white backlit face listing the three lines with colour roundels
- *    and arrows toward the gates / lifts / funicular.
- * Lettering and faces are canvas textures on unlit materials (2 draw calls); the totem frames are returned as stainless parts so the
- * caller merges them into the fare metal mesh (0 extra calls).
+ *  - the station identity, charcoal lettering silhouetted against the glowing rib panels of the north drum wall, seen by riders stepping
+ *    off F3, with a thin three-line colour rule below it;
+ *  - two wayfinding totems, one per F3 landing: the Blender stele (`gate:totem` in gate.glb, instanced: steel body, black-glass plinth),
+ *    frosted-white backlit canvas faces on its recessed face planes, listing the three lines with colour roundels and arrows toward the
+ *    gates / lifts / funicular.
+ * Lettering and faces are canvas textures on unlit materials (2 draw calls); the totem stele is 2 instanced draw calls.
  */
 
 const FONT = '"Helvetica Neue", "Avenir Next", "Inter", Helvetica, Arial, sans-serif';
@@ -74,13 +77,8 @@ function identityTexture(aniso: number): THREE.CanvasTexture {
   const capH = size * 0.72;
   const x0 = (ID_W - textW) / 2, base = midY + capH / 2;
   ctx.textBaseline = 'alphabetic';
-  // soft wash on the wall behind the letters (backlit), then the crisp letters
-  ctx.save();
-  ctx.shadowColor = 'rgba(255,248,235,0.5)'; ctx.shadowBlur = 30;
-  ctx.fillStyle = 'rgba(255,250,242,0.9)';
-  spaced(ctx, I.text, x0, base, track);
-  ctx.restore();
-  ctx.fillStyle = '#fffdf8';
+  // charcoal letters cut out against the glowing opal panels behind them
+  ctx.fillStyle = '#2a2826';
   spaced(ctx, I.text, x0, base, track);
   // three-line colour rule under the lettering: enamel, not light (non-emissive tone is set by the material)
   const ruleY = (I.yTop - I.ruleY) * ppm, ruleH = 0.05 * ppm, seg = textW / 3;
@@ -195,29 +193,21 @@ function faceQuad(cx: number, z: number, facing: 1 | -1, cell: number): THREE.Bu
   return g;
 }
 
-/** Chamfered stainless block along x between x0..x1, z centre/half-depth, y range (c = chamfer). */
-function chamferBlock(x0: number, x1: number, zc: number, hz: number, y0: number, y1: number, c: number, ramp = false): THREE.BufferGeometry {
-  const stops = ramp ? RAMP_STOPS.map((h) => THRESHOLD.y + h).filter((y) => y > y0 + c + 0.01 && y < y1 - c - 0.01) : [];
-  const prof: P2[] = [[-hz + c, y0], [hz - c, y0], [hz, y0 + c], ...stops.map((y): P2 => [hz, y]), [hz, y1 - c], [hz - c, y1], [-hz + c, y1], [-hz, y1 - c], ...[...stops].reverse().map((y): P2 => [-hz, y]), [-hz, y0 + c]];
-  const fr = (x: number): Frame => ({ o: v3(x, 0, zc), a: v3(0, 0, 1), b: v3(0, 1, 0) });
-  return sweep(prof, [fr(x0), fr(x1)], { closed: true, caps: true });
-}
-
 export interface TicketHall {
   group: THREE.Group;
-  /** Stainless parts (totem frames) for the fare metal mesh. */
+  /** Stainless parts for the fare metal mesh (none now: the totem stele is a Blender instance). */
   metalParts: TintedPart[];
   stats: { calls: number; triangles: number };
 }
 
-export function buildTicketHall(maxAnisotropy: number): TicketHall {
+export function buildTicketHall(maxAnisotropy: number, assets: MetroAssets, lib: MaterialLibrary): TicketHall {
   const T = TH.totem;
   const group = new THREE.Group();
   group.name = 'metroTicketHall';
 
   const idMat = new THREE.MeshBasicMaterial({
     name: 'ticketHallIdentity', map: identityTexture(maxAnisotropy), transparent: true, depthWrite: false,
-    color: new THREE.Color(1.7, 1.66, 1.58), toneMapped: true,
+    color: new THREE.Color(1, 1, 1), toneMapped: true,
   });
   const idMesh = new THREE.Mesh(identityGeometry(), idMat);
   idMesh.name = 'ticketHallIdentity'; idMesh.renderOrder = 1; idMesh.userData.noShadow = true; idMesh.userData.noCapture = true;
@@ -225,34 +215,15 @@ export function buildTicketHall(maxAnisotropy: number): TicketHall {
 
   const faceMat = new THREE.MeshBasicMaterial({ name: 'ticketHallTotemFace', map: totemTexture(maxAnisotropy), color: new THREE.Color(0.82, 0.82, 0.82) });
   const faces: THREE.BufferGeometry[] = [];
-  const parts: TintedPart[] = [];
-  const faceZ = 0.02; // faces sit 40 mm inside the housing skin, 8 mm clear of the dark core
-  const push = (g: THREE.BufferGeometry, rgb: readonly [number, number, number]): void => {
-    const n = g.index ? g.toNonIndexed() : g.clone();
-    for (const name of Object.keys(n.attributes)) if (name !== 'position' && name !== 'normal') n.deleteAttribute(name);
-    if (!n.getAttribute('normal')) n.computeVertexNormals();
-    const cnt = n.getAttribute('position').count, col = new Float32Array(cnt * 3);
-    for (let i = 0; i < cnt; i++) { col[i * 3] = rgb[0]; col[i * 3 + 1] = rgb[1]; col[i * 3 + 2] = rgb[2]; }
-    n.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    parts.push({ geo: n, rgb });
-  };
-  const hx = T.width / 2, hz = T.depth / 2, y0 = THRESHOLD.y;
-  const fy0 = y0 + T.faceY0, fy1 = y0 + T.faceY1;
+  // the canvas faces sit on the stele's recessed face planes (|z| = 0.020 from its centre), 1.5 mm proud of the recess floor
+  const faceZ = 0.0215;
   for (const [side, cell] of [[-1, 0], [1, 1]] as const) {
     const cx = side * T.x;
-    // plinth shadow gap, pillar, then the lit housing: side bars, head and foot bars, a dark core between the two glass faces
-    push(boxMM(cx - hx + 0.03, y0, T.z - hz + 0.03, cx + hx - 0.03, y0 + 0.04, T.z + hz - 0.03), FARE_TINT.plinth);
-    parts.push({ geo: ramped(chamferBlock(cx - hx, cx + hx, T.z, hz, y0 + 0.04, fy0 - 0.06, 0.008, true), y0), rgb: FARE_TINT.body });
-    push(chamferBlock(cx - hx, cx - T.faceWidth / 2, T.z, hz, fy0 - 0.06, y0 + T.height, 0.008), FARE_TINT.body);
-    push(chamferBlock(cx + T.faceWidth / 2, cx + hx, T.z, hz, fy0 - 0.06, y0 + T.height, 0.008), FARE_TINT.body);
-    push(chamferBlock(cx - T.faceWidth / 2, cx + T.faceWidth / 2, T.z, hz, fy1, y0 + T.height, 0.008), FARE_TINT.body);
-    push(chamferBlock(cx - T.faceWidth / 2, cx + T.faceWidth / 2, T.z, hz, fy0 - 0.06, fy0, 0.008), FARE_TINT.body);
-    push(boxMM(cx - T.faceWidth / 2, fy0, T.z - 0.012, cx + T.faceWidth / 2, fy1, T.z + 0.012), FARE_TINT.smoked);
-    // south face (toward the F3 arrivals, viewer faces +z) and north face (viewer faces -z): both sit inside the housing
+    // south face (toward the F3 arrivals, viewer faces +z) and north face (viewer faces -z)
     faces.push(faceQuad(cx, T.z - faceZ, -1, cell));
     faces.push(faceQuad(cx, T.z + faceZ, 1, 2));
   }
-  const faceGeo = faces.length === 1 ? faces[0]! : (() => {
+  const faceGeo = (() => {
     // merge the four quads (indexed, same attributes)
     const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
     for (const g of faces) {
@@ -271,5 +242,18 @@ export function buildTicketHall(maxAnisotropy: number): TicketHall {
   faceMesh.name = 'ticketHallTotemFaces'; faceMesh.userData.noShadow = true;
   group.add(faceMesh);
 
-  return { group, metalParts: parts, stats: { calls: 2, triangles: 128 + 8 } };
+  // the Blender stele, one instance per landing, one InstancedMesh per GLB material (steel body, black-glass plinth)
+  let triangles = 8 + 64; // the four face quads and the identity strip
+  const M = new THREE.Matrix4();
+  for (const part of partsByMat(assets.node('gate:totem'))) {
+    const mesh = new THREE.InstancedMesh(part.geo, voidMaterial(lib, part.mat, { tag: 'totem' }), 2);
+    mesh.name = `ticketHallTotem:${part.mat}`;
+    [-1, 1].forEach((side, i) => mesh.setMatrixAt(i, M.makeTranslation(side * T.x, THRESHOLD.y, T.z)));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false; mesh.userData.noShadow = true;
+    group.add(mesh);
+    triangles += triCountOf(part.geo) * 2;
+  }
+
+  return { group, metalParts: [], stats: { calls: 4, triangles } };
 }
