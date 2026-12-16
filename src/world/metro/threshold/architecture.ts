@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { MaterialLibrary } from '../../../core/types';
 import {
   FUNICULAR, GATE_ARC, LANDINGS, LIFTS, LIFT_LOBBY, OCULUS, THRESHOLD, THRESHOLD_BENCHES, VOID, VOID_DETAIL,
-  fareLines, funPortalHalfAng, thresholdRibAngles,
+  fareLines, funPortalHalfAng, nameBayFrameAngles, thresholdRibAngles,
 } from '../../../layoutMetro';
 import { LINE_COLORS } from '../../../metro/trainModel';
 import type { MetroAssets } from '../assets';
@@ -50,6 +50,8 @@ function portalRibIndices(angles: readonly number[]): Set<number> {
   const n = angles.length;
   // the two nearest each side of the funicular portal skip: the list runs from just after the skip round to just before it
   out.add(0); out.add(1); out.add(n - 1); out.add(n - 2);
+  // the two ribs framing the north name bay
+  for (const f of nameBayFrameAngles()) out.add(angles.findIndex((b) => Math.abs(b - f) < 1e-9));
   // the two nearest each end of the lift-lobby sector (west wall between the lobby cross screens z = zMin and zMax)
   for (const z of [LIFT_LOBBY.zMin, LIFT_LOBBY.zMax]) {
     const a = ((Math.atan2(z - CZ, -Math.sqrt(R_WALL * R_WALL - (z - CZ) * (z - CZ))) % TAU) + TAU) % TAU;
@@ -132,14 +134,6 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
     const key = opal.customProgramCacheKey.bind(opal);
     opal.customProgramCacheKey = () => `${key()}|opalGrade`;
   }
-  // bands and inlays are coplanar with the stone field: pull them toward the camera in depth
-  const bandMat = (m: THREE.MeshStandardMaterial, f: number, tag: string): THREE.MeshStandardMaterial => {
-    const c = m.clone();
-    c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey;
-    c.name = tag; c.polygonOffset = true; c.polygonOffsetFactor = f; c.polygonOffsetUnits = f;
-    return c;
-  };
-
   // ---- ribs, panels, skirting -------------------------------------------------------------------------------------------------
   const ribA = thresholdRibAngles();
   const portal = portalRibIndices(ribA);
@@ -174,28 +168,35 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
   const phiC = Math.asin((zChord - CZ) / rH);
   const holePts = circle(rH, 96, phiC, -Math.PI - phiC);
   const liftHoles = LIFTS.positions.map(([lx, lz]) => Array.from({ length: 48 }, (_, i) => { const a = (i / 48) * TAU; return [lx + LIFTS.tubeR * Math.cos(a), lz + LIFTS.tubeR * Math.sin(a)] as [number, number]; }));
-  const field = flat(lib, circle(FLOOR.rOut, 256, 0, TAU).slice(0, 256), [holePts, ...liftHoles], Y0, tilePale);
-  mk([field], stonePale, 'thresholdFloor');
-
-  const darkGeos: THREE.BufferGeometry[] = [];
-  // 0.4 m skirting band under the ribs
-  darkGeos.push(flat(lib, circle(FLOOR.rOut, 256, 0, TAU).slice(0, 256), [circle(FLOOR.skirtInner, 256, 0, TAU).slice(0, 256).reverse()], Y0, tileDark));
-  // 0.5 m band round the sky-hole edge and along the bridge chord
-  {
-    const outerArc = circle(rH + FLOOR.holeBand, 96, phiC, -Math.PI - phiC);
-    const sector = [...outerArc, ...holePts.slice().reverse()];
-    darkGeos.push(flat(lib, sector, [], Y0, tileDark));
-    const xo = (rH + FLOOR.holeBand) * Math.cos(phiC);
-    darkGeos.push(flat(lib, [[-xo, zChord], [xo, zChord], [xo, zChord + FLOOR.holeBand], [-xo, zChord + FLOOR.holeBand]], [], Y0, tileDark));
-  }
-  // 1.2 m band along the gate arc's unpaid side (cabinets reach 0.8 m either side of r)
+  // Dark regions are CUT OUT of the pale field (shared edges, no coplanar overlap): hole band + chord strip, gate-arc band, skirting ring.
+  const xo = (rH + FLOOR.holeBand) * Math.cos(phiC);
+  const holeBand: Array<[number, number]> = [
+    [-xo, zChord + FLOOR.holeBand], [xo, zChord + FLOOR.holeBand], ...circle(rH + FLOOR.holeBand, 96, phiC, -Math.PI - phiC),
+  ];
+  const arcBand: Array<[number, number]> = [];
   {
     const r0 = GATE_ARC.r + 0.8, r1 = r0 + FLOOR.arcBandWidth, n = 64, h = GATE_ARC.halfAngle;
     const at = (r: number, t: number): [number, number] => [CX + r * Math.sin(t), CZ + r * Math.cos(t)];
-    const pts: Array<[number, number]> = [];
-    for (let i = 0; i <= n; i++) pts.push(at(r1, h - (2 * h * i) / n));
-    for (let i = n; i >= 0; i--) pts.push(at(r0, h - (2 * h * i) / n));
-    darkGeos.push(flat(lib, pts, [], Y0, tileDark));
+    for (let i = 0; i <= n; i++) arcBand.push(at(r1, h - (2 * h * i) / n));
+    for (let i = n; i >= 0; i--) arcBand.push(at(r0, h - (2 * h * i) / n));
+  }
+  const skirtIn = circle(FLOOR.skirtInner, 256, 0, TAU).slice(0, 256);
+  const paleGeos: THREE.BufferGeometry[] = [flat(lib, skirtIn, [holeBand, arcBand, ...liftHoles], Y0, tilePale)];
+  const darkGeos: THREE.BufferGeometry[] = [
+    flat(lib, circle(FLOOR.rOut, 256, 0, TAU).slice(0, 256), [skirtIn.slice().reverse()], Y0, tileDark), // 0.4 m skirting band under the ribs
+    flat(lib, holeBand, [holePts], Y0, tileDark), // 0.5 m band round the sky-hole edge, widening to the bridge chord strip
+    flat(lib, arcBand, [], Y0, tileDark), // 1.2 m band along the gate arc's unpaid side (cabinets reach 0.8 m either side of r)
+  ];
+  // benches: stone joins the pale floor mesh, the foot the dark stone, the seat is the one oak draw call
+  const oakGeos: THREE.BufferGeometry[] = [];
+  {
+    const bench = parts('bench:south');
+    for (const b of THRESHOLD_BENCHES) {
+      const M = new THREE.Matrix4().makeTranslation(CX, Y0, CZ).multiply(new THREE.Matrix4().makeRotationY(-b.bearing));
+      paleGeos.push(placed(need(bench, 'metroStonePale', 'bench:south'), M));
+      darkGeos.push(placed(need(bench, 'metroStoneDark', 'bench:south'), M));
+      oakGeos.push(placed(need(bench, 'metroOakPale', 'bench:south'), M));
+    }
   }
   // the drum behind the panels: dark stone from the floor to the strata, open only where the funicular portal is
   {
@@ -207,7 +208,7 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
         const a = a0 + ((a1 - a0) * i) / n, c = Math.cos(a), s = Math.sin(a);
         pos.push(CX + R * c, y0, CZ + R * s, CX + R * c, y1, CZ + R * s);
         nor.push(-c, 0, -s, -c, 0, -s);
-        if (i < n) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3); }
+        if (i < n) { const b = i * 2; idx.push(b, b + 2, b + 1, b + 2, b + 3, b + 1); }
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -218,12 +219,13 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
     stoneGeos.push(strip(yPortalTop, yTop, 0, TAU));
     stoneGeos.push(strip(Y0, yPortalTop, funPortalHalfAng, TAU - funPortalHalfAng));
   }
-  // the stone of ribs, panels and skirting joins the floor bands in one dark-stone mesh (same material, same stone)
-  // (the wall stone must NOT take the floor bands' depth pull, or the drum would show through the panels)
-  mk([mergeGeometries(stoneGeos.map(uniformAttrs), false)!], stoneDark, 'thresholdWallStone');
-  mk([mergeGeometries(darkGeos.map(uniformAttrs), false)!], bandMat(stoneDark, -1, 'arch:metroStoneDarkBand'), 'thresholdDarkBands');
-  mk([paintGeos.length === 1 ? paintGeos[0]! : mergeGeometries(paintGeos.map(uniformAttrs), false)!], paint, 'thresholdRibs');
-  mk(opalGeos.map((g) => g), opal, 'thresholdPanels');
+  // draw calls: pale stone (floor + bench stone), dark stone (wall, drum, skirting, floor bands, bench foot), paint ribs, opal panels, oak
+  const merged = (g: THREE.BufferGeometry[]): THREE.BufferGeometry[] => [mergeGeometries(g.map(uniformAttrs), false)!];
+  mk(merged(paleGeos), stonePale, 'thresholdPaleStone');
+  mk(merged([...stoneGeos, ...darkGeos]), stoneDark, 'thresholdDarkStone');
+  mk(merged(paintGeos), paint, 'thresholdRibs');
+  mk(opalGeos, opal, 'thresholdPanels');
+  mk(merged(oakGeos), oak, 'thresholdBenchSeat');
 
   // ---- enamel inlays -------------------------------------------------------------------------------------------------------------
   {
@@ -259,19 +261,6 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
     ];
     const enamel = new THREE.MeshStandardMaterial({ name: 'arch:enamelInlay', color: 0xffffff, vertexColors: true, roughness: 0.22, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
     mk(inl, enamel, 'thresholdInlays');
-  }
-
-  // ---- benches -------------------------------------------------------------------------------------------------------------------
-  {
-    const bench = parts('bench:south');
-    const geos: Record<string, THREE.BufferGeometry[]> = { metroStonePale: [], metroStoneDark: [], metroOakPale: [] };
-    for (const b of THRESHOLD_BENCHES) {
-      const M = new THREE.Matrix4().makeTranslation(CX, Y0, CZ).multiply(new THREE.Matrix4().makeRotationY(-b.bearing));
-      for (const k of Object.keys(geos)) geos[k]!.push(placed(need(bench, k, 'bench:south'), M));
-    }
-    mk(geos.metroStonePale!, stonePale, 'thresholdBenchStone');
-    mk(geos.metroStoneDark!, stoneDark, 'thresholdBenchFoot');
-    mk(geos.metroOakPale!, oak, 'thresholdBenchSeat');
   }
 
   return { group, stats: { calls, triangles } };

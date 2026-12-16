@@ -674,8 +674,8 @@ export function buildEscalators(kit: MetroMaterialSet & { deep: MetroMaterialSet
 const GLB_END_FLIGHTS: readonly string[] = ['F1', 'F2', 'F3', 'F4'];
 
 /**
- * One `esc:newel` per flight end, instanced per GLB material (body steel, comb + rail satin steel, glass, comb light, lip + rubber
- * black glass: 5 draw calls). The node's origin is the unit centreline at the end plane at step-line height; +X runs along the flight
+ * One `esc:newel` per flight end, instanced per GLB material (satin steel, glass, comb light, lip + rubber
+ * black glass: 4 draw calls). The node's origin is the unit centreline at the end plane at step-line height; +X runs along the flight
  * away from the steps (the top end is the same node turned 180 degrees about Y). Materials are keyed off `userData.mat`.
  */
 export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary): { group: THREE.Group; stats: { calls: number; triangles: number } } {
@@ -691,7 +691,14 @@ export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary):
     ends.push(um.clone().multiply(T.makeTranslation(0, -H, run)).multiply(Ry.makeRotationY(-Math.PI / 2)));
   }
   let calls = 0, triangles = 0;
-  for (const part of partsByMat(assets.node('esc:newel'))) {
+  // the body's brushed steel and the comb/rail satin steel share one material (satin): one draw call fewer
+  const groups = new Map<string, THREE.BufferGeometry[]>();
+  for (const p of partsByMat(assets.node('esc:newel'))) {
+    const k = p.mat === 'metroSteelBrushed' ? 'metroSteelSatin' : p.mat;
+    groups.set(k, [...(groups.get(k) ?? []), p.geo]);
+  }
+  for (const [matName, geos] of groups) {
+    const part = { mat: matName, geo: geos.length === 1 ? geos[0]! : mergeGeometries(geos, false)! };
     const isEmit = part.mat === 'metroEmit';
     if (isEmit) part.geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(part.geo.getAttribute('position').count * 3).fill(1), 3));
     const mat = isEmit ? (lib.get('metroEmit') as THREE.MeshStandardMaterial) : voidMaterial(lib, part.mat, { tag: 'newel' });

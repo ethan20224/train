@@ -242,6 +242,9 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   oakPale.roughness = 0.64;
   darkenStone(oakPale, new THREE.Color(0xc9a77c), 0.203, 0.05);
   materials.set('metroOakPale', oakPale);
+  // metroStonePale: neutralise toward warm cream (the set's honey cast read orange under the void light): desaturate, then land mid-grain
+  // albedo on ~sRGB #e9dfcf-ish (linear), keeping the veining. Dark stone was cloned above and is unaffected.
+  darkenStone(stonePale, new THREE.Color(0.66, 0.6, 0.5), 0.46, 0.35);
   antiTile(stonePale);
   materials.set(
     'metroSteelBrushed',
