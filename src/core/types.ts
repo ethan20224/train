@@ -86,6 +86,7 @@ export type MaterialName =
   | 'glass'
   | 'metroStonePale'
   | 'metroStoneDark'
+  | 'metroOakPale'
   | 'metroSteelBrushed'
   | 'metroSteelSatin'
   | 'metroGlassBlack'

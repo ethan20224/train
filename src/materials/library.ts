@@ -55,7 +55,7 @@ const TUNING: Record<TexturedName, Tuning> = {
 };
 
 /** Materials that are another textured set with different tuning (share its textures and tile size). */
-const ALIAS_TILE: Partial<Record<MaterialName, TexturedName>> = { metroStoneDark: 'metroStonePale' };
+const ALIAS_TILE: Partial<Record<MaterialName, TexturedName>> = { metroStoneDark: 'metroStonePale', metroOakPale: 'wood' };
 
 /** Tile size (meters) for the procedural materials (no manifest entry). */
 const PROCEDURAL_TILE: Record<string, number> = {
@@ -234,6 +234,14 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   darkenStone(stoneDark, new THREE.Color(0x2a2826));
   antiTile(stoneDark);
   materials.set('metroStoneDark', stoneDark);
+  // metroOakPale: the `wood` maps desaturated and tinted to pale European oak (~#c9a77c mid-grain, fine straight grain), matte-satin.
+  // wood diffuse mean linear luminance 0.203; ARM.G mean 0.628 x 0.64 = ~0.40 roughness. Clone first so `wood` keeps its mahogany.
+  const woodBase = materials.get('wood') as THREE.MeshStandardMaterial;
+  const oakPale = woodBase.clone();
+  oakPale.name = 'metroOakPale';
+  oakPale.roughness = 0.64;
+  darkenStone(oakPale, new THREE.Color(0xc9a77c), 0.203, 0.05);
+  materials.set('metroOakPale', oakPale);
   antiTile(stonePale);
   materials.set(
     'metroSteelBrushed',
