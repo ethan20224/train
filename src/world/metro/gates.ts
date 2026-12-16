@@ -18,8 +18,8 @@ import { installSharedVoidLight } from './voidLight';
  * threshold/fareGates.ts, the fixed glass barriers come from threshold/fareBarriers.ts), the ticket-hall dressing (ticketHall.ts) and the
  * machinery heads of the two glass lift tubes.
  * Lift heads: stainless-and-glass lanterns showing the sheave. Everything is built with the void material set (sun-excluded,
- * lit by the void ring light, shared with the escalators) and merged per material: 4 draw calls here (lift-head metal, fare stainless,
- * glass, sheaves) plus 2 for the ticket-hall signage.
+ * lit by the void ring light, shared with the escalators) and merged per material: 4 draw calls here (lift-head metal, fare barrier stainless,
+ * glass, sheaves), 6 for the instanced fare gates (threshold/fareGates.ts) and 2 for the ticket-hall signage.
  */
 
 const Y0 = THRESHOLD.y;

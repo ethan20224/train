@@ -46,6 +46,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   deepGroup.name = 'metroDeep';
   const impostors = buildMetroImpostors();
 
+  const assetsLoading = loadMetroAssets(ctx); // overlaps the synchronous builds below
   const kit = createMetroMaterials(ctx.renderer, ctx.materials);
   const oculus = buildOculus(ctx.materials, kit, disc.gateOpen('top'));
   voidGroup.add(oculus.group, buildVoidShell(ctx.materials, kit).group);
@@ -145,7 +146,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   sinking.group.position.y = disc.y;
   voidGroup.add(sinking.group);
   deepGroup.add(sinking.wellGate);
-  const metroAssets = await loadMetroAssets(ctx);
+  const metroAssets = await assetsLoading;
   const fixtures = buildThresholdFixtures(ctx.materials, kit, {
     assets: metroAssets,
     onSpeedGate: (x, y, z, open) => ctx.audio.speedGate?.(x, y, z, open),

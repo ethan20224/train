@@ -47,52 +47,72 @@ mk('gate:cabinet', [
   part('body', 'metroSteelBrushed', [-0.8, 0.06, -0.1, 0.8, 1, 0.1]), part('plinth', 'metroGlassBlack', [-0.77, 0, -0.07, 0.77, 0.06, 0.07]),
   part('led', 'metroEmit', [-0.6, 0.92, -0.097, 0.6, 0.94, 0.097]), part('ring', 'metroEmit', [-0.57, 0.98, -0.05, -0.47, 0.99, 0.05]),
 ]);
-mk('gate:leaf', [part('glass', 'metroGlassClear', [-0.005, 0.02, 0, 0.018, 1.35, 0.425]), part('spine', 'metroSteelSatin', [-0.013, 0, -0.013, 0.013, 1.35, 0.013])]);
-mk('gate:leaf_wide', [part('glass', 'metroGlassClear', [-0.005, 0.02, 0, 0.018, 1.35, 0.575]), part('spine', 'metroSteelSatin', [-0.013, 0, -0.013, 0.013, 1.35, 0.013])]);
+// asymmetric glass: x in [-0.002, 0.02] (a bowed plate sits on the leaf's +x side); one spine shared by both leaf types
+mk('gate:leaf', [part('glass', 'metroGlassClear', [-0.002, 0.02, 0, 0.02, 1.35, 0.425]), part('spine', 'metroSteelSatin', [-0.013, 0, -0.013, 0.013, 1.35, 0.013])]);
+mk('gate:leaf_wide', [part('glass', 'metroGlassClear', [-0.002, 0.02, 0, 0.03, 1.35, 0.575]), part('spine', 'metroSteelSatin', [-0.013, 0, -0.013, 0.013, 1.35, 0.013])]);
 const assets: MetroAssets = { node(name) { const n = nodes[name]; if (!n) throw new Error(`missing asset node ${name}`); return n; } };
 const lib = { get: (name: MaterialName) => new THREE.MeshStandardMaterial({ name }) } as unknown as MaterialLibrary;
 
 const gates = buildFareGates(assets, lib, {});
 const instanced = (kind: string): THREE.InstancedMesh[] => gates.group.children.filter((o): o is THREE.InstancedMesh => (o as THREE.InstancedMesh).isInstancedMesh && o.userData.fareKind === kind);
 
-test('instance counts: one cabinet per fareLines() cabinet, two leaves per lane (wide lanes use the wide leaf)', () => {
+test('instance counts: one cabinet per fareLines() cabinet, two leaves per lane (wide lanes use the wide glass), 6 draw calls', () => {
   const lanes = speedGateLanes();
   assert.equal(speedGateCabinets().length, fareLines().reduce((n, l) => n + l.cabinets.length, 0));
-  const total = (kind: string): number => Math.max(0, ...instanced(kind).map((m) => m.count));
-  const sum = (kind: string): number => instanced(kind).filter((m) => !m.userData.mirrored).reduce((n, m) => n + m.count, 0) + instanced(kind).filter((m) => m.userData.mirrored).reduce((n, m) => n + m.count, 0);
   for (const m of instanced('cabinet')) assert.equal(m.count, speedGateCabinets().length, `cabinet mesh ${m.name}`);
-  // every leaf material mesh pair carries the same instances: count one material (the glass)
-  const glass = (kind: string): number => instanced(kind).filter((m) => m.userData.matName === 'metroGlassClear').reduce((n, m) => n + m.count, 0);
-  assert.equal(glass('leaf') + glass('leafWide'), lanes.length * 2, 'two leaves per lane');
-  assert.equal(glass('leafWide'), lanes.filter((l) => l.wide).length * 2, 'wide leaves on wide lanes');
-  assert.ok(total('cabinet') > 0 && sum('leaf') > 0);
-  assert.ok(gates.stats.calls <= 12, `draw calls ${gates.stats.calls}`);
+  assert.equal(instanced('cabinet').length, 3);
+  const count = (kind: string): number => instanced(kind).reduce((n, m) => n + m.count, 0);
+  assert.equal(count('glass') + count('glassWide'), lanes.length * 2, 'two leaves per lane');
+  assert.equal(count('glassWide'), lanes.filter((l) => l.wide).length * 2, 'wide glass on wide lanes');
+  assert.equal(count('spine'), lanes.length * 2, 'one spine per leaf');
+  assert.ok(gates.stats.calls <= 6, `draw calls ${gates.stats.calls}`);
   assert.ok(gates.stats.triangles > 0);
 });
 
-test('leaves: closed they span the lane from hinge to hinge with a small gap; open they park flat along the cabinet toward the unpaid side', () => {
-  const lane = arcLane, f = lane.frame;
-  const li = speedGateLanes().indexOf(lane);
-  const probe = (feet: { x: number; y: number; z: number }, seconds: number): void => { for (let t = 0; t < seconds; t += 1 / 60) gates.update(1 / 60, feet); };
-  const tip = (m: THREE.InstancedMesh, i: number, localZ: number): THREE.Vector3 => {
-    const M = new THREE.Matrix4(); m.getMatrixAt(i, M); m.updateWorldMatrix(true, false); return new THREE.Vector3(0, 0.5, localZ).applyMatrix4(M).applyMatrix4(m.matrixWorld);
+// ---- handedness: both leaves of a lane, closed and parked, with the asymmetric glass ---------------------------------------------------
+const lanesToCheck = [arcLane, speedGateLanes().find((l) => l.line === 'arc' && l.wide)!];
+for (const lane of lanesToCheck) test(`leaf handedness (${lane.wide ? 'wide' : 'standard'} lane): glass crosses the lane when closed, lies on the lane side and toward unpaid when parked`, () => {
+  const f = lane.frame, li = speedGateLanes().indexOf(lane);
+  const line = fareLines().find((l) => l.id === lane.line)!;
+  const U = new THREE.Vector3(f.ux, 0, f.uz);
+  const probe = (feet: { x: number; y: number; z: number }): void => { for (let t = 0; t < 1; t += 1 / 60) gates.update(1 / 60, feet); };
+  const worldOf = (m: THREE.InstancedMesh, i: number, p: THREE.Vector3): THREE.Vector3 => {
+    const M = new THREE.Matrix4(); m.getMatrixAt(i, M); m.updateWorldMatrix(true, false); return p.clone().applyMatrix4(M).applyMatrix4(m.matrixWorld);
   };
-  const spineMeshes = instanced('leaf').filter((m) => m.userData.matName === 'metroSteelSatin');
-  const leafIdx = (m: THREE.InstancedMesh): number[] => (m.userData.laneOf as number[]).map((l, i) => (l === li ? i : -1)).filter((i) => i >= 0);
-  probe({ x: f.cx + 30 * -f.uz, y: Y, z: f.cz + 30 * f.ux }, 1);
-  const hinges: THREE.Vector3[] = [], closedTips: THREE.Vector3[] = [];
-  for (const m of spineMeshes) for (const i of leafIdx(m)) { hinges.push(tip(m, i, 0)); closedTips.push(tip(m, i, 0.425)); }
-  assert.equal(hinges.length, 2, 'two leaves in the lane');
-  const gap = closedTips[0]!.distanceTo(closedTips[1]!);
-  assert.ok(gap < 0.03 && gap > 0, `closed leaf tips ${gap.toFixed(3)} m apart`);
-  assert.ok(Math.abs(hinges[0]!.distanceTo(hinges[1]!) - lane.width) < 0.06, 'hinges sit on the cabinet faces');
-  probe({ x: f.cx, y: Y, z: f.cz }, 1);
-  const openTips: THREE.Vector3[] = [];
-  for (const m of spineMeshes) for (const i of leafIdx(m)) openTips.push(tip(m, i, 0.425));
-  openTips.forEach((t, k) => {
-    const d = t.clone().sub(hinges[k]!); d.y = 0;
-    assert.ok(Math.abs(d.dot(new THREE.Vector3(f.ux, 0, f.uz)) + 0.425) < 0.03, `open leaf ${k} lies along -u (${d.x.toFixed(3)}, ${d.z.toFixed(3)})`);
+  const glassMesh = instanced(lane.wide ? 'glassWide' : 'glass').find((m) => m.userData.matName === 'metroGlassClear')!;
+  const spine = instanced('spine')[0]!;
+  const chord = lane.wide ? 0.575 : 0.425, xmax = lane.wide ? 0.03 : 0.02;
+  const corners = [-0.002, xmax].flatMap((x) => [0.02, 1.35].flatMap((y) => [0, chord].map((z) => new THREE.Vector3(x, y, z))));
+  const leaves = (glassMesh.userData.laneOf as number[]).map((l, i) => (l === li ? i : -1)).filter((i) => i >= 0);
+  assert.equal(leaves.length, 2);
+  const read = () => leaves.map((ti) => {
+    const gi = (spine.userData.laneOf as number[]).findIndex((l, i) => l === li && ((spine.userData.laneOf as number[]).slice(0, i).filter((q) => q === li).length === leaves.indexOf(ti)));
+    const hinge = worldOf(spine, gi, new THREE.Vector3(0, 0, 0));
+    const cs = corners.map((c) => worldOf(glassMesh, ti, c));
+    const centroid = cs.reduce((a, c) => a.add(c), new THREE.Vector3()).multiplyScalar(1 / cs.length);
+    // owning cabinet: its lane face passes through the hinge
+    let best = { err: 9, s: 1, nx: 0, nz: 0, px: 0, pz: 0 };
+    for (const ci of [lane.cabSouth, lane.cabNorth]) {
+      const c = line.cabinets[ci]!.frame, zx = -c.uz, zz = c.ux;
+      const s = Math.sign((f.cx - c.cx) * zx + (f.cz - c.cz) * zz);
+      const dist = ((hinge.x - c.cx) * zx + (hinge.z - c.cz) * zz) * s; // signed distance of the hinge from the cabinet centre plane, toward the lane
+      const err = Math.abs(dist - 0.1 - 0.02); // hinge sits 0.1 m + the glass clearance (about 0.003 to 0.031 m) out from the centre plane
+      if (err < best.err) best = { err, s, nx: s * zx, nz: s * zz, px: c.cx + 0.1 * s * zx, pz: c.cz + 0.1 * s * zz };
+    }
+    return { hinge, cs, centroid, n: new THREE.Vector3(best.nx, 0, best.nz), face: new THREE.Vector3(best.px, 0, best.pz) };
   });
+  probe({ x: f.cx - 30 * f.uz, y: Y, z: f.cz + 30 * f.ux });
+  for (const L of read()) {
+    const across = L.centroid.clone().sub(L.hinge).dot(L.n);
+    assert.ok(across > 0.15, `closed glass crosses the lane (${across.toFixed(3)} m)`);
+  }
+  probe({ x: f.cx, y: Y, z: f.cz });
+  for (const L of read()) {
+    const alongU = L.centroid.clone().sub(L.hinge).dot(U);
+    assert.ok(alongU < -0.15, `parked glass runs toward the unpaid side (${alongU.toFixed(3)} m)`);
+    for (const c of L.cs) assert.ok(c.clone().sub(L.face).setY(0).dot(L.n) >= -1e-3, `parked glass corner stays out of the cabinet (${c.clone().sub(L.face).setY(0).dot(L.n).toFixed(4)})`);
+    assert.ok(L.centroid.clone().sub(L.face).setY(0).dot(L.n) > 0, 'parked glass centroid on the lane side');
+  }
 });
 
 test('LED: per-instance colour idles above the emitter threshold and brightens when the player is near', () => {
