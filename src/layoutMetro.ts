@@ -430,16 +430,24 @@ export function fareBlockers(): ObbShape[] {
 
 /** Drum ribs (Threshold v2): `count` evenly spaced on the wall (r = THRESHOLD.rOuter), foot standing `footDepth` proud of it (foot radius rOuter - footDepth >= 19.6). */
 export const THRESHOLD_RIBS = { count: 60, yFoot: -30, yTop: -22, footDepth: 0.35, footWidth: 0.22, topWidth: 0.12 } as const;
-/** Rib angles in radians, point = centre + r (cos a, sin a); ribs within `funPortalHalfAng + 1.5 deg` of east (the funicular portal) are skipped. */
+/** Rib angles in radians, point = centre + r (cos a, sin a); ribs within `funPortalHalfAng + 1.5 deg` of east (the funicular portal) and
+ *  ribs inside the north name bay (THRESHOLD_NAME_BAY) are skipped. */
 export function thresholdRibAngles(): number[] {
   const out: number[] = [];
   const keep = funPortalHalfAng + (1.5 * Math.PI) / 180;
   for (let k = 0; k < THRESHOLD_RIBS.count; k++) {
     const a = (k * 2 * Math.PI) / THRESHOLD_RIBS.count;
     if (Math.min(a, 2 * Math.PI - a) <= keep) continue;
+    if (Math.abs(a - THRESHOLD_NAME_BAY.centre) < THRESHOLD_NAME_BAY.halfAngle) continue;
     out.push(a);
   }
   return out;
+}
+/** The nearest kept ribs either side of the name bay: they are its frame (portal ribs). */
+export function nameBayFrameAngles(): [number, number] {
+  const a = thresholdRibAngles();
+  const lo = a.filter((x) => x < THRESHOLD_NAME_BAY.centre).pop()!, hi = a.find((x) => x > THRESHOLD_NAME_BAY.centre)!;
+  return [lo, hi];
 }
 
 /** Three monolithic pale-stone benches on the south arc, facing the sky hole. `bearing` is measured from south toward +x. */
@@ -459,13 +467,21 @@ export function thresholdBenchObstacleCircles(): Array<{ x: number; z: number; r
 
 /**
  * Ticket-hall dressing (src/world/metro/ticketHall.ts): the station identity on the north drum wall and one wayfinding totem per F3 landing.
- * Identity: backlit lettering on the polished-era panel row between the wall light rings at y = -26.5 and -29 (clear of both and of the
- * -27.3 panel joint). Totems stand beside the arrival path, in line with a main-line cabinet (not a lane), facing the F3 exits (south).
+ * Identity: charcoal lettering silhouetted on the glowing panels of the north name bay (THRESHOLD_NAME_BAY: no ribs across the lettering),
+ * 0.12 m off the wall, in front of the panel glass. Totems stand beside the arrival path, in line with a main-line cabinet (not a lane), facing the F3 exits (south).
  */
 export const TICKET_HALL = {
-  identity: { text: 'MERIDIAN DEEP', yTop: -27.4, yBottom: -28.55, yCentre: -27.9, ruleY: -28.43, width: 11.0, wallInset: 0.05 },
+  identity: { text: 'MERIDIAN DEEP', yTop: -27.4, yBottom: -28.55, yCentre: -27.9, ruleY: -28.43, width: 11.0, wallInset: 0.12 },
   totem: { height: 2.4, width: 0.56, depth: 0.12, z: 84.16, x: 10.7, faceWidth: 0.46, faceY0: 1.1, faceY1: 2.3, collideR: 0.15, collideStep: 0.14 },
 } as const;
+/**
+ * North name bay: no ribs across the identity lettering. The lettering fills `textFrac` of the identity strip; the bay is that width plus
+ * `margin` metres either side, as an angular half-width about north (angle pi/2). The two ribs just outside it are the bay's frame.
+ */
+export const THRESHOLD_NAME_BAY = (() => {
+  const halfText = (TICKET_HALL.identity.width * 0.78) / 2, margin = 0.4;
+  return { centre: Math.PI / 2, textFrac: 0.78, margin, halfAngle: (halfText + margin) / THRESHOLD.rOuter } as const;
+})();
 /** Totem footprint circles at the Threshold level (src/obstacles.ts): a row along x of the totem's width, both landings. */
 export function totemObstacleCircles(): Array<{ x: number; z: number; r: number }> {
   const T = TICKET_HALL.totem;
@@ -514,12 +530,10 @@ export const OCULUS_DETAIL = {
 
 /** y of the first light ring (one pitch under the hall slab). Rings run every VOID.lightRingPitch down to the Threshold. */
 export const VOID_RING_FIRST_Y = OCULUS.slabUnderY - VOID.lightRingPitch;
-/** The backlit onyx band takes the place of the light ring at this y (polished era). */
-export const ONYX_BAND = { y: -24, height: 0.6 } as const;
-/** y of every recessed light channel on the void wall (the onyx band is the ring at ONYX_BAND.y). */
+/** y of every recessed light channel on the void wall (the void shell builds only those above the Threshold's polished era, y > -22). */
 export function lightRingYs(): number[] {
   const out: number[] = [];
-  for (let y = VOID_RING_FIRST_Y; y > VOID.yBottom + 0.5; y -= VOID.lightRingPitch) if (Math.abs(y - ONYX_BAND.y) > 0.01) out.push(y);
+  for (let y = VOID_RING_FIRST_Y; y > VOID.yBottom + 0.5; y -= VOID.lightRingPitch) out.push(y);
   return out;
 }
 

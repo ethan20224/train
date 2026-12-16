@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import {
-  ESCALATOR_BANDS, FUNICULAR, LANDINGS, LIFTS, OCULUS, ONYX_BAND, SKY, THRESHOLD, VOID, VOID_DETAIL as D, VOID_RING_FIRST_Y, funPortalHalfAng, lightRingYs, voidRadiusAt,
+  ESCALATOR_BANDS, FUNICULAR, LANDINGS, OCULUS, SKY, THRESHOLD, VOID, VOID_DETAIL as D, VOID_RING_FIRST_Y, funPortalHalfAng, lightRingYs, voidRadiusAt,
   type Landing,
 } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
@@ -15,7 +15,7 @@ import { installVoidLight, setSharedVoidLight, type RingSource, type StripSource
  * The void shell (spec §2.2, §4; Phase 2 task P2-3). Everything is built once, in world coordinates, merged per material:
  *  - stone era (y -1.5 to -10): rusticated ashlar coursing with V-joints on the dome and drum, eight pilasters, string course;
  *  - strata era (-10 to -22): a displaced height-field of dipping sedimentary beds, machined flat at every light ring;
- *  - polished era (-22 to -30): honed limestone panels on a 1.5 x 3.0 m grid with 12 mm shadow gaps, backlit onyx band;
+ *  - polished era (-22 to -30): owned by threshold/architecture.ts (ribs, glowing panels, stone floor); only the deck structure is built here;
  *  - light rings every 2.5 m (stainless bezel, emissive slot), colour by era;
  *  - landings L1, L2 and the Threshold: terrazzo deck, pale steel soffit with warm cove strips, glass balustrades, brass nosing.
  * The void has no real lights: the rings and cove strips are emissive, and `installVoidLight` adds their analytic wash.
@@ -164,7 +164,6 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const glass = new GeoBag(lib, 'glass', 1);
   const terrazzo = new GeoBag(lib, 'darkMarble', 0.9);
   const limestone = new GeoBag(lib, 'wallStone', kit.metersPerTile.honedLimestone);
-  const onyx = new GeoBag(lib, 'floorMarble', kit.metersPerTile.onyx);
   const stoneBag = new GeoBag(lib, 'wallStone', kit.metersPerTile.carvedStone);
   const lights = new LightBag();
   const ringSrc: RingSource[] = [];
@@ -209,6 +208,8 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
 
   const ringYs = lightRingYs();
   for (const y of ringYs) {
+    // below the polished era's top the Threshold architecture (threshold/architecture.ts) owns the wall: ribs, glowing panels, no rings
+    if (y <= VOID.eras[2].yTop + 1e-6) continue;
     const m = meridian(y);
     channel(y, m.r, m.nR, m.nUp, eraOf(y));
   }
@@ -473,32 +474,9 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
       }
     }
   };
-  const polTop = VOID.eras[2].yTop, polBottom = VOID.eras[2].yBottom;
-  const onyxHi = ONYX_BAND.y + ONYX_BAND.height / 2, onyxLo = ONYX_BAND.y - ONYX_BAND.height / 2;
-  panelBand(R0, [[polTop, onyxHi], [onyxLo, onyxLo - PO.panelH], [onyxLo - PO.panelH, polBottom]], [0.93, 0.955, 1.0], limeSoup, true);
-
-  // onyx band: flush ring with stainless reveals; the emissive veins are the backlight
-  {
-    const n = 192;
-    const fr: Frame[] = [];
-    for (let i = 0; i <= n; i++) {
-      const phi = (i / n) * TAU;
-      const rad = v3(Math.cos(phi), 0, Math.sin(phi));
-      fr.push({ o: v3(CX + (R0 - 0.004) * rad.x, ONYX_BAND.y, CZ + (R0 - 0.004) * rad.z), a: v3(0, -1, 0), b: rad.clone().negate() });
-    }
-    const h = ONYX_BAND.height / 2 - 0.012;
-    const g = sweep([[h, 0], [-h, 0]], fr);
-    // sweep uv: u = path length (m), v = profile length (m): scale to onyx tiles
-    const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 1.1, uv.getY(i) / 1.1);
-    onyx.add(g, undefined, 'keep');
-    const TRIM: P2[] = [[-0.006, 0], [-0.006, 0.03], [0.006, 0.03], [0.006, 0]];
-    for (const s of [-1, 1]) {
-      const frs = fr.map((f) => ({ o: f.o.clone().addScaledVector(f.a, s * (ONYX_BAND.height / 2 - 0.006)), a: f.a.clone(), b: f.b.clone() }));
-      stainless.add(sweep(ccw(TRIM), frs, { closed: true }));
-    }
-    ringSrc.push({ y: ONYX_BAND.y, r: R0 - 0.02, color: washCol(stripCol.polished, WASH.ring * 1.6) });
-  }
+  // Below y = -22 the wall is the Threshold architecture's (ribs, glowing panels, skirting: threshold/architecture.ts): no polished
+  // panels, light rings or onyx band here. The panels' warm glow lights the void's diffuse materials through one extra ring source.
+  rimSrc.push({ y: -26, r: R0 - 0.05, color: hdrFromKelvin(3500, 5) });
 
   // ---------------------------------------------------------------------------------------------
   // balustrades
@@ -587,26 +565,10 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   // ---------------------------------------------------------------------------------------------
   {
     const y = THRESHOLD.y;
-    const Rc = R0 + DK.wallOverlap;
     const rH = THRESHOLD.rInner;
     const zChord = LANDINGS.thresholdBridge.zMin;
     const zNorth = LANDINGS.thresholdBridge.zMax;
-    const phiC = Math.asin((zChord - CZ) / rH); // chord meets the hole circle here (east)
-    // terrazzo top: the deck is the annulus plus the bridge; the sky hole is the circle south of the chord
-    const outer: Array<[number, number]> = [];
-    for (let i = 0; i < 128; i++) { const a = (i / 128) * TAU; outer.push([CX + Rc * Math.cos(a), CZ + Rc * Math.sin(a)]); }
-    const hole: Array<[number, number]> = [];
-    const nA = 96;
-    for (let i = 0; i <= nA; i++) { const a = phiC - ((Math.PI + 2 * phiC) * i) / nA; hole.push([CX + rH * Math.cos(a), CZ + rH * Math.sin(a)]); }
-    const liftCutouts = LIFTS.positions.map(([lx, lz]) => {
-      const pts: Array<[number, number]> = [];
-      for (let i = 0; i < 48; i++) {
-        const a = (i / 48) * TAU;
-        pts.push([lx + LIFTS.tubeR * Math.cos(a), lz + LIFTS.tubeR * Math.sin(a)]);
-      }
-      return pts;
-    });
-    terrazzo.add(slabGeo(outer, [hole, ...liftCutouts], y, DK.topT));
+    // (the Threshold floor field, bands and inlays are threshold/architecture.ts; the deck structure below stays here)
     // bridge body under the top: south girder, soffit, cove, ribs
     const xB = rH + 0.2;
     const ySoff = y - DK.depth - 0.04;
@@ -677,9 +639,6 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const terrazzoMat = kit.terrazzo.clone(); terrazzoMat.color.setScalar(0.62); terrazzoMat.envMapIntensity = 0.45;
   const stainlessMat = kit.stainless.clone(); stainlessMat.color.set(0xdfe6ec); stainlessMat.envMapIntensity = 0.65;
   const brassMat = kit.brass.clone();
-  // The polished-era band reads as a calm backlit alabaster light line, not a busy gold vein pattern.
-  const onyxMat = kit.onyx.clone(); onyxMat.roughness = 0.3;
-  onyxMat.map = null; onyxMat.emissiveMap = null; onyxMat.color.set(0xf3ede3); onyxMat.emissive.setRGB(1.0, 0.9, 0.76); onyxMat.emissiveIntensity = 0.55;
   const wallStone = kit.carvedStone.clone();
   wallStone.name = 'metroVoidAshlar'; wallStone.vertexColors = true;
   const strataMat = kit.strata.clone();
@@ -697,7 +656,7 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const strataKey = strataMat.customProgramCacheKey.bind(strataMat);
   strataMat.customProgramCacheKey = () => `${strataKey()}|desat`;
   for (const m of [wallStone, strataMat, limeMat]) { installVoidLight(m, light, 'shell'); excludeDirectionalLight(m); }
-  for (const m of [terrazzoMat, stainlessMat, brassMat, onyxMat]) { if (m !== onyxMat) installVoidLight(m, light, 'shell'); excludeDirectionalLight(m); }
+  for (const m of [terrazzoMat, stainlessMat, brassMat]) { installVoidLight(m, light, 'shell'); excludeDirectionalLight(m); }
   const stripMat = new THREE.MeshBasicMaterial({ name: 'metroVoidLight', vertexColors: true });
 
   let meshCount = 0;
@@ -719,7 +678,6 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   mk(colored(soup.build(), stoneBag), wallStone, 'metroVoidStone');
   mk(strataGeo, strataMat, 'metroVoidStrata');
   mk(colored(limeSoup.build(), limestone), limeMat, 'metroVoidLimestone');
-  mk(plain(onyx), onyxMat, 'metroVoidOnyx');
   mk(plain(terrazzo), terrazzoMat, 'metroVoidDecks');
   mk(plain(stainless), stainlessMat, 'metroVoidStainless');
   mk(plain(brass), brassMat, 'metroVoidBrass');

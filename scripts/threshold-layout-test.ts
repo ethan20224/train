@@ -1,7 +1,7 @@
 // Threshold v2 layout invariants: arc gate line, dividers, ribs, benches. Run: npm run threshold-layout-test
 import assert from 'node:assert/strict';
 import {
-  GATE_ARC, OCULUS, SPEED_GATES, THRESHOLD, THRESHOLD_BENCHES, THRESHOLD_RIBS, fareLines, funPortalHalfAng, speedGateCabinets, speedGateLanes,
+  GATE_ARC, OCULUS, SPEED_GATES, THRESHOLD, THRESHOLD_BENCHES, THRESHOLD_NAME_BAY, THRESHOLD_RIBS, fareLines, nameBayFrameAngles, funPortalHalfAng, speedGateCabinets, speedGateLanes,
   thresholdBenchObstacleCircles, thresholdRibAngles,
 } from '../src/layoutMetro';
 
@@ -66,7 +66,11 @@ test('ribs: count after the portal skip, clear of the funicular portal, feet ins
   let skipped = 0;
   for (let k = 0; k < 60; k++) { const a = (k * 2 * Math.PI) / 60, d = Math.min(a, 2 * Math.PI - a); if (d <= keep) skipped++; }
   assert.equal(skipped, 5, 'ribs at 0, +-6, +-12 degrees are skipped');
-  assert.equal(angles.length, 60 - skipped);
+  const inBay = Array.from({ length: 60 }, (_, k) => (k * 2 * Math.PI) / 60).filter((a) => Math.min(a, 2 * Math.PI - a) > keep && Math.abs(a - THRESHOLD_NAME_BAY.centre) < THRESHOLD_NAME_BAY.halfAngle).length;
+  assert.equal(inBay, 5, 'the name bay (about 13.4 deg either side of north) omits the ribs at 78 to 102 degrees');
+  assert.equal(angles.length, 60 - skipped - inBay);
+  const [lo, hi] = nameBayFrameAngles();
+  assert.ok(Math.abs(lo * DEG - 72) < 1e-6 && Math.abs(hi * DEG - 108) < 1e-6, 'the bay is framed by the ribs at 72 and 108 degrees');
   for (const a of angles) { const d = Math.min(a, 2 * Math.PI - a); assert.ok(d > keep, `rib at ${a * DEG} deg is inside the portal`); }
   const foot = THRESHOLD.rOuter - THRESHOLD_RIBS.footDepth;
   assert.ok(foot >= 19.6 - 1e-9, `foot radius ${foot}`);

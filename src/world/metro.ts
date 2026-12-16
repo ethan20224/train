@@ -10,7 +10,8 @@ import { alignedPsdDoorOpen, createClarityTracker, evaluatePortalWaves, formatCo
 import { loadMetroAssets } from './metro/assets';
 import { buildMetroImpostors } from './metro/impostors';
 import { createMetroMaterials } from './metro/materials';
-import { buildEscalators } from './metro/escalators';
+import { buildEscalators, buildEscalatorNewels } from './metro/escalators';
+import { buildThresholdArchitecture } from './metro/threshold/architecture';
 import { buildOculus } from './metro/oculus';
 import { buildVoidShell } from './metro/void';
 import { buildDisc } from './metro/disc';
@@ -152,6 +153,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     onSpeedGate: (x, y, z, open) => ctx.audio.speedGate?.(x, y, z, open),
   });
   voidGroup.add(fixtures.group);
+  voidGroup.add(buildThresholdArchitecture(metroAssets, ctx.materials).group, buildEscalatorNewels(metroAssets, ctx.materials).group);
 
   // Real-time visuals: they follow the runtime every displayed frame, also at ?timescale=0 (the module update below only runs with simulation time).
   let realClock = 0;
