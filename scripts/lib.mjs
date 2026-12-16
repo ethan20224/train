@@ -1,6 +1,6 @@
 // Shared Playwright launch for the test scripts (real-GPU Chrome via ANGLE/Metal; requires the dev server on :5173).
 import { chromium } from 'playwright';
-export const BASE = 'http://localhost:5173';
+export const BASE = process.env.DEV_URL || 'http://localhost:5173';
 export const GPU_ARGS = ['--use-angle=metal', '--use-gl=angle', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-gpu-rasterization', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
 export async function launch({ headed = false } = {}) {
   return chromium.launch({ channel: 'chrome', headless: !headed, args: GPU_ARGS });

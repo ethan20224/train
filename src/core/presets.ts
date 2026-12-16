@@ -72,7 +72,7 @@ export const PRESET_NAMES = [
   'shopseast',
   'throat',
   'throatbridge',
-  'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'disc', 'lifts', 'lift', 'twin', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
+  'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'disc', 'lifts', 'lift', 'twin', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
 ] as const;
@@ -301,6 +301,8 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
   escalator: { position: [5.0, LANDINGS.L1.y + EYE, 80.7], target: [5.6, -17.5, 66], fov: 62, intent: 'At the top of F2 looking down the flight: steps flowing away, glass balustrades, handrails, warm skirt lines.' },
   speedgates: { position: [10.9, THRESHOLD.y + EYE, 80.9], target: [8.1, THRESHOLD.y + 0.7, 87.5], fov: 62, intent: 'Threshold: the whole east fare line from the F3 landing, receding along z: satin stainless cabinets, glass leaves, the glass run to the drum wall.' },
   tickethall: { position: [-9.2, THRESHOLD.y + EYE, 80.9], target: [-5.0, THRESHOLD.y + 1.9, 93.0], fov: 72, intent: 'Threshold ticket hall from the paid side: the MERIDIAN DEEP identity on the drum wall, the west gate line, the west wayfinding totem.' },
+  arrival: { position: [10.2, THRESHOLD.y + 1.7, 80.3], target: [-2.0, THRESHOLD.y + 1.2, 89.0], fov: 68, intent: 'Threshold v2: eye height on the F3 landing, looking north-west across the sky-hole annulus at the gate arc and the rib wall.' },
+  overlook: { position: [OCULUS.cx, THRESHOLD.y + 1.2, OCULUS.cz - 15.8], target: [OCULUS.cx, THRESHOLD.y + 2.0, OCULUS.cz + 16], fov: 70, intent: 'Threshold v2: seated on the centre bench, looking north across the sky hole at the bridge, the gate arc and the glowing rib wall.' },
   disc: { position: [OCULUS.cx, DISC.topY + EYE, OCULUS.cz + 2.9], target: [OCULUS.cx, DISC.topY - 0.4, OCULUS.cz - 2.4], fov: 72, intent: 'Standing on the Sinking Floor at the top: the inlaid medallion, the brass rail, the open gangway behind.' },
   lifts: { position: [-11.2, THRESHOLD.y + EYE, 71.5], target: [-17, -25.6, 77], fov: 62, intent: 'Threshold: the two glass lift tubes rising to their stainless-and-glass machinery lanterns, sheaves visible.' },
   lift: { position: [-17.78, -39.5 + EYE, 74.38], target: [10, -45.5, 69.5], fov: 76, intent: 'Inside the south glass capsule lift descending out of the buried sky: white onyx depth gauge and champagne frame foreground, buried noon sky overhead, Meridian bridge, sunlit cavern and Crossing floor spreading beyond.' },
