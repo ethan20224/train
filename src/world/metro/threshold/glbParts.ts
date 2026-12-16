@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { MaterialLibrary, MaterialName } from '../../../core/types';
 import { excludeDirectionalLight } from '../../../lighting/sunMask';
 import { installSharedVoidLight } from '../voidLight';
+import { tagThresholdEnv } from '../../../lighting/looks';
 
 /**
  * Helpers for turning the Blender GLB nodes of public/metro/** into scene meshes. Materials are keyed off the node's `userData.mat`
@@ -58,7 +59,7 @@ export function placed(geo: THREE.BufferGeometry, m: THREE.Matrix4): THREE.Buffe
  * A library material cloned for the void: no sun (the void has no sun), the library's shader hooks (anti-tiling, stone darkening) kept,
  * and optionally the shared analytic void light. Metals and glass read the environment only (`voidLight: false`).
  */
-export function voidMaterial(lib: MaterialLibrary, name: string, opts: { voidLight?: boolean; tag?: string } = {}): THREE.MeshStandardMaterial {
+export function voidMaterial(lib: MaterialLibrary, name: string, opts: { voidLight?: boolean; tag?: string; thrEnv?: boolean } = {}): THREE.MeshStandardMaterial {
   const src = lib.get(name as MaterialName) as THREE.MeshStandardMaterial;
   const c = src.clone();
   c.name = `${opts.tag ?? 'thr'}:${name}`;
@@ -67,5 +68,6 @@ export function voidMaterial(lib: MaterialLibrary, name: string, opts: { voidLig
   c.customProgramCacheKey = src.customProgramCacheKey;
   if (opts.voidLight) installSharedVoidLight(c, `thr:${name}`);
   excludeDirectionalLight(c);
+  if (opts.thrEnv) tagThresholdEnv(c);
   return c;
 }

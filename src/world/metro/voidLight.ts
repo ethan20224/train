@@ -239,14 +239,14 @@ ${s.sky ? `  vec3 Ls = ${v3s(s.sky.pos)} - P;
  * go through `modelMatrix`, so any mesh transform is honoured.
  */
 export function installVoidLight(mat: THREE.MeshStandardMaterial, sources: VoidLightSources, tag: string): void {
-  install(mat, () => glsl(sources), tag);
+  install(mat, () => glsl(sources), tag, () => sources.bands);
 }
 
 let shared: VoidLightSources | null = null;
 /** The void shell registers its sources here; materials made elsewhere (escalators) install them lazily at first compile. */
 export function setSharedVoidLight(s: VoidLightSources): void { shared = s; }
 export function installSharedVoidLight(mat: THREE.MeshStandardMaterial, tag: string): void {
-  install(mat, () => { if (!shared) throw new Error('voidLight: shared sources not set before first compile'); return glsl(shared); }, tag);
+  install(mat, () => { if (!shared) throw new Error('voidLight: shared sources not set before first compile'); return glsl(shared); }, tag, () => shared?.bands);
 }
 
 /**
@@ -266,10 +266,19 @@ export function installBandLight(mat: THREE.MeshStandardMaterial, bands: readonl
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * thrBandLight(vThrW, normalize(vThrN) * (gl_FrontFacing ? 1.0 : -1.0));');
   };
   const key = mat.customProgramCacheKey.bind(mat);
-  mat.customProgramCacheKey = () => `${key()}|thrBand:${tag}`;
+  mat.customProgramCacheKey = () => `${key()}|thrBand:${tag}:${bandHash(bands)}`;
 }
 
-function install(mat: THREE.MeshStandardMaterial, getCode: () => string, tag: string): void {
+/** Short hash of band parameters, folded into program cache keys so a retuned band never reuses a stale program. */
+export function bandHash(bands: readonly VoidBandSource[] | undefined): string {
+  if (!bands || bands.length === 0) return '0';
+  const s = JSON.stringify(bands.map((b) => [b.cx, b.cz, b.radius, b.yMin, b.yMax, b.color.r, b.color.g, b.color.b, b.intensity, b.gaps ?? []]));
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+function install(mat: THREE.MeshStandardMaterial, getCode: () => string, tag: string, getBands?: () => readonly VoidBandSource[] | undefined): void {
   const prev = mat.onBeforeCompile.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prev(shader, renderer);
@@ -282,5 +291,5 @@ function install(mat: THREE.MeshStandardMaterial, getCode: () => string, tag: st
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * voidLight(vVoidW, normalize(vVoidN) * (gl_FrontFacing ? 1.0 : -1.0));');
   };
   const key = mat.customProgramCacheKey.bind(mat);
-  mat.customProgramCacheKey = () => `${key()}|voidLight:${tag}`;
+  mat.customProgramCacheKey = () => `${key()}|voidLight:${tag}:${bandHash(getBands?.())}`;
 }

@@ -9,6 +9,7 @@ import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { GeoBag, boxMM, rng, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { hdrFromKelvin, type MetroMaterials } from './materials';
 import { createStrata, type StrataPocket } from './strata';
+import { thresholdLightSources } from './threshold/thresholdLight';
 import { installVoidLight, setSharedVoidLight, type RingSource, type StripSource } from './voidLight';
 
 /**
@@ -476,7 +477,7 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   };
   // Below y = -22 the wall is the Threshold architecture's (ribs, glowing panels, skirting: threshold/architecture.ts): no polished
   // panels, light rings or onyx band here. The panels' warm glow lights the void's diffuse materials through one extra ring source.
-  rimSrc.push({ y: -26, r: R0 - 0.05, color: hdrFromKelvin(3500, 5) });
+  // (Task 11: the former stand-in ring source is gone; the rib-wall band sources, thresholdLightSources(), light the void's diffuse materials.)
 
   // ---------------------------------------------------------------------------------------------
   // balustrades
@@ -629,7 +630,7 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   // ---------------------------------------------------------------------------------------------
   ringSrc.sort((p, q) => q.y - p.y); // wall rings, descending at VOID.lightRingPitch from VOID_RING_FIRST_Y
   const light = {
-    cx: CX, cz: CZ, rings: ringSrc, y0: VOID_RING_FIRST_Y, pitch: VOID.lightRingPitch, extraRings: rimSrc, strips: stripSrc,
+    cx: CX, cz: CZ, rings: ringSrc, y0: VOID_RING_FIRST_Y, pitch: VOID.lightRingPitch, extraRings: rimSrc, strips: stripSrc, bands: thresholdLightSources(),
     wrap: 0.35, softness: 0.2, gain: 1, bounce: 0.1,
     // the eclipse below is the brightest thing in the void: cool daylight from the sky hole
     sky: { pos: v3(CX, SKY.y, CZ), color: new THREE.Color(0.7, 0.92, 1.5), falloff: 0.004 },

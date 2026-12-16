@@ -6,7 +6,7 @@ import { DEEP_LOOK, DEEP_SUN, VOID_LOOK } from '../layoutMetro';
 import { setDeepSunDirection, setSunMode } from './lighting';
 import { dayNight } from '../metro/dayNight';
 import { skyDynamic } from '../world/metro/sky';
-import { THRESHOLD_CAPTURE } from '../world/metro/threshold/thresholdLight';
+import { THRESHOLD_CAPTURE, thresholdExposureTrim } from '../world/metro/threshold/thresholdLight';
 
 /**
  * Opts a standard material into the Threshold reflection capture (a 256 cube at THRESHOLD_CAPTURE, PMREM'd, in the deep look), so metals
@@ -132,6 +132,8 @@ export class DepthLook {
     this.d.postfx.setGodRaysEnabled(this.godRaysAllowed && this.airlock.zone === 'surface' && w.surface > 0);
     for (const { light, base } of this.dimmable) light.intensity = base * (1 - this.factor);
     this.applyDayNight();
+    // Threshold exposure seam: ease the deep-zone exposure down below y -22 so the bright rib wall does not step against the descent.
+    this.d.postfx.exposure.exposure *= thresholdExposureTrim(camY);
   }
 
   private lastLightDir = new THREE.Vector3();

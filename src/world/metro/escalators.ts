@@ -701,7 +701,7 @@ export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary):
     const part = { mat: matName, geo: geos.length === 1 ? geos[0]! : mergeGeometries(geos, false)! };
     const isEmit = part.mat === 'metroEmit';
     if (isEmit) part.geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(part.geo.getAttribute('position').count * 3).fill(1), 3));
-    const mat = isEmit ? (lib.get('metroEmit') as THREE.MeshStandardMaterial) : voidMaterial(lib, part.mat, { tag: 'newel' });
+    const mat = isEmit ? (lib.get('metroEmit') as THREE.MeshStandardMaterial) : voidMaterial(lib, part.mat, { tag: 'newel', thrEnv: true });
     const mesh = new THREE.InstancedMesh(part.geo, mat, ends.length);
     mesh.name = `escNewel:${part.mat}`;
     ends.forEach((m, i) => mesh.setMatrixAt(i, m));

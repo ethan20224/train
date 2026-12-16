@@ -246,7 +246,7 @@ export function buildTicketHall(maxAnisotropy: number, assets: MetroAssets, lib:
   let triangles = 8 + 64; // the four face quads and the identity strip
   const M = new THREE.Matrix4();
   for (const part of partsByMat(assets.node('gate:totem'))) {
-    const mesh = new THREE.InstancedMesh(part.geo, voidMaterial(lib, part.mat, { tag: 'totem' }), 2);
+    const mesh = new THREE.InstancedMesh(part.geo, voidMaterial(lib, part.mat, { tag: 'totem', thrEnv: true }), 2);
     mesh.name = `ticketHallTotem:${part.mat}`;
     [-1, 1].forEach((side, i) => mesh.setMatrixAt(i, M.makeTranslation(side * T.x, THRESHOLD.y, T.z)));
     mesh.instanceMatrix.needsUpdate = true;

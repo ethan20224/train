@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary, MaterialName } from '../../../core/types';
 import { excludeDirectionalLight } from '../../../lighting/sunMask';
+import { tagThresholdEnv } from '../../../lighting/looks';
 import { SPEED_GATES as SG, THRESHOLD, fareLines, type SpeedGateLane } from '../../../layoutMetro';
 import type { MetroAssets } from '../assets';
 import { LED } from './fareTint';
@@ -110,6 +111,7 @@ export function buildFareGates(
       const c = src.clone();
       c.name = `fare:${matName}`;
       excludeDirectionalLight(c);
+      tagThresholdEnv(c);
       m = c;
     }
     mats.set(matName, m);
@@ -150,7 +152,10 @@ export function buildFareGates(
     if (glass.length !== 1 || spines.length === 0) throw new Error(`fare gates: ${label} needs one ${GLASS} piece and at least one other piece`);
     const b = new THREE.Box3().setFromBufferAttribute(glass[0]!.geo.getAttribute('position') as THREE.BufferAttribute);
     if (!(b.max.z > 0.05)) throw new Error(`fare gates: ${label} glass does not extend along +z (max z ${b.max.z})`);
-    return { glass: glass[0]!, spines, chord: b.max.z, xmin: b.min.x, xmax: b.max.x };
+    // the clearance from the cabinet face covers the glass AND the spine (the spine reaches ~7 mm further than the glass on the lane-left)
+    const ext = b.clone();
+    for (const sp of spines) ext.union(new THREE.Box3().setFromBufferAttribute(sp.geo.getAttribute('position') as THREE.BufferAttribute));
+    return { glass: glass[0]!, spines, chord: b.max.z, xmin: ext.min.x, xmax: ext.max.x };
   };
   const stdLeaf = leafParts(assets.node('gate:leaf'), 'gate:leaf'), wideLeaf = leafParts(assets.node('gate:leaf_wide'), 'gate:leaf_wide');
   // the spine (one mesh for all leaves) must be the same part on both leaf types

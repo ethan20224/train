@@ -117,10 +117,10 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
   };
 
   // ---- materials ---------------------------------------------------------------------------------------------------------------
-  const paint = voidMaterial(lib, 'metroWhitePaint', { voidLight: true, tag: 'arch' });
-  const stonePale = voidMaterial(lib, 'metroStonePale', { voidLight: true, tag: 'arch' });
-  const stoneDark = voidMaterial(lib, 'metroStoneDark', { voidLight: true, tag: 'arch' });
-  const oak = voidMaterial(lib, 'metroOakPale', { voidLight: true, tag: 'arch' });
+  const paint = voidMaterial(lib, 'metroWhitePaint', { voidLight: true, tag: 'arch', thrEnv: true });
+  const stonePale = voidMaterial(lib, 'metroStonePale', { voidLight: true, tag: 'arch', thrEnv: true });
+  const stoneDark = voidMaterial(lib, 'metroStoneDark', { voidLight: true, tag: 'arch', thrEnv: true });
+  const oak = voidMaterial(lib, 'metroOakPale', { voidLight: true, tag: 'arch', thrEnv: true });
   // the opal panels are emitters: the GLB's vertex colour grades the glow from the foot (dim) to the top (full)
   const opal = voidMaterial(lib, 'metroOpal', { tag: 'arch' });
   opal.vertexColors = true;
