@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { heightAt, resolve } from '../src/player/navigation';
 import { FLIGHTS, HALCYON, LANDINGS, MERIDIAN, OCULUS, PLAYER, THRESHOLD, VESPER, escalatorUnits } from '../src/layout';
-import { BOARDWALK, CANOPY_WALK, CROSSING, DISC, FOREST, FUNICULAR, LIFTS, METRO_TRAIN, SPEED_GATES, TICKET_HALL, fareLines, speedGateCabinets, speedGateLanes, totemObstacleCircles } from '../src/layoutMetro';
+import { BOARDWALK, CANOPY_WALK, DISC, FOREST, FUNICULAR, LIFTS, METRO_TRAIN, SPEED_GATES, TICKET_HALL, fareLines, speedGateCabinets, speedGateLanes, totemObstacleCircles } from '../src/layoutMetro';
 import { forestGroundY } from '../src/metro/forestGround';
 import { allWalkPlans, boardwalkPlan, minPathRadius, trackDistance, type WalkPlan, type WalkRun } from '../src/metro/walks';
 import { liftCallButtonPos, liftDoorDir } from '../src/metro/lifts';
@@ -60,7 +60,7 @@ test('escalator route down: hall -> F1 -> L1 -> F2 -> L2 -> F3 -> Threshold -> F
     // off F3 onto the Threshold bridge, west through the third lane of the east fare line (the cabinets are obstacles, the lanes pass), onto F4
     [dn('F3'), LANDINGS.L2.zMin + 0.6], [dn('F3'), LANDINGS.thresholdBridge.zMax - 0.6, -30],
     [dn('F3'), laneZ], [dn('F4'), laneZ], [dn('F4'), 50.5, MERIDIAN.topY],
-    [2.0, 50.5], [2.0, 60], [6.5, 66], [6.5, 100], [1.0, 106], [1.0, 115], [dn('F5'), 115, MERIDIAN.topY],
+    [2.0, 50.5], [2.0, 60], [6.5, 66], [6.5, 100], [2.6, 106], [2.6, 115], [dn('F5'), 115, MERIDIAN.topY],
     [dn('F5'), 70.6, VESPER.topY],
   ];
   let p = at(route[0]![0], route[0]![1], 0);
@@ -229,15 +229,8 @@ test('edges hold: void, Meridian island, Crossing floor tracks, Halcyon island, 
   assert.notEqual(heightAt(0, 81.8, THRESHOLD.y), null, 'Threshold bridge across the hole');
 });
 
-test('Crossing floor (P3-4): monolith benches block, well ring blocks all round when closed, Vesper edge screens and floor ends hold', () => {
-  // Every bench centre is blocked and walking directly into a bench stops outside it
-  for (const b of CROSSING.benches) {
-    assert.equal(heightAt(b.x, b.z, VESPER.topY), null, `bench (${b.x}, ${b.z}) centre blocked`);
-    const approach = b.axis === 'x' ? at(b.x, b.z - 2.0, VESPER.topY) : at(b.x - 2.0, b.z, VESPER.topY);
-    const p = walk(approach, new Vector3(b.x, 0, b.z));
-    const dist = Math.hypot(p.x - b.x, p.z - b.z);
-    assert.ok(dist > CROSSING.bench.depth / 2 + PLAYER.wallClearance - 0.05, `bench (${b.x}, ${b.z}) stopped player at dist ${dist.toFixed(2)}`);
-  }
+test('Crossing floor (P3-4): well ring blocks all round when closed, Vesper edge screens and floor ends hold', () => {
+  // The monolith benches (CROSSING.benches) were removed in db036a6 and now live in PLATFORM_KIT, so they are no longer checked here.
   // Well ring blocks from every compass angle when disc is docked above (no open gangway)
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
