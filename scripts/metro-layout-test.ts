@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {
   CAVERN, DISC, DROPLETS, ESCALATOR, FLIGHTS, FUNICULAR, HALCYON, LANDINGS, LIFTS, MAP_WALL, MERIDIAN, METRO_TRAIN, OCULUS, PORTAL, PORTALS, PSD, SHELL, SKY,
-  THRESHOLD, THROAT, VESPER, escalatorUnits, funicularRailTopAt, funicularRailUndersideAt, voidRadiusAt,
+  GATE_ARC, THRESHOLD, THROAT, VESPER, escalatorUnits, fareLines, funicularRailTopAt, funicularRailUndersideAt, voidRadiusAt,
 } from '../src/layoutMetro';
 import { TRACKS as METRO_TRACKS, trackPoint } from '../src/metro/tracks';
 import { buildTeardropGeometry, computeDropletAnchors } from '../src/world/metro/droplets';
@@ -19,6 +19,11 @@ const perpToHalcyon = (x: number, z: number): number => {
   return Math.abs(-(x - cx) * uz + (z - cz) * ux);
 };
 const MEDALLION_EDGE_Z = KIOSK.center[1] + 9.46; // MEDALLION_R in src/world/concourse/floor.ts
+
+test('Threshold fare lines: arc ends sit on the dividers at x = +-gateX and every arc and lobby cabinet lies inside the drum', () => {
+  assert.ok(Math.abs(OCULUS.cx + GATE_ARC.r * Math.sin(GATE_ARC.halfAngle) - THRESHOLD.gateX) < 1e-9, 'arc end at x = gateX');
+  for (const l of fareLines().filter((f) => f.id !== 'funicular')) for (const c of l.cabinets) assert.ok(Math.hypot(c.x - OCULUS.cx, c.z - OCULUS.cz) < THRESHOLD.rOuter - 0.8, `${l.id}/${c.index} inside the drum`);
+});
 
 test('every flight is a 30° incline', () => {
   for (const f of FLIGHTS) assert.ok(Math.abs(Math.abs(f.yTo - f.yFrom) / Math.abs(f.to - f.from) - TAN30) < 1e-6, f.id);

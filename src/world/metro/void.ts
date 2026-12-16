@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import {
-  ESCALATOR_BANDS, FUNICULAR, LANDINGS, LIFTS, OCULUS, ONYX_BAND, SKY, THRESHOLD, VOID, VOID_DETAIL as D, VOID_RING_FIRST_Y, lightRingYs, voidRadiusAt,
+  ESCALATOR_BANDS, FUNICULAR, LANDINGS, LIFTS, OCULUS, ONYX_BAND, SKY, THRESHOLD, VOID, VOID_DETAIL as D, VOID_RING_FIRST_Y, funPortalHalfAng, lightRingYs, voidRadiusAt,
   type Landing,
 } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
@@ -195,7 +195,6 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
     }
     return out;
   };
-  const funPortalHalfAng = Math.asin((FUNICULAR.topStation.zMax - CZ) / R0); // +-10.95 deg around +x (z 70.2..77.8)
   const funPortalTopY = THRESHOLD.y + FUNICULAR.topStation.portalHeight; // -27.0
   /** Stainless bezel and emissive slot at height y on the surface of radius r (normal components nR, nUp). */
   const channel = (y: number, r: number, nR: number, nUp: number, era: keyof typeof stripCol, wash = true): void => {

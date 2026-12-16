@@ -25,7 +25,7 @@ export const HALL_HOLES: readonly Shape[] = [
  * glass run padded by SPEED_GATES.collidePad. A region hole (not an obstacle circle) so the seal is exact and costs nothing per query.
  * Lanes are simply the gaps between the cabinet holes.
  */
-const fareHoles = (): Shape[] => fareBlockers().map((b) => rectShape(b.xMin - SPEED_GATES.collidePad, b.xMax + SPEED_GATES.collidePad, b.zMin - SPEED_GATES.collidePad, b.zMax + SPEED_GATES.collidePad));
+const fareHoles = (): Shape[] => fareBlockers().map((b) => obbShape(b.cx, b.cz, b.ux, b.uz, b.halfLen + SPEED_GATES.collidePad, b.halfWid + SPEED_GATES.collidePad));
 
 function landing(l: { y: number; zMin: number; zMax: number; halfX: number }, holes?: readonly Shape[]): Region {
   return { xMin: -l.halfX + C, xMax: l.halfX - C, zMin: l.zMin + C, zMax: l.zMax - C, y: l.y, ...(holes ? { holes } : {}) };

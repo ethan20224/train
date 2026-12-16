@@ -4,6 +4,7 @@
  * Dependency-free (no three.js) so Node tests import it.
  */
 import type { Rect } from './layout';
+import type { ObbShape } from './player/regions';
 
 const TAN30 = Math.tan(Math.PI / 6);
 const run = (rise: number): number => rise / TAN30;
@@ -244,8 +245,8 @@ export const DISC_DETAIL = {
 } as const;
 
 /**
- * The Threshold fare line (spec §2.7, rebuilt 2026-11-23). Four straight gate lines make the Threshold annulus a sealed ticket hall:
- * `east` / `west` on x = +-THRESHOLD.gateX (8 lanes + 1 wide lane, from the sky-hole edge to the drum wall), `lobby` (a glass-walled
+ * The Threshold fare line (spec §2.7; Threshold v2: arc). Three gate lines make the Threshold annulus a sealed ticket hall:
+ * `arc` (14 radial lanes on r = GATE_ARC.r round the sky hole, glass dividers down the bridge on x = +-THRESHOLD.gateX), `lobby` (a glass-walled
  * lobby round the two lift doors, entered through 2 lanes) and `funicular` (one lane in each side landing of the top-station alcove). Between lanes stand
  * slim stainless cabinets; the rest of every line is fixed glass. Everything is derived here: the renderer, navigation and tests read
  * the same numbers. Lanes are always walkable (2035: validation is ticketless); cabinets and glass block.
@@ -259,8 +260,8 @@ export const SPEED_GATES = {
   glassHeight: 1.1, glassThickness: 0.012, postPitchMax: 1.5,
   /** Moving glass leaves (wings): height, thickness. They swing flat against the cabinet face when a lane opens. */
   leafHeight: 1.35, leafThickness: 0.01,
-  /** Standard lanes per main line (plus one wide lane at the north end) and in the lift lobby; the funicular has one lane per side landing. */
-  lanesPerMain: 8, lanesLobby: 2,
+  /** Lanes in the lift lobby; the arc has 14 (wide, 12 standard, wide); the funicular has one lane per side landing. */
+  lanesLobby: 2,
   /** Leaves open over this many REAL seconds. A lane opens when the player is within `approachR` (hysteresis `closeExtra`), or will be
    *  within it `lookAheadSec` from now at the current velocity, so the leaves are fully open before a runner arrives. The LED line
    *  brightens inside `glowR`. */
@@ -268,30 +269,38 @@ export const SPEED_GATES = {
   /** Navigation pad round every cabinet and glass run (less than PLAYER.radius: the 1.0 / 1.1 m barriers are below elbow height, so the
    *  body overlaps them by a hand width and the 0.9 m lane keeps a 0.46 m wide corridor for the player's centre). */
   collidePad: 0.22,
-  /** Clear gap between the escalator ends (F3.to + ESCALATOR.endOverlap) plus the pad, and the first main-line cabinet face. */
-  southClear: 0.12,
 } as const;
 
-export type FareLineId = 'east' | 'west' | 'lobby' | 'funicular';
+export type FareLineId = 'arc' | 'lobby' | 'funicular';
+/** Centre of a lane or cabinet and its unit pass direction (u), from the unpaid side to the paid side. A cabinet's long axis lies along u. */
+export interface FareFrame { readonly cx: number; readonly cz: number; readonly ux: number; readonly uz: number }
 export interface SpeedGateLane {
   readonly line: FareLineId; readonly index: number;
-  /** Lane centre (on the line x, mid-lane z) and clear width. */
+  /** Lane centre (= frame centre), nominal clear width (arc length at the line for the arc) and whether it is the wide lane. */
   readonly x: number; readonly z: number; readonly width: number; readonly wide: boolean;
-  /** Sign of x pointing into the paid side of the line. */
-  readonly inward: 1 | -1;
-  /** Indices (within the line's cabinets) of the cabinets south and north of this lane. */
+  /** Narrowest clear gap between the two cabinet faces over the cabinet length (the arc lanes taper toward the paid side). */
+  readonly clear: number;
+  readonly frame: FareFrame;
+  /** Indices (within the line's cabinets) of the cabinets either side of this lane (south/west first). */
   readonly cabSouth: number; readonly cabNorth: number;
 }
-export interface FareCabinet { readonly line: FareLineId; readonly index: number; readonly x: number; readonly z: number }
-/** Fixed glass run on a line. axis 'z': runs along z at x = `at`; axis 'x': runs along x at z = `at`. Ends: 'wall' (drum, post at the wall), 'post', 'cabinet' (glass tucked into the cabinet face). */
+export interface FareCabinet { readonly line: FareLineId; readonly index: number; readonly x: number; readonly z: number; readonly frame: FareFrame }
+export type GlassEnd = 'wall' | 'post' | 'cabinet';
+/** Fixed glass run on a line: a straight segment in plan. Ends: 'wall' (drum, post at the wall), 'post', 'cabinet' (glass tucked into the cabinet face). */
 export interface FareGlassRun {
-  readonly line: FareLineId; readonly axis: 'x' | 'z'; readonly at: number; readonly t0: number; readonly t1: number;
-  readonly end0: 'wall' | 'post' | 'cabinet'; readonly end1: 'wall' | 'post' | 'cabinet';
+  readonly line: FareLineId; readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number;
+  readonly end0: GlassEnd; readonly end1: GlassEnd;
 }
 export interface FareLine {
-  readonly id: FareLineId; readonly x: number; readonly inward: 1 | -1;
+  readonly id: FareLineId;
   readonly lanes: readonly SpeedGateLane[]; readonly cabinets: readonly FareCabinet[]; readonly glass: readonly FareGlassRun[];
 }
+
+/**
+ * The arc gate line round the sky hole (Threshold v2): radius `r` about the oculus axis, centred on north (+z), ending on the dividers at
+ * x = +-THRESHOLD.gateX (z = cz + r cos(halfAngle) = 84.8). The paid side is inside.
+ */
+export const GATE_ARC = { r: 13.5, halfAngle: Math.asin(THRESHOLD.gateX / 13.5) } as const;
 
 /** The lift lobby: its glass line sits on x = `x` from `zMin` to `zMax`; the two cross screens run from it west to the drum wall. */
 export const LIFT_LOBBY = { x: -13.4, zMin: 71.0, zMax: 85.0, gateCentreZ: 82.0 } as const;
@@ -309,44 +318,59 @@ function drumX(z: number, sign: 1 | -1): number {
   return OCULUS.cx + sign * Math.sqrt(R * R - (z - OCULUS.cz) * (z - OCULUS.cz));
 }
 
-/** One cabinet-and-lane group on a straight line, from `zStart` (south face of the first cabinet) in the given lane width order; indices continue from `base`. */
+/** One cabinet-and-lane group on a straight line along z at `x`, from `zStart` (south face of the first cabinet); indices continue from `base`. `inward` = sign of x pointing to the paid side. */
 function gateGroup(id: FareLineId, x: number, inward: 1 | -1, zStart: number, widths: readonly number[], base = { cab: 0, lane: 0 }): { lanes: SpeedGateLane[]; cabinets: FareCabinet[]; zEnd: number } {
   const t = SPEED_GATES.cabinetThickness;
-  const cabinets: FareCabinet[] = [{ line: id, index: base.cab, x, z: zStart + t / 2 }];
+  const fr = (z: number): FareFrame => ({ cx: x, cz: z, ux: inward, uz: 0 });
+  const cabinets: FareCabinet[] = [{ line: id, index: base.cab, x, z: zStart + t / 2, frame: fr(zStart + t / 2) }];
   const lanes: SpeedGateLane[] = [];
   let z = zStart + t;
   widths.forEach((w, i) => {
-    lanes.push({ line: id, index: base.lane + i, x, z: z + w / 2, width: w, wide: w > SPEED_GATES.laneClear + 1e-9, inward, cabSouth: base.cab + i, cabNorth: base.cab + i + 1 });
+    lanes.push({ line: id, index: base.lane + i, x, z: z + w / 2, width: w, wide: w > SPEED_GATES.laneClear + 1e-9, clear: w, frame: fr(z + w / 2), cabSouth: base.cab + i, cabNorth: base.cab + i + 1 });
     z += w;
-    cabinets.push({ line: id, index: base.cab + i + 1, x, z: z + t / 2 });
+    cabinets.push({ line: id, index: base.cab + i + 1, x, z: z + t / 2, frame: fr(z + t / 2) });
     z += t;
   });
   return { lanes, cabinets, zEnd: z };
 }
 
+/** The arc line: 14 radial lanes (wide, 12 standard, wide), 15 cabinets, two end glass runs and the two dividers down to the sky-hole edge. */
+function arcLine(): FareLine {
+  const S = SPEED_GATES, R = GATE_ARC.r, t = S.cabinetThickness, L = S.cabinetLength;
+  const widths = [S.wideLaneClear, ...(Array(12).fill(S.laneClear) as number[]), S.wideLaneClear];
+  const total = widths.reduce((a, b) => a + b, 0) + (widths.length + 1) * t;
+  const endRun = (2 * GATE_ARC.halfAngle * R - total) / 2; // arc length of each end glass run
+  const frameAt = (s: number): FareFrame => { // s = arc length from the west end
+    const th = -GATE_ARC.halfAngle + s / R;
+    return { cx: OCULUS.cx + R * Math.sin(th), cz: OCULUS.cz + R * Math.cos(th), ux: -Math.sin(th), uz: -Math.cos(th) };
+  };
+  const cabinets: FareCabinet[] = [], lanes: SpeedGateLane[] = [];
+  let s = endRun;
+  const addCab = (i: number): void => { const f = frameAt(s + t / 2); cabinets.push({ line: 'arc', index: i, x: f.cx, z: f.cz, frame: f }); s += t; };
+  addCab(0);
+  widths.forEach((w, i) => {
+    const f = frameAt(s + w / 2);
+    lanes.push({ line: 'arc', index: i, x: f.cx, z: f.cz, width: w, wide: w > S.laneClear + 1e-9, clear: ((w + t) * (R - L / 2)) / R - t, frame: f, cabSouth: i, cabNorth: i + 1 });
+    s += w;
+    addCab(i + 1);
+  });
+  const zEnd = OCULUS.cz + R * Math.cos(GATE_ARC.halfAngle), gx = THRESHOLD.gateX;
+  const w0 = frameAt(0), w1 = frameAt(endRun), e0 = frameAt(2 * GATE_ARC.halfAngle * R - endRun), e1 = frameAt(2 * GATE_ARC.halfAngle * R);
+  const glass: FareGlassRun[] = [
+    { line: 'arc', x0: w0.cx, z0: w0.cz, x1: w1.cx, z1: w1.cz, end0: 'post', end1: 'cabinet' },
+    { line: 'arc', x0: e1.cx, z0: e1.cz, x1: e0.cx, z1: e0.cz, end0: 'post', end1: 'cabinet' },
+    { line: 'arc', x0: -gx, z0: LANDINGS.thresholdBridge.zMin, x1: -gx, z1: zEnd, end0: 'post', end1: 'post' },
+    { line: 'arc', x0: gx, z0: LANDINGS.thresholdBridge.zMin, x1: gx, z1: zEnd, end0: 'post', end1: 'post' },
+  ];
+  return { id: 'arc', lanes, cabinets, glass };
+}
+
 let fareCache: readonly FareLine[] | null = null;
-/** All four fare lines. Computed once, lazily (LIFTS and FUNICULAR are declared further down this module). */
+/** All three fare lines. Computed once, lazily (LIFTS and FUNICULAR are declared further down this module). */
 export function fareLines(): readonly FareLine[] {
   if (fareCache) return fareCache;
   const S = SPEED_GATES;
-  const out: FareLine[] = [];
-  const f3 = FLIGHTS.find((f) => f.id === 'F3')!;
-  // Main lines: the first cabinet face stands clear of the F3 / F4 landings; glass closes the rest, from the sky-hole edge to the drum wall.
-  const mainStart = f3.to + ESCALATOR.endOverlap + S.collidePad + S.southClear;
-  const mainWidths = [...(Array(S.lanesPerMain).fill(S.laneClear) as number[]), S.wideLaneClear];
-  for (const side of [1, -1] as const) {
-    const id: FareLineId = side > 0 ? 'east' : 'west';
-    const x = side * THRESHOLD.gateX;
-    const inward = (-side) as 1 | -1;
-    const g = gateGroup(id, x, inward, mainStart, mainWidths);
-    out.push({
-      id, x, inward, lanes: g.lanes, cabinets: g.cabinets,
-      glass: [
-        { line: id, axis: 'z', at: x, t0: LANDINGS.thresholdBridge.zMin, t1: mainStart, end0: 'post', end1: 'cabinet' },
-        { line: id, axis: 'z', at: x, t0: g.zEnd, t1: drumZ(x, 1), end0: 'cabinet', end1: 'wall' },
-      ],
-    });
-  }
+  const out: FareLine[] = [arcLine()];
   // Lift lobby: the lifts' Threshold doors face east (toward the sky hole), so the lobby is the strip between the drum wall and x = LIFT_LOBBY.x;
   // its 2 lanes sit beside the F3 landing, nearest the arrivals.
   {
@@ -355,12 +379,12 @@ export function fareLines(): readonly FareLine[] {
     const span = widths.reduce((a, b) => a + b, 0) + (widths.length + 1) * S.cabinetThickness;
     const g = gateGroup('lobby', L.x, -1, L.gateCentreZ - span / 2, widths);
     out.push({
-      id: 'lobby', x: L.x, inward: -1, lanes: g.lanes, cabinets: g.cabinets,
+      id: 'lobby', lanes: g.lanes, cabinets: g.cabinets,
       glass: [
-        { line: 'lobby', axis: 'z', at: L.x, t0: L.zMin, t1: g.cabinets[0]!.z - S.cabinetThickness / 2, end0: 'post', end1: 'cabinet' },
-        { line: 'lobby', axis: 'z', at: L.x, t0: g.zEnd, t1: L.zMax, end0: 'cabinet', end1: 'post' },
-        { line: 'lobby', axis: 'x', at: L.zMin, t0: drumX(L.zMin, -1), t1: L.x, end0: 'wall', end1: 'post' },
-        { line: 'lobby', axis: 'x', at: L.zMax, t0: drumX(L.zMax, -1), t1: L.x, end0: 'wall', end1: 'post' },
+        { line: 'lobby', x0: L.x, z0: L.zMin, x1: L.x, z1: g.cabinets[0]!.z - S.cabinetThickness / 2, end0: 'post', end1: 'cabinet' },
+        { line: 'lobby', x0: L.x, z0: g.zEnd, x1: L.x, z1: L.zMax, end0: 'cabinet', end1: 'post' },
+        { line: 'lobby', x0: drumX(L.zMin, -1), z0: L.zMin, x1: L.x, z1: L.zMin, end0: 'wall', end1: 'post' },
+        { line: 'lobby', x0: drumX(L.zMax, -1), z0: L.zMax, x1: L.x, z1: L.zMax, end0: 'wall', end1: 'post' },
       ],
     });
   }
@@ -374,11 +398,11 @@ export function fareLines(): readonly FareLine[] {
     const south = gateGroup('funicular', x, 1, (TS.zMin + pit.zMin) / 2 - S.laneClear / 2 - t, [S.laneClear]);
     const north = gateGroup('funicular', x, 1, (pit.zMax + TS.zMax) / 2 - S.laneClear / 2 - t, [S.laneClear], { cab: 2, lane: 1 });
     out.push({
-      id: 'funicular', x, inward: 1, lanes: [...south.lanes, ...north.lanes], cabinets: [...south.cabinets, ...north.cabinets],
+      id: 'funicular', lanes: [...south.lanes, ...north.lanes], cabinets: [...south.cabinets, ...north.cabinets],
       glass: [
-        { line: 'funicular', axis: 'z', at: x, t0: drumZ(x, -1), t1: south.cabinets[0]!.z - t / 2, end0: 'wall', end1: 'cabinet' },
-        { line: 'funicular', axis: 'z', at: x, t0: south.zEnd, t1: north.cabinets[0]!.z - t / 2, end0: 'cabinet', end1: 'cabinet' },
-        { line: 'funicular', axis: 'z', at: x, t0: north.zEnd, t1: drumZ(x, 1), end0: 'cabinet', end1: 'wall' },
+        { line: 'funicular', x0: x, z0: drumZ(x, -1), x1: x, z1: south.cabinets[0]!.z - t / 2, end0: 'wall', end1: 'cabinet' },
+        { line: 'funicular', x0: x, z0: south.zEnd, x1: x, z1: north.cabinets[0]!.z - t / 2, end0: 'cabinet', end1: 'cabinet' },
+        { line: 'funicular', x0: x, z0: north.zEnd, x1: x, z1: drumZ(x, 1), end0: 'cabinet', end1: 'wall' },
       ],
     });
   }
@@ -389,15 +413,44 @@ export const speedGateLanes = (): SpeedGateLane[] => fareLines().flatMap((l) => 
 export const speedGateCabinets = (): FareCabinet[] => fareLines().flatMap((l) => l.cabinets);
 /** Half-thickness used for the plan footprint of a glass run (posts and rail are wider than the 12 mm pane). */
 const GLASS_FOOT = 0.03;
-/** Physical plan footprints of every cabinet and glass run: navigation pads them by `collidePad` and cuts them out of the Threshold level. */
-export function fareBlockers(): Array<{ xMin: number; xMax: number; zMin: number; zMax: number }> {
+/** Physical plan footprints (oriented boxes) of every cabinet and glass run: navigation pads them by `collidePad` and cuts them out of the Threshold level. */
+export function fareBlockers(): ObbShape[] {
   const S = SPEED_GATES;
-  const out: Array<{ xMin: number; xMax: number; zMin: number; zMax: number }> = [];
+  const out: ObbShape[] = [];
   for (const l of fareLines()) {
-    for (const c of l.cabinets) out.push({ xMin: c.x - S.cabinetLength / 2, xMax: c.x + S.cabinetLength / 2, zMin: c.z - S.cabinetThickness / 2, zMax: c.z + S.cabinetThickness / 2 });
+    for (const c of l.cabinets) out.push({ kind: 'obb', cx: c.frame.cx, cz: c.frame.cz, ux: c.frame.ux, uz: c.frame.uz, halfLen: S.cabinetLength / 2, halfWid: S.cabinetThickness / 2 });
     for (const g of l.glass) {
-      const a = Math.min(g.t0, g.t1), b = Math.max(g.t0, g.t1);
-      out.push(g.axis === 'z' ? { xMin: g.at - GLASS_FOOT, xMax: g.at + GLASS_FOOT, zMin: a, zMax: b } : { xMin: a, xMax: b, zMin: g.at - GLASS_FOOT, zMax: g.at + GLASS_FOOT });
+      const dx = g.x1 - g.x0, dz = g.z1 - g.z0, len = Math.hypot(dx, dz);
+      out.push({ kind: 'obb', cx: (g.x0 + g.x1) / 2, cz: (g.z0 + g.z1) / 2, ux: dx / len, uz: dz / len, halfLen: len / 2, halfWid: GLASS_FOOT });
+    }
+  }
+  return out;
+}
+
+/** Drum ribs (Threshold v2): `count` evenly spaced on the wall (r = THRESHOLD.rOuter), foot standing `footDepth` proud of it (foot radius rOuter - footDepth >= 19.6). */
+export const THRESHOLD_RIBS = { count: 60, yFoot: -30, yTop: -22, footDepth: 0.35, footWidth: 0.22, topWidth: 0.12 } as const;
+/** Rib angles in radians, point = centre + r (cos a, sin a); ribs within `funPortalHalfAng + 1.5 deg` of east (the funicular portal) are skipped. */
+export function thresholdRibAngles(): number[] {
+  const out: number[] = [];
+  const keep = funPortalHalfAng + (1.5 * Math.PI) / 180;
+  for (let k = 0; k < THRESHOLD_RIBS.count; k++) {
+    const a = (k * 2 * Math.PI) / THRESHOLD_RIBS.count;
+    if (Math.min(a, 2 * Math.PI - a) <= keep) continue;
+    out.push(a);
+  }
+  return out;
+}
+
+/** Three monolithic pale-stone benches on the south arc, facing the sky hole. `bearing` is measured from south toward +x. */
+export const THRESHOLD_BENCHES = [-1, 0, 1].map((k) => ({ bearing: (k * 22 * Math.PI) / 180, r: 15.8, arcLength: 4.0, seatH: 0.45, depth: 0.55 })) as ReadonlyArray<{ bearing: number; r: number; arcLength: number; seatH: number; depth: number }>;
+/** Navigation circles of the benches at the Threshold level (src/obstacles.ts): a row along the arc, close enough to cover the full seat depth. */
+export function thresholdBenchObstacleCircles(): Array<{ x: number; z: number; r: number }> {
+  const out: Array<{ x: number; z: number; r: number }> = [];
+  for (const b of THRESHOLD_BENCHES) {
+    const n = Math.ceil(b.arcLength / 0.4);
+    for (let k = 0; k <= n; k++) {
+      const ang = b.bearing + ((k / n - 0.5) * b.arcLength) / b.r;
+      out.push({ x: OCULUS.cx + b.r * Math.sin(ang), z: OCULUS.cz - b.r * Math.cos(ang), r: 0.36 });
     }
   }
   return out;
@@ -539,6 +592,9 @@ export const FUNICULAR = {
   /** Kinematics along the incline (metres/sec). */
   vmax: 3.0, accel: 0.7, minSpeed: 0.05, departDelay: 2.0, callRadius: 6.0, doorSeconds: 0.6,
 } as const;
+
+/** Half-angle (radians) of the funicular portal cut in the drum wall, round +x: asin((topStation.zMax - cz) / VOID.rWide) ~ 10.95 deg (z 70.2..77.8). */
+export const funPortalHalfAng = Math.asin((FUNICULAR.topStation.zMax - OCULUS.cz) / VOID.rWide);
 
 /** Elevation of the inclined funicular rail top at world x. */
 export function funicularRailTopAt(x: number): number {
