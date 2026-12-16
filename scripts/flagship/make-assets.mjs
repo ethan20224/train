@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds the scripted soft assets (sofa, maple study) with headless Blender.
-//   node scripts/flagship/make-assets.mjs [--blender=/path/to/Blender] [--out=build/flagship/assets] [--samples=128] [sofa|tree ...]
+//   node scripts/flagship/make-assets.mjs [--blender=/path/to/Blender] [--set=flagship|metro] [--out=build/<set>/assets] [--samples=128] [sofa|tree ...]
+// --set=metro builds the metro hero objects (scripts/blender/assets/metro/*.py, built on scripts/blender/metro_kit.py) into build/metro/assets.
 // Exit code is non-zero if any Blender run fails or an expected output is missing. Triangle counts are parsed from the
 // `TRIS <name> <count>` lines the asset scripts print.
 import { spawn } from 'node:child_process';
@@ -15,13 +16,21 @@ const opt = (name, fallback) => {
   return hit ? hit.slice(name.length + 3) : fallback;
 };
 const blender = opt('blender', '/Applications/Blender.app/Contents/MacOS/Blender');
-const outDir = resolve(root, opt('out', 'build/flagship/assets'));
+const set = opt('set', 'flagship');
+if (!['flagship', 'metro'].includes(set)) {
+  console.error(`Unknown --set=${set}. Valid: flagship, metro`);
+  process.exit(1);
+}
+const outDir = resolve(root, opt('out', set === 'metro' ? 'build/metro/assets' : 'build/flagship/assets'));
 const samples = opt('samples', '128');
 const only = argv.filter((a) => !a.startsWith('--'));
 const timeoutMs = Number(opt('timeout-min', '20')) * 60_000;
 
-const LIMITS = { 'asset:sofa': 40000, 'asset:tree': 150000 };
-const ALL_ASSETS = [
+// Metro hero objects register here (name, script, outputs, tris key) with a triangle limit each; none exist yet.
+const METRO_LIMITS = {};
+const METRO_ASSETS = [];
+const LIMITS = set === 'metro' ? METRO_LIMITS : { 'asset:sofa': 40000, 'asset:tree': 150000 };
+const ALL_ASSETS = set === 'metro' ? METRO_ASSETS : [
   { name: 'sofa', script: 'scripts/blender/assets/sofa.py', outputs: ['sofa.glb', 'sofa-preview.png'], tris: 'asset:sofa' },
   { name: 'tree', script: 'scripts/blender/assets/tree.py', outputs: ['tree.glb', 'tree-preview.png'], tris: 'asset:tree' },
 ];

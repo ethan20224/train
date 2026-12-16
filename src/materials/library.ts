@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { MaterialLibrary, MaterialName, PBRMaterial } from '../core/types';
 import manifest from './textureManifest.json';
+import { antiTile } from './antiTile';
+import { vertexGlow } from '../world/metro/glow';
 
 /**
  * Named shared PBR materials. Downloaded sets (public/textures/<name>/{diff,nor,arm}.jpg, CC0 Poly Haven,
@@ -48,14 +50,26 @@ const TUNING: Record<TexturedName, Tuning> = {
   flagshipTravertine: { color: 0xf8eedd, roughness: 0.9, metalness: 0, normalScale: 0.5 },
   flagshipPlaster: { color: 0xfff6ea, roughness: 1.0, metalness: 0, normalScale: 0.3 },
   flagshipBoucle: { color: 0xfff4e6, roughness: 1.0, metalness: 0, normalScale: 1.0 },
+  // Metro Threshold polished limestone: marble_01 ARM.G averages 0.506, so 0.30 x map ~ 0.15 mean roughness with the map's variation kept.
+  metroStonePale: { color: 0xffffff, roughness: 0.3, metalness: 0, normalScale: 0.6 },
 };
 
+/** Materials that are another textured set with different tuning (share its textures and tile size). */
+const ALIAS_TILE: Partial<Record<MaterialName, TexturedName>> = { metroStoneDark: 'darkMarble' };
+
 /** Tile size (meters) for the procedural materials (no manifest entry). */
-const PROCEDURAL_TILE: Record<'brass' | 'trainPaint' | 'trainGold' | 'glass', number> = {
+const PROCEDURAL_TILE: Record<string, number> = {
   brass: 1.0,
   trainPaint: 1.0,
   trainGold: 1.0,
   glass: 1.0,
+  metroSteelBrushed: 1.0,
+  metroSteelSatin: 1.0,
+  metroGlassBlack: 1.0,
+  metroGlassClear: 1.0,
+  metroWhitePaint: 1.0,
+  metroEmit: 1.0,
+  metroOpal: 1.0,
 };
 
 /** Deterministic fbm value-noise canvas used as a subtle grunge roughness map for aged brass. */
@@ -210,6 +224,61 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     }),
   );
 
+  // --- metro kit (Threshold v2; preview shaders in scripts/blender/metro_kit.py) -------------------
+  antiTile(materials.get('metroStonePale') as THREE.MeshStandardMaterial);
+  // Polished black marble: darkMarble's textures (ARM.G mean 0.33), roughness 0.36 x map ~ 0.12.
+  const stoneDark = (materials.get('darkMarble') as THREE.MeshStandardMaterial).clone();
+  stoneDark.name = 'metroStoneDark';
+  stoneDark.roughness = 0.36;
+  materials.set('metroStoneDark', stoneDark);
+  materials.set(
+    'metroSteelBrushed',
+    new THREE.MeshStandardMaterial({ name: 'metroSteelBrushed', color: 0xa4a6a8, metalness: 1, roughness: 0.34 }),
+  );
+  materials.set(
+    'metroSteelSatin',
+    new THREE.MeshStandardMaterial({ name: 'metroSteelSatin', color: 0xb8babc, metalness: 1, roughness: 0.2 }),
+  );
+  // Black glass is opaque: it reads purely through reflections.
+  materials.set(
+    'metroGlassBlack',
+    new THREE.MeshPhysicalMaterial({ name: 'metroGlassBlack', color: 0x030405, metalness: 0, roughness: 0.04, ior: 1.5, envMapIntensity: 1.4 }),
+  );
+  materials.set(
+    'metroGlassClear',
+    new THREE.MeshPhysicalMaterial({
+      name: 'metroGlassClear',
+      color: 0xe6f2f0,
+      metalness: 0,
+      roughness: 0.03,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false,
+      envMapIntensity: 1.6,
+      ior: 1.45,
+    }),
+  );
+  materials.set(
+    'metroWhitePaint',
+    new THREE.MeshPhysicalMaterial({ name: 'metroWhitePaint', color: 0xdcd9d1, metalness: 0, roughness: 0.42, clearcoat: 0.15, clearcoatRoughness: 0.2 }),
+  );
+  // Emitter: vertex/instance colour above 1.2 is an unlit HDR emitter (vertexGlow); below that it is plain white-ish paint.
+  const emit = new THREE.MeshStandardMaterial({ name: 'metroEmit', color: 0xffffff, metalness: 0, roughness: 0.6 });
+  vertexGlow(emit);
+  materials.set('metroEmit', emit);
+  // Opal panel: HDR 1.6 at ~3500 K (255, 196, 137).
+  materials.set(
+    'metroOpal',
+    new THREE.MeshStandardMaterial({
+      name: 'metroOpal',
+      color: 0xfff0e0,
+      emissive: new THREE.Color(1.0, 0.77, 0.54),
+      emissiveIntensity: 1.6,
+      metalness: 0,
+      roughness: 0.6,
+    }),
+  );
+
   const get = (name: MaterialName): PBRMaterial => {
     const m = materials.get(name);
     if (!m) throw new Error(`Unknown material "${name}"`);
@@ -217,8 +286,8 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   };
 
   const tileSize = (name: MaterialName): number => {
-    const e = (manifest.textures as Record<string, { metersPerTile: number }>)[name];
-    return e ? e.metersPerTile : PROCEDURAL_TILE[name as keyof typeof PROCEDURAL_TILE];
+    const e = (manifest.textures as Record<string, { metersPerTile: number }>)[ALIAS_TILE[name] ?? name];
+    return e ? e.metersPerTile : PROCEDURAL_TILE[name] ?? 1;
   };
 
   return {

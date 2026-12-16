@@ -83,7 +83,16 @@ export type MaterialName =
   | 'flagshipBoucle'
   | 'trainPaint'
   | 'trainGold'
-  | 'glass';
+  | 'glass'
+  | 'metroStonePale'
+  | 'metroStoneDark'
+  | 'metroSteelBrushed'
+  | 'metroSteelSatin'
+  | 'metroGlassBlack'
+  | 'metroGlassClear'
+  | 'metroWhitePaint'
+  | 'metroEmit'
+  | 'metroOpal';
 
 export type PBRMaterial = THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
 
