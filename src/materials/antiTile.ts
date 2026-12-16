@@ -37,3 +37,26 @@ void main() {`,
   const key = mat.customProgramCacheKey.bind(mat);
   mat.customProgramCacheKey = () => `${key()}|antiTile${tint}|${rough}`;
 }
+
+/**
+ * Dark honed stone from a pale set: desaturates the diffuse map (so no orange/copper survives), then scales it so mid-grain albedo
+ * (`mid`, linear luminance of the source set) lands on `tint` (linear rgb). Grain and joints stay faintly readable as darker/lighter
+ * charcoal. Leave `material.color` white. Call before antiTile so the low-frequency tint multiplies the finished charcoal.
+ */
+export function darkenStone(mat: THREE.MeshStandardMaterial, tint: THREE.Color, mid = 0.46, sat = 0.1): void {
+  const prev = mat.onBeforeCompile.bind(mat);
+  const t = new THREE.Vector3(tint.r / mid, tint.g / mid, tint.b / mid);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+  {
+    float dkL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    diffuseColor.rgb = mix(vec3(dkL), diffuseColor.rgb, ${sat.toFixed(3)}) * vec3(${t.x.toFixed(4)}, ${t.y.toFixed(4)}, ${t.z.toFixed(4)});
+  }`,
+    );
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|darkenStone${tint.getHexString()}|${sat}`;
+}

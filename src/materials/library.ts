@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MaterialLibrary, MaterialName, PBRMaterial } from '../core/types';
 import manifest from './textureManifest.json';
-import { antiTile } from './antiTile';
+import { antiTile, darkenStone } from './antiTile';
 import { vertexGlow } from '../world/metro/glow';
 
 /**
@@ -55,7 +55,7 @@ const TUNING: Record<TexturedName, Tuning> = {
 };
 
 /** Materials that are another textured set with different tuning (share its textures and tile size). */
-const ALIAS_TILE: Partial<Record<MaterialName, TexturedName>> = { metroStoneDark: 'darkMarble' };
+const ALIAS_TILE: Partial<Record<MaterialName, TexturedName>> = { metroStoneDark: 'metroStonePale' };
 
 /** Tile size (meters) for the procedural materials (no manifest entry). */
 const PROCEDURAL_TILE: Record<string, number> = {
@@ -225,12 +225,16 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   );
 
   // --- metro kit (Threshold v2; preview shaders in scripts/blender/metro_kit.py) -------------------
-  antiTile(materials.get('metroStonePale') as THREE.MeshStandardMaterial);
-  // Polished black marble: darkMarble's textures (ARM.G mean 0.33), roughness 0.36 x map ~ 0.12.
-  const stoneDark = (materials.get('darkMarble') as THREE.MeshStandardMaterial).clone();
+  // metroStoneDark: the pale limestone maps, desaturated and tinted to warm charcoal (~#2a2826 mid-grain, polished Belgian blue
+  // stone / dark honed limestone). ARM.G mean 0.506 x 0.435 = ~0.22 roughness. Clone first so it shares textures but not the pale tint.
+  const stonePale = materials.get('metroStonePale') as THREE.MeshStandardMaterial;
+  const stoneDark = stonePale.clone();
   stoneDark.name = 'metroStoneDark';
-  stoneDark.roughness = 0.36;
+  stoneDark.roughness = 0.435;
+  darkenStone(stoneDark, new THREE.Color(0x2a2826));
+  antiTile(stoneDark);
   materials.set('metroStoneDark', stoneDark);
+  antiTile(stonePale);
   materials.set(
     'metroSteelBrushed',
     new THREE.MeshStandardMaterial({ name: 'metroSteelBrushed', color: 0xa4a6a8, metalness: 1, roughness: 0.34 }),

@@ -152,7 +152,7 @@ def _mean_green(path):
 
 
 def stone(name, tset, tag='stone_pale', tile=2.0, slab=(1.2, 1.2), joint=0.004, gloss=0.15, bond=0.0,
-          tint_var=0.04, value=1.0, lowfreq=0.0):
+          tint_var=0.04, value=1.0, lowfreq=0.0, tint=None, desat=0.1):
     """Polished stone from public/textures/<tset>/{diff,nor,arm}.jpg.
 
     tset: folder name. tag: key of MAT or a literal library name. tile: metres per texture repeat.
@@ -288,6 +288,14 @@ def stone(name, tset, tag='stone_pale', tile=2.0, slab=(1.2, 1.2), joint=0.004, 
     else:
         nrm = nm.outputs['Normal']
 
+    if tint is not None:
+        # dark honed stone from a pale set (mirrors src/materials/antiTile.ts darkenStone): desaturate, then scale so mid-grain
+        # albedo (~0.46 linear luminance for marble_01) lands on `tint` (linear rgb)
+        hs = N.new('ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = desat
+        L.new(col, hs.inputs['Color'])
+        tm = N.new('ShaderNodeMix'); tm.data_type = 'RGBA'; tm.blend_type = 'MULTIPLY'; tm.inputs['Factor'].default_value = 1.0
+        tm.inputs['B'].default_value = (tint[0] / 0.46, tint[1] / 0.46, tint[2] / 0.46, 1)
+        L.new(hs.outputs['Color'], tm.inputs['A']); col = tm.outputs['Result']
     if value != 1.0:
         vm = N.new('ShaderNodeMix'); vm.data_type = 'RGBA'; vm.blend_type = 'MULTIPLY'; vm.inputs['Factor'].default_value = 1.0
         vm.inputs['B'].default_value = (value, value, value, 1)
