@@ -35,6 +35,20 @@ subagent-driven-development; Opus directs and reviews, Sonnet builds, Haiku does
 5. Proportion matches the layout numbers exactly (footprints drive navigation).
 6. Triangle limits are met (cabinet 6k, leaf 0.5k, totem 3k, newel 8k, rib 3k, bench 6k).
 
+## Cost rules: MANDATORY (Ethan's explicit instruction; quality must not drop)
+
+1. **No double review.** For model tasks (gate, newel, ribs, panels, benches), the controller's image review IS the gate. Do not also
+   dispatch a code reviewer per model task. One combined code review of all the Blender scripts after Task 6. Code tasks 8 to 11 get
+   one review each, never two.
+2. **One contact sheet per render round.** Every implementer delivers a single labelled `_sheet.png` with all views. Drafts render at
+   ~1000 px per tile, 64 samples + OIDN. Full resolution and samples only for the final approved pass. The controller reads only the
+   sheet, never individual PNGs.
+3. **One builder per same-pattern batch.** The newel, ribs, panels, skirting and benches (Tasks 5 and 6) go to ONE implementer in one
+   dispatch. Resume the same agent for revisions (SendMessage) instead of spawning a new one.
+4. **Cheapest model for chores.** Copying files, registering materials, renaming, small one-file fixes and ledger-style edits use haiku.
+   Modelling and real code use sonnet. Opus only directs and reviews.
+5. Dispatch prompts point at brief files and never paste history. Reports stay short (the details live in the report files).
+
 ## Process rulings in force
 
 - Tasks 4 to 6: the gate is the controller's image review; one combined code review after Task 6. Tasks 5 and 6 go to one implementer.
