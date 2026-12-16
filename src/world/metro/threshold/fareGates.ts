@@ -1,0 +1,264 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { MaterialLibrary, MaterialName } from '../../../core/types';
+import { excludeDirectionalLight } from '../../../lighting/sunMask';
+import { SPEED_GATES as SG, THRESHOLD, fareLines, type SpeedGateLane } from '../../../layoutMetro';
+import type { MetroAssets } from '../assets';
+import { LED } from './fareTint';
+
+/**
+ * The Threshold fare gates from the Blender GLB (public/metro/threshold/gate.glb), instanced: one InstancedMesh per GLB material per
+ * part (cabinets: steel, black glass, emitters; leaves: glass, spine). Cabinets stand on the fareLines() frames (GLB +X = pass
+ * direction). Each lane has two leaves hinged on the lane faces of its two cabinets, 0.55 of the cabinet length from the unpaid end;
+ * closed they reach across the lane, open they swing 90 degrees and park flat against the cabinet toward the unpaid side.
+ * A leaf from a cabinet whose lane lies on the other side of the part's chirality is a mirrored part: it lives in a second
+ * InstancedMesh whose object transform is a reflection (so three flips the face winding), which costs two extra calls per leaf type.
+ */
+
+const Y0 = THRESHOLD.y;
+const smooth = (t: number): number => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
+/** Closed-leaf hinge: 0.55 of the cabinet length from the unpaid end, i.e. this far from the cabinet centre toward the paid side. */
+const HINGE_X = (0.55 - 0.5) * SG.cabinetLength;
+/** Warm white (about 3500 K); the channel maximum is the brightness, so anything above 1.2 is an emitter (see vertexGlow). */
+const WARM: readonly [number, number, number] = [1, 0.77, 0.54];
+/** Closed leaves stop this short of the lane centre line. */
+const TIP_GAP = 0.005;
+
+/**
+ * Whether a lane should be open: the player is within `approachR` of the lane centre (plus `closeExtra` while it is already open), or the
+ * path of the next `lookAheadSec` at the current velocity comes within it. Measured in the lane frame; only on the Threshold level.
+ */
+export function laneOpenTarget(
+  lane: SpeedGateLane, feet: { x: number; z: number }, vel: { x: number; z: number }, wasOpen: boolean, y: number,
+): boolean {
+  if (Math.abs(y - Y0) >= 1.6) return false;
+  const f = lane.frame;
+  const loc = (x: number, z: number): [number, number] => [x * f.ux + z * f.uz, -x * f.uz + z * f.ux];
+  const [pa, pb] = loc(feet.x - f.cx, feet.z - f.cz);
+  const [sa, sb] = loc(vel.x * SG.lookAheadSec, vel.z * SG.lookAheadSec);
+  const sl2 = sa * sa + sb * sb;
+  let t = 0;
+  if (sl2 > 1e-4) t = Math.min(1, Math.max(0, -(pa * sa + pb * sb) / sl2));
+  const d = Math.hypot(pa + sa * t, pb + sb * t);
+  return d < (wasOpen ? SG.approachR + SG.closeExtra : SG.approachR);
+}
+
+export interface FareGates {
+  group: THREE.Group;
+  /** Per displayed frame (real time): leaves and LEDs follow the player. */
+  update(dt: number, feet: { x: number; y: number; z: number }): void;
+  envMaterials: THREE.MeshStandardMaterial[];
+  stats: { calls: number; triangles: number };
+}
+
+interface Piece { matName: string; geo: THREE.BufferGeometry }
+
+/** The node's meshes grouped by `userData.mat`, each group merged into one geometry (position + normal, node-local, indexed). */
+function piecesOf(node: THREE.Object3D): Piece[] {
+  node.updateWorldMatrix(true, true);
+  const inv = node.matrixWorld.clone().invert();
+  const byMat = new Map<string, THREE.BufferGeometry[]>();
+  node.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const matName = String(m.userData.mat ?? '');
+    if (!matName) throw new Error(`fare gates: mesh "${m.name}" of "${node.name}" has no material name (extras.mat)`);
+    const g = m.geometry.clone();
+    for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    g.applyMatrix4(inv.clone().multiply(m.matrixWorld));
+    if (!g.index) g.setIndex([...Array(g.getAttribute('position').count).keys()]);
+    const list = byMat.get(matName) ?? [];
+    list.push(g);
+    byMat.set(matName, list);
+  });
+  return [...byMat].map(([matName, geos]) => {
+    const geo = geos.length === 1 ? geos[0]! : mergeGeometries(geos, false)!;
+    if (matName === 'metroEmit') {
+      // the emitter material multiplies vertex colour by instance colour (vertexGlow): neutral vertex colour = brightness from the instance
+      const n = geo.getAttribute('position').count;
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+    }
+    return { matName, geo };
+  });
+}
+
+const triCount = (g: THREE.BufferGeometry): number => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
+
+interface LeafRec { lane: number; hx: number; hz: number; thClosed: number; dTh: number; scaleZ: number; mirrored: boolean; wide: boolean; idx: number }
+
+export function buildFareGates(
+  assets: MetroAssets, lib: MaterialLibrary, opts: { onSpeedGate?(x: number, y: number, z: number, open: boolean): void },
+): FareGates {
+  const group = new THREE.Group();
+  group.name = 'thresholdFareGates';
+  const lines = fareLines();
+  const lanes = lines.flatMap((l) => l.lanes);
+  const cabinets = lines.flatMap((l) => l.cabinets);
+  const lineStart = new Map<string, number>();
+  { let n = 0; for (const l of lines) { lineStart.set(l.id, n); n += l.cabinets.length; } }
+
+  // ---- materials: library materials cloned for the void (no sun; steel reads the environment, the void light over-brightens it); the emitter is shared as is ------------------------
+  const envMaterials: THREE.MeshStandardMaterial[] = [];
+  const mats = new Map<string, THREE.Material>();
+  const materialFor = (matName: string): THREE.Material => {
+    let m = mats.get(matName);
+    if (m) return m;
+    const src = lib.get(matName as MaterialName) as THREE.MeshStandardMaterial;
+    if (matName === 'metroEmit') m = src;
+    else {
+      const c = src.clone();
+      c.name = `fare:${matName}`;
+      excludeDirectionalLight(c);
+      envMaterials.push(c);
+      m = c;
+    }
+    mats.set(matName, m);
+    return m;
+  };
+
+  let calls = 0, triangles = 0;
+  const makeSet = (kind: string, node: THREE.Object3D, count: number, mirrored: boolean): THREE.InstancedMesh[] => {
+    if (count === 0) return [];
+    return piecesOf(node).map(({ matName, geo }) => {
+      const mat = materialFor(matName);
+      const mesh = new THREE.InstancedMesh(geo, mat, count);
+      mesh.name = `fare:${kind}${mirrored ? ':mirrored' : ''}:${matName}`;
+      mesh.userData = { fareKind: kind, matName, mirrored, noShadow: true };
+      mesh.frustumCulled = false;
+      mesh.renderOrder = (mat as THREE.Material).transparent ? 2 : 0;
+      if (mirrored) { mesh.scale.x = -1; mesh.updateMatrix(); }
+      group.add(mesh);
+      calls++;
+      triangles += triCount(geo) * count;
+      return mesh;
+    });
+  };
+
+  // ---- cabinets ------------------------------------------------------------------------------------------------------------------
+  const cabNode = assets.node('gate:cabinet');
+  const cabMeshes = makeSet('cabinet', cabNode, cabinets.length, false);
+  const M = new THREE.Matrix4(), T = new THREE.Matrix4(), R = new THREE.Matrix4(), S = new THREE.Matrix4();
+  cabinets.forEach((c, i) => {
+    M.makeRotationY(-Math.atan2(c.frame.uz, c.frame.ux)).setPosition(c.frame.cx, Y0, c.frame.cz);
+    for (const m of cabMeshes) m.setMatrixAt(i, M);
+  });
+  const emit = cabMeshes.find((m) => m.userData.matName === 'metroEmit');
+  const color = new THREE.Color();
+  if (emit) for (let i = 0; i < cabinets.length; i++) emit.setColorAt(i, color.setRGB(LED.idle * WARM[0], LED.idle * WARM[1], LED.idle * WARM[2]));
+
+  // ---- leaves --------------------------------------------------------------------------------------------------------------------
+  const chordOf = (node: THREE.Object3D): number => { const b = new THREE.Box3().setFromObject(node); return b.max.z > 0.05 ? b.max.z : 1; };
+  const leafNode = assets.node('gate:leaf'), wideNode = assets.node('gate:leaf_wide');
+  const chord = { std: chordOf(leafNode), wide: chordOf(wideNode) };
+  const recs: LeafRec[] = [];
+  const cabLanes: number[][] = cabinets.map(() => []); // lanes touching each cabinet (LED glow)
+  lanes.forEach((lane, li) => {
+    const line = lines.find((l) => l.id === lane.line)!;
+    const lf = lane.frame;
+    const hinges = [lane.cabSouth, lane.cabNorth].map((ci) => {
+      const c = line.cabinets[ci]!, f = c.frame;
+      cabLanes[lineStart.get(lane.line)! + ci]!.push(li);
+      const zx = -f.uz, zz = f.ux; // cabinet-local +z (left of the pass direction)
+      const s = Math.sign((lf.cx - f.cx) * zx + (lf.cz - f.cz) * zz) || 1;
+      const face = SG.cabinetThickness / 2;
+      return { x: f.cx + HINGE_X * f.ux + s * face * zx, z: f.cz + HINGE_X * f.uz + s * face * zz, s };
+    });
+    const dx = hinges[1]!.x - hinges[0]!.x, dz = hinges[1]!.z - hinges[0]!.z, D = Math.hypot(dx, dz);
+    const thOpen = Math.atan2(-lf.ux, -lf.uz); // the leaf's +z points toward the unpaid side along the cabinet face
+    hinges.forEach((h, k) => {
+      const sgn = k === 0 ? 1 : -1;
+      const thClosed = Math.atan2(sgn * dx, sgn * dz);
+      let dTh = thOpen - thClosed;
+      dTh = Math.atan2(Math.sin(dTh), Math.cos(dTh));
+      // The glass sits on the leaf's +x side; parked it must lie on the lane side of the cabinet face: with the leaf's +z along -u that is
+      // the lane-left direction, so a leaf whose cabinet has the lane on its right needs the mirrored part.
+      recs.push({
+        lane: li, hx: h.x, hz: h.z, thClosed, dTh, scaleZ: (D / 2 - TIP_GAP) / (lane.wide ? chord.wide : chord.std),
+        mirrored: h.s < 0, wide: lane.wide, idx: 0,
+      });
+    });
+  });
+  const sets = new Map<string, { meshes: THREE.InstancedMesh[]; recs: LeafRec[] }>();
+  for (const wide of [false, true]) for (const mirrored of [false, true]) {
+    const rs = recs.filter((r) => r.wide === wide && r.mirrored === mirrored);
+    rs.forEach((r, i) => { r.idx = i; });
+    const meshes = makeSet(wide ? 'leafWide' : 'leaf', wide ? wideNode : leafNode, rs.length, mirrored);
+    for (const m of meshes) m.userData.laneOf = rs.map((r) => r.lane);
+    sets.set(`${wide}:${mirrored}`, { meshes, recs: rs });
+  }
+  const setOf = (r: LeafRec) => sets.get(`${r.wide}:${r.mirrored}`)!;
+  const leavesOfLane: LeafRec[][] = lanes.map(() => []);
+  for (const r of recs) leavesOfLane[r.lane]!.push(r);
+  const Sx = new THREE.Matrix4().makeScale(-1, 1, 1);
+  const placeLeaf = (r: LeafRec, e: number): void => {
+    // world = T(hinge) Ry(theta) Sz(scaleZ), times a local x reflection for the mirrored part (and the mesh's own x reflection cancels it)
+    T.makeTranslation(r.hx, Y0, r.hz);
+    R.makeRotationY(r.thClosed + r.dTh * e);
+    S.makeScale(1, 1, r.scaleZ);
+    M.copy(T).multiply(R).multiply(S);
+    if (r.mirrored) M.multiply(Sx).premultiply(Sx);
+    for (const m of setOf(r).meshes) m.setMatrixAt(r.idx, M);
+  };
+  for (const r of recs) placeLeaf(r, 0);
+
+  // ---- runtime -------------------------------------------------------------------------------------------------------------------
+  const phase = new Float32Array(lanes.length);   // 0 closed .. 1 open
+  const glow = new Float32Array(lanes.length);    // 0 idle .. 1 brightest
+  const wasOpen = new Uint8Array(lanes.length);
+  const cabGlow = new Float32Array(cabinets.length);
+  let prevX = 0, prevZ = 0, hasPrev = false;
+  const flag = (m: THREE.InstancedMesh): void => { m.instanceMatrix.needsUpdate = true; };
+
+  return {
+    group,
+    envMaterials,
+    stats: { calls, triangles },
+    update(dt: number, feet: { x: number; y: number; z: number }): void {
+      const onLevel = Math.abs(feet.y - Y0) < 1.6;
+      // player velocity for the look-ahead (ignored across teleports and on the first frame)
+      let vx = 0, vz = 0;
+      if (hasPrev && dt > 1e-4) {
+        vx = (feet.x - prevX) / dt; vz = (feet.z - prevZ) / dt;
+        if (Math.hypot(vx, vz) > 14) { vx = 0; vz = 0; }
+      }
+      prevX = feet.x; prevZ = feet.z; hasPrev = true;
+      const vel = { x: vx, z: vz };
+      let leavesMoved = false, ledMoved = false;
+      for (let i = 0; i < lanes.length; i++) {
+        const l = lanes[i]!;
+        const near = laneOpenTarget(l, feet, vel, wasOpen[i] === 1, feet.y);
+        if ((near ? 1 : 0) !== wasOpen[i]) opts.onSpeedGate?.(l.x, Y0 + 0.9, l.z, near);
+        wasOpen[i] = near ? 1 : 0;
+        const tgt = near ? 1 : 0;
+        if (phase[i] !== tgt) {
+          const dir = Math.sign(tgt - phase[i]!);
+          let p = phase[i]! + dir * (dt / SG.panelSeconds); // REAL seconds
+          if ((dir > 0 && p >= 1) || (dir < 0 && p <= 0)) p = tgt;
+          phase[i] = p;
+          const e = smooth(p);
+          for (const r of leavesOfLane[i]!) placeLeaf(r, e);
+          leavesMoved = true;
+        }
+        const d = Math.hypot(feet.x - l.x, feet.z - l.z);
+        const gt = onLevel ? 1 - smooth((d - SG.approachR) / (SG.glowR - SG.approachR)) : 0;
+        if (Math.abs(glow[i]! - gt) > 1e-3) {
+          glow[i] = glow[i]! + (gt - glow[i]!) * Math.min(1, dt * 8);
+          ledMoved = true;
+        }
+      }
+      if (leavesMoved) for (const s of sets.values()) for (const m of s.meshes) flag(m);
+      if (ledMoved && emit) {
+        for (let c = 0; c < cabinets.length; c++) {
+          let g = 0;
+          for (const li of cabLanes[c]!) g = Math.max(g, glow[li]!);
+          if (Math.abs(g - cabGlow[c]!) < 1e-4) continue;
+          cabGlow[c] = g;
+          const v = LED.idle + (LED.peak - LED.idle) * g;
+          emit.setColorAt(c, color.setRGB(v * WARM[0], v * WARM[1], v * WARM[2]));
+        }
+        emit.instanceColor!.needsUpdate = true;
+      }
+    },
+  };
+}

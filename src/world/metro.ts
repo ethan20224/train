@@ -7,6 +7,7 @@ import { onMetroFrame } from '../metro/runtime';
 import { createTimetable, type TrainState } from '../metro/timetable';
 import { TRACKS, trackOf } from '../metro/tracks';
 import { alignedPsdDoorOpen, createClarityTracker, evaluatePortalWaves, formatCountdown, formatTransomText, nextTrainFor, timeToPortalMouth, trackIndexOf } from '../metro/choreography';
+import { loadMetroAssets } from './metro/assets';
 import { buildMetroImpostors } from './metro/impostors';
 import { createMetroMaterials } from './metro/materials';
 import { buildEscalators } from './metro/escalators';
@@ -144,7 +145,9 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   sinking.group.position.y = disc.y;
   voidGroup.add(sinking.group);
   deepGroup.add(sinking.wellGate);
+  const metroAssets = await loadMetroAssets(ctx);
   const fixtures = buildThresholdFixtures(ctx.materials, kit, {
+    assets: metroAssets,
     onSpeedGate: (x, y, z, open) => ctx.audio.speedGate?.(x, y, z, open),
   });
   voidGroup.add(fixtures.group);

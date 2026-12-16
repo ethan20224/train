@@ -83,10 +83,8 @@ test('benches: 3 benches, every seat edge point is covered by the obstacle circl
   let probes = 0;
   for (const b of THRESHOLD_BENCHES) {
     for (const rr of [b.r - b.depth / 2, b.r + b.depth / 2]) {
-      const half = b.arcLength / 2 / b.r;
       for (let s = -b.arcLength / 2; s <= b.arcLength / 2 + 1e-9; s += 0.1) {
         const ang = b.bearing + s / b.r; // bearing from south, toward +x
-        void half;
         const x = OCULUS.cx + rr * Math.sin(ang), z = OCULUS.cz - rr * Math.cos(ang);
         assert.ok(circles.some((c) => Math.hypot(c.x - x, c.z - z) <= c.r), `bench point (${x.toFixed(2)}, ${z.toFixed(2)}) uncovered`);
         probes++;

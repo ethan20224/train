@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OCULUS, THRESHOLD, TICKET_HALL as TH } from '../../layoutMetro';
 import { LINE_COLORS } from '../../metro/trainModel';
 import { boxMM, sweep, v3, type Frame, type P2 } from '../concourse/geo';
-import { FARE_TINT, RAMP_STOPS, ramped, type TintedPart } from './fareLine';
+import { FARE_TINT, RAMP_STOPS, ramped, type TintedPart } from './threshold/fareTint';
 
 /**
  * Ticket-hall dressing of the Threshold annulus (layout: TICKET_HALL in src/layoutMetro.ts):

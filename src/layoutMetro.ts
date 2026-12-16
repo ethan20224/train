@@ -267,7 +267,8 @@ export const SPEED_GATES = {
    *  brightens inside `glowR`. */
   panelSeconds: 0.35, approachR: 3.0, closeExtra: 0.5, lookAheadSec: 0.6, glowR: 5.5,
   /** Navigation pad round every cabinet and glass run (less than PLAYER.radius: the 1.0 / 1.1 m barriers are below elbow height, so the
-   *  body overlaps them by a hand width and the 0.9 m lane keeps a 0.46 m wide corridor for the player's centre). */
+   *  body overlaps them by a hand width and a 0.9 m straight lane keeps a 0.46 m wide corridor for the player's centre; the radial arc lanes narrow
+   *  toward the paid end, to about 0.395 m at their inner end (0.835 m clear)). */
   collidePad: 0.22,
 } as const;
 

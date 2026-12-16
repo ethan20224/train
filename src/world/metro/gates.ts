@@ -1,21 +1,22 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
-import { LIFT_HEAD as LH, LIFTS, SKY, SPEED_GATES as SG, THRESHOLD, speedGateLanes } from '../../layoutMetro';
+import { LIFT_HEAD as LH, LIFTS, SKY, THRESHOLD } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { LIFT_KINEMATICS, liftCallButtonPos, liftDoorDir, lifts } from '../../metro/lifts';
 import { GeoBag, boxMM, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
-import { LED, buildFareGeometry, type GlassSink } from './fareLine';
+import type { MetroAssets } from './assets';
+import { buildFareBarriers } from './threshold/fareBarriers';
+import { buildFareGates } from './threshold/fareGates';
 import type { MetroMaterials } from './materials';
 import { vertexGlow } from './glow';
 import { buildTicketHall } from './ticketHall';
 import { installSharedVoidLight } from './voidLight';
 
 /**
- * The Threshold fixtures (spec §2.7): the fare line (speed gates, glass barriers, lift lobby, funicular gates: layout in layoutMetro.ts,
- * geometry in fareLine.ts), the ticket-hall dressing (ticketHall.ts) and the machinery heads of the two glass lift tubes.
- * Speed gates: satin stainless cabinets; ultra-clear glass leaves swing flat against the cabinets (REAL seconds, ease) when a lane
- * opens on approach (or by look-ahead along the player's motion), and the LED line along each cabinet edge brightens.
+ * The Threshold fixtures (spec §2.7): the fare line (layout in layoutMetro.ts; the speed gates are the instanced Blender gates of
+ * threshold/fareGates.ts, the fixed glass barriers come from threshold/fareBarriers.ts), the ticket-hall dressing (ticketHall.ts) and the
+ * machinery heads of the two glass lift tubes.
  * Lift heads: stainless-and-glass lanterns showing the sheave. Everything is built with the void material set (sun-excluded,
  * lit by the void ring light, shared with the escalators) and merged per material: 4 draw calls here (lift-head metal, fare stainless,
  * glass, sheaves) plus 2 for the ticket-hall signage.
@@ -24,7 +25,6 @@ import { installSharedVoidLight } from './voidLight';
 const Y0 = THRESHOLD.y;
 const TAU = Math.PI * 2;
 const UP = v3(0, 1, 0);
-const smooth = (t: number): number => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
 
 export interface ThresholdFixtures {
   group: THREE.Group;
@@ -34,6 +34,8 @@ export interface ThresholdFixtures {
 }
 
 export interface ThresholdFixturesOptions {
+  /** The loaded Blender assets (the fare gates are instanced from them). */
+  assets: MetroAssets;
   /** Fired once whenever a speed-gate lane switches between closed and open. */
   onSpeedGate?: (x: number, y: number, z: number, open: boolean) => void;
   /** Anisotropy for the signage textures (default 8). */
@@ -43,7 +45,7 @@ export interface ThresholdFixturesOptions {
 export function buildThresholdFixtures(
   lib: MaterialLibrary,
   kit: MetroMaterials,
-  options: ThresholdFixturesOptions = {},
+  options: ThresholdFixturesOptions,
 ): ThresholdFixtures {
   const group = new THREE.Group();
   group.name = 'metroThresholdFixtures';
@@ -65,11 +67,10 @@ export function buildThresholdFixtures(
   const stainless = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless);
   const glassStatic = new GeoBag(lib, 'glass', 1);
   const glassPanels = new GeoBag(lib, 'glass', 1);
-  /** Animated glass stream: every leaf reports the REAL vertex range it takes, so the animation can never drift off its geometry. */
+  /** Animated glass stream (the lift landing doors): every leaf reports the REAL vertex range it takes, so the animation can never drift off its geometry. */
   let leafCursor = 0;
-  const glassSink: GlassSink = {
-    addStatic: (g) => { glassStatic.add(g); },
-    addLeaf: (g) => {
+  const glassSink = {
+    addLeaf: (g: THREE.BufferGeometry): { start: number; count: number } => {
       glassPanels.add(g);
       const count = g.index ? g.index.count : g.getAttribute('position').count;
       const r = { start: leafCursor, count };
@@ -78,13 +79,11 @@ export function buildThresholdFixtures(
     },
   };
 
-  // ---- fare line (cabinets, posts, rails, fixed glass, leaves) and the ticket-hall dressing ----------------------------------------
+  // ---- fare line (instanced gates, fixed barriers) and the ticket-hall dressing ----------------------------------------
   const hall = buildTicketHall(options.anisotropy ?? 8);
-  const fare = buildFareGeometry(glassSink, hall.metalParts);
-  group.add(hall.group);
-  const lanes = speedGateLanes();
-  const leavesByLane: typeof fare.leaves[] = lanes.map(() => []);
-  for (const lf of fare.leaves) leavesByLane[lf.lane]!.push(lf);
+  const barrierSteel = buildFareBarriers((g) => { glassStatic.add(g); });
+  const fareGates = buildFareGates(options.assets, lib, { onSpeedGate: options.onSpeedGate });
+  group.add(hall.group, fareGates.group);
 
   // ---- lift heads (doorways cut open toward sky hole, Threshold deck sleeves, call buttons, turning sheaves) ----
   const lights: THREE.BufferGeometry[] = [];
@@ -240,16 +239,10 @@ export function buildThresholdFixtures(
   const metalGeo = mergeGeometries([steelG, ringG], false)!;
   mk(metalGeo, metalMat, 'thresholdMetal');
 
-  // the fare line's own stainless mesh (cabinets, posts, rails, leaf edges, LED lines); the two animated blocks are contiguous at its end
-  const fareGeo = fare.geo;
+  // the fixed fare barriers' stainless (posts, rails, shoes) and the ticket-hall totem frames
+  const fareGeo = mergeGeometries([...barrierSteel, ...hall.metalParts.map((p) => p.geo)], false)!;
   fareGeo.computeBoundingSphere();
   mk(fareGeo, fareMat, 'thresholdFareLine');
-  const farePos = fareGeo.getAttribute('position') as THREE.BufferAttribute;
-  const fareNor = fareGeo.getAttribute('normal') as THREE.BufferAttribute;
-  const fareCol = fareGeo.getAttribute('color') as THREE.BufferAttribute;
-  const faceBasePos = (farePos.array as Float32Array).slice(fare.edgeFrom * 3, fare.edgeTo * 3);
-  const faceBaseNor = (fareNor.array as Float32Array).slice(fare.edgeFrom * 3, fare.edgeTo * 3);
-  const colArr = fareCol.array as Float32Array;
 
   // Rotating sheaves inside the two lift machinery heads (reuses metalMat: +1 void call)
   const sheaveMesh = new THREE.InstancedMesh(tint(sheaveInstGeo, [0.78, 0.84, 0.96]), metalMat, LIFTS.positions.length);
@@ -277,11 +270,6 @@ export function buildThresholdFixtures(
   glassGeo.boundingSphere!.radius += 1; // leaves swing on the CPU: the bound stays valid
 
   // ---- runtime ------------------------------------------------------------------------------------------------------
-  const phase = new Float32Array(lanes.length);   // 0 closed .. 1 open
-  const glow = new Float32Array(lanes.length);    // 0 idle .. 1 brightest
-  const wasNear = new Uint8Array(lanes.length);
-  let prevX = 0, prevZ = 0, hasPrev = false;
-
   /** Rotates a leaf's vertices (glass or edge) about its vertical hinge axis by phi, positions and normals together. */
   const swing = (
     p: THREE.BufferAttribute, n: THREE.BufferAttribute, bp: Float32Array, bn: Float32Array, bOff: number, v0: number, count: number,
@@ -330,76 +318,15 @@ export function buildThresholdFixtures(
   };
   syncLiftMachinery();
 
-  const chevSet = (i: number, v: number): void => {
-    // closed: dark graphite inlay (below the glow threshold); open: soft white emitter
-    const g = v > 0.45 ? LED.chevron * v : 0.03;
-    for (let k = 0; k < fare.chevVerts; k++) { const q = (fare.chevStart[i]! + k) * 3; colArr[q] = g; colArr[q + 1] = g * 0.99; colArr[q + 2] = g * 0.96; }
-  };
-  lanes.forEach((_, i) => chevSet(i, 0));
-  const ledTri = (o: number, v: number): void => { for (let k = 0; k < fare.ledVerts; k++) { const q = (o + k) * 3; colArr[q] = v; colArr[q + 1] = v * 0.98; colArr[q + 2] = v * 0.94; } };
-
   return {
     group,
     stats: {
-      calls: 4 + hall.stats.calls,
-      triangles: (metalGeo.getAttribute('position').count + fareGeo.getAttribute('position').count + glassGeo.getAttribute('position').count + sheaveInstGeo.getAttribute('position').count * LIFTS.positions.length) / 3 + hall.stats.triangles,
+      calls: 4 + fareGates.stats.calls + hall.stats.calls,
+      triangles: (metalGeo.getAttribute('position').count + fareGeo.getAttribute('position').count + glassGeo.getAttribute('position').count + sheaveInstGeo.getAttribute('position').count * LIFTS.positions.length) / 3 + fareGates.stats.triangles + hall.stats.triangles,
     },
     update(dt: number, feet: { x: number; y: number; z: number }): void {
-      const onLevel = Math.abs(feet.y - Y0) < 1.6;
-      // player velocity for the look-ahead (ignored across teleports and on the first frame)
-      let vx = 0, vz = 0;
-      if (hasPrev && dt > 1e-4) {
-        vx = (feet.x - prevX) / dt; vz = (feet.z - prevZ) / dt;
-        if (Math.hypot(vx, vz) > 14) { vx = 0; vz = 0; }
-      }
-      prevX = feet.x; prevZ = feet.z; hasPrev = true;
-      const ax = feet.x + vx * SG.lookAheadSec, az = feet.z + vz * SG.lookAheadSec;
-      const sx = ax - feet.x, sz = az - feet.z, sl2 = sx * sx + sz * sz;
-      let leavesMoved = false, lightsMoved = false, chevMoved = false;
-      for (let i = 0; i < lanes.length; i++) {
-        const l = lanes[i]!;
-        const d = Math.hypot(feet.x - l.x, feet.z - l.z);
-        // distance from the lane centre to the player's path over the next lookAheadSec (segment feet -> ahead)
-        let dPath = d;
-        if (sl2 > 1e-4) {
-          const t = Math.min(1, Math.max(0, ((l.x - feet.x) * sx + (l.z - feet.z) * sz) / sl2));
-          dPath = Math.hypot(feet.x + sx * t - l.x, feet.z + sz * t - l.z);
-        }
-        const near = onLevel && dPath < (wasNear[i] ? SG.approachR + SG.closeExtra : SG.approachR); // hysteresis: it closes behind you
-        const prevNear = wasNear[i]!;
-        wasNear[i] = near ? 1 : 0;
-        if ((near ? 1 : 0) !== prevNear) options.onSpeedGate?.(l.x, Y0 + 0.9, l.z, near);
-        const tgt = near ? 1 : 0;
-        if (phase[i] !== tgt) {
-          const dir = Math.sign(tgt - phase[i]!);
-          let p = phase[i]! + dir * (dt / SG.panelSeconds); // REAL seconds
-          if ((dir > 0 && p >= 1) || (dir < 0 && p <= 0)) p = tgt;
-          phase[i] = p;
-          const e = smooth(p);
-          for (const lf of leavesByLane[i]!) {
-            swing(pos, nrm, base, baseN, 0, panelBase + lf.glassStart, lf.glassCount, lf.hingeX, lf.hingeZ, lf.phiOpen * e);
-            swing(farePos, fareNor, faceBasePos, faceBaseNor, fare.edgeFrom, lf.edgeStart, lf.edgeCount, lf.hingeX, lf.hingeZ, lf.phiOpen * e);
-          }
-          chevSet(i, e); chevMoved = true;
-          leavesMoved = true;
-        }
-        const gt = onLevel ? 1 - smooth((d - SG.approachR) / (SG.glowR - SG.approachR)) : 0;
-        if (Math.abs(glow[i]! - gt) > 1e-3) {
-          glow[i] = glow[i]! + (gt - glow[i]!) * Math.min(1, dt * 8);
-          const v = LED.idle + (LED.peak - LED.idle) * glow[i]!;
-          ledTri(fare.ledStart[i]!, v); ledTri(fare.ledStart[i]! + fare.ledVerts, v);
-          lightsMoved = true;
-        }
-      }
-      if (syncLiftMachinery() || leavesMoved) { pos.needsUpdate = true; nrm.needsUpdate = true; }
-      if (leavesMoved) {
-        for (const a of [farePos, fareNor]) { a.clearUpdateRanges(); a.addUpdateRange(fare.edgeFrom * 3, (fare.edgeTo - fare.edgeFrom) * 3); a.needsUpdate = true; }
-      }
-      if (lightsMoved || chevMoved) {
-        fareCol.clearUpdateRanges();
-        fareCol.addUpdateRange(fare.ledFrom * 3, (fare.ledTo - fare.ledFrom) * 3);
-        fareCol.needsUpdate = true;
-      }
+      fareGates.update(dt, feet);
+      if (syncLiftMachinery()) { pos.needsUpdate = true; nrm.needsUpdate = true; }
     },
   };
 }

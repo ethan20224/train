@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { heightAt, resolve } from '../src/player/navigation';
 import { FLIGHTS, HALCYON, LANDINGS, MERIDIAN, OCULUS, PLAYER, THRESHOLD, VESPER, escalatorUnits } from '../src/layout';
-import { BOARDWALK, CANOPY_WALK, DISC, FOREST, FUNICULAR, GATE_ARC, LIFTS, METRO_TRAIN, SPEED_GATES, TICKET_HALL, fareBlockers, fareLines, kitObstacleCircles, speedGateCabinets, speedGateLanes, thresholdBenchObstacleCircles, totemObstacleCircles, type FareFrame } from '../src/layoutMetro';
+import { BOARDWALK, CANOPY_WALK, DISC, FOREST, FUNICULAR, LIFTS, METRO_TRAIN, SPEED_GATES, TICKET_HALL, fareBlockers, fareLines, kitObstacleCircles, speedGateCabinets, speedGateLanes, thresholdBenchObstacleCircles, totemObstacleCircles, type FareFrame } from '../src/layoutMetro';
 import { forestGroundY } from '../src/metro/forestGround';
 import { allWalkPlans, boardwalkPlan, minPathRadius, trackDistance, type WalkPlan, type WalkRun } from '../src/metro/walks';
 import { liftCallButtonPos, liftDoorDir } from '../src/metro/lifts';
@@ -133,7 +133,6 @@ test('fare line: blockers are oriented boxes (one per cabinet and glass run) and
   assert.equal(fareBlockers().length, n);
   assert.ok(fareBlockers().every((b) => b.kind === 'obb'));
   for (const c of thresholdBenchObstacleCircles()) assert.equal(heightAt(c.x, c.z, T0), null, `bench circle (${c.x.toFixed(2)}, ${c.z.toFixed(2)}) blocks`);
-  void GATE_ARC;
 });
 
 /** 4-connected flood fill at the Threshold level on a 0.1 m grid of heightAt. `masked` cells (the lane corridors) are not passable. */
@@ -179,7 +178,7 @@ test('fare line seals: from the F3 landings you reach NO F4 head, NO lift door o
   assert.ok(r.count > 8000, `positive control: the unpaid ring is large (${r.count} cells)`);
   assert.ok(r.has(0, 56) && r.has(15, 66) && r.has(-11, 90) && r.has(19.0, 74) && r.has(0, 90) && r.has(5, 88) && r.has(-5, 88), 'positive control: the unpaid ring reaches the south arc, the east arc, the north plaza (0, 90), (+-5, 88), the north-west corner and the funicular vestibule');
   for (const x of [-7, -6, -5, 5, 6, 7]) assert.ok(!r.has(x, 80.3), `F4 head x=${x} is unreachable from the F3 landings`);
-  assert.ok(!r.has(0, 84) && !r.has(0, 85.5) && !r.has(5, 82) && !r.has(-5, 82), 'the paid arc interior is unreachable ((0, 84) is inside the sky hole annulus cut, so (0, 85.5) is the walkable probe)');
+  assert.ok(!r.has(0, 85.5) && !r.has(5, 82) && !r.has(-5, 82), 'the paid arc interior is unreachable ((0, 84) is inside the sky hole annulus cut, so (0, 85.5) is the walkable probe)');
   for (let li = 0; li < LIFTS.positions.length; li++) {
     const [lx, lz] = LIFTS.positions[li]!, d = liftDoorDir(li, 0);
     assert.notEqual(heightAt(lx + d.x * 2.1, lz + d.z * 2.1, T0), null, `lift ${li} door front is walkable`);
