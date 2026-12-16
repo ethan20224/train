@@ -27,8 +27,10 @@ const only = argv.filter((a) => !a.startsWith('--'));
 const timeoutMs = Number(opt('timeout-min', '20')) * 60_000;
 
 // Metro hero objects register here (name, script, outputs, tris key) with a triangle limit each; none exist yet.
-const METRO_LIMITS = {};
-const METRO_ASSETS = [];
+const METRO_LIMITS = { 'gate:cabinet': 6000, 'gate:leaf': 500, 'gate:leaf_wide': 500, 'gate:totem': 3000 };
+const METRO_ASSETS = [
+  { name: 'gate', script: 'scripts/blender/assets/metro/gate.py', outputs: ['gate.glb'], tris: 'gate:cabinet', trisKeys: ['gate:cabinet', 'gate:leaf', 'gate:leaf_wide', 'gate:totem'] },
+];
 const LIMITS = set === 'metro' ? METRO_LIMITS : { 'asset:sofa': 40000, 'asset:tree': 150000 };
 const ALL_ASSETS = set === 'metro' ? METRO_ASSETS : [
   { name: 'sofa', script: 'scripts/blender/assets/sofa.py', outputs: ['sofa.glb', 'sofa-preview.png'], tris: 'asset:sofa' },
@@ -84,9 +86,11 @@ function run(asset) {
       if (code !== 0) return resolveRun({ asset, ok: false, why: `Blender exited with code ${code}`, counts, sec });
       const missing = asset.outputs.filter((f) => !existsSync(join(outDir, f)) || statSync(join(outDir, f)).size === 0);
       if (missing.length) return resolveRun({ asset, ok: false, why: `missing outputs: ${missing.join(', ')}`, counts, sec });
-      const t = counts[asset.tris];
-      if (t === undefined) return resolveRun({ asset, ok: false, why: `no "TRIS ${asset.tris}" line printed`, counts, sec });
-      if (t > LIMITS[asset.tris]) return resolveRun({ asset, ok: false, why: `${t} triangles exceeds ${LIMITS[asset.tris]}`, counts, sec });
+      for (const key of asset.trisKeys ?? [asset.tris]) {
+        const t = counts[key];
+        if (t === undefined) return resolveRun({ asset, ok: false, why: `no "TRIS ${key}" line printed`, counts, sec });
+        if (t > LIMITS[key]) return resolveRun({ asset, ok: false, why: `${key}: ${t} triangles exceeds ${LIMITS[key]}`, counts, sec });
+      }
       resolveRun({ asset, ok: true, counts, sec });
     });
   });
@@ -105,6 +109,7 @@ console.log('\n=== make-assets summary ===');
 for (const a of ASSETS) {
   const r = a.result;
   const sizes = a.outputs.map((f) => (existsSync(join(outDir, f)) ? `${f} ${(statSync(join(outDir, f)).size / 1024).toFixed(0)} KB` : `${f} MISSING`)).join(', ');
-  console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${a.name}: ${r.counts[a.tris] ?? '?'} / ${LIMITS[a.tris]} triangles, ${r.sec.toFixed(0)} s (${sizes})`);
+  const tri = (a.trisKeys ?? [a.tris]).map((k) => `${k} ${r.counts[k] ?? '?'}/${LIMITS[k]}`).join(', ');
+  console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${a.name}: ${tri} triangles, ${r.sec.toFixed(0)} s (${sizes})`);
 }
 process.exit(failed ? 1 : 0);

@@ -72,17 +72,31 @@ def _anisotropic_noise(nt, b, scale, strength, axis=(1.0, 0.0, 0.0)):
     bp.inputs['Distance'].default_value = 0.0005
     nt.links.new(nz.outputs['Fac'], bp.inputs['Height'])
     nt.links.new(bp.outputs['Normal'], b.inputs['Normal'])
+    # grain also modulates roughness along the streaks (visible in the highlights)
+    mr = nt.nodes.new('ShaderNodeMapRange')
+    base = b.inputs['Roughness'].default_value
+    mr.inputs['To Min'].default_value = max(base - 0.10, 0.05)
+    mr.inputs['To Max'].default_value = base + 0.12
+    nt.links.new(nz.outputs['Fac'], mr.inputs['Value'])
+    nt.links.new(mr.outputs['Result'], b.inputs['Roughness'])
     return nz
 
 
 def brushed_steel(name='metroSteelBrushed'):
     m, nt, b = _mat(name, MAT['steel_brushed'])
-    b.inputs['Base Color'].default_value = (0.62, 0.63, 0.64, 1)
+    b.inputs['Base Color'].default_value = (0.50, 0.51, 0.52, 1)
     b.inputs['Metallic'].default_value = 1.0
-    b.inputs['Roughness'].default_value = 0.34
+    b.inputs['Roughness'].default_value = 0.24
     if 'Anisotropic' in b.inputs:
-        b.inputs['Anisotropic'].default_value = 0.6
-    _anisotropic_noise(nt, b, 60.0, 0.25)
+        b.inputs['Anisotropic'].default_value = 0.65
+        # grain runs along the object's X axis: anisotropy tangent = object +X, in world space
+        cx = nt.nodes.new('ShaderNodeCombineXYZ')
+        cx.inputs['X'].default_value, cx.inputs['Y'].default_value, cx.inputs['Z'].default_value = 1.0, 0.0, 0.0
+        vt = nt.nodes.new('ShaderNodeVectorTransform')
+        vt.vector_type, vt.convert_from, vt.convert_to = 'VECTOR', 'OBJECT', 'WORLD'
+        nt.links.new(cx.outputs['Vector'], vt.inputs['Vector'])
+        nt.links.new(vt.outputs['Vector'], b.inputs['Tangent'])
+    _anisotropic_noise(nt, b, 700.0, 0.9)   # ~1.4 mm grain lines, streaks ~8 cm long
     return m
 
 
@@ -128,7 +142,7 @@ def white_paint(name='metroWhitePaint'):
 
 def emitter(name, rgb, strength, tag=None):
     """Emissive surface. tag defaults to metroEmit; pass 'metroOpal' for opal panels."""
-    m, nt, b = _mat(name, tag or MAT['emit'])
+    m, nt, b = _mat(name, MAT.get(tag, tag) if tag else MAT['emit'])
     b.inputs['Base Color'].default_value = (*rgb, 1)
     b.inputs['Roughness'].default_value = 0.5
     for ck, sk in (('Emission Color', 'Emission Strength'), ('Emission', None)):
