@@ -166,7 +166,7 @@ def _mean_green(path):
 
 
 def stone(name, tset, tag='stone_pale', tile=2.0, slab=(1.2, 1.2), joint=0.004, gloss=0.15, bond=0.0,
-          tint_var=0.04, value=1.0, lowfreq=0.0, tint=None, desat=0.1):
+          tint_var=0.04, value=1.0, lowfreq=0.0, tint=None, desat=0.1, box=False):
     """Polished stone from public/textures/<tset>/{diff,nor,arm}.jpg.
 
     tset: folder name. tag: key of MAT or a literal library name. tile: metres per texture repeat.
@@ -218,6 +218,9 @@ def stone(name, tset, tag='stone_pale', tile=2.0, slab=(1.2, 1.2), joint=0.004, 
 
     def tex(fn, cs):
         t = C.tex_node(nt, C.load_image(os.path.join(root, fn), cs), cs)
+        if box:      # box projection: no streaks on vertical faces (objects without UVs, e.g. benches)
+            t.projection = 'BOX'
+            t.projection_blend = 0.12
         L.new(uvs, t.inputs['Vector'])
         return t
 
@@ -398,3 +401,19 @@ def render_turntable(objs, out_dir, name, views=4, lens=50.0, elev_deg=18.0, dis
         C.render_still(p)
         paths.append(p)
     return paths
+
+
+# ---------------------------------------------------------------- UVs
+
+def box_uv(bm, scale=1.0, name='UVMap'):
+    """Metric box-projection UVs (1 UV unit = `scale` metres of object space): each face projects onto the plane of its dominant normal axis.
+    The runtime stone materials (metroStonePale / metroStoneDark) sample by UV, so every stone mesh needs these."""
+    layer = bm.loops.layers.uv.get(name) or bm.loops.layers.uv.new(name)
+    bm.normal_update()
+    for f in bm.faces:
+        n = f.normal
+        ax = max(range(3), key=lambda i: abs(n[i]))
+        for lp in f.loops:
+            c = lp.vert.co
+            u, v = ((c.y, c.z) if ax == 0 else (c.x, c.z) if ax == 1 else (c.x, c.y))
+            lp[layer].uv = (u / scale, v / scale)

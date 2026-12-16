@@ -156,7 +156,7 @@ def select_only(objs):
     bpy.context.view_layer.objects.active = objs[0]
 
 
-def export_glb(path, objs, vertex_colors=False):
+def export_glb(path, objs, vertex_colors=False, images=True):
     """Binary glTF, +Y up, extras on, modifiers applied. `objs` must include parent empties."""
     select_only(objs)
     kw = dict(
@@ -167,7 +167,7 @@ def export_glb(path, objs, vertex_colors=False):
         export_yup=True,
         export_apply=True,
         export_materials='EXPORT',
-        export_image_format='AUTO',
+        export_image_format='AUTO' if images else 'NONE',
         export_texcoords=True,
         export_normals=True,
         export_tangents=False,
