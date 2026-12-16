@@ -6,6 +6,13 @@ import { DEEP_LOOK, DEEP_SUN, VOID_LOOK } from '../layoutMetro';
 import { setDeepSunDirection, setSunMode } from './lighting';
 import { dayNight } from '../metro/dayNight';
 import { skyDynamic } from '../world/metro/sky';
+import { THRESHOLD_CAPTURE } from '../world/metro/threshold/thresholdLight';
+
+/**
+ * Opts a standard material into the Threshold reflection capture (a 256 cube at THRESHOLD_CAPTURE, PMREM'd, in the deep look), so metals
+ * and glass there reflect the bright rib wall instead of the deep-crossing environment. Call before `captureMetro` runs (at build time).
+ */
+export function tagThresholdEnv<T extends THREE.Material>(mat: T): T { mat.userData.thresholdEnv = true; return mat; }
 
 interface Look {
   fog: THREE.Color; fogDensity: number; background: THREE.Color; exposure: number; bloom: number; threshold: number;
@@ -258,9 +265,20 @@ export class DepthLook {
       if (!optional && kept.length === 0) console.warn(`DepthLook: ${key} is empty after excluding hall-shared materials (${all.length} listed)`);
       return kept;
     };
-    const deepMats = pick('deepMaterials');
-    const voidMats = pick('voidMaterials');
-    const bothMats = pick('bothZoneMaterials', true);
+    // Materials tagged `userData.thresholdEnv` take the Threshold capture only (never the deep / void / both-zone ones).
+    const thrSet = new Set<THREE.MeshStandardMaterial>();
+    metroRoot.traverse((o) => {
+      const mat = (o as { material?: THREE.Material | THREE.Material[] }).material;
+      if (!mat) return;
+      for (const m of Array.isArray(mat) ? mat : [mat]) {
+        if (m?.userData.thresholdEnv === true && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial === true && !hallMats.has(m)) thrSet.add(m as THREE.MeshStandardMaterial);
+      }
+    });
+    const notThr = (m: THREE.MeshStandardMaterial): boolean => !thrSet.has(m);
+    const thrMats = [...thrSet];
+    const deepMats = pick('deepMaterials').filter(notThr);
+    const voidMats = pick('voidMaterials').filter(notThr);
+    const bothMats = pick('bothZoneMaterials', true).filter(notThr);
     const pmrem = new THREE.PMREMGenerator(renderer);
     try {
       const deepRes = await this.captureEnv('deep', DEEP_LOOK.capture, deepMats, true, bothMats.length > 0, pmrem);
@@ -271,6 +289,8 @@ export class DepthLook {
       }
       const voidRes = await this.captureEnv('surface', VOID_LOOK.capture, voidMats, false, bothMats.length > 0, pmrem);
       this.voidEnvTex = voidRes.envTex;
+      // Threshold: the bright rib wall, seen from over the sky hole, in the deep look (the Threshold is a deep-zone space).
+      if (thrMats.length > 0) await this.captureEnv('deep', THRESHOLD_CAPTURE, thrMats, false, false, pmrem);
     } finally {
       pmrem.dispose();
     }

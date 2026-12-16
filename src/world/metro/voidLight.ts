@@ -13,6 +13,18 @@ export interface RingSource { y: number; r: number; color: THREE.Color }
 /** Straight strip A to B emitting toward `dir` (unit). */
 export interface StripSource { a: THREE.Vector3; b: THREE.Vector3; dir: THREE.Vector3; color: THREE.Color }
 
+/** Angular hole in a band (the wall is absent there): azimuth `center` (rad, atan2(z, x) about the band axis) +- `halfWidth`. */
+export interface BandGap { center: number; halfWidth: number }
+/**
+ * Cylindrical emissive band lining the inside of a drum (the Threshold rib-gap panels): axis (cx, cz), `radius`, vertical extent
+ * [yMin, yMax], linear `color` (hue) times `intensity` (HDR radiance), up to 2 angular `gaps`. Lit like a big area light: closed-form
+ * in height, 4-tap Gauss-Legendre in azimuth; no per-panel loop.
+ */
+export interface VoidBandSource {
+  cx: number; cz: number; radius: number; yMin: number; yMax: number;
+  color: THREE.Color; intensity: number; gaps?: readonly BandGap[];
+}
+
 export interface VoidLightSources {
   cx: number; cz: number;
   /** Wall rings, y strictly descending at a constant `pitch` from `y0` (each fragment evaluates only the pair around it). */
@@ -26,6 +38,127 @@ export interface VoidLightSources {
   bounce?: number;
   /** The eclipse: a bright point-like source at the sky hole, lighting the void from below. */
   sky?: { pos: THREE.Vector3; color: THREE.Color; falloff: number };
+  /** Cylindrical emissive bands (at most 3 are meaningful for cost; each costs 4 azimuth taps). */
+  bands?: readonly VoidBandSource[];
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Cylindrical band source. `bandIrradiance` (TS) and `bandGlsl` (GLSL) are the same algorithm, written line for line:
+//   per azimuth tap phi (4-point Gauss-Legendre over [-theta, theta] about the direction away from the axis, theta = PI at the axis
+//   narrowing to PI/2 at the wall): hit the wall along u, kernel (Nu*D + Ny*y) * D2 / (D2 + y^2)^2 integrated over y in closed form
+//   (D2 = d^2 + SOFT), wrap (the same integral with cos_P replaced by 1: y / sqrt(D2 + y^2)), gap mask (smoothstep feather), then * theta * weight / PI. The constants below are the single source: the
+//   GLSL is generated from them, and the test asserts the generated text contains each.
+// ---------------------------------------------------------------------------------------------------------------------------------
+export const BAND_NODES = [-0.861136, -0.339981, 0.339981, 0.861136] as const;
+export const BAND_WEIGHTS = [0.347855, 0.652145, 0.652145, 0.347855] as const;
+export const BAND_WRAP = 0.15;
+export const BAND_SOFT = 0.6;
+export const BAND_FEATHER = 0.12;
+const BAND_VFADE = [22.0, 32.0] as const;
+const BAND_RFADE = [0.4, 1.2] as const;
+
+const sstep = (e0: number, e1: number, x: number): number => { const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1); return t * t * (3 - 2 * t); };
+const gmod = (x: number, y: number): number => x - y * Math.floor(x / y);
+const bandF = (y: number, D2: number, D: number): number => y / (2 * D2 * (D2 + y * y)) + Math.atan(y / D) / (2 * D2 * D);
+const q4 = (n: number): number => Number(n.toFixed(4)); // GLSL numbers are printed with 4 decimals
+
+/** Irradiance-derived diffuse radiance factor (times colour * intensity) that one band adds at world point `P` with normal `N`. */
+export function bandIrradiance(b: VoidBandSource, P: THREE.Vector3, N: THREE.Vector3): THREE.Color {
+  const out = new THREE.Color(0, 0, 0);
+  const R = q4(b.radius), cx = q4(b.cx), cz = q4(b.cz), y0 = q4(b.yMin), y1 = q4(b.yMax);
+  const prx = P.x - cx, prz = P.z - cz;
+  const rho = Math.hypot(prx, prz);
+  const vf = 1 - sstep(BAND_VFADE[0], BAND_VFADE[1], Math.abs(P.y - 0.5 * (y0 + y1)));
+  const rf = 1 - sstep(R + BAND_RFADE[0], R + BAND_RFADE[1], rho);
+  if (vf * rf <= 0) return out;
+  const phiC = rho > 1e-3 ? Math.atan2(prz, prx) : 0;
+  const th = Math.PI - 0.5 * Math.PI * Math.min(Math.max(rho / R, 0), 1);
+  const a = y0 - P.y, c = y1 - P.y;
+  const gaps = (b.gaps ?? []).slice(0, 2).map((g) => [q4(g.center), q4(g.halfWidth)] as const);
+  let sum = 0;
+  for (let k = 0; k < 4; k++) {
+    const phi = phiC + th * BAND_NODES[k]!;
+    const ux = Math.cos(phi), uz = Math.sin(phi);
+    const bb = prx * ux + prz * uz;
+    const d = -bb + Math.sqrt(Math.max(bb * bb + R * R - rho * rho, 0));
+    const tw = Math.atan2(prz + d * uz, prx + d * ux);
+    let mask = 1;
+    for (const [gc, gh] of gaps) {
+      if (gh > 0) mask *= sstep(gh, gh + BAND_FEATHER, Math.abs(gmod(tw - gc + Math.PI, 2 * Math.PI) - Math.PI));
+    }
+    const D2 = d * d + BAND_SOFT, D = Math.sqrt(D2);
+    const I0 = bandF(c, D2, D) - bandF(a, D2, D);
+    const I1 = 0.5 * (1 / (D2 + a * a) - 1 / (D2 + c * c));
+    const Nu = N.x * ux + N.z * uz;
+    const g = Nu * D * D2 * I0 + N.y * D2 * I1;
+    const gref = c / Math.sqrt(D2 + c * c) - a / Math.sqrt(D2 + a * a);
+    sum += BAND_WEIGHTS[k]! * (Math.max(g + BAND_WRAP * gref, 0) / (1 + BAND_WRAP)) * mask;
+  }
+  const s = (th * sum * vf * rf * b.intensity) / Math.PI;
+  return out.setRGB(b.color.r * s, b.color.g * s, b.color.b * s);
+}
+
+const fl = (n: number): string => n.toFixed(6);
+
+/** GLSL declaring `vec3 <prefix>BandLight(vec3 P, vec3 N)` for the bands (empty string for none). Mirrors `bandIrradiance`. */
+export function bandGlsl(bands: readonly VoidBandSource[], prefix: string): string {
+  const n = bands.length;
+  if (n === 0) return '';
+  const U = prefix.toUpperCase();
+  const gp = (b: VoidBandSource, i: number): [number, number] => { const g = b.gaps?.[i]; return g ? [g.center, g.halfWidth] : [0, 0]; };
+  const BG = bands.map((b) => `vec3(${f(b.cx)},${f(b.cz)},${f(b.radius)})`).join(',');
+  const BY = bands.map((b) => `vec2(${f(b.yMin)},${f(b.yMax)})`).join(',');
+  const BGAP = bands.map((b) => { const [c0, h0] = gp(b, 0); const [c1, h1] = gp(b, 1); return `vec4(${f(c0)},${f(h0)},${f(c1)},${f(h1)})`; }).join(',');
+  const BC = bands.map((b) => v3s(new THREE.Color(b.color.r * b.intensity, b.color.g * b.intensity, b.color.b * b.intensity))).join(',');
+  const gapTerm = (v: string): string => `if (${v}.y > 0.0) mask *= smoothstep(${v}.y, ${v}.y + ${f(BAND_FEATHER)}, abs(mod(tw - ${v}.x + 3.14159265, 6.28318531) - 3.14159265));`;
+  return `
+#define ${U}_NB ${n}
+const float ${U}_NODE[4] = float[4](${BAND_NODES.map(fl).join(',')});
+const float ${U}_WT[4] = float[4](${BAND_WEIGHTS.map(fl).join(',')});
+const vec3 ${U}_BG[${U}_NB] = vec3[${U}_NB](${BG});
+const vec2 ${U}_BY[${U}_NB] = vec2[${U}_NB](${BY});
+const vec4 ${U}_BGAP[${U}_NB] = vec4[${U}_NB](${BGAP});
+const vec3 ${U}_BC[${U}_NB] = vec3[${U}_NB](${BC});
+float ${prefix}BandF(float y, float D2, float D) { return y / (2.0 * D2 * (D2 + y * y)) + atan(y / D) / (2.0 * D2 * D); }
+vec3 ${prefix}BandLight(vec3 P, vec3 N) {
+  vec3 acc = vec3(0.0);
+  for (int j = 0; j < ${U}_NB; j++) {
+    vec3 bg = ${U}_BG[j]; vec2 by = ${U}_BY[j]; vec4 bgap = ${U}_BGAP[j];
+    float R = bg.z;
+    vec2 pr = P.xz - bg.xy;
+    float rho = length(pr);
+    float vf = 1.0 - smoothstep(${f(BAND_VFADE[0])}, ${f(BAND_VFADE[1])}, abs(P.y - 0.5 * (by.x + by.y)));
+    float rf = 1.0 - smoothstep(R + ${f(BAND_RFADE[0])}, R + ${f(BAND_RFADE[1])}, rho);
+    if (vf * rf <= 0.0) continue;
+    float phiC = rho > 1e-3 ? atan(pr.y, pr.x) : 0.0;
+    float th = 3.14159265 - 0.5 * 3.14159265 * clamp(rho / R, 0.0, 1.0);
+    float a = by.x - P.y;
+    float c = by.y - P.y;
+    vec2 g0 = bgap.xy; vec2 g1 = bgap.zw;
+    float sum = 0.0;
+    for (int k = 0; k < 4; k++) {
+      float phi = phiC + th * ${U}_NODE[k];
+      vec2 u = vec2(cos(phi), sin(phi));
+      float bb = dot(pr, u);
+      float d = -bb + sqrt(max(bb * bb + R * R - rho * rho, 0.0));
+      vec2 q = pr + d * u;
+      float tw = atan(q.y, q.x);
+      float mask = 1.0;
+      ${gapTerm('g0')}
+      ${gapTerm('g1')}
+      float D2 = d * d + ${f(BAND_SOFT)};
+      float D = sqrt(D2);
+      float I0 = ${prefix}BandF(c, D2, D) - ${prefix}BandF(a, D2, D);
+      float I1 = 0.5 * (1.0 / (D2 + a * a) - 1.0 / (D2 + c * c));
+      float Nu = dot(N.xz, u);
+      float g = Nu * D * D2 * I0 + N.y * D2 * I1;
+      float gref = c / sqrt(D2 + c * c) - a / sqrt(D2 + a * a);
+      sum += ${U}_WT[k] * (max(g + ${f(BAND_WRAP)} * gref, 0.0) / (1.0 + ${f(BAND_WRAP)})) * mask;
+    }
+    acc += ${U}_BC[j] * (th * sum * vf * rf / 3.14159265);
+  }
+  return acc;
+}`;
 }
 
 const f = (n: number): string => (Number.isInteger(n) ? n.toFixed(1) : n.toFixed(4));
@@ -55,7 +188,8 @@ function glsl(s: VoidLightSources): string {
     float emit = 0.3 + 0.7 * clamp(dot(Lh, e3), 0.0, 1.0);
     acc += VOID_RC[${idx}] * (lam * emit / (d2 + ${f(soft)}) + ${f(bounce)} * (dot(N, Lh) * 0.5 + 0.5) / (1.0 + d2 * 0.2));
   }`;
-  return `
+  const bandCode = bandGlsl(s.bands ?? [], 'void');
+  return `${bandCode}
 varying vec3 vVoidW;
 varying vec3 vVoidN;
 #define VOID_NS ${ns}
@@ -96,7 +230,7 @@ ${s.sky ? `  vec3 Ls = ${v3s(s.sky.pos)} - P;
   vec3 Lsh = Ls * inversesqrt(max(ds2, 1e-6));
   float lamS = clamp((dot(N, Lsh) + 0.6) / 1.6, 0.0, 1.0);
   acc += ${v3s(s.sky.color)} * (lamS / (1.0 + ds2 * ${f(s.sky.falloff)}));` : ''}
-  return acc * ${f(gain)};
+  return acc * ${f(gain)}${bandCode ? ' + voidBandLight(P, N)' : ''};
 }`;
 }
 
@@ -113,6 +247,26 @@ let shared: VoidLightSources | null = null;
 export function setSharedVoidLight(s: VoidLightSources): void { shared = s; }
 export function installSharedVoidLight(mat: THREE.MeshStandardMaterial, tag: string): void {
   install(mat, () => { if (!shared) throw new Error('voidLight: shared sources not set before first compile'); return glsl(shared); }, tag);
+}
+
+/**
+ * Installs ONLY the band sources on a standard material (floor, benches, gates, escalators: anything that is not a void-light material).
+ * Same emissive convention as `installVoidLight` (albedo * irradiance). Own varyings/names, so it can coexist with `installVoidLight`.
+ */
+export function installBandLight(mat: THREE.MeshStandardMaterial, bands: readonly VoidBandSource[], tag: string): void {
+  const code = `varying vec3 vThrW;\nvarying vec3 vThrN;${bandGlsl(bands, 'thr')}`;
+  const prev = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'varying vec3 vThrW;\nvarying vec3 vThrN;\nvoid main() {')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vThrW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vThrN = normalize(mat3(modelMatrix) * objectNormal);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `${code}\nvoid main() {`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * thrBandLight(vThrW, normalize(vThrN) * (gl_FrontFacing ? 1.0 : -1.0));');
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|thrBand:${tag}`;
 }
 
 function install(mat: THREE.MeshStandardMaterial, getCode: () => string, tag: string): void {
