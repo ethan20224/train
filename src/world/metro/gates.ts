@@ -50,25 +50,28 @@ export function buildThresholdFixtures(
   const group = new THREE.Group();
   group.name = 'metroThresholdFixtures';
 
-  // Lift heads: champagne/stainless metal reading the 512 px Threshold reflection capture (no voidLight wash); HDR vertex colour drives the ring lights.
+  // Lift heads: warm-neutral stainless reading the 512 px Threshold reflection capture (no voidLight wash); HDR vertex colour drives the ring lights.
   const metalMat = kit.champagne.clone();
-  metalMat.name = 'thresholdMetal'; metalMat.metalness = 1; metalMat.roughness = 0.28; metalMat.envMapIntensity = 1.35;
+  metalMat.name = 'thresholdMetal'; metalMat.color.setHex(0xc6cdd5); metalMat.metalness = 1; metalMat.roughness = 0.24; metalMat.envMapIntensity = 1.15;
   vertexGlow(metalMat);
   excludeDirectionalLight(metalMat);
+  metalMat.userData.brushStretch = 0.5;
   tagThresholdEnv(metalMat);
   // Fare barriers (foreground divider posts/rails/shoes): plain satin stainless reflecting the Threshold rib wall, matching fareGates steel.
   const fareMat = kit.stainless.clone();
-  fareMat.name = 'thresholdFareStainless'; fareMat.color.setHex(0xdcd7cf);
-  fareMat.roughnessMap = null; fareMat.metalness = 1; fareMat.roughness = 0.2; fareMat.envMapIntensity = 1.45;
+  fareMat.name = 'thresholdFareStainless'; fareMat.color.setHex(0xb8c0c9);
+  fareMat.roughnessMap = null; fareMat.metalness = 1; fareMat.roughness = 0.2; fareMat.envMapIntensity = 1.2;
   vertexGlow(fareMat);
   excludeDirectionalLight(fareMat);
+  fareMat.userData.brushStretch = 0.5;
   tagThresholdEnv(fareMat);
   // Threshold glass (divider panes + lift tubes/lanterns): cloned so void.ts glass stays untouched; reflects the bright Threshold rib wall.
   const divGlass = kit.glass.clone();
+  divGlass.onBeforeCompile = kit.glass.onBeforeCompile; divGlass.customProgramCacheKey = kit.glass.customProgramCacheKey; // clone() drops the glass-edge hook
   divGlass.name = 'thresholdGlassMat'; divGlass.color.setHex(0xd0dedc); divGlass.opacity = 0.2; divGlass.roughness = 0.03; divGlass.envMapIntensity = 1.9;
   excludeDirectionalLight(divGlass);
   tagThresholdEnv(divGlass);
-  const STEEL: [number, number, number] = [0.78, 0.76, 0.73];
+  const STEEL: [number, number, number] = [0.8, 0.8, 0.8];
 
   const stainless = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless);
   const glassStatic = new GeoBag(lib, 'glass', 1);

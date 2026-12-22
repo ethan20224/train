@@ -2,17 +2,60 @@ import * as THREE from 'three';
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js';
 import type { PostFX } from '../core/postfx';
 import { Airlock, lookFactor, sunWeights, type Zone } from '../core/zones';
-import { DEEP_LOOK, DEEP_SUN, VOID_LOOK } from '../layoutMetro';
+import { DEEP_LOOK, DEEP_SUN, THRESHOLD, VOID_LOOK } from '../layoutMetro';
 import { setDeepSunDirection, setSunMode } from './lighting';
 import { dayNight } from '../metro/dayNight';
 import { skyDynamic } from '../world/metro/sky';
 import { THRESHOLD_CAPTURE, thresholdExposureTrim } from '../world/metro/threshold/thresholdLight';
 
 /**
- * Opts a standard material into the Threshold reflection capture (a 256 cube at THRESHOLD_CAPTURE, PMREM'd, in the deep look), so metals
+ * Opts a standard material into the Threshold reflection capture (a 512 cube at THRESHOLD_CAPTURE, PMREM'd, in the deep look), so metals
  * and glass there reflect the bright rib wall instead of the deep-crossing environment. Call before `captureMetro` runs (at build time).
  */
-export function tagThresholdEnv<T extends THREE.Material>(mat: T): T { mat.userData.thresholdEnv = true; return mat; }
+export function tagThresholdEnv<T extends THREE.Material>(mat: T): T {
+  if (mat.userData.thresholdEnv === true) return mat;
+  mat.userData.thresholdEnv = true;
+  const stretch = (mat.userData.brushStretch as number | undefined) ?? 0;
+  const prev = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', thrEnvPars(stretch));
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|thrEnv:${stretch}`;
+  return mat;
+}
+
+/**
+ * Specular lookup with the capture projected onto the real room (the drum r = THRESHOLD.rOuter and the floor plane), so each gate, post and
+ * slab reflects the ribs, panels and floor from where it stands; an infinitely distant cube gives every flat face one uniform cream tone.
+ * `stretch` (material `userData.brushStretch`, 0 to 1) is the vertical smear of horizontally brushed steel: a wider lobe in height only,
+ * so the bright panels and the ribs between them run down the face as soft streaks.
+ */
+const thrEnvPars = (stretch: number): string => {
+  const g = (n: number): string => n.toFixed(3);
+  const [cx, cy, cz] = THRESHOLD_CAPTURE;
+  const marker = 'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );';
+  const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment;
+  const lookup = 'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );';
+  if (!chunk.includes(marker) || !chunk.includes(lookup)) throw new Error('tagThresholdEnv: envmap chunk changed');
+  const tap = (dy: number, w: number): string => `${g(w)} * textureCubeUV( envMap, envMapRotation * thrRoomDir( normalize( reflectVec + vec3( 0.0, ${g(dy * stretch)}, 0.0 ) ) ), roughness )`;
+  const taps = stretch > 0 ? [tap(-0.5, 0.25), tap(0.05, 0.3), tap(0.4, 0.3), tap(0.75, 0.15)].join('\n\t\t\t\t+ ') : tap(0, 1);
+  return `#if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
+vec3 thrRoomDir(vec3 dir) {
+  vec3 q = ((vec4(-vViewPosition, 1.0) - viewMatrix[3]) * viewMatrix).xyz - vec3(${g(cx)}, ${g(cy)}, ${g(cz)});
+  float a = dot(dir.xz, dir.xz), c = dot(q.xz, q.xz) - ${g(THRESHOLD.rOuter * THRESHOLD.rOuter)};
+  if (c >= 0.0) return dir;
+  float b = dot(q.xz, dir.xz);
+  float t = (sqrt(b * b - a * c) - b) / max(a, 1e-5);
+  if (dir.y < 0.0 && q.y > ${g(THRESHOLD.y - cy)}) t = min(t, (${g(THRESHOLD.y - cy)} - q.y) / dir.y);
+  vec3 room = normalize(q + dir * min(t, 200.0));
+  // below the deck (flight F4, the hole's lower lip) nothing overhead is the void's warm dome: keep the lookup at wall height or lower
+  return normalize(mix(room, vec3(dir.x, min(dir.y, 0.15), dir.z), smoothstep(0.0, 1.5, ${g(THRESHOLD.y - cy)} - q.y)));
+}
+#endif
+${chunk.replace(lookup, `vec4 envMapColor = ${taps};`)}`;
+};
 
 interface Look {
   fog: THREE.Color; fogDensity: number; background: THREE.Color; exposure: number; bloom: number; threshold: number;

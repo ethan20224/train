@@ -23,6 +23,8 @@ export interface BandGap { center: number; halfWidth: number }
 export interface VoidBandSource {
   cx: number; cz: number; radius: number; yMin: number; yMax: number;
   color: THREE.Color; intensity: number; gaps?: readonly BandGap[];
+  /** Top of the solid deck the band stands on: its light fades out over BAND_DECK_FADE m below it (the deck blocks the wall). */
+  deckY?: number;
 }
 
 export interface VoidLightSources {
@@ -55,6 +57,10 @@ export const BAND_WRAP = 0.15;
 export const BAND_SOFT = 0.6;
 export const BAND_FEATHER = 0.12;
 export const BAND_VFADE = [10.0, 18.0] as const;
+export const BAND_DECK_FADE = 3.0;
+const NO_DECK = -9999;
+/** Share of the area-light terms (bands, sky) a pure metal drops: metals show those sources as reflections, not as an albedo wash. */
+const METAL_DROP = 0.85;
 const BAND_RFADE = [0.4, 1.2] as const;
 
 const sstep = (e0: number, e1: number, x: number): number => { const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1); return t * t * (3 - 2 * t); };
@@ -68,7 +74,8 @@ export function bandIrradiance(b: VoidBandSource, P: THREE.Vector3, N: THREE.Vec
   const R = q4(b.radius), cx = q4(b.cx), cz = q4(b.cz), y0 = q4(b.yMin), y1 = q4(b.yMax);
   const prx = P.x - cx, prz = P.z - cz;
   const rho = Math.hypot(prx, prz);
-  const vf = 1 - sstep(BAND_VFADE[0], BAND_VFADE[1], Math.abs(P.y - 0.5 * (y0 + y1)));
+  const deck = q4(b.deckY ?? NO_DECK);
+  const vf = (1 - sstep(BAND_VFADE[0], BAND_VFADE[1], Math.abs(P.y - 0.5 * (y0 + y1)))) * sstep(deck - BAND_DECK_FADE, deck, P.y);
   const rf = 1 - sstep(R + BAND_RFADE[0], R + BAND_RFADE[1], rho);
   if (vf * rf <= 0) return out;
   const phiC = rho > 1e-3 ? Math.atan2(prz, prx) : 0;
@@ -107,7 +114,7 @@ export function bandGlsl(bands: readonly VoidBandSource[], prefix: string): stri
   const U = prefix.toUpperCase();
   const gp = (b: VoidBandSource, i: number): [number, number] => { const g = b.gaps?.[i]; return g ? [g.center, g.halfWidth] : [0, 0]; };
   const BG = bands.map((b) => `vec3(${f(b.cx)},${f(b.cz)},${f(b.radius)})`).join(',');
-  const BY = bands.map((b) => `vec2(${f(b.yMin)},${f(b.yMax)})`).join(',');
+  const BY = bands.map((b) => `vec3(${f(b.yMin)},${f(b.yMax)},${f(b.deckY ?? NO_DECK)})`).join(',');
   const BGAP = bands.map((b) => { const [c0, h0] = gp(b, 0); const [c1, h1] = gp(b, 1); return `vec4(${f(c0)},${f(h0)},${f(c1)},${f(h1)})`; }).join(',');
   const BC = bands.map((b) => v3s(new THREE.Color(b.color.r * b.intensity, b.color.g * b.intensity, b.color.b * b.intensity))).join(',');
   const gapTerm = (v: string): string => `if (${v}.y > 0.0) mask *= smoothstep(${v}.y, ${v}.y + ${f(BAND_FEATHER)}, abs(mod(tw - ${v}.x + 3.14159265, 6.28318531) - 3.14159265));`;
@@ -121,8 +128,7 @@ export function bandGlsl(bands: readonly VoidBandSource[], prefix: string): stri
   if (rf <= 0.0) return vec3(0.0);
   float maxVf = 0.0;
   for (int j = 0; j < ${U}_NB; j++) {
-    vec2 by = ${U}_BY[j];
-    maxVf = max(maxVf, 1.0 - smoothstep(${f(BAND_VFADE[0])}, ${f(BAND_VFADE[1])}, abs(P.y - 0.5 * (by.x + by.y))));
+    maxVf = max(maxVf, ${prefix}BandVf(${U}_BY[j], P.y));
   }
   if (maxVf <= 0.0) return vec3(0.0);
   float phiC = rho > 1e-3 ? atan(pr.y, pr.x) : 0.0;
@@ -141,8 +147,8 @@ export function bandGlsl(bands: readonly VoidBandSource[], prefix: string): stri
     float Nu = dot(N.xz, u);
     float wt = ${U}_WT[k] * kBase;
     for (int j = 0; j < ${U}_NB; j++) {
-      vec2 by = ${U}_BY[j];
-      float vf = 1.0 - smoothstep(${f(BAND_VFADE[0])}, ${f(BAND_VFADE[1])}, abs(P.y - 0.5 * (by.x + by.y)));
+      vec3 by = ${U}_BY[j];
+      float vf = ${prefix}BandVf(by, P.y);
       if (vf <= 0.0) continue;
       vec4 bgap = ${U}_BGAP[j];
       vec2 g0 = bgap.xy; vec2 g1 = bgap.zw;
@@ -159,11 +165,11 @@ export function bandGlsl(bands: readonly VoidBandSource[], prefix: string): stri
     }
   }` : `
   for (int j = 0; j < ${U}_NB; j++) {
-    vec3 bg = ${U}_BG[j]; vec2 by = ${U}_BY[j]; vec4 bgap = ${U}_BGAP[j];
+    vec3 bg = ${U}_BG[j]; vec3 by = ${U}_BY[j]; vec4 bgap = ${U}_BGAP[j];
     float R = bg.z;
     vec2 pr = P.xz - bg.xy;
     float rho = length(pr);
-    float vf = 1.0 - smoothstep(${f(BAND_VFADE[0])}, ${f(BAND_VFADE[1])}, abs(P.y - 0.5 * (by.x + by.y)));
+    float vf = ${prefix}BandVf(by, P.y);
     float rf = 1.0 - smoothstep(R + ${f(BAND_RFADE[0])}, R + ${f(BAND_RFADE[1])}, rho);
     if (vf * rf <= 0.0) continue;
     float phiC = rho > 1e-3 ? atan(pr.y, pr.x) : 0.0;
@@ -198,10 +204,11 @@ export function bandGlsl(bands: readonly VoidBandSource[], prefix: string): stri
 const float ${U}_NODE[4] = float[4](${BAND_NODES.map(fl).join(',')});
 const float ${U}_WT[4] = float[4](${BAND_WEIGHTS.map(fl).join(',')});
 const vec3 ${U}_BG[${U}_NB] = vec3[${U}_NB](${BG});
-const vec2 ${U}_BY[${U}_NB] = vec2[${U}_NB](${BY});
+const vec3 ${U}_BY[${U}_NB] = vec3[${U}_NB](${BY});
 const vec4 ${U}_BGAP[${U}_NB] = vec4[${U}_NB](${BGAP});
 const vec3 ${U}_BC[${U}_NB] = vec3[${U}_NB](${BC});
 float ${prefix}BandF(float y, float D2, float D) { return y / (2.0 * D2 * (D2 + y * y)) + atan(y / D) / (2.0 * D2 * D); }
+float ${prefix}BandVf(vec3 by, float y) { return (1.0 - smoothstep(${f(BAND_VFADE[0])}, ${f(BAND_VFADE[1])}, abs(y - 0.5 * (by.x + by.y)))) * smoothstep(by.z - ${f(BAND_DECK_FADE)}, by.z, y); }
 vec3 ${prefix}BandLight(vec3 P, vec3 N) {
   vec3 acc = vec3(0.0);${body}
   return acc;
@@ -214,7 +221,7 @@ const v3s = (v: THREE.Vector3 | THREE.Color): string => {
   return `vec3(${f(x)},${f(y)},${f(z)})`;
 };
 
-/** GLSL for `vec3 voidLight(vec3 P, vec3 N)`. */
+/** GLSL for `vec3 voidLight(vec3 P, vec3 N, float metal)`. */
 function glsl(s: VoidLightSources): string {
   const nr = s.rings.length, ns = s.strips.length;
   const extra = s.extraRings ?? [];
@@ -246,7 +253,8 @@ const vec3 VOID_SA[VOID_NS] = vec3[VOID_NS](${sA});
 const vec3 VOID_SB[VOID_NS] = vec3[VOID_NS](${sB});
 const vec3 VOID_SD[VOID_NS] = vec3[VOID_NS](${sD});
 const vec3 VOID_SC[VOID_NS] = vec3[VOID_NS](${sC});
-vec3 voidLight(vec3 P, vec3 N) {
+vec3 voidLight(vec3 P, vec3 N, float metal) {
+  float area = 1.0 - ${f(METAL_DROP)} * metal;
   vec3 acc = vec3(0.0);
   vec2 pr = P.xz - vec2(${f(s.cx)}, ${f(s.cz)});
   float rr = length(pr);
@@ -276,8 +284,8 @@ ${s.sky ? `  vec3 Ls = ${v3s(s.sky.pos)} - P;
   float ds2 = dot(Ls, Ls);
   vec3 Lsh = Ls * inversesqrt(max(ds2, 1e-6));
   float lamS = clamp((dot(N, Lsh) + 0.6) / 1.6, 0.0, 1.0);
-  acc += ${v3s(s.sky.color)} * (lamS / (1.0 + ds2 * ${f(s.sky.falloff)}));` : ''}
-  return acc * ${f(gain)}${bandCode ? ' + voidBandLight(P, N)' : ''};
+  acc += ${v3s(s.sky.color)} * (area * lamS / (1.0 + ds2 * ${f(s.sky.falloff)}));` : ''}
+  return acc * ${f(gain)}${bandCode ? ' + area * voidBandLight(P, N)' : ''};
 }`;
 }
 
@@ -319,10 +327,34 @@ export function installBandLight(mat: THREE.MeshStandardMaterial, bands: readonl
 /** Short hash of band parameters, folded into program cache keys so a retuned band never reuses a stale program. */
 export function bandHash(bands: readonly VoidBandSource[] | undefined): string {
   if (!bands || bands.length === 0) return '0';
-  const s = JSON.stringify(bands.map((b) => [b.cx, b.cz, b.radius, b.yMin, b.yMax, b.color.r, b.color.g, b.color.b, b.intensity, b.gaps ?? []]));
+  const s = JSON.stringify(bands.map((b) => [b.cx, b.cz, b.radius, b.yMin, b.yMax, b.deckY ?? NO_DECK, b.color.r, b.color.g, b.color.b, b.intensity, b.gaps ?? []]));
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
   return h.toString(36);
+}
+
+/**
+ * Indirect light for a void-lit material that ALSO carries the capture of the same bands as its envMap: without this the wall would light
+ * it twice. The bands sample azimuths about the outward direction only (all round at the axis, the near half at the wall), so the
+ * capture's diffuse part is kept just where they are blind: surfaces facing back into the room near the wall. Its specular part is
+ * untouched. `fill` scales the global hemisphere and probe light at the hole edge and at the wall: it is cool daylight, and here it only
+ * comes up through the sky hole, so stone by the hole reads neutral and stone by the wall warm.
+ * Call after installSharedVoidLight / installVoidLight (it reads their varyings).
+ */
+export function installCapturedBandAmbient(mat: THREE.MeshStandardMaterial, drum: { cx: number; cz: number; radius: number; holeR: number }, fill: { hole: readonly [number, number, number]; wall: number }): void {
+  const prev = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', `irradiance *= mix(vec3(${fill.hole.map(f).join()}), vec3(${f(fill.wall)}), smoothstep(${f(drum.holeR)}, ${f(drum.radius)}, length(vVoidW.xz - vec2(${f(drum.cx)}, ${f(drum.cz)}))));
+  #include <lights_fragment_maps>
+  {
+    vec2 cbR = vVoidW.xz - vec2(${f(drum.cx)}, ${f(drum.cz)});
+    vec3 cbN = normalize(vVoidN) * (gl_FrontFacing ? 1.0 : -1.0);
+    iblIrradiance *= clamp(-dot(cbN.xz, cbR) / ${f(drum.radius)}, 0.0, 1.0);
+  }`);
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|capBand:${fill.hole.join()},${fill.wall}:${f(drum.radius)}`;
 }
 
 function install(mat: THREE.MeshStandardMaterial, getCode: () => string, tag: string, getBands?: () => readonly VoidBandSource[] | undefined): void {
@@ -335,7 +367,7 @@ function install(mat: THREE.MeshStandardMaterial, getCode: () => string, tag: st
       .replace('#include <project_vertex>', '#include <project_vertex>\n  vVoidW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vVoidN = normalize(mat3(modelMatrix) * objectNormal);');
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `${code}\nvoid main() {`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * voidLight(vVoidW, normalize(vVoidN) * (gl_FrontFacing ? 1.0 : -1.0));');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * voidLight(vVoidW, normalize(vVoidN) * (gl_FrontFacing ? 1.0 : -1.0), metalnessFactor);');
   };
   const key = mat.customProgramCacheKey.bind(mat);
   mat.customProgramCacheKey = () => `${key()}|voidLight:${tag}:${bandHash(getBands?.())}`;

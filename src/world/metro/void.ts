@@ -6,6 +6,7 @@ import {
   type Landing,
 } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
+import { tagThresholdEnv } from '../../lighting/looks';
 import { GeoBag, boxMM, rng, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { hdrFromKelvin, type MetroMaterials } from './materials';
 import { createStrata, type StrataPocket } from './strata';
@@ -632,13 +633,16 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const light = {
     cx: CX, cz: CZ, rings: ringSrc, y0: VOID_RING_FIRST_Y, pitch: VOID.lightRingPitch, extraRings: rimSrc, strips: stripSrc, bands: thresholdLightSources(),
     wrap: 0.35, softness: 0.2, gain: 1, bounce: 0.1,
-    // the eclipse below is the brightest thing in the void: subtle cool daylight from the sky hole (kept tight so the Threshold stays warm)
-    sky: { pos: v3(CX, SKY.y, CZ), color: new THREE.Color(0.58, 0.72, 1.05), falloff: 0.008 },
+    // soft neutral daylight rising from the sky hole (kept tight so the Threshold stays warm)
+    sky: { pos: v3(CX, SKY.y, CZ), color: new THREE.Color(0.55, 0.6, 0.68), falloff: 0.008 },
   };
   setSharedVoidLight(light); // escalator materials (world/metro/escalators.ts) pick the same ring light up at first compile
   // the kit's void-set materials are shared with the oculus and Phase 3: the shell works on clones only
   const terrazzoMat = kit.terrazzo.clone(); terrazzoMat.color.setRGB(1.35, 1.3, 1.22); terrazzoMat.roughness = 0.22; terrazzoMat.envMapIntensity = 0.95;
-  const stainlessMat = kit.stainless.clone(); stainlessMat.color.set(0xdcd7cf); stainlessMat.envMapIntensity = 1.0;
+  // rails, lips and ribs: plain satin stainless that reflects the lit room (the brushed map reads as wood grain on these small box faces)
+  const stainlessMat = kit.stainless.clone(); stainlessMat.color.set(0xb8c0c9); stainlessMat.roughnessMap = null; stainlessMat.roughness = 0.24;
+  stainlessMat.envMapIntensity = 1.2; stainlessMat.userData.brushStretch = 0.5;
+  tagThresholdEnv(stainlessMat);
   const brassMat = kit.brass.clone();
   const wallStone = kit.carvedStone.clone();
   wallStone.name = 'metroVoidAshlar'; wallStone.vertexColors = true;

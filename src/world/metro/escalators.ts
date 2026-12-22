@@ -8,6 +8,7 @@ import type { MetroAssets } from './assets';
 import type { MetroMaterialSet } from './materials';
 import { partsByMat, triCountOf, voidMaterial } from './threshold/glbParts';
 import { installSharedVoidLight } from './voidLight';
+import { tagThresholdEnv } from '../../lighting/looks';
 
 /**
  * Real escalators (spec §2.3, §4): satin stainless truss clad in joined panels, glass balustrades, black rubber handrail with a
@@ -293,7 +294,7 @@ const flat = (u0: number, u1: number, v = 0): Array<{ u: number; v: number }> =>
 
 const STAINLESS: RGB = [1, 1, 1];
 /** Truss cladding and newel piers: warm-neutral satin stainless, a touch under the bright base colour so large faces never blow out or turn cool grey. */
-const TRUSS: RGB = [0.75, 0.72, 0.68];
+const TRUSS: RGB = [0.74, 0.76, 0.78];
 const NEWEL: RGB = [0.6, 0.63, 0.67];
 /** Champagne over the stainless base colour (0xcdd2d5 base, so about 0xcdbb98 in linear): satin pale-gold aluminium. */
 const CHAMPAGNE: RGB = [1.0, 0.9, 0.7];
@@ -572,7 +573,7 @@ void main() {`)
   const prev = m.onBeforeCompile.bind(m);
   m.onBeforeCompile = (shader, renderer) => { prev(shader, renderer); compile(shader as never); };
   m.customProgramCacheKey = () => `escalatorMetal|${voidLit ? 'void' : 'deep'}`;
-  if (voidLit) { installSharedVoidLight(m, 'escalatorMetal'); excludeDirectionalLight(m); }
+  if (voidLit) { installSharedVoidLight(m, 'escalatorMetal'); excludeDirectionalLight(m); m.userData.brushStretch = 0.5; tagThresholdEnv(m); }
   return m;
 }
 const ESCALATOR_COUNT = escalatorUnits().length;

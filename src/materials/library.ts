@@ -121,6 +121,38 @@ function makeGrungeTexture(size: number, seed: number): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Horizontal brushing for flat stainless faces: fine world-space lines (0.7 and 2 mm, drawn out along the face) that tilt the reflection
+ * and vary the gloss. Each octave fades out once it is finer than a pixel, so it never shimmers at a distance.
+ */
+function brushSteel(mat: THREE.MeshStandardMaterial): void {
+  const prev = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `float brHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453) * 2.0 - 1.0; }
+float brLine(float y, float x, float n, float len) {
+  float v = y * n, w = fwidth(v), i = floor(v), k = fract(v);
+  float a = brHash(vec2(i, floor(x / len + brHash(vec2(i, 3.0)))));
+  float b = brHash(vec2(i + 1.0, floor(x / len + brHash(vec2(i + 1.0, 3.0)))));
+  return mix(a, b, k * k * (3.0 - 2.0 * k)) * (1.0 - smoothstep(0.35, 1.1, w));
+}
+void main() {`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {
+    vec3 brW = ((vec4(-vViewPosition, 1.0) - viewMatrix[3]) * viewMatrix).xyz;
+    float brX = brW.x + brW.z;
+    float br = 0.45 * brLine(brW.y, brX, 520.0, 0.35) + 0.55 * brLine(brW.y, brX, 1400.0, 0.15);
+    float brV = 1.0 - abs(dot(normal, viewMatrix[1].xyz));
+    normal = normalize(normal + viewMatrix[1].xyz * (br * 0.05 * brV));
+    roughnessFactor = clamp(roughnessFactor + br * 0.08, 0.05, 1.0);
+    diffuseColor.rgb *= 1.0 + br * 0.08 * brV;
+  }`);
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|brushSteel`;
+}
+
 export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLibrary {
   const loader = new THREE.TextureLoader(THREE.DefaultLoadingManager);
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -244,16 +276,19 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   darkenStone(oakPale, new THREE.Color(0xc9a77c), 0.203, 0.05);
   materials.set('metroOakPale', oakPale);
   // metroStonePale: neutralise toward warm cream with ACES headroom so the rib-wall wash reads brightly near the wall and falls off cleanly.
-  darkenStone(stonePale, new THREE.Color(0.50, 0.46, 0.40), 0.46, 0.28);
+  darkenStone(stonePale, new THREE.Color(0.54, 0.515, 0.47), 0.46, 0.28);
   antiTile(stonePale);
   materials.set(
     'metroSteelBrushed',
-    new THREE.MeshStandardMaterial({ name: 'metroSteelBrushed', color: 0xd9d3ca, metalness: 1, roughness: 0.22, envMapIntensity: 1.45 }),
+    new THREE.MeshStandardMaterial({ name: 'metroSteelBrushed', color: 0xadb5be, metalness: 1, roughness: 0.16, envMapIntensity: 1.12 }),
   );
+  materials.get('metroSteelBrushed')!.userData.brushStretch = 1; // read by tagThresholdEnv (lighting/looks.ts)
+  brushSteel(materials.get('metroSteelBrushed') as THREE.MeshStandardMaterial);
   materials.set(
     'metroSteelSatin',
-    new THREE.MeshStandardMaterial({ name: 'metroSteelSatin', color: 0xdcd7cf, metalness: 1, roughness: 0.17, envMapIntensity: 1.35 }),
+    new THREE.MeshStandardMaterial({ name: 'metroSteelSatin', color: 0xb8c0c9, metalness: 1, roughness: 0.12, envMapIntensity: 1.35 }),
   );
+  materials.get('metroSteelSatin')!.userData.brushStretch = 0.6;
   // Black glass is opaque: it reads purely through reflections.
   materials.set(
     'metroGlassBlack',
@@ -275,7 +310,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   );
   materials.set(
     'metroWhitePaint',
-    new THREE.MeshStandardMaterial({ name: 'metroWhitePaint', color: 0xd0cbc2, metalness: 0, roughness: 0.48, envMapIntensity: 0.55 }),
+    new THREE.MeshStandardMaterial({ name: 'metroWhitePaint', color: 0xd0cbc2, metalness: 0, roughness: 0.48, envMapIntensity: 0.85 }),
   );
   // Emitter: vertex/instance colour above 1.2 is an unlit HDR emitter (vertexGlow); below that it is plain white-ish paint.
   const emit = new THREE.MeshStandardMaterial({ name: 'metroEmit', color: 0xffffff, metalness: 0, roughness: 0.6 });
@@ -287,7 +322,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     new THREE.MeshStandardMaterial({
       name: 'metroOpal',
       color: 0x2f261e,
-      emissive: new THREE.Color(1.0, 0.68, 0.42),
+      emissive: new THREE.Color(1.0, 0.72, 0.47),
       emissiveIntensity: 1.6,
       metalness: 0,
       roughness: 0.55,

@@ -8,7 +8,8 @@ import {
 import { excludeDirectionalLight } from '../../../lighting/sunMask';
 import { tagThresholdEnv } from '../../../lighting/looks';
 import type { MetroAssets } from '../assets';
-import { installSharedVoidLight } from '../voidLight';
+import { installCapturedBandAmbient, installSharedVoidLight } from '../voidLight';
+import { THRESHOLD_LOOK } from './thresholdLight';
 import { partsByMat, placed, triCountOf, voidMaterial, type MatPart } from './glbParts';
 
 /**
@@ -134,10 +135,12 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
   const stonePale = voidMaterial(lib, 'metroStonePale', { voidLight: true, tag: 'arch', thrEnv: true });
   const stoneDark = voidMaterial(lib, 'metroStoneDark', { voidLight: true, tag: 'arch', thrEnv: true });
   const oak = voidMaterial(lib, 'metroOakPale', { voidLight: true, tag: 'arch', thrEnv: true });
+  const ambient = (m: THREE.MeshStandardMaterial): void => installCapturedBandAmbient(m, { cx: CX, cz: CZ, radius: R_WALL, holeR: THRESHOLD.rInner }, THRESHOLD_LOOK.fill);
+  for (const m of [paint, stonePale, stoneDark, oak]) ambient(m);
   // the opal panels are emitters: the GLB's vertex colour grades the glow from the foot (dim) to the top (full)
   const opal = voidMaterial(lib, 'metroOpal', { tag: 'arch' });
   opal.vertexColors = true;
-  opal.emissiveIntensity = 0.95; // tuned with library.ts metroOpal (dark base + warm linear emissive) so bays glow cleanly brighter than white ribs
+  opal.emissiveIntensity = 1.16; // peak luminance 0.88: under both bloom thresholds (0.9 surface, 1.0 deep), so the wall glows without haloing
   {
     const prev = opal.onBeforeCompile.bind(opal);
     opal.onBeforeCompile = (shader, renderer) => {
@@ -336,6 +339,7 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
       polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     });
     installSharedVoidLight(enamel, 'arch:enamelInlay');
+    ambient(enamel);
     excludeDirectionalLight(enamel);
     tagThresholdEnv(enamel);
     mk(inl, enamel, 'thresholdInlays');
