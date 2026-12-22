@@ -10,6 +10,7 @@ import { tagThresholdEnv } from '../../lighting/looks';
 import { GeoBag, boxMM, rng, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { hdrFromKelvin, type MetroMaterials } from './materials';
 import { createStrata, type StrataPocket } from './strata';
+import { voidMaterial } from './threshold/glbParts';
 import { thresholdLightSources } from './threshold/thresholdLight';
 import { installVoidLight, setSharedVoidLight, type RingSource, type StripSource } from './voidLight';
 
@@ -19,7 +20,7 @@ import { installVoidLight, setSharedVoidLight, type RingSource, type StripSource
  *  - strata era (-10 to -22): a displaced height-field of dipping sedimentary beds, machined flat at every light ring;
  *  - polished era (-22 to -30): owned by threshold/architecture.ts (ribs, glowing panels, stone floor); only the deck structure is built here;
  *  - light rings every 2.5 m (stainless bezel, emissive slot), colour by era;
- *  - landings L1, L2 and the Threshold: terrazzo deck, pale steel soffit with warm cove strips, glass balustrades, brass nosing.
+ *  - landings L1, L2 and the Threshold: pale limestone deck (L1, L2), pale steel soffit with warm cove strips, glass balustrades, brass nosing.
  * The void has no real lights: the rings and cove strips are emissive, and `installVoidLight` adds their analytic wash.
  */
 
@@ -31,6 +32,9 @@ const HALF_PI = Math.PI / 2;
 const STRATA_GRID = { thetaSegs: 320, ySegs: 150 } as const;
 /** Linear albedo multiplier for the strata clone: the source rock texture is near-black, so it is lifted above 1 to read under ring light only. */
 const STRATA_ALBEDO = 5.6;
+
+/** Linear tint of the limestone on each landing (light balance, not stone colour). */
+const DECK_TINT = { L1: [1.62, 2.18, 2.25], L2: [1.42, 1.67, 1.5] } as const;
 
 export interface VoidBuild {
   group: THREE.Group;
@@ -164,7 +168,7 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const stainless = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless);
   const brass = new GeoBag(lib, 'brass', kit.metersPerTile.brass);
   const glass = new GeoBag(lib, 'glass', 1);
-  const terrazzo = new GeoBag(lib, 'darkMarble', 0.9);
+  const deckStone = new GeoBag(lib, 'metroStonePale');
   const limestone = new GeoBag(lib, 'wallStone', kit.metersPerTile.honedLimestone);
   const stoneBag = new GeoBag(lib, 'wallStone', kit.metersPerTile.carvedStone);
   const lights = new LightBag();
@@ -536,7 +540,7 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
     const Rc = voidRadiusAt(y) + DK.wallOverlap;
     const xAt = (z: number): number => Math.sqrt(Rc * Rc - (z - CZ) * (z - CZ));
     const ySoff = y - DK.depth - 0.04;
-    terrazzo.add(slabGeo(deckPoly(L.zMin, L.zMax, Rc), [], y, DK.topT));
+    deckStone.add(slabGeo(deckPoly(L.zMin, L.zMax, Rc), [], y, DK.topT));
     limestone.add(slabGeo(deckPoly(L.zMin + DK.girderT, L.zMax - DK.girderT, Rc), [], y - DK.depth, 0.04));
     // fascia girders along the long edges
     limestone.add(boxMM(-xAt(L.zMin), ySoff, L.zMin, xAt(L.zMin), y - DK.topT, L.zMin + DK.girderT));
@@ -638,7 +642,15 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   };
   setSharedVoidLight(light); // escalator materials (world/metro/escalators.ts) pick the same ring light up at first compile
   // the kit's void-set materials are shared with the oculus and Phase 3: the shell works on clones only
-  const terrazzoMat = kit.terrazzo.clone(); terrazzoMat.color.setRGB(1.35, 1.3, 1.22); terrazzoMat.roughness = 0.22; terrazzoMat.envMapIntensity = 0.95;
+  const deckMat = voidMaterial(lib, 'metroStonePale', { voidLight: true, tag: 'landing' });
+  // Vertex colour balances the stone to the Threshold's cream per landing: L1 sits in 2700 K ring light under a violet fill, L2 in cooler light.
+  deckMat.vertexColors = true;
+  const deckGeo = deckStone.merge()!;
+  {
+    const p = deckGeo.getAttribute('position'), c = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) c.set(p.getY(i) > (LANDINGS.L1.y + LANDINGS.L2.y) / 2 ? DECK_TINT.L1 : DECK_TINT.L2, i * 3);
+    deckGeo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  }
   // rails, lips and ribs: plain satin stainless that reflects the lit room (the brushed map reads as wood grain on these small box faces)
   const stainlessMat = kit.stainless.clone(); stainlessMat.color.set(0xb8c0c9); stainlessMat.roughnessMap = null; stainlessMat.roughness = 0.24;
   stainlessMat.envMapIntensity = 1.2; stainlessMat.userData.brushStretch = 0.5;
@@ -661,7 +673,7 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const strataKey = strataMat.customProgramCacheKey.bind(strataMat);
   strataMat.customProgramCacheKey = () => `${strataKey()}|desat`;
   for (const m of [wallStone, strataMat, limeMat]) { installVoidLight(m, light, 'shell'); excludeDirectionalLight(m); }
-  for (const m of [terrazzoMat, stainlessMat, brassMat]) { installVoidLight(m, light, 'shell'); excludeDirectionalLight(m); }
+  for (const m of [stainlessMat, brassMat]) { installVoidLight(m, light, 'shell'); excludeDirectionalLight(m); }
   const stripMat = new THREE.MeshBasicMaterial({ name: 'metroVoidLight', vertexColors: true });
 
   let meshCount = 0;
@@ -683,7 +695,7 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   mk(colored(soup.build(), stoneBag), wallStone, 'metroVoidStone');
   mk(strataGeo, strataMat, 'metroVoidStrata');
   mk(colored(limeSoup.build(), limestone), limeMat, 'metroVoidLimestone');
-  mk(plain(terrazzo), terrazzoMat, 'metroVoidDecks');
+  mk(deckGeo, deckMat, 'metroVoidDecks');
   mk(plain(stainless), stainlessMat, 'metroVoidStainless');
   mk(plain(brass), brassMat, 'metroVoidBrass');
   mk(lights.merge(), stripMat, 'metroVoidLights');

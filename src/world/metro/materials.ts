@@ -6,7 +6,7 @@ import { installSensingHalo } from './halo';
 
 /**
  * Meridian Deep material kit (spec §4, Monolith & Machine). Upstairs = Beaux-Arts carved stone, bronze, brass;
- * from the polished band down = honed limestone, white onyx, dark terrazzo, brushed stainless, champagne aluminium,
+ * from the polished band down = honed limestone, white onyx, limestone floors, brushed stainless, champagne aluminium,
  * ultra-clear glass. One shared instance per material.
  *
  * Two sets: the void-side set (returned fields) ignores every DirectionalLight (`excludeDirectionalLight`: the void
@@ -28,8 +28,6 @@ export interface MetroMaterialSet {
   honedLimestone: THREE.MeshStandardMaterial;
   /** White onyx, backlit: emissive vein texture scaled by `emissiveIntensity`. */
   onyx: THREE.MeshStandardMaterial;
-  /** Dark polished terrazzo (near-black matrix; white/grey/brass chips). Deck tops. */
-  terrazzo: THREE.MeshStandardMaterial;
   /** Brushed stainless: stretched-noise roughness map. */
   stainless: THREE.MeshStandardMaterial;
   /** Anodised aluminium, warm champagne. */
@@ -51,6 +49,8 @@ export type MetroMaterialName = Exclude<keyof MetroMaterialSet, 'emissive'>;
 export interface MetroMaterials extends MetroMaterialSet {
   /** Separate instances for the deep world (receive the deep sun); shared textures. */
   deep: MetroMaterialSet;
+  /** Deep-world floor stone: the library's pale limestone and warm charcoal (anti-tiling and tint hooks kept), lit by the deep sun, with the sensing halo. */
+  deepStone: { pale: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial };
   /** Every deep-side material (flat), ready for `metro.userData.deepMaterials`. */
   deepList: THREE.Material[];
   /** Real-world size of one texture repeat, per material (pass to `applyWorldUVs`). */
@@ -60,22 +60,11 @@ export interface MetroMaterials extends MetroMaterialSet {
 }
 
 const METERS_PER_TILE: Record<MetroMaterialName, number> = {
-  carvedStone: 6.0, strata: 2.0, honedLimestone: 6.0, onyx: 2.0, terrazzo: 1.5,
+  carvedStone: 6.0, strata: 2.0, honedLimestone: 6.0, onyx: 2.0,
   stainless: 1.0, champagne: 1.0, glass: 1.0, bronze: 1.0, brass: 1.0, whiteSteel: 2.0,
 };
 
 // --- procedural canvases ------------------------------------------------------------------------------------------
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -143,43 +132,6 @@ function makeOnyxVeins(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
     }
   }
   g.putImageData(img, 0, 0);
-  return finish(c, renderer, true);
-}
-
-/** Dark terrazzo: near-black matrix with scattered white/grey/brass chips (wrapped so it tiles). */
-function makeTerrazzo(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
-  const S = 1024;
-  const [c, g] = makeCanvas(S, S);
-  const r = mulberry32(5);
-  g.fillStyle = '#1f2024';
-  g.fillRect(0, 0, S, S);
-  // refined: mostly graphite and charcoal chips, sparse white, very sparse brass
-  const palette = ['#3a3d42', '#43464c', '#4d5057', '#34373c', '#5a5d65', '#3e4147', '#50535a', '#666971', '#383b40', '#484b52', '#8c8e90', '#d9d7d1', '#b8955a'];
-  const weights = [14, 14, 12, 12, 8, 12, 10, 6, 10, 8, 3, 2.2, 0.35];
-  const wsum = weights.reduce((a, b) => a + b, 0);
-  const pick = (): string => { let t = r() * wsum; for (let k = 0; k < palette.length; k++) { t -= weights[k]!; if (t <= 0) return palette[k]!; } return palette[0]!; };
-  for (let i = 0; i < 11000; i++) {
-    const cx = r() * S, cy = r() * S;
-    const size = 2.2 + Math.pow(r(), 1.8) * 8;
-    const col = pick();
-    const sides = 5 + Math.floor(r() * 3);
-    const rot = r() * Math.PI * 2;
-    const pts: Array<[number, number]> = [];
-    for (let s = 0; s < sides; s++) {
-      const a = rot + (s / sides) * Math.PI * 2;
-      const rad = size * (0.55 + r() * 0.45);
-      pts.push([Math.cos(a) * rad, Math.sin(a) * rad * (0.6 + r() * 0.4)]);
-    }
-    g.fillStyle = col;
-    for (const ox of cx < size ? [0, S] : cx > S - size ? [0, -S] : [0]) {
-      for (const oy of cy < size ? [0, S] : cy > S - size ? [0, -S] : [0]) {
-        g.beginPath();
-        pts.forEach(([px, py], k) => (k ? g.lineTo(cx + ox + px, cy + oy + py) : g.moveTo(cx + ox + px, cy + oy + py)));
-        g.closePath();
-        g.fill();
-      }
-    }
-  }
   return finish(c, renderer, true);
 }
 
@@ -315,11 +267,10 @@ function glassEdge(m: THREE.MeshPhysicalMaterial): void {
 
 export function createMetroMaterials(renderer: THREE.WebGLRenderer, lib: MaterialLibrary): MetroMaterials {
   const veins = makeOnyxVeins(renderer);
-  const terrazzoMap = makeTerrazzo(renderer);
   const brushed = makeBrushedRoughness(renderer);
   const honedMaps = makeHonedLimestone(renderer);
   const mip = 4 / 3 / (1024 * 1024);
-  const proceduralTextureMB = (512 * 512 * 4 * 5 + 1024 * 1024 * 4) * mip;
+  const proceduralTextureMB = 512 * 512 * 4 * 5 * mip;
 
   const emissive = {
     warmStrip: new THREE.MeshBasicMaterial({ name: 'metroWarmStrip', color: hdrFromKelvin(3500, 3.0) }),
@@ -350,8 +301,6 @@ export function createMetroMaterials(renderer: THREE.WebGLRenderer, lib: Materia
       emissive: 0xffffff, emissiveMap: veins, emissiveIntensity: 1.2,
     });
 
-    const terrazzo = new THREE.MeshStandardMaterial({ name: 'metroTerrazzo', color: 0xffffff, map: terrazzoMap, roughness: 0.18, metalness: 0 });
-
     const stainless = new THREE.MeshStandardMaterial({
       name: 'metroStainless', color: 0xcdd2d5, metalness: 1, roughness: 1, roughnessMap: brushed,
     });
@@ -374,11 +323,11 @@ export function createMetroMaterials(renderer: THREE.WebGLRenderer, lib: Materia
       name: 'metroWhiteSteel', color: 0xf2f1ec, roughness: 0.45, metalness: 0,
     });
 
-    return { carvedStone, strata, honedLimestone, onyx, terrazzo, stainless, champagne, glass, bronze, brass, whiteSteel, emissive };
+    return { carvedStone, strata, honedLimestone, onyx, stainless, champagne, glass, bronze, brass, whiteSteel, emissive };
   };
 
   const lit = (s: MetroMaterialSet): THREE.Material[] => [
-    s.carvedStone, s.strata, s.honedLimestone, s.onyx, s.terrazzo, s.stainless, s.champagne, s.glass, s.bronze, s.brass, s.whiteSteel,
+    s.carvedStone, s.strata, s.honedLimestone, s.onyx, s.stainless, s.champagne, s.glass, s.bronze, s.brass, s.whiteSteel,
   ];
 
   const voidSet = build();
@@ -398,14 +347,26 @@ export function createMetroMaterials(renderer: THREE.WebGLRenderer, lib: Materia
   });
   for (const m of lit(deepSet)) m.name = m.name.replace('metro', 'metroDeep');
   deepSet.honedLimestone.name = 'metroDeepHonedLimestone';
-  // Deep cavern terrazzo sits under direct 7.0 deep sun: tone down albedo/env like void.ts so it reads as rich dark
-  // graphite terrazzo rather than bright salt-and-pepper gravel. Void terrazzo stays untouched.
-  deepSet.terrazzo.color.setScalar(0.54);
-  deepSet.terrazzo.roughness = 0.24;
-  deepSet.terrazzo.envMapIntensity = 0.62;
-  // Subtle warm 3200 K sensing halo on deep honed limestone & deep terrazzo only (P3-9).
+  // Subtle warm 3200 K sensing halo on deep honed limestone & the deep floor stone only (P3-9).
   installSensingHalo(deepSet.honedLimestone);
-  installSensingHalo(deepSet.terrazzo);
+  // Material.clone drops the library's shader hooks (antiTile, darkenStone): carry them over, then add the halo.
+  const floorStone = (name: 'metroStonePale' | 'metroStoneDark', out: string, tone: readonly [number, number, number], env: number): THREE.MeshStandardMaterial => {
+    const src = lib.get(name) as THREE.MeshStandardMaterial;
+    const m = src.clone();
+    m.name = out;
+    m.onBeforeCompile = src.onBeforeCompile;
+    m.customProgramCacheKey = src.customProgramCacheKey;
+    m.color.setRGB(tone[0], tone[1], tone[2]);
+    m.envMapIntensity = env;
+    installSensingHalo(m);
+    return m;
+  };
+  // Under the 7.0 deep sun the Threshold's tone would glare and lift the whole cavern's bounce light: hold the limestone down here,
+  // and keep it warm: the shade is lit by blue sky.
+  const deepStone = {
+    pale: floorStone('metroStonePale', 'metroDeepStonePale', [0.6, 0.53, 0.44], 1.25),
+    dark: floorStone('metroStoneDark', 'metroDeepStoneDark', [3.7, 3.2, 2.6], 0.8),
+  };
   voidSet.emissive = emissive;
   // separate instances: deep materials are mutated per depth look, the void ones must not be touched
   deepSet.emissive = {
@@ -420,7 +381,8 @@ export function createMetroMaterials(renderer: THREE.WebGLRenderer, lib: Materia
   return {
     ...voidSet,
     deep: deepSet,
-    deepList: [...lit(deepSet), deepSet.emissive.warmStrip, deepSet.emissive.coveStrip, deepSet.emissive.coolRing],
+    deepStone,
+    deepList: [...lit(deepSet), deepStone.pale, deepStone.dark, deepSet.emissive.warmStrip, deepSet.emissive.coveStrip, deepSet.emissive.coolRing],
     metersPerTile: METERS_PER_TILE,
     proceduralTextureMB,
   };

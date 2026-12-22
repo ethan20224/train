@@ -30,14 +30,14 @@ import { buildSlabTrackGeos } from './track';
  *    baffle and concealed cool 4000 K linear wall-grazer.
  *  - Lined honed-limestone F6 inclined escalator cutting entering through the NW long wall (t = +10) with cool side
  *    coves, >= 2.5 m rider headroom, and a brushed-stainless 30 mm shadow-gap opening frame.
- *  - Dark polished terrazzo island (±45 × ±5 m, y = -82) with flush oxblood satin enamel inlays, lift landing collars
+ *  - Dark polished stone island with pale borders (±45 × ±5 m, y = -82) with flush oxblood satin enamel inlays, lift landing collars
  *    (doors facing island centre line), island-end glass balustrades, Halcyon PSD bank (oxblood accents), and modern
  *    slab tracks (`track.ts`).
  *  - Planted central island (kerbed oak beds with tree ferns, small trees, ferns and benches) and the dappled-light art wall
  *    (SE long wall, backlit translucent stone ribbon with a slow leaf-shadow shader), both in halcyonArt.ts.
  *
- * Budget: EXACTLY 14 draw calls total (shell, lights, terrazzo, inlay+plinths, steel+rails+clips, 5 PSD bank calls = 10, plus
- * halcyonArt's oak, planter soil, planter foliage and light-art calls; <= 14).
+ * Budget: 15 draw calls total (shell, lights, 2 floor stones, inlay+plinths, steel+rails+clips, 5 PSD bank calls = 11, plus
+ * halcyonArt's oak, planter soil, planter foliage and light-art calls).
  */
 
 export interface HalcyonBuildOpts {
@@ -180,21 +180,73 @@ function subtract1D(a: number, b: number, cuts: ReadonlyArray<readonly [number, 
   return segs;
 }
 
+/**
+ * The hall's own ceiling light on its polished floor: the five warm light lines (HALCYON_ART.ceiling.lineT) as a soft diffuse wash and as
+ * reflections. The captured environment is the Crossing's (open blue sky), which is wrong down here. The reflected ray is intersected with
+ * the ceiling plane, so the streaks run and converge with the lines above; the stone's own normals and roughness break them up.
+ */
+function installCeilingLines(mat: THREE.MeshStandardMaterial, wash: number, gloss: number): void {
+  const [ux, uz] = HALCYON.dir, [hx, hz] = HALCYON.centre, C = HALCYON_ART.ceiling;
+  const f = (n: number): string => n.toFixed(4);
+  const G = GLASS_FLOOR;
+  const prev = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vHallW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vHallW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vHallW;
+const float HALL_T[${C.lineT.length}] = float[${C.lineT.length}](${C.lineT.map(f).join(', ')});`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  {
+    vec3 hlN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    vec3 hlV = normalize(cameraPosition - vHallW);
+    vec3 hlR = reflect(-hlV, normalize(mix(vec3(0.0, 1.0, 0.0), hlN, 0.35)));
+    float hlH = ${f(HALCYON.ceilingY)} - vHallW.y;
+    vec2 hlAcross = vec2(${f(-uz)}, ${f(ux)});
+    float hlT = dot(vHallW.xz - vec2(${f(hx)}, ${f(hz)}), hlAcross);
+    float hlD = hlH / max(hlR.y, 0.04);
+    vec2 hlHit = vHallW.xz + hlR.xz * hlD;
+    float hlTh = dot(hlHit - vec2(${f(hx)}, ${f(hz)}), hlAcross);
+    float hlSh = abs(dot(hlHit - vec2(${f(hx)}, ${f(hz)}), vec2(${f(ux)}, ${f(uz)})));
+    // no lines beyond the end walls or across the light well
+    float hlOpen = 1.0 - smoothstep(${f(HALCYON.halfLength + HALCYON.portalExtra - 4)}, ${f(HALCYON.halfLength + HALCYON.portalExtra + 4)}, hlSh);
+    vec2 hlQ = max(vec2(${f(G.xMin)}, ${f(G.zMin)}) - hlHit, hlHit - vec2(${f(G.xMax)}, ${f(G.zMax)}));
+    hlOpen *= smoothstep(-1.0, 5.0, max(hlQ.x, hlQ.y));
+    float hlW = ${f(C.lineW / 2)} + 0.55 * roughnessFactor * roughnessFactor * hlH + 0.05 * hlH;
+    float hlSpec = 0.0, hlDiff = 0.0;
+    for (int i = 0; i < ${C.lineT.length}; i++) {
+      float a = (hlTh - HALL_T[i]) / hlW, b = hlT - HALL_T[i];
+      hlSpec += exp(-a * a);
+      hlDiff += hlH * hlH / (b * b + hlH * hlH);
+    }
+    float hlF = 0.04 + 0.96 * pow(1.0 - clamp(dot(hlV, hlN), 0.0, 1.0), 5.0);
+    vec3 hlC = vec3(1.0, 0.80, 0.58);
+    totalEmissiveRadiance += hlC * (diffuseColor.rgb * hlDiff * ${f(wash)} + hlF * hlSpec * hlOpen * ${f(C.lineW / 2)} / hlW * ${f(gloss)});
+  }`);
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|ceilingLines${wash}|${gloss}`;
+}
+
 export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts: HalcyonBuildOpts = {}): HalcyonBuild {
   const group = new THREE.Group();
   group.name = 'metroHalcyonHall';
 
-  // Exact 14 draw calls:
+  // 15 draw calls:
   //  1. halcyonShell        (honed limestone walls + ceiling plenum + light well + corner shelves + F6 cutting + dark backing)
   //  2. halcyonLights       (cool 4000 K horizontal wall slots + corner shelf grazers + F6 cutting side coves)
-  //  3. halcyonTerrazzo     (dark terrazzo island floor)
+  //  3. halcyonFloor, halcyonFloorBorder (dark stone field, pale stone borders)
   //  4. halcyonInlayPlinths (vertex-coloured matte/satin: oxblood floor inlays + concrete track plinths + dark platform body)
   //  5. halcyonSteel        (vertex-coloured metallic: Vignoles rails + rail clips + brushed stainless F6 frame, lift collars, end balustrades)
   // 6..10. halcyonPsd       (5 batched PSD calls, with island-end balustrade glass merged into extraFixedGlass)
   // 11..14. halcyonArt      (oak ceiling/kerbs/benches, planter soil, planter foliage, dappled-light art ribbon)
   const shellParts: THREE.BufferGeometry[] = [];
   const lightParts: THREE.BufferGeometry[] = [];
-  const terrazzoBag = new GeoBag(lib, 'darkMarble', kit.metersPerTile.terrazzo);
+  const darkBag = new GeoBag(lib, 'metroStoneDark');
+  const paleBag = new GeoBag(lib, 'metroStonePale');
   const matteParts: THREE.BufferGeometry[] = [];
   const steelParts: THREE.BufferGeometry[] = [];
   const extraGlassParts: THREE.BufferGeometry[] = [];
@@ -593,14 +645,14 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
     addSteel(boxMM(f6CeilCutX - 0.03, Y_CEIL - 0.02, f6Z0, f6CeilCutX + 0.04, Y_CEIL + 0.05, f6Z1));
   }
 
-  // ---- 5. Dark terrazzo island (±45 × ±5 m, y = -82) + flush oxblood inlays + lift landings + end balustrades ----
+  // ---- 5. Dark stone island (±45 × ±5 m, y = -82) + flush oxblood inlays + lift landings + end balustrades ----
   {
     const hl = HALCYON.halfLength; // 45
     const hw = HALCYON.halfWidth;  // 5
     const inlayT = hw - PSD.inset - 0.5; // 4.15 m from centre line
     const inlayHalf = 0.04;              // 0.08 m wide satin oxblood enamel line
 
-    // Partitioned terrazzo + oxblood inlays in (s, t) with circular holes cut for both lift tubes (r = LIFTS.tubeR)
+    // Partitioned stone + oxblood inlays in (s, t) with circular holes cut for both lift tubes (r = LIFTS.tubeR)
     const liftHolesWorld = LIFTS.positions.map(([lx, lz]) => {
       const pts: Array<[number, number]> = [];
       for (let i = 0; i < 48; i++) {
@@ -612,11 +664,17 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
     const toWorldPoly = (s0: number, s1: number, t0: number, t1: number): Array<[number, number]> =>
       ([[s0, t0], [s1, t0], [s1, t1], [s0, t1]] as const).map(([s, t]) => { const p = toWorld(s, 0, t); return [p.x, p.z] as [number, number]; });
 
-    // Island terrazzo outer rectangle with lift tube holes + two flush oxblood inlay channels cut out (zero coplanar overlap!)
+    // Dark field with lift tube holes; the oxblood inlays and a 0.3 m pale border just inside them (closed across both ends) are cut out
+    // (zero coplanar overlap!)
     const islandOuter = toWorldPoly(-hl, hl, -hw, hw);
     const oxCh0 = toWorldPoly(-hl + 0.35, hl - 0.35, -inlayT - inlayHalf, -inlayT + inlayHalf);
     const oxCh1 = toWorldPoly(-hl + 0.35, hl - 0.35, +inlayT - inlayHalf, +inlayT + inlayHalf);
-    terrazzoBag.add(flatPolyXZ(islandOuter, [...liftHolesWorld, oxCh0, oxCh1], Y_TOP, true));
+    const sIn = hl - 0.35, tIn = inlayT - inlayHalf, bw = 0.3;
+    const inner = toWorldPoly(-sIn, sIn, -tIn, tIn), field = toWorldPoly(-sIn + bw, sIn - bw, -tIn + bw, tIn - bw);
+    paleBag.add(flatPolyXZ(inner, [field], Y_TOP, true));
+    darkBag.add(flatPolyXZ(field, liftHolesWorld, Y_TOP, true));
+    // dark margin outside the inlays, under the screen doors to the platform edge
+    darkBag.add(flatPolyXZ(islandOuter, [toWorldPoly(-sIn, sIn, -tIn - 2 * inlayHalf, tIn + 2 * inlayHalf)], Y_TOP, true));
 
     // Flush oxblood satin enamel inlays along both Halcyon screen-door lines
     addMatte(flatPolyXZ(oxCh0, [], Y_TOP, true), OXBLOOD_RGB);
@@ -715,11 +773,25 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
   });
   const ads = buildHalcyonAds(kit, { renderer: opts.renderer });
 
-  // ---- Assemble EXACTLY 14 draw calls ----
+  // ---- Assemble 15 draw calls ----
   const shellMat = kit.deep.honedLimestone.clone();
   shellMat.name = 'metroDeepHalcyonShell';
   shellMat.vertexColors = true;
   installSensingHalo(shellMat);
+
+  // Floor: the station's darkest stone, a warm charcoal-taupe lit and glossed by the hall's own ceiling lines.
+  const hallStone = (src: THREE.MeshStandardMaterial, name: string, tone: readonly [number, number, number], env: number, wash: number, gloss: number): THREE.MeshStandardMaterial => {
+    const m = src.clone();
+    m.name = name;
+    m.onBeforeCompile = src.onBeforeCompile;
+    m.customProgramCacheKey = src.customProgramCacheKey;
+    m.color.setRGB(tone[0], tone[1], tone[2]);
+    m.envMapIntensity = env;
+    installCeilingLines(m, wash, gloss);
+    return m;
+  };
+  const floorMat = hallStone(kit.deepStone.dark, 'metroDeepHalcyonFloor', [10.5, 9.2, 8.0], 0.45, 0.06, 4.2);
+  const borderMat = hallStone(kit.deepStone.pale, 'metroDeepHalcyonBorder', [0.66, 0.6, 0.52], 1.1, 0.06, 3);
 
   const matteMat = new THREE.MeshStandardMaterial({
     name: 'metroDeepHalcyonMatte',
@@ -757,7 +829,8 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
     for (const p of lightParts) p.dispose();
     addM(m, kit.deep.emissive.coolRing, 'halcyonLights', true);
   }
-  addM(terrazzoBag.merge(), kit.deep.terrazzo, 'halcyonTerrazzo');
+  addM(darkBag.merge(), floorMat, 'halcyonFloor');
+  addM(paleBag.merge(), borderMat, 'halcyonFloorBorder');
   if (matteParts.length > 0) {
     const m = mergeGeometries(matteParts, false)!;
     for (const p of matteParts) p.dispose();
@@ -775,6 +848,6 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
   return {
     group,
     psdRows: [psdBank.rows[0]!, psdBank.rows[1]!],
-    deepMaterials: [shellMat, matteMat, steelMat, ...psdBank.deepMaterials, ...art.deepMaterials, ...ads.deepMaterials],
+    deepMaterials: [shellMat, floorMat, borderMat, matteMat, steelMat, ...psdBank.deepMaterials, ...art.deepMaterials, ...ads.deepMaterials],
   };
 }

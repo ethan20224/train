@@ -33,7 +33,7 @@ import {
   flagshipDeckY,
   type Vec3,
 } from '../layout';
-import { BOARDWALK, STREAM, halcyonPoint } from '../layoutMetro';
+import { BOARDWALK, HALL_VALIDATOR, STREAM, halcyonPoint } from '../layoutMetro';
 import { boardwalkPlan } from '../metro/walks';
 import { LAB } from '../flagship/lab/labRoom';
 
@@ -72,7 +72,7 @@ export const PRESET_NAMES = [
   'shopseast',
   'throat',
   'throatbridge',
-  'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'lifts', 'lift', 'twin', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
+  'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
 ] as const;
@@ -289,7 +289,7 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
   sun: { position: [-24, VESPER.topY + EYE, 74], target: [-18, SKY.y, 60], fov: 64, intent: 'From the Crossing floor looking up into the buried noon sky with the sharp SSE solar disc in frame.' },
   skyride: { position: [5.0, SKY.y - 1.1, 71.5], target: [-1, MERIDIAN.topY + 4, 34], fov: 70, intent: 'Riding F4 just as you emerge down through the sky hole: noon blue sky overhead, curved rim behind, Meridian bridge and map wall ahead.' },
   crossing: { position: [-40, VESPER.topY + EYE, 70], target: [20, -52, 78], fov: 66, intent: 'Along the transept: Meridian bridge crossing overhead, sky, funicular beyond.' },
-  floor: { position: [21.5, VESPER.topY + EYE, 70.5], target: [-18, -57, 74.5], fov: 66, intent: 'Standing east of the disc landing looking west along the transept: bench-planters, the coffee pod, 2035 well gate, terrazzo & satin enamel inlays, glass panel, Vesper PSDs and the floating Meridian bridge overhead.' },
+  floor: { position: [21.5, VESPER.topY + EYE, 70.5], target: [-18, -57, 74.5], fov: 66, intent: 'Standing east of the disc landing looking west along the transept: bench-planters, the coffee pod, 2035 well gate, limestone & satin enamel inlays, glass panel, Vesper PSDs and the floating Meridian bridge overhead.' },
   meridian: { position: [3, MERIDIAN.topY + EYE, 40], target: [0, MERIDIAN.topY - 2, 110], intent: 'On the floating Meridian island looking north along the bridge.' },
   portal: { position: [6.8, MERIDIAN.topY + EYE, 114.6], target: [MERIDIAN.trackX[1], MERIDIAN.railY + 2.3, 146], fov: 58, intent: 'From the Meridian north platform clear of F5 looking alongside the screen doors straight into the southbound arrival portal bore: stainless reveal, horseshoe lining, ring ribs receding into darkness.' },
   glassfloor: { position: [-24, VESPER.topY + EYE, 66], target: [-16, HALCYON.topY, 80], intent: 'Standing on the glass panel looking down at the Halcyon platform.' },
@@ -306,6 +306,11 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
   bench: { position: [1.6, THRESHOLD.y + EYE, OCULUS.cz - 12.8], target: [0, THRESHOLD.y + 0.4, OCULUS.cz - 15.8], fov: 62, intent: 'Threshold v2 close-up: the centre stone bench on the south arc from 3 m at eye height: pale stone body, oak seat, dark foot.' },
   newel: { position: [10.2, THRESHOLD.y + 1.5, 82.3], target: [9.2, THRESHOLD.y + 0.5, 80.0], fov: 60, intent: 'Threshold v2 close-up: the Blender newel at the foot of an F3 flight from 2 m: glass ending, steel nose, handrail dive, comb.' },
   disc: { position: [OCULUS.cx, DISC.topY + EYE, OCULUS.cz + 2.9], target: [OCULUS.cx, DISC.topY - 0.4, OCULUS.cz - 2.4], fov: 72, intent: 'Standing on the Sinking Floor at the top: the inlaid medallion, the brass rail, the open gangway behind.' },
+  midride: { position: [2.2, LANDINGS.L2.y + EYE, 61.7], target: [-0.2, -13.4, OCULUS.cz], fov: 74, intent: 'From L2: the Sinking Floor on its way down between the four white masts, guide arms on the rails, the light lines bright around it.' },
+  guidearm: { position: [1.2, -14.3, 79.9], target: [2.75, -13.35, 76.6], fov: 44, intent: 'Mid-ride close-up from below: a guide arm reaching from the disc rim to its roller carriage on the mast rail, the lit bronze underside.' },
+  mast: { position: [-5.5, MERIDIAN.topY + EYE, 81.6], target: [-3.5, MERIDIAN.topY + 1.35, 77.4], fov: 58, intent: 'Meridian deck, close on the north-west mast: counterweight on its rails, stone kerb and pad, guide slot through the well glass.' },
+  docked: { position: [-2.6, VESPER.topY + EYE, 64.8], target: [0.6, VESPER.topY + 0.3, OCULUS.cz - 1.5], fov: 66, intent: 'Crossing floor: the disc docked in its stone collar, gate leaves open, cradle in the gap, masts on their plinths.' },
+  validator: { position: [-0.55, 1.62, 62.55], target: [-1.55, 0.72, HALL_VALIDATOR.z], fov: 52, intent: 'Hall gangway: the bronze scan stele beside the rim gate.' },
   lifts: { position: [-11.2, THRESHOLD.y + EYE, 71.5], target: [-17, -25.6, 77], fov: 62, intent: 'Threshold: the two glass lift tubes rising to their stainless-and-glass machinery lanterns, sheaves visible.' },
   lift: { position: [-17.78, -39.5 + EYE, 74.38], target: [10, -45.5, 69.5], fov: 76, intent: 'Inside the south glass capsule lift descending out of the buried sky: white onyx depth gauge and champagne frame foreground, buried noon sky overhead, Meridian bridge, sunlit cavern and Crossing floor spreading beyond.' },
   twin: { position: [-17.55, -52.5 + EYE, 73.65], target: [-15.8, -49.5, 80.5], fov: 68, intent: 'Inside the descending glass capsule lift looking across at the empty twin cabin gliding past in its ringed glass tube, warm ceiling halo glowing against the sunlit cavern.' },

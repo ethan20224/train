@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * Barely perceptible warm 3200 K sensing halo (spec §5, P3-9):
- * Injected into the deep-set honed limestone and dark terrazzo materials only.
+ * Injected into the deep-set honed limestone and floor stone materials only.
  * Tracks the player's feet with a ~4 m smooth radial falloff and ~0.5 s smoothing as they move,
  * adding at most ~+0.05 warm 3200 K emissive lift of albedo ("the building noticing you").
  * Strictly invisible above the cavern (feet.y > -28) and in fixed-camera ?cam presets.
@@ -17,7 +17,7 @@ const uPlayer = { value: new THREE.Vector3(0, -1000, 0) };
 const uGain = { value: 0.0 };
 let initialized = false;
 
-/** Chained shader hook for deep honed limestone & deep terrazzo (extends customProgramCacheKey). */
+/** Chained shader hook for deep honed limestone & deep floor stone (extends customProgramCacheKey). */
 export function installSensingHalo(mat: THREE.MeshStandardMaterial): void {
   const prev = mat.onBeforeCompile.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {

@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import {
-  CAVERN, CROSSING, DISC, FUNICULAR, GLASS_FLOOR, LIFTS, OCULUS, PSD, TRENCH, VESPER,
+  CAVERN, CROSSING, DISC, DOCK_RING, FUNICULAR, GANGWAY, GLASS_FLOOR, LIFTS, OCULUS, PSD, TRENCH, VESPER,
 } from '../../layoutMetro';
 import { trackOf } from '../../metro/tracks';
 import { formatTransomText } from '../../metro/choreography';
 import { LINE_COLORS } from '../../metro/trainModel';
 import { GeoBag, boxMM, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import type { MetroMaterials } from './materials';
+import { LIFT_DETAIL, cradleGeos, dockingRingGeo, gangwaySillGeo, slotLiners, wellBalustrade, wellHole } from './megaLift';
 import { createPsdBank, type PsdController } from './psd';
 import { buildSlabTracks } from './track';
 
@@ -16,8 +17,8 @@ import { buildSlabTracks } from './track';
  * The Crossing floor at -70 m (spec §2.6, §4; Phase 3 task P3-4).
  *
  * Builds:
- *  - 116 m × 20 m dark terrazzo floor (x ±58, z 64..84, y -70) with flush 1.5 m brushed-stainless division grid
- *    (zero coplanar overlap, zero brass in cavern — Ruling 27) and flush satin enamel wayfinding inlays (jade along
+ *  - 116 m × 20 m pale limestone floor (x ±58, z 64..84, y -70) with dark stone bands along both platform edges and round the
+ *    glass floor (zero coplanar overlap, zero brass in cavern — Ruling 27) and flush satin enamel wayfinding inlays (jade along
  *    both Vesper PSDs, ink-blue from F5 foot, oxblood to F6 opening & glass panel — non-emissive per Ruling 8).
  *  - Full-height Vesper PSD bank (champagne mullions, jade accents) over x ±45 plus fixed full-height glass screens
  *    continuing to the x ±58 floor ends (`psd.ts`).
@@ -28,11 +29,14 @@ import { buildSlabTracks } from './track';
  *  - 1.1 m ultra-clear glass balustrades with brushed-stainless caps around the -70 disc well ring (325° open at south
  *    for the curved sliding glass well gate in disc.ts), F6 opening, and east/west floor ends (open at funicular).
  *
- * Budget: 14 draw calls here + 2 curved leaf calls in disc.ts = 16 calls total. Seating lives in platformKit.ts.
+ *  - The dark stone docking collar round the disc well (the mega-lift masts stand on its pads), the steel cradle in the pit below and
+ *    the stone sill that carries the gangway to the docked disc.
+ *
+ * Budget: 15 draw calls here + 2 curved leaf calls in disc.ts = 17 calls total. Seating lives in platformKit.ts.
  */
 
 const CROSSING_DETAIL = {
-  terrazzoT: 0.06,
+  stoneT: 0.06,
   balH: 1.1,
   balGlassBot: 0.10,
   balGlassTop: 1.04,
@@ -120,114 +124,6 @@ function withVertexColor(geo: THREE.BufferGeometry, rgb: readonly [number, numbe
 }
 
 /**
- * Clips an axis-aligned rectangle [x0,x1] x [z0,z1] outside a circle (cx, cz, r), returning a flat XZ geometry at y.
- * Assumes the circle does not strictly contain all 4 corners and that at least part of the rect lies outside the circle.
- */
-function rectMinusCircleXZ(x0: number, z0: number, x1: number, z1: number, cx: number, cz: number, r: number, y: number): THREE.BufferGeometry | null {
-  const r2 = r * r;
-  const inside = (x: number, z: number): boolean => (x - cx) ** 2 + (z - cz) ** 2 < r2 - 1e-7;
-  // Quick reject: all 4 corners inside (circle is convex => entire rect inside)
-  if (inside(x0, z0) && inside(x1, z0) && inside(x1, z1) && inside(x0, z1)) return null;
-  // Quick accept: closest point on rect to (cx, cz) is outside circle
-  const clX = Math.max(x0, Math.min(cx, x1));
-  const clZ = Math.max(z0, Math.min(cz, z1));
-  if ((clX - cx) ** 2 + (clZ - cz) ** 2 >= r2 - 1e-6) return flatQuadXZ(x0, z0, x1, z1, y);
-
-  // Exact boundary walk in (x, z) CCW (normal +y in Three.js XZ means: bottom-left -> top-left -> top-right -> bottom-right in z-down,
-  // i.e. (x0,z0) -> (x0,z1) -> (x1,z1) -> (x1,z0) which is CCW in shape coords (x, -z)!).
-  // Use shape coordinates (sx = x, sy = -z) where CCW has positive signed area.
-  const scx = cx, scy = -cz;
-  const edges: Array<[[number, number], [number, number]]> = [
-    [[x0, -z0], [x1, -z0]], // south edge (+x)
-    [[x1, -z0], [x1, -z1]], // east edge (-z = -sy? Wait: z0 < z1 => -z0 > -z1, so CCW in (x, -z) goes (x0,-z1)->(x1,-z1)->(x1,-z0)->(x0,-z0))
-  ];
-  void edges;
-  const sy0 = -z1, sy1 = -z0; // sy0 < sy1
-  const polyEdges: Array<[[number, number], [number, number]]> = [
-    [[x0, sy0], [x1, sy0]],
-    [[x1, sy0], [x1, sy1]],
-    [[x1, sy1], [x0, sy1]],
-    [[x0, sy1], [x0, sy0]],
-  ];
-
-  const out: Array<[number, number]> = [];
-  const pushPt = (px: number, py: number): void => {
-    const prev = out[out.length - 1];
-    if (prev && Math.hypot(prev[0] - px, prev[1] - py) < 1e-5) return;
-    out.push([px, py]);
-  };
-  let arcExit: [number, number] | null = null;
-  let pendingEntry: [number, number] | null = null;
-
-  const appendArc = (from: [number, number], to: [number, number]): void => {
-    // Follow the circle clockwise in (x, sy) so the circle interior stays to our right (hole carved out of CCW rect)
-    const a0 = Math.atan2(from[1] - scy, from[0] - scx);
-    const a1 = Math.atan2(to[1] - scy, to[0] - scx);
-    let d = a1 - a0;
-    while (d > 0) d -= Math.PI * 2;
-    if (d < -Math.PI * 1.999) d = 0;
-    const steps = Math.max(2, Math.ceil((Math.abs(d) / (Math.PI * 2)) * 64));
-    for (let s = 1; s <= steps; s++) {
-      const a = a0 + (d * s) / steps;
-      pushPt(scx + r * Math.cos(a), scy + r * Math.sin(a));
-    }
-  };
-
-  for (const [[ax, ay], [bx, by]] of polyEdges) {
-    const dx = bx - ax, dy = by - ay;
-    const fx = ax - scx, fy = ay - scy;
-    const A = dx * dx + dy * dy;
-    const B = 2 * (fx * dx + fy * dy);
-    const C = fx * fx + fy * fy - r2;
-    const disc = B * B - 4 * A * C;
-    const aOut = C >= -1e-7;
-    if (disc <= 1e-9) {
-      if (aOut) {
-        if (arcExit) { appendArc(arcExit, [ax, ay]); arcExit = null; }
-        pushPt(ax, ay);
-      }
-      continue;
-    }
-    const sd = Math.sqrt(disc);
-    const t1 = (-B - sd) / (2 * A);
-    const t2 = (-B + sd) / (2 * A);
-    const atT = (t: number): [number, number] => [ax + dx * t, ay + dy * t];
-
-    if (aOut) {
-      if (arcExit) { appendArc(arcExit, [ax, ay]); arcExit = null; }
-      pushPt(ax, ay);
-      if (t1 > 1e-7 && t1 < 1 - 1e-7) {
-        const p1 = atT(t1);
-        pushPt(p1[0], p1[1]);
-        if (t2 > 1e-7 && t2 < 1 - 1e-7) {
-          // Enters and exits circle on the same edge
-          appendArc(p1, atT(t2));
-        } else {
-          arcExit = p1;
-        }
-      }
-    } else {
-      // Starting inside circle
-      if (t2 > 1e-7 && t2 < 1 - 1e-7) {
-        const p2 = atT(t2);
-        if (arcExit) { appendArc(arcExit, p2); arcExit = null; }
-        else pendingEntry = p2;
-        pushPt(p2[0], p2[1]);
-      }
-    }
-  }
-  if (arcExit && pendingEntry) appendArc(arcExit, pendingEntry);
-  if (out.length >= 2 && Math.hypot(out[0]![0] - out[out.length - 1]![0], out[0]![1] - out[out.length - 1]![1]) < 1e-5) out.pop();
-  if (out.length < 3) return null;
-
-  const shape = new THREE.Shape(out.map(([px, py]) => new THREE.Vector2(px, py)));
-  const g = new THREE.ShapeGeometry(shape);
-  g.rotateX(-Math.PI / 2);
-  g.translate(0, y, 0);
-  return g;
-}
-
-/**
  * Procedural 256x256 tileable ceramic frit texture for one laminated structural glass pane:
  * 0.10 m frosted dot-matrix frit border around all 4 edges (walkable visual safety cue), crystal-clear centre.
  */
@@ -292,19 +188,19 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
   const yUnder = yTop - VESPER.slabThickness; // -71.5
   const yBase = CAVERN.baseFloorY; // -72.5
 
-  const terrazzoBag = new GeoBag(lib, 'darkMarble', kit.metersPerTile.terrazzo);
+  const paleBag = new GeoBag(lib, 'metroStonePale');
+  const darkBag = new GeoBag(lib, 'metroStoneDark');
   const stainlessBag = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless);
   const inlayParts: THREE.BufferGeometry[] = [];
   const slabBodyBag = new GeoBag(lib, 'wallStone', 3.0);
   const balGlassGeos: THREE.BufferGeometry[] = [];
 
-  // ---- 1. Partitioned Crossing terrazzo floor + flush 1.5 m brushed-stainless strips + satin enamel inlays ----
-  // Zero coplanar overlap: exact 1D grid breakpoint partitioning + exact circle clip around the r = 4.0 disc well.
+  // ---- 1. Partitioned Crossing stone floor + dark bands + satin enamel inlays ----
+  // Zero coplanar overlap: exact 1D breakpoint partitioning; the slab joints come from the stone itself.
   {
-    const sw = CROSSING.stripW;
     const hw = CROSSING.inlayWidth / 2;
     // Calibrated for direct 7.0 DEEP_SUN on a horizontal floor so each satin enamel path reads as deep architectural
-    // forest-jade, Prussian ink-blue, and burgundy oxblood inlaid in dark terrazzo (never bright neon paint).
+    // forest-jade, Prussian ink-blue, and burgundy oxblood inlaid in the limestone (never bright neon paint).
     const jadeCol: [number, number, number] = [LINE_COLORS.vesper[0] * 0.36, LINE_COLORS.vesper[1] * 0.36, LINE_COLORS.vesper[2] * 0.36];
     const blueCol: [number, number, number] = [LINE_COLORS.meridian[0] * 0.36, LINE_COLORS.meridian[1] * 0.36, LINE_COLORS.meridian[2] * 0.36];
     const oxCol: [number, number, number] = [LINE_COLORS.halcyon[0] * 0.34, LINE_COLORS.halcyon[1] * 0.34, LINE_COLORS.halcyon[2] * 0.34];
@@ -327,26 +223,25 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
       { x0: -48.5 - hw, z0: 67.8 - hw, x1: -47.15, z1: 67.8 + hw, rgb: oxCol },
     ];
 
+    // The square round the disc well is one shape with the well (and its guide-arm slots) cut out; the partition below skips it.
+    const well: Rect2 = { x0: cx - 5.25, z0: cz - 5.2, x1: cx + 5.25, z1: cz + 5.2 };
     const rectHoles: Rect2[] = [
       { x0: GLASS_FLOOR.xMin, z0: GLASS_FLOOR.zMin, x1: GLASS_FLOOR.xMax, z1: GLASS_FLOOR.zMax },
       { x0: VESPER.f6OpeningX[0], z0: VESPER.f6OpeningZ[0], x1: VESPER.f6OpeningX[1], z1: VESPER.f6OpeningZ[1] },
       { x0: FUNICULAR.pit.xMin, z0: FUNICULAR.pit.zMin, x1: FUNICULAR.pit.xMax, z1: FUNICULAR.pit.zMax },
+      well,
     ];
-
-    // Stainless 1.5 m grid lines aligned to x = 0 ± 1.5k and z = 74 ± 1.5k (so z = 65 & 83 align seamlessly with GLASS_FLOOR!)
-    const xStrips: Array<[number, number]> = [];
-    for (let gx = -57.0; gx <= 57.0 + 1e-6; gx += CROSSING.floorGrid) xStrips.push([gx - sw / 2, gx + sw / 2]);
-    const zStrips: Array<[number, number]> = [];
-    for (let gz = cz - 6 * CROSSING.floorGrid; gz <= cz + 6 * CROSSING.floorGrid + 1e-6; gz += CROSSING.floorGrid) {
-      if (gz > fl.zMin + 0.1 && gz < fl.zMax - 0.1) zStrips.push([gz - sw / 2, gz + sw / 2]);
-    }
+    // Dark bands: from the floor edge under each screen-door line to 0.3 m inside the jade inlay, and 0.5 m round the glass floor.
+    const gb = 0.5, bandIn = 0.3;
+    const bands: Rect2[] = [
+      { x0: fl.xMin, z0: fl.zMin, x1: fl.xMax, z1: zJadeN + hw + bandIn },
+      { x0: fl.xMin, z0: zJadeS - hw - bandIn, x1: fl.xMax, z1: fl.zMax },
+      { x0: GLASS_FLOOR.xMin - gb, z0: fl.zMin, x1: GLASS_FLOOR.xMax + gb, z1: fl.zMax },
+    ];
 
     const xsRaw: number[] = [fl.xMin, fl.xMax];
     const zsRaw: number[] = [fl.zMin, fl.zMax];
-    for (const h of rectHoles) { xsRaw.push(h.x0, h.x1); zsRaw.push(h.z0, h.z1); }
-    for (const r of inlays) { xsRaw.push(r.x0, r.x1); zsRaw.push(r.z0, r.z1); }
-    for (const [a, b] of xStrips) xsRaw.push(a, b);
-    for (const [a, b] of zStrips) zsRaw.push(a, b);
+    for (const h of [...rectHoles, ...bands, ...inlays]) { xsRaw.push(h.x0, h.x1); zsRaw.push(h.z0, h.z1); }
 
     const dedup = (vals: number[], lo: number, hi: number): number[] => {
       vals.sort((a, b) => a - b);
@@ -365,43 +260,60 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
       list.some((r) => mx > r.x0 && mx < r.x1 && mz > r.z0 && mz < r.z1);
     const findInlay = (mx: number, mz: number): InlayRect | undefined =>
       inlays.find((r) => mx > r.x0 && mx < r.x1 && mz > r.z0 && mz < r.z1);
-    const inBand = (v: number, bands: ReadonlyArray<readonly [number, number]>): boolean =>
-      bands.some(([a, b]) => v > a && v < b);
 
     for (let ix = 0; ix + 1 < xs.length; ix++) {
       const x0 = xs[ix]!, x1 = xs[ix + 1]!;
       const mx = (x0 + x1) / 2;
-      const isXStrip = inBand(mx, xStrips);
       for (let iz = 0; iz + 1 < zs.length; iz++) {
         const z0 = zs[iz]!, z1 = zs[iz + 1]!;
         const mz = (z0 + z1) / 2;
-        if (inAny(mx, mz, rectHoles)) continue;
-        const geo = rectMinusCircleXZ(x0, z0, x1, z1, cx, cz, DISC.wellR, yTop);
-        if (!geo) continue;
-
+        const geo = flatQuadXZ(x0, z0, x1, z1, yTop);
         const inl = findInlay(mx, mz);
         if (inl) {
-          inlayParts.push(withVertexColor(geo, inl.rgb));
-        } else if (isXStrip || inBand(mz, zStrips)) {
-          stainlessBag.add(geo);
+          if (!inAny(mx, mz, rectHoles) || inAny(mx, mz, [well])) inlayParts.push(withVertexColor(geo, inl.rgb));
+        } else if (inAny(mx, mz, rectHoles)) {
+          geo.dispose();
         } else {
-          terrazzoBag.add(geo);
+          (inAny(mx, mz, bands) ? darkBag : paleBag).add(geo);
         }
       }
     }
+
+    // The well square: its border carries every partition breakpoint (no T-junctions), and the oxblood inlay's end is notched out of it.
+    {
+      const ox = inlays.find((r) => r.x1 === -4.4)!;
+      const xb = xs.filter((x) => x > well.x0 + 1e-4 && x < well.x1 - 1e-4), zb = zs.filter((z) => z > well.z0 + 1e-4 && z < well.z1 - 1e-4);
+      const border: Array<[number, number]> = [[well.x0, well.z0], ...xb.map((x): [number, number] => [x, well.z0]), [well.x1, well.z0],
+        ...zb.map((z): [number, number] => [well.x1, z]), [well.x1, well.z1], ...[...xb].reverse().map((x): [number, number] => [x, well.z1]), [well.x0, well.z1]];
+      for (const z of [...zb].reverse()) {
+        if (z < ox.z1 - 1e-4 && z > ox.z0 + 1e-4) continue;
+        if (Math.abs(z - ox.z1) < 1e-4) border.push([well.x0, z], [ox.x1, z]);
+        else if (Math.abs(z - ox.z0) < 1e-4) border.push([ox.x1, z], [well.x0, z]);
+        else border.push([well.x0, z]);
+      }
+      const shape = new THREE.Shape(border.map(([x, z]) => new THREE.Vector2(x, -z)));
+      shape.holes = [new THREE.Path(wellHole(false).map(([x, z]) => new THREE.Vector2(x, -z)))];
+      const g = new THREE.ShapeGeometry(shape);
+      g.rotateX(-Math.PI / 2);
+      g.translate(0, yTop, 0);
+      paleBag.add(g);
+    }
+    // Docking collar: the masts' plinth and the seat of the well glass. The gangway sill carries the walking surface to the docked disc.
+    darkBag.add(dockingRingGeo());
+    darkBag.add(gangwaySillGeo(GANGWAY.halfWidth));
   }
 
   // ---- 2. Crossing slab body/fascia + Vesper dark charcoal trenches + well liner ----
   {
     const D = CROSSING_DETAIL;
     const wellHoles = [
-      circlePts(cx, cz, DISC.wellR, 64),
+      wellHole(false),
       rectPts(GLASS_FLOOR.xMin, GLASS_FLOOR.zMin, GLASS_FLOOR.xMax, GLASS_FLOOR.zMax),
       rectPts(VESPER.f6OpeningX[0], VESPER.f6OpeningZ[0], VESPER.f6OpeningX[1], VESPER.f6OpeningZ[1]),
       rectPts(FUNICULAR.pit.xMin, FUNICULAR.pit.zMin, FUNICULAR.pit.xMax, FUNICULAR.pit.zMax),
     ];
-    // Solid architectural floor slab below the top terrazzo finish (60 mm below yTop so zero grazing-angle z-fighting)
-    slabBodyBag.add(slabGeo(rectPts(fl.xMin, fl.zMin, fl.xMax, fl.zMax), wellHoles, yTop - D.terrazzoT, VESPER.slabThickness - D.terrazzoT));
+    // Solid architectural floor slab below the top stone finish (60 mm below yTop so zero grazing-angle z-fighting)
+    slabBodyBag.add(slabGeo(rectPts(fl.xMin, fl.zMin, fl.xMax, fl.zMax), wellHoles, yTop - D.stoneT, VESPER.slabThickness - D.stoneT));
 
     // Disc well vertical dark monolith liner continuing from slab underside (-71.5) down to pit base floor (-72.5)
     const wellLiner = new THREE.CylinderGeometry(DISC.wellR, DISC.wellR, yUnder - yBase + 0.05, 64, 1, true);
@@ -426,7 +338,7 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
       // Platform-side retaining wall down to base floor (x = ±58 under Crossing slab)
       const zPlat = idx === 0 ? fl.zMin : fl.zMax;
       slabBodyBag.add(boxMM(fl.xMin, yBase, zPlat - 0.08, fl.xMax, yUnder + 0.02, zPlat + 0.08));
-      // Outer trench low retaining kerb separating the dark trench from the pale terrazzo base floor
+      // Outer trench low retaining kerb separating the dark trench from the base floor
       const zOut = idx === 0 ? zLo : zHi;
       slabBodyBag.add(boxMM(xT0, yBase, zOut - 0.14, xT1, D.trenchCurbTopY, zOut + 0.14));
       stainlessBag.add(boxMM(xT0, D.trenchCurbTopY - 0.015, zOut - 0.15, xT1, D.trenchCurbTopY + 0.01, zOut + 0.15));
@@ -567,37 +479,15 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
       }
     };
 
-    // A. Crossing-floor -70 disc well ring (r = 4.06, 325° continuous glass balustrade open at SOUTH ±17.5° for sliding leaves)
-    const rRing = DISC.wellR + 0.06;
+    // A. Crossing-floor -70 disc well ring (r = 4.06, open at SOUTH +-17.5 deg for the sliding leaves in disc.ts and at the four guide-arm
+    // slots). Its base channel grips the inner edge of the docking collar.
     const south = -Math.PI / 2;
     const gap = CROSSING.wellGateHalfAngle;
-    const aStart = south + gap;
-    const aEnd = south + Math.PI * 2 - gap;
-    const segs = 26;
-    const ringPts: Array<[number, number]> = [];
-    for (let i = 0; i <= segs; i++) {
-      const a = aStart + ((aEnd - aStart) * i) / segs;
-      ringPts.push([cx + rRing * Math.cos(a), cz + rRing * Math.sin(a)]);
-    }
-    // Curved brushed-stainless top cap & base shoe + slim radial posts every 2nd segment + curved glass panes
-    const capProf = ccw([[-0.024, B.balH - 0.042], [0.024, B.balH - 0.042], [0.024, B.balH], [-0.024, B.balH]]);
-    const shoeProf = ccw([[-0.028, 0], [0.028, 0], [0.028, B.balGlassBot], [-0.028, B.balGlassBot]]);
-    const glassProf = ccw([[-0.006, B.balGlassBot], [0.006, B.balGlassBot], [0.006, B.balGlassTop], [-0.006, B.balGlassTop]]);
-    const arcFrames: Frame[] = [];
-    for (let i = 0; i <= segs; i++) {
-      const a = aStart + ((aEnd - aStart) * i) / segs;
-      const rad = v3(Math.cos(a), 0, Math.sin(a));
-      arcFrames.push({ o: v3(cx + rRing * rad.x, yTop, cz + rRing * rad.z), a: rad, b: v3(0, 1, 0) });
-      // Slim vertical stainless posts at gate jambs and every 2nd arc segment
-      if (i === 0 || i === segs || i % 2 === 0) {
-        const w = i === 0 || i === segs ? 0.032 : 0.020; // crisp slim stainless jamb posts framing the sliding leaves
-        const px = cx + rRing * rad.x, pz = cz + rRing * rad.z;
-        stainlessBag.add(boxMM(px - w, yTop, pz - w, px + w, yTop + B.balH, pz + w));
-      }
-    }
-    stainlessBag.add(sweep(capProf, arcFrames, { closed: true, caps: true }));
-    stainlessBag.add(sweep(shoeProf, arcFrames, { closed: true, caps: true }));
-    balGlassGeos.push(sweep(glassProf, arcFrames, { closed: true, caps: true }));
+    const ring = wellBalustrade(yTop, DOCK_RING.raise + 0.02, true);
+    for (const g of ring.metal) stainlessBag.add(g);
+    balGlassGeos.push(...ring.glass);
+    for (const g of slotLiners(LIFT_DETAIL.slotBottom, yTop + DOCK_RING.raise + 0.002, LIFT_DETAIL.slotEndR, true)) stainlessBag.add(g);
+    for (const g of cradleGeos()) stainlessBag.add(g);
     // Flush brushed-stainless threshold arc across the south gangway opening
     const thrFrames: Frame[] = [];
     for (let i = 0; i <= 10; i++) {
@@ -606,7 +496,6 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
       thrFrames.push({ o: v3(cx + (DISC.wellR + 0.04) * rad.x, yTop, cz + (DISC.wellR + 0.04) * rad.z), a: rad, b: v3(0, 1, 0) });
     }
     stainlessBag.add(sweep(ccw([[-0.06, -0.005], [0.06, -0.005], [0.06, 0.010], [-0.06, 0.010]]), thrFrames, { closed: true, caps: true }));
-    void ringPts;
 
     // B. F6 escalator opening (x in [-46.7, -41.0], z in [66.0, 69.6]): open at WEST mouth (x = -46.7), guarded N/E/S
     const [fx0, fx1] = VESPER.f6OpeningX;
@@ -668,7 +557,7 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
     'vesperTracks',
   );
 
-  // ---- Assemble meshes (14 draw calls here + 2 curved leaf calls in disc.ts = 16 total) ----
+  // ---- Assemble meshes (15 draw calls here + 2 curved leaf calls in disc.ts = 17 total) ----
   const stainlessMat = new THREE.MeshStandardMaterial({
     name: 'metroDeepCrossingStainless',
     color: 0xcfd5db,
@@ -698,7 +587,8 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
     group.add(m);
   };
 
-  addM(terrazzoBag.merge(), kit.deep.terrazzo, 'crossingTerrazzo');
+  addM(paleBag.merge(), kit.deepStone.pale, 'crossingFloor');
+  addM(darkBag.merge(), kit.deepStone.dark, 'crossingFloorBands');
   addM(stainlessBag.merge(), stainlessMat, 'crossingStainless');
   if (inlayParts.length > 0) {
     const mergedInlay = mergeGeometries(inlayParts, false)!;

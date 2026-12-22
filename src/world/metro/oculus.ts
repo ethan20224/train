@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
-import { DISC, ESCALATOR, FLIGHTS, GANGWAY, OCULUS, OCULUS_DETAIL as OD, THROAT, voidRadiusAt } from '../../layoutMetro';
-import { GeoBag, at, boxMM, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
-import type { MetroMaterials } from './materials';
+import { DISC, ESCALATOR, FLIGHTS, GANGWAY, HALL_VALIDATOR as HV, OCULUS, OCULUS_DETAIL as OD, THROAT, voidRadiusAt } from '../../layoutMetro';
+import { GeoBag, at, boxMM, gridLathe, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
+import { hdrFromKelvin, type MetroMaterials } from './materials';
 
 /**
  * The hall side of the oculus (spec §2.1): moulded stone curb, bronze openwork balustrade, the gangway with its
@@ -259,12 +259,94 @@ export function addGatePilasters(bronze: GeoBag, brass: GeoBag, gz: number, y0: 
 }
 
 // ---------------------------------------------------------------------------------------------
+// scan validators
+// ---------------------------------------------------------------------------------------------
+/** Light level of a validator's ring for the player's distance: idle beyond `nearDist` + 0.4 m, full inside `nearDist`. */
+export function validatorGlow(dist: number): number {
+  const t = Math.min(1, Math.max(0, (HV.nearDist + 0.4 - dist) / 0.4));
+  return HV.idle + (HV.peak - HV.idle) * t * t * (3 - 2 * t);
+}
+/** Reader head: tilt of its face from the horizontal (toward the visitor, south), face radius. */
+const READER = { tilt: 0.62, r: 0.098 } as const;
+
+/**
+ * Two turned bronze steles in the balustrade's vocabulary: a fluted, gently swelling shaft on a brass-ringed foot, a moulded neck and a
+ * tilted round head with a brass bezel. Returns the readers (smoked glass, light ring, contactless mark) as one mesh; its ring level is set
+ * per stele.
+ */
+function addValidators(bronze: GeoBag, brass: GeoBag): { mesh: THREE.Mesh; set(i: number, level: number): void } {
+  const H = HV.bodyHeight, shaftY0 = 0.15, shaftY1 = H - 0.2;
+  const foot = latheMeters([[0, 0], [0.155, 0], [0.155, 0.035], [0.142, 0.05], [0.125, 0.062], [0.105, 0.075], [0.098, 0.1], [0.112, 0.115], [0.112, 0.13], [0.09, 0.145], [0.084, shaftY0]], 40, 1, 1);
+  const footRing = latheMeters([[0.106, 0.098], [0.116, 0.104], [0.119, 0.113], [0.116, 0.122], [0.106, 0.128]], 40, 1, 1);
+  const flutes = 14, ys = Array.from({ length: 15 }, (_, i) => shaftY0 + ((shaftY1 - shaftY0) * i) / 14);
+  const shaft = gridLathe(flutes * 8, ys, (phi, y) => {
+    const t = (y - shaftY0) / (shaftY1 - shaftY0);
+    const body = 0.083 - 0.021 * t ** 1.5;
+    const fade = Math.min(1, t / 0.07, (1 - t) / 0.07); // the flutes die into the mouldings
+    return body - 0.007 * Math.sqrt(Math.max(0, fade)) * Math.pow(Math.abs(Math.sin((phi * flutes) / 2)), 0.7);
+  }, 1, 1);
+  const neck = latheMeters([[0.062, shaftY1], [0.074, shaftY1 + 0.012], [0.078, shaftY1 + 0.024], [0.074, shaftY1 + 0.036], [0.05, shaftY1 + 0.05], [0.042, shaftY1 + 0.08], [0.05, shaftY1 + 0.112], [0.03, shaftY1 + 0.13]], 36, 1, 1);
+  const neckRing = latheMeters([[0.074, shaftY1 + 0.014], [0.082, shaftY1 + 0.019], [0.084, shaftY1 + 0.025], [0.082, shaftY1 + 0.031], [0.074, shaftY1 + 0.036]], 36, 1, 1);
+  // head, turned about its own axis (+y = the face normal), then tilted toward the visitor
+  const R = READER.r;
+  const headBack = latheMeters([[0, -0.052], [0.045, -0.05], [0.08, -0.04], [0.104, -0.022], [0.113, 0], [0.113, 0.012]], 48, 1, 1);
+  const bezel = latheMeters([[0.113, 0.008], [0.117, 0.013], [0.116, 0.021], [0.108, 0.026], [0.101, 0.023], [R, 0.014]], 48, 1, 1);
+  const parts: THREE.BufferGeometry[] = [];
+  const glow = hdrFromKelvin(3000, 1);
+  const paint = (g: THREE.BufferGeometry, rgb: readonly [number, number, number], side: number): THREE.BufferGeometry => {
+    const o = g.index ? g.toNonIndexed() : g;
+    for (const k of Object.keys(o.attributes)) if (k !== 'position' && k !== 'normal') o.deleteAttribute(k);
+    const n = o.getAttribute('position').count, c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.set(rgb, i * 3);
+    o.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    o.setAttribute('aRing', new THREE.BufferAttribute(new Float32Array(n).fill(side), 1));
+    return o;
+  };
+  ([-1, 1] as const).forEach((s, i) => {
+    const M = new THREE.Matrix4().makeTranslation(s * HV.x, HV.y, HV.z);
+    for (const g of [foot, shaft, neck]) bronze.add(g, M);
+    for (const g of [footRing, neckRing]) brass.add(g, M);
+    const T = new THREE.Matrix4().makeTranslation(s * HV.x, HV.y + H - 0.062, HV.z - 0.012).multiply(new THREE.Matrix4().makeRotationX(-READER.tilt));
+    bronze.add(headBack, T);
+    brass.add(bezel, T);
+    const face = latheMeters([[R, 0.0135], [R * 0.7, 0.0165], [0, 0.0175]], 48, 1, 1).applyMatrix4(T);
+    parts.push(paint(face, [0.012, 0.0105, 0.009], 0));
+    const ring = latheMeters([[0.083, 0.0166], [0.0765, 0.0172]], 64, 1, 1).applyMatrix4(T);
+    parts.push(paint(ring, [glow.r, glow.g, glow.b], i + 1));
+    // contactless mark: three arcs and a dot, etched warm
+    const mark = (r0: number, r1: number, a0: number, a1: number): THREE.BufferGeometry => {
+      const g = new THREE.RingGeometry(r0, r1, 20, 1, a0, a1 - a0);
+      g.rotateX(-Math.PI / 2);
+      g.translate(-0.016, 0.0185, 0);
+      return g.applyMatrix4(T);
+    };
+    for (const r of [0.018, 0.03, 0.042]) parts.push(paint(mark(r - 0.0022, r + 0.0022, -0.72, 0.72), [0.62, 0.5, 0.36], 0));
+    parts.push(paint(mark(0, 0.0055, 0, TAU), [0.62, 0.5, 0.36], 0));
+  });
+  const uRing = { value: new THREE.Vector2(HV.idle, HV.idle) };
+  const mat = new THREE.MeshPhysicalMaterial({ name: 'hallValidatorReader', color: 0xffffff, vertexColors: true, roughness: 0.07, metalness: 0, envMapIntensity: 1.2, side: THREE.DoubleSide });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRing = uRing;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float aRing;\nvarying float vRing;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRing = aRing;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 uRing;\nvarying float vRing;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  if (vRing > 0.5) { totalEmissiveRadiance += vColor.rgb * (vRing > 1.5 ? uRing.y : uRing.x); diffuseColor.rgb = vec3(0.0); }`);
+  };
+  mat.customProgramCacheKey = () => 'hallValidatorReader';
+  const mesh = new THREE.Mesh(mergeGeometries(parts, false)!, mat);
+  mesh.name = 'hallValidatorReaders';
+  mesh.userData.noShadow = true;
+  return { mesh, set: (i, level) => { if (i === 0) uRing.value.x = level; else uRing.value.y = level; } };
+}
+
+// ---------------------------------------------------------------------------------------------
 // builder
 // ---------------------------------------------------------------------------------------------
 export interface OculusBuild {
   group: THREE.Group;
-  /** Per displayed frame: slides the gate leaves toward `open` (GANGWAY.gateSeconds, real time, ease). */
-  update(open: boolean): void;
+  /** Per displayed frame: slides the gate leaves toward `open` (GANGWAY.gateSeconds, real time, ease); the validators wake as the player nears. */
+  update(open: boolean, feet: { x: number; y: number; z: number }): void;
 }
 
 export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen: boolean): OculusBuild {
@@ -415,6 +497,8 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen
 
   // gate pilasters: slim bronze, fluted, brass capital and finial; the leaves slide behind them
   addGatePilasters(bronze, brass, GATE_Z, 0);
+  const validators = addValidators(bronze, brass);
+  group.add(validators.mesh);
 
   // ---- carved dome underside ------------------------------------------------------------------------
   {
@@ -505,15 +589,22 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen
   group.add(bal);
 
 
+  const ringLevel: [number, number] = [HV.idle, HV.idle];
   let phase = startOpen ? 1 : 0;
   let lastS = performance.now() / 1000;
   gate.setOpen(phase);
   return {
     group,
-    update(open: boolean): void {
+    update(open: boolean, feet: { x: number; y: number; z: number }): void {
       const nowS = performance.now() / 1000;
       const dt = Math.min(0.1, nowS - lastS); // REAL time: the gate must work at ?timescale=0 too
       lastS = nowS;
+      const k = 1 - Math.exp(-dt / 0.12);
+      for (let i = 0; i < 2; i++) {
+        const near = Math.abs(feet.y - HV.y) < 1.5 ? Math.hypot(feet.x - (i === 0 ? -HV.x : HV.x), feet.z - HV.z) : Infinity;
+        ringLevel[i]! += (validatorGlow(near) - ringLevel[i]!) * k;
+        validators.set(i, ringLevel[i]!);
+      }
       const target = open ? 1 : 0;
       if (phase === target) return;
       const dir = Math.sign(target - phase);

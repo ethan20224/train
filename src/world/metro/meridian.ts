@@ -7,6 +7,7 @@ import { formatTransomText } from '../../metro/choreography';
 import { LINE_COLORS } from '../../metro/trainModel';
 import { GeoBag, boxMM, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import type { MetroMaterials } from './materials';
+import { LIFT_DETAIL, meridianKerbGeo, slotLiners, wellBalustrade, wellHole } from './megaLift';
 import { createPsdBank, type PsdController } from './psd';
 import { buildSlabTracks } from './track';
 
@@ -19,16 +20,17 @@ import { buildSlabTracks } from './track';
  *    and warm 3200 K soffit cove lighting along both long edges so the bridge floats 24 m above the Crossing floor.
  *  - 22 instanced 30 mm polished stainless hanger assemblies (cast girder edge node + rod + 0.25 m flush sky rosette)
  *    every 9 m along both edges, hanging the bridge straight from the buried sky.
- *  - Dark terrazzo island deck (y = -46) with flush ink-blue satin enamel inlays, cut for the disc well and F5
- *    openings, guarded by 1.1 m ultra-clear glass balustrades with brushed stainless caps.
+ *  - Pale limestone island deck (y = -46) with dark stone bands along both platform edges, the ink-blue satin enamel inlays
+ *    running in them, and a low dark kerb round the disc well that frames the mega-lift masts. Cut for the well (with the
+ *    guide-arm slots and mast openings) and F5, guarded by 1.1 m ultra-clear glass balustrades with brushed stainless caps.
  *  - Full-height Meridian platform screen doors (`psd.ts`) and modern concrete slab tracks (`track.ts`).
  *
- * Budget: 14 draw calls total (bridge + hangers + balustrades + both PSD rows + both slab tracks).
+ * Budget: 15 draw calls total (bridge + hangers + balustrades + both PSD rows + both slab tracks).
  */
 
 const BRIDGE_DETAIL = {
-  /** Girder vertical profile (world Y): island terrazzo top -46, box soffit -47.92, tapered outer wing -47.76. */
-  terrazzoT: 0.06,
+  /** Girder vertical profile (world Y): island stone top -46, box soffit -47.92, tapered outer wing -47.76. */
+  stoneT: 0.06,
   wingTopY: MERIDIAN.railY - 0.58,     // -47.68 (matches track concrete plinth bottom cleanly)
   wingEdgeTopY: MERIDIAN.railY - 0.32, // -47.42 (outer curb lip rising beside track bed, clear of x = 11.54 plinth)
   wingBotY: -47.76,                    // aerodynamic outer wing underside
@@ -55,6 +57,9 @@ const BRIDGE_DETAIL = {
   hangerVisualR: 0.018,
 } as const;
 
+/** Dark edge band inside the enamel inlay (m). */
+const EDGE_BAND_IN = 0.3;
+
 export interface MeridianBridgeBuild {
   group: THREE.Group;
   /** Screen door controllers indexed [track0 (northbound), track1 (southbound)], driven by Phase 4. */
@@ -70,13 +75,6 @@ const ccw = (pts: readonly P2[]): P2[] => {
   }
   return area < 0 ? [...pts].reverse() : [...pts];
 };
-
-function circlePts(cx: number, cz: number, r: number, n = 64): Array<[number, number]> {
-  return Array.from({ length: n }, (_, i) => {
-    const a = (i / n) * Math.PI * 2;
-    return [cx + r * Math.cos(a), cz - r * Math.sin(a)] as [number, number];
-  });
-}
 
 function rectPts(x0: number, z0: number, x1: number, z1: number): Array<[number, number]> {
   return [[x0, z0], [x0, z1], [x1, z1], [x1, z0]];
@@ -174,7 +172,8 @@ export function buildMeridianBridge(lib: MaterialLibrary, kit: MetroMaterials): 
   const zGapN = CAVERN.nave.zMax - MERIDIAN.expansionGap; // 127.95
 
   const steelBag = new GeoBag(lib, 'wallStone', kit.metersPerTile.whiteSteel);
-  const terrazzoBag = new GeoBag(lib, 'darkMarble', kit.metersPerTile.terrazzo);
+  const paleBag = new GeoBag(lib, 'metroStonePale');
+  const darkBag = new GeoBag(lib, 'metroStoneDark');
   const inlayBag = new GeoBag(lib, 'wallStone', 1);
   const coveParts: THREE.BufferGeometry[] = [];
   const balMetalBag = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless);
@@ -185,11 +184,11 @@ export function buildMeridianBridge(lib: MaterialLibrary, kit: MetroMaterials): 
     const D = BRIDGE_DETAIL;
     const ch = D.girderChamfer;
     const xIsl = isl.xMax; // 9.0
-    const yGirderTop = yTop - D.terrazzoT; // -46.06
+    const yGirderTop = yTop - D.stoneT; // -46.06
 
     // A. Central island structural box girder (z = 29 .. 119, x = -9 .. +9) cut cleanly for disc well + F5 openings.
     const islandHoles = [
-      circlePts(cx, cz, DISC.wellR, 64),
+      wellHole(true),
       ...MERIDIAN.f5OpeningX.map(([a, b]) => rectPts(a, MERIDIAN.f5OpeningZ[0], b, MERIDIAN.f5OpeningZ[1])),
     ];
     steelBag.add(slabGeo(rectPts(isl.xMin, isl.zMin, isl.xMax, isl.zMax), islandHoles, yGirderTop, yGirderTop - D.spineBotY));
@@ -291,23 +290,35 @@ export function buildMeridianBridge(lib: MaterialLibrary, kit: MetroMaterials): 
     }
   }
 
-  // ---- 2. Island deck top: dark polished terrazzo + flush ink-blue satin enamel inlays ----
+  // ---- 2. Island deck top: pale limestone field, dark edge bands, flush ink-blue satin enamel inlays in them ----
   {
-    // 0.08 m ink-blue enamel wayfinding line 0.5 m inside each PSD line (x = ±8.15), inlaid flush in the terrazzo.
+    // 0.08 m ink-blue enamel wayfinding line 0.5 m inside each PSD line (x = ±8.15), inlaid flush in the stone:
+    // it lies in the dark band that borders the pale field.
     const inlayX = isl.xMax - PSD.inset - MERIDIAN.inlayOffset; // 8.15
     const hwI = MERIDIAN.inlayWidth / 2;
     const iz0 = isl.zMin + 0.35, iz1 = isl.zMax - 0.35;
-    const islandHoles = [
-      circlePts(cx, cz, DISC.wellR, 64),
+    // the band shows 0.3 m inside the inlay (up to the car plaques) and runs on under the tactile strip and the screen doors
+    const T = BRIDGE_DETAIL.stoneT, xb = inlayX - hwI - EDGE_BAND_IN, zb0 = iz0 + EDGE_BAND_IN, zb1 = iz1 - EDGE_BAND_IN;
+    paleBag.add(slabGeo(rectPts(-xb, zb0, xb, zb1), [
+      wellHole(true),
       ...MERIDIAN.f5OpeningX.map(([a, b]) => rectPts(a, MERIDIAN.f5OpeningZ[0], b, MERIDIAN.f5OpeningZ[1])),
-      rectPts(-inlayX - hwI, iz0, -inlayX + hwI, iz1),
-      rectPts(+inlayX - hwI, iz0, +inlayX + hwI, iz1),
-    ];
-    terrazzoBag.add(slabGeo(rectPts(isl.xMin, isl.zMin, isl.xMax, isl.zMax), islandHoles, yTop, BRIDGE_DETAIL.terrazzoT));
+    ], yTop, T));
+    for (const side of [-1, 1]) {
+      const [xa, xc] = side < 0 ? [isl.xMin, -inlayX - hwI] : [inlayX + hwI, isl.xMax];
+      darkBag.add(slabGeo(rectPts(xa, isl.zMin, xc, isl.zMax), [], yTop, T));
+      const [xd, xe] = side < 0 ? [-inlayX + hwI, -xb] : [xb, inlayX - hwI];
+      darkBag.add(slabGeo(rectPts(xd, iz0, xe, iz1), [], yTop, T));
+    }
+    // the bands close across both island ends
+    darkBag.add(slabGeo(rectPts(-inlayX - hwI, isl.zMin, inlayX + hwI, iz0), [], yTop, T));
+    darkBag.add(slabGeo(rectPts(-inlayX - hwI, iz1, inlayX + hwI, isl.zMax), [], yTop, T));
+    darkBag.add(slabGeo(rectPts(-xb, iz0, xb, zb0), [], yTop, T));
+    darkBag.add(slabGeo(rectPts(-xb, zb1, xb, iz1), [], yTop, T));
+    darkBag.add(meridianKerbGeo());
 
     for (const side of [-1, 1] as const) {
       const ix = side * inlayX;
-      inlayBag.add(boxMM(ix - hwI, yTop - BRIDGE_DETAIL.terrazzoT, iz0, ix + hwI, yTop, iz1));
+      inlayBag.add(boxMM(ix - hwI, yTop - BRIDGE_DETAIL.stoneT, iz0, ix + hwI, yTop, iz1));
     }
   }
 
@@ -340,15 +351,12 @@ export function buildMeridianBridge(lib: MaterialLibrary, kit: MetroMaterials): 
       }
     };
 
-    // 360-degree glass balustrade ring around the disc well (r = 4.06; disc passes through without stopping here)
-    const wellSegs = 28;
-    const rW = DISC.wellR + 0.06;
-    const wellPts: Array<[number, number]> = [];
-    for (let i = 0; i <= wellSegs; i++) {
-      const a = (i / wellSegs) * Math.PI * 2;
-      wellPts.push([cx + rW * Math.cos(a), cz + rW * Math.sin(a)]);
-    }
-    addGlassRun(wellPts);
+    // Curved glass ring round the disc well (r = 4.06; the disc passes through without stopping here), open only at the four
+    // steel-lined slots the lift's guide arms run through.
+    const ring = wellBalustrade(yTop, B.balGlassBot, false);
+    for (const g of ring.metal) balMetalBag.add(g);
+    balGlassGeos.push(...ring.glass);
+    for (const g of slotLiners(B.spineBotY - 0.01, yTop + LIFT_DETAIL.meridianKerb.raise + 0.002, LIFT_DETAIL.hole.r0, false)) balMetalBag.add(g);
 
     // F5 openings (x in ±[4.2, 7.8], z in [107.0, 113.6]): open at NORTH combplate mouth (z = 113.6), guarded on E/S/W
     const [fz0, fz1] = MERIDIAN.f5OpeningZ;
@@ -369,13 +377,17 @@ export function buildMeridianBridge(lib: MaterialLibrary, kit: MetroMaterials): 
     // Precision brushed-stainless soffit collar ring on the underside of the disc well opening (0 extra draw calls)
     const collarProf = ccw([[0, 0], [0.05, 0], [0.05, -0.05], [0, -0.05]]);
     const collarFr: Frame[] = [];
-    const cn = 64;
-    for (let i = 0; i <= cn; i++) {
-      const phi = (i / cn) * Math.PI * 2;
-      const rad = v3(Math.cos(phi), 0, Math.sin(phi));
-      collarFr.push({ o: v3(cx + DISC.wellR * rad.x, BRIDGE_DETAIL.spineBotY, cz + DISC.wellR * rad.z), a: rad.clone(), b: v3(0, 1, 0) });
+    const cn = 16, slotA = Math.asin(0.075 / DISC.wellR);
+    for (let q = 0; q < 4; q++) { // four arcs between the guide slots
+      collarFr.length = 0;
+      const a0 = Math.PI / 4 + (q * Math.PI) / 2 + slotA, a1 = a0 + Math.PI / 2 - 2 * slotA;
+      for (let i = 0; i <= cn; i++) {
+        const phi = a0 + ((a1 - a0) * i) / cn;
+        const rad = v3(Math.cos(phi), 0, Math.sin(phi));
+        collarFr.push({ o: v3(cx + DISC.wellR * rad.x, BRIDGE_DETAIL.spineBotY, cz + DISC.wellR * rad.z), a: rad.clone(), b: v3(0, 1, 0) });
+      }
+      balMetalBag.add(sweep(collarProf, collarFr, { closed: true, caps: true }));
     }
-    balMetalBag.add(sweep(collarProf, collarFr, { closed: true }));
   }
 
   // ---- 4. 22 instanced hairline stainless hangers (every 9 m along both bridge edges up to SKY.y = -32) ----
@@ -431,7 +443,7 @@ export function buildMeridianBridge(lib: MaterialLibrary, kit: MetroMaterials): 
     'meridianTracks',
   );
 
-  // ---- Assemble meshes (14 draw calls total) ----
+  // ---- Assemble meshes (15 draw calls total) ----
   const inlayCol = LINE_COLORS.meridian;
   const inlayMat = new THREE.MeshStandardMaterial({
     name: 'metroDeepMeridianInlay',
@@ -457,7 +469,8 @@ export function buildMeridianBridge(lib: MaterialLibrary, kit: MetroMaterials): 
   };
 
   addM(steelBag.merge(), kit.deep.whiteSteel, 'meridianGirder');
-  addM(terrazzoBag.merge(), kit.deep.terrazzo, 'meridianTerrazzo');
+  addM(paleBag.merge(), kit.deepStone.pale, 'meridianFloor');
+  addM(darkBag.merge(), kit.deepStone.dark, 'meridianFloorBands');
   addM(inlayBag.merge(), inlayMat, 'meridianInlay', true);
   if (coveParts.length > 0) {
     const mergedCove = mergeGeometries(coveParts, false)!;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PresetName } from '../core/presets';
 import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
-import { METRO_TRAIN, OCULUS, PORTALS, VESPER } from '../layoutMetro';
+import { DISC, METRO_TRAIN, OCULUS, PORTALS, VESPER } from '../layoutMetro';
 import { disc } from '../metro/disc';
 import { onMetroFrame } from '../metro/runtime';
 import { createTimetable, type TrainState } from '../metro/timetable';
@@ -15,6 +15,7 @@ import { buildThresholdArchitecture } from './metro/threshold/architecture';
 import { buildOculus } from './metro/oculus';
 import { buildVoidShell } from './metro/void';
 import { buildDisc } from './metro/disc';
+import { buildMegaLift } from './metro/megaLift';
 import { buildThresholdFixtures } from './metro/gates';
 import { buildCavernShell } from './metro/shell';
 import { buildBuriedSky } from './metro/sky';
@@ -36,6 +37,9 @@ import { buildInfoScreens } from './metro/infoScreens';
 import { buildPlatformKit } from './metro/platformKit';
 import { setPsdClock } from './metro/psd';
 import { buildWalks } from './metro/walks';
+
+/** Disc height held for a preset's composition. */
+const STAGED_DISC_Y: Partial<Record<PresetName, number>> = { midride: -13, guidearm: -13, mast: -25.9, docked: -70 };
 
 /** Meridian Deep (spec: docs/superpowers/specs/2026-10-06-meridian-deep-metro-design.md). Monolith & Machine cavern complete. */
 export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
@@ -147,6 +151,11 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   sinking.group.position.y = disc.y;
   voidGroup.add(sinking.group);
   deepGroup.add(sinking.wellGate);
+  const megaLift = buildMegaLift(ctx.materials, kit);
+  voidGroup.add(megaLift.voidGroup);
+  deepGroup.add(megaLift.deepGroup);
+  /** Staged height for the fixed-camera lift presets (the runtime disc stays docked). */
+  let stagedDiscY: number | null = null;
   const metroAssets = await assetsLoading;
   const fixtures = buildThresholdFixtures(ctx.materials, kit, {
     assets: metroAssets,
@@ -160,8 +169,11 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   onMetroFrame((dt, feet) => {
     realClock += dt;
     setPsdClock(realClock);
-    sinking.update(disc.y, disc.gateOpen('bottom'));
-    oculus.update(disc.gateOpen('top'));
+    const discY = stagedDiscY ?? disc.y;
+    const atBottom = stagedDiscY === null ? disc.gateOpen('bottom') : stagedDiscY === DISC.bottomY;
+    sinking.update(discY, atBottom, atBottom || (stagedDiscY === null && disc.gateOpen('top')));
+    megaLift.update(discY);
+    oculus.update(disc.gateOpen('top'), feet);
     fixtures.update(dt, feet);
     liftsView.update();
     funicularView.update();
@@ -179,9 +191,9 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     ...kit.deepList, ...shell.deepMaterials, ...sky.deepMaterials, ...meridian.deepMaterials,
     ...crossing.deepMaterials, ...halcyon.deepMaterials, ...portals.deepMaterials,
     ...waterWall.deepMaterials, ...liftsView.deepMaterials, ...funicularView.deepMaterials,
-    ...sinking.wellDeepMaterials, ...esc.deepMaterials, ...trainsView.pbrMaterials, ...droplets.deepMaterials, ...mapWall.deepMaterials, ...forest.deepMaterials, ...stream.deepMaterials, ...walks.deepMaterials, ...infoScreens.deepMaterials, ...platformKit.deepMaterials, ...rootWall.deepMaterials,
+    ...sinking.wellDeepMaterials, ...megaLift.deepMaterials, ...esc.deepMaterials, ...trainsView.pbrMaterials, ...droplets.deepMaterials, ...mapWall.deepMaterials, ...forest.deepMaterials, ...stream.deepMaterials, ...walks.deepMaterials, ...infoScreens.deepMaterials, ...platformKit.deepMaterials, ...rootWall.deepMaterials,
   ];
-  root.userData.bothZoneMaterials = [...liftsView.bothZoneMaterials, ...funicularView.bothZoneMaterials];
+  root.userData.bothZoneMaterials = [...liftsView.bothZoneMaterials, ...funicularView.bothZoneMaterials, ...megaLift.bothZoneMaterials];
   const voidMats = new Set<THREE.MeshStandardMaterial>();
   voidGroup.traverse((o) => {
     const mat = (o as THREE.Mesh).material;
@@ -208,6 +220,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     }));
   root.userData.getMapState = () => mapWall.snapshot();
   root.userData.stageTrainsForPreset = (preset: PresetName): void => {
+    stagedDiscY = STAGED_DISC_Y[preset] ?? null;
     if (preset === 'train') {
       // Fast-forward the real deterministic timetable until a Vesper track-0 train is stopped with doors open.
       for (let i = 0; i < 6000; i++) {

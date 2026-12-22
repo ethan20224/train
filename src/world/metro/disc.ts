@@ -2,14 +2,16 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import { CROSSING, DISC, DISC_DETAIL as DD, GANGWAY, OCULUS } from '../../layoutMetro';
-import { GeoBag, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
+import { excludeDirectionalLight } from '../../lighting/sunMask';
+import { GeoBag, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { vertexGlow } from './glow';
 import type { MetroMaterials } from './materials';
+import { filleted, guideArm, mastFrame, rbox } from './megaLift';
 
 /**
  * The Sinking Floor (spec §2.4): a round slab of the hall's own floor marble with an inlaid medallion echoing the kiosk floor,
- * a slim brass rail on eight stanchions (open toward the gangway), and a polished bronze bowl with a ring of warm downlight
- * underneath. Local y = 0 is the walking surface; the group sits at world y = disc.y every displayed frame.
+ * a curved glass barrier with a slim brass cap and two sliding gate leaves (open toward the gangway only while docked), a polished
+ * bronze bowl underneath with two rings of warm light, and four steel guide arms whose roller carriages run on the mega-lift masts. Local y = 0 is the walking surface; the group sits at world y = disc.y every displayed frame.
  * Geometry is built at world x / z so the marble's world-projected texture continues the hall floor when the disc is docked.
  * Also builds the Crossing-floor well gate (the same leaves and pilasters as the hall gangway, at the well rim).
  */
@@ -67,7 +69,6 @@ const ringFrames = (r: number, y: number, a0: number, a1: number, n: number): Fr
   }
   return out;
 };
-const tube = (r: number, sides = 8): P2[] => Array.from({ length: sides }, (_, i) => [r * Math.cos((i / sides) * TAU), r * Math.sin((i / sides) * TAU)] as P2);
 
 /** Bowl surface below the slab: depth at radius r. */
 const bowlY = (r: number): number => {
@@ -82,9 +83,20 @@ export interface DiscVisuals {
   wellGate: THREE.Group;
   /** Deep-environment materials owned by wellGate (for metro.userData.deepMaterials). */
   wellDeepMaterials: THREE.Material[];
-  /** Per displayed frame, real time. */
-  update(y: number, wellGateOpen: boolean): void;
+  /** Per displayed frame, real time. `docked`: the disc stands at either gangway (its own gate leaves open). */
+  update(y: number, wellGateOpen: boolean, docked: boolean): void;
 }
+
+/** One step of a gate's linear phase toward open (1) or closed (0): a full travel takes GANGWAY.gateSeconds. */
+export function gatePhaseStep(phase: number, open: boolean, dt: number): number {
+  const step = dt / GANGWAY.gateSeconds;
+  return open ? Math.min(1, phase + step) : Math.max(0, phase - step);
+}
+/** Eased open fraction of the leaves for a phase. */
+export const gateOpenFraction = (phase: number): number => phase * phase * (3 - 2 * phase);
+
+/** Glass barrier on the disc rim: radius, height, half-angle of the south opening; the leaves run on their own radius just inside. */
+export const DISC_BARRIER = { r: DD.rimR, height: 1.1, gapHalf: (17 * Math.PI) / 180, leafR: DD.rimR - 0.036, glassT: 0.012, capTop: 1.1, shoeTop: 0.07 } as const;
 
 /** Curved horizontal arc-strip solid in local space around (0, 0, 0), spanning angles [a0, a1] at radius r, thickness t, y0..y1. */
 function curvedArcStrip(r: number, t: number, y0: number, y1: number, a0: number, a1: number, segs: number): THREE.BufferGeometry {
@@ -131,14 +143,43 @@ function buildCurvedWellLeaf(rLeaf: number, halfArc: number): { frame: THREE.Buf
 
 const _leafMat = new THREE.Matrix4();
 
+/** Angle (rad) each barrier leaf has slid from closed. */
+const uLeaf = { value: 0 };
+/** Turns vertices about the disc axis by `aLeaf` (0 fixed, +-1 the two leaves) times the open angle. */
+function slideLeaves(mat: THREE.MeshStandardMaterial): void {
+  const prev = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.uniforms.uLeaf = uLeaf;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aLeaf;\nuniform float uLeaf;')
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+  float lfA = aLeaf * uLeaf;
+  mat2 lfR = mat2(cos(lfA), sin(lfA), -sin(lfA), cos(lfA));
+  objectNormal.xz = lfR * objectNormal.xz;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  transformed.xz = lfR * (transformed.xz - vec2(${CX.toFixed(1)}, ${CZ.toFixed(1)})) + vec2(${CX.toFixed(1)}, ${CZ.toFixed(1)});`);
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|discLeaves`;
+}
+const leafed = (g: THREE.BufferGeometry, k: -1 | 0 | 1): THREE.BufferGeometry => {
+  g.setAttribute('aLeaf', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(k), 1));
+  return g;
+};
+
 export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: number): DiscVisuals {
   const group = new THREE.Group();
   group.name = 'metroDisc';
 
-  // hall-lit materials (the disc is lit by whichever sun is active at its height)
+  // hall-lit materials (the disc is lit by whichever sun is active at its height). Every metal of the disc is one mesh: the material is
+  // white and the vertex colour carries brass, bronze or steel (above 1.2: an emitter).
   const hallBrass = (lib.get('brass') as THREE.MeshStandardMaterial).clone();
   hallBrass.name = 'discBrass';
-  vertexGlow(hallBrass); // polished brass rail, darker bronze bowl and the emissive downlight ring: one draw call
+  const brassCol = hallBrass.color.clone();
+  hallBrass.color.set(0xffffff);
+  vertexGlow(hallBrass);
+  slideLeaves(hallBrass);
   hallBrass.side = THREE.DoubleSide;
 
   const marble = new GeoBag(lib, 'floorMarble');
@@ -160,18 +201,37 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   edge.translate(CX, -DD.slabT / 2, CZ);
   marble.add(edge);
 
-  // ---- rim: brass handrail on 8 stanchions, open toward the gangway ----------------------------------
-  const a0 = SOUTH + TAU / (DD.stanchions * 2), a1 = SOUTH + TAU - TAU / (DD.stanchions * 2);
-  const span = (a1 - a0) / (DD.stanchions - 1);
-  const stanch: P2[] = [[0, 0], [0.055, 0], [0.055, 0.012], [0.03, 0.02], [0.02, 0.04], [DD.stanchionR, 0.06], [DD.stanchionR, DD.railHeight - 0.075], [0.026, DD.railHeight - 0.065], [0.026, DD.railHeight - 0.04], [0, DD.railHeight - 0.02]];
-  const stanGeo = latheMeters(stanch, 12, 1, 1);
-  for (let i = 0; i < DD.stanchions; i++) {
-    const t = a0 + span * i;
-    brass.add(stanGeo, new THREE.Matrix4().makeTranslation(CX + DD.rimR * Math.cos(t), 0, CZ + DD.rimR * Math.sin(t)));
+  // ---- rim: curved glass barrier with a slim brass cap and shoe, open toward the gangway; two leaves close the opening ----
+  const BR = DISC_BARRIER;
+  const glass = new GeoBag(lib, 'glass', 1);
+  const leafBrass = [new GeoBag(lib, 'brass'), new GeoBag(lib, 'brass')] as const;
+  const leafGlassBag = [new GeoBag(lib, 'glass', 1), new GeoBag(lib, 'glass', 1)] as const;
+  {
+    const sec = (x0: number, x1: number, y0: number, y1: number, r: number): P2[] => filleted([[x0, y0, r], [x1, y0, r], [x1, y1, r], [x0, y1, r]], 4);
+    const s0 = SOUTH + BR.gapHalf, s1 = SOUTH + TAU - BR.gapHalf;
+    const H = BR.height;
+    const run = (bag: GeoBag, p: P2[], r: number, a0: number, a1: number): void => {
+      bag.add(sweep(p, ringFrames(r, 0, a0, a1, Math.max(2, Math.ceil((a1 - a0) / 0.045))), { closed: true, caps: true }));
+    };
+    run(brass, sec(-0.024, 0.024, H - 0.03, H, 0.012), BR.r, s0, s1);               // cap
+    run(brass, sec(-0.015, 0.015, H - 0.044, H - 0.026, 0.004), BR.r, s0, s1);      // glazing channel under it
+    run(brass, sec(-0.022, 0.022, 0, BR.shoeTop, 0.006), BR.r, s0, s1);             // shoe
+    run(brass, sec(-0.03, 0.03, 0, 0.012, 0.004), BR.r, s0, s1);                    // foot fillet
+    const n = 12, g = 0.006 / BR.r;
+    for (let i = 0; i < n; i++) run(glass, sec(-BR.glassT / 2, BR.glassT / 2, BR.shoeTop - 0.02, H - 0.036, 0.002), BR.r, s0 + ((s1 - s0) * i) / n + g, s0 + ((s1 - s0) * (i + 1)) / n - g);
+    const post = (bag: GeoBag, r: number, a: number, w: number, d: number, y0: number, y1: number): void => {
+      bag.add(rbox(d, y1 - y0, w, r, (y0 + y1) / 2, 0, 0.005), mastFrame(a));
+    };
+    for (let i = 0; i <= n; i++) post(brass, BR.r, s0 + ((s1 - s0) * i) / n, i === 0 || i === n ? 0.034 : 0.018, i === 0 || i === n ? 0.046 : 0.026, 0, H - 0.02);
+    // leaves: glass in a slim brass frame, each half the opening, on their own track just inside the fixed glass
+    const mid = 0.003 / BR.leafR, st = 0.024 / BR.leafR;
+    for (const [k, a0, a1] of [[0, SOUTH + mid, s0 + 0.004], [1, s1 - TAU - 0.004, SOUTH - mid]] as const) {
+      run(leafBrass[k], sec(-0.011, 0.011, H - 0.044, H - 0.006, 0.005), BR.leafR, a0, a1);
+      run(leafBrass[k], sec(-0.011, 0.011, 0.014, 0.07, 0.005), BR.leafR, a0, a1);
+      for (const a of [a0 + st / 2, a1 - st / 2]) post(leafBrass[k], BR.leafR, a, 0.024, 0.022, 0.014, H - 0.006);
+      run(leafGlassBag[k], sec(-0.005, 0.005, 0.06, H - 0.036, 0.002), BR.leafR, a0 + st, a1 - st);
+    }
   }
-  const nRail = 96;
-  brass.add(sweep(tube(DD.railTubeR), ringFrames(DD.rimR, DD.railHeight - DD.railTubeR - 0.005, a0, a1, nRail), { closed: true, caps: true }));
-  brass.add(sweep(tube(0.011, 6), ringFrames(DD.rimR, DD.kneeRailY, a0, a1, nRail), { closed: true, caps: true }));
 
   // ---- underside: bronze bowl, with the downlight ring ---------------------------------------------------
   const prof: P2[] = [];
@@ -184,10 +244,15 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   // a shallow stepped lip where the bowl meets the slab edge
   bronze.add(sweep([[-0.03, 0], [0.03, 0], [0.03, -0.05], [-0.01, -0.07]] as P2[], ringFrames(DISC.r - 0.02, -DD.slabT, 0, TAU, N), { closed: true }));
 
-  const lightProf: THREE.Vector2[] = [];
-  for (let i = 0; i <= 4; i++) { const r = DD.downlightR[0] + ((DD.downlightR[1] - DD.downlightR[0]) * i) / 4; lightProf.push(new THREE.Vector2(r, bowlY(r) - 0.006)); }
-  const lightGeo = new THREE.LatheGeometry(lightProf, N);
-  lightGeo.translate(CX, 0, CZ);
+  const glowRing = (r0: number, r1: number): THREE.BufferGeometry => {
+    const lightProf: THREE.Vector2[] = [];
+    for (let i = 0; i <= 4; i++) { const r = r0 + ((r1 - r0) * i) / 4; lightProf.push(new THREE.Vector2(r, bowlY(r) - 0.006)); }
+    const g = new THREE.LatheGeometry(lightProf, N);
+    g.translate(CX, 0, CZ);
+    return g;
+  };
+  const lightGeo = glowRing(DD.downlightR[0], DD.downlightR[1]);
+  const rimGlow = glowRing(3.165, 3.235); // wide outer ring: the disc carries its own light down the masts
 
   // ---- meshes ----------------------------------------------------------------------------------------------
   const add = (geo: THREE.BufferGeometry | null, mat: THREE.Material, name: string, target: THREE.Group = group): THREE.Mesh | null => {
@@ -208,9 +273,32 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     return g;
   };
-  const lightG = tinted(lightGeo.index ? lightGeo.toNonIndexed() : lightGeo, [3.0, 2.15, 1.35])!;
-  const parts = [tinted(brass.merge(), [1, 1, 1])!, tinted(bronze.merge(), [0.5, 0.36, 0.24])!];
-  add(mergeGeometries([...parts, lightG], false), hallBrass, 'discBrass');
+  const lightG = tinted(lightGeo.toNonIndexed(), [3.0, 2.15, 1.35])!;
+  const rimG = tinted(rimGlow.toNonIndexed(), [1.6, 1.12, 0.69])!;
+  const B: [number, number, number] = [brassCol.r, brassCol.g, brassCol.b];
+  // guide arms: satin steel, dark tyres
+  const arm = guideArm();
+  const steelBag = new GeoBag(lib, 'brass'), tyreBag = new GeoBag(lib, 'brass');
+  for (const a of [1, 3, 5, 7].map((k) => (k * Math.PI) / 4)) {
+    for (const g of arm.steel) steelBag.add(g, mastFrame(a));
+    for (const g of arm.dark) tyreBag.add(g, mastFrame(a));
+  }
+  const parts = [
+    leafed(tinted(brass.merge(), B)!, 0), leafed(tinted(bronze.merge(), [B[0] * 0.5, B[1] * 0.36, B[2] * 0.24])!, 0), leafed(lightG, 0), leafed(rimG, 0),
+    leafed(tinted(steelBag.merge(), [0.66, 0.645, 0.62])!, 0), leafed(tinted(tyreBag.merge(), [0.03, 0.03, 0.032])!, 0),
+    leafed(tinted(leafBrass[0].merge(), B)!, 1), leafed(tinted(leafBrass[1].merge(), B)!, -1),
+  ];
+  add(mergeGeometries(parts, false), hallBrass, 'discMetal');
+
+  // ---- barrier glass: fixed panes and both leaves in one mesh (the leaves turn about the axis in the vertex shader) ----
+  const discGlass = (lib.get('metroGlassClear') as THREE.MeshPhysicalMaterial).clone();
+  discGlass.name = 'discGlass';
+  // clearer than the library glass: it stands in front of the whole hall, whose bright reflections would turn it milky
+  discGlass.opacity = 0.07; discGlass.envMapIntensity = 0.55; discGlass.color.set(0xf2f6f2);
+  excludeDirectionalLight(discGlass); // reflections only: the low hall sun would burn a glare spot into every pane
+  slideLeaves(discGlass);
+  const glassMesh = add(mergeGeometries([leafed(glass.merge()!, 0), leafed(leafGlassBag[0].merge()!, 1), leafed(leafGlassBag[1].merge()!, -1)], false), discGlass, 'discGlass')!;
+  glassMesh.renderOrder = 2;
 
   // ---- Crossing-floor well gate (2035 Monolith, P3-4): two curved sliding glass leaves in slim stainless frames ----
   // Slides concentrically just inside the r = 4.06 static glass balustrade ring built by crossing.ts. Zero bronze/brass.
@@ -257,23 +345,23 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
     leafGlass.instanceMatrix.needsUpdate = true;
   };
 
-  let phase = 0;
+  let phase = 0, discPhase = 1; // the disc boots docked at the top
+  const setDiscLeaves = (p: number): void => { uLeaf.value = 2 * BR.gapHalf * 0.5 * 1.02 * gateOpenFraction(p); };
+  setDiscLeaves(discPhase);
   setWellLeaves(0);
   let lastS = performance.now() / 1000;
   return {
     group, wellGate,
     wellDeepMaterials: [wellStainless],
-    update(y: number, open: boolean): void {
+    update(y: number, open: boolean, docked: boolean): void {
       group.position.y = y;
       const nowS = performance.now() / 1000;
       const dt = Math.min(0.1, nowS - lastS); // REAL time
       lastS = nowS;
-      const target = open ? 1 : 0;
-      if (phase === target) return;
-      const dir = Math.sign(target - phase);
-      phase += dir * (dt / GANGWAY.gateSeconds);
-      if ((dir > 0 && phase >= target) || (dir < 0 && phase <= target)) phase = target;
-      setWellLeaves(phase);
+      const dp = gatePhaseStep(discPhase, docked, dt);
+      if (dp !== discPhase) { discPhase = dp; setDiscLeaves(dp); }
+      const wp = gatePhaseStep(phase, open, dt);
+      if (wp !== phase) { phase = wp; setWellLeaves(wp); }
     },
   };
 }

@@ -15,9 +15,9 @@ import type { MetroMaterials } from './materials';
  * x 1.525 m high = 26 uniform courses aligned across every corner), with 12 mm physical shadow gaps over a dark backing,
  * a 0.45 m recessed plinth, a 0.4 m cool-lit sky reveal so the sky floats, vertical 0.12 m flush light slots at 12 m
  * pitch on the long walls, 30 mm shadow-gap reveals + 4 m dark liners behind all 8 cavern bores, a black polished
- * granite west wall (water-wall zone), and a dark terrazzo base floor with flush brushed-stainless 3 m division strips.
+ * granite west wall (water-wall zone), and a dark stone base floor.
  *
- * Budget: 6 draw calls total (limestone, granite, terrazzo, stainless, cool lights, portal liners).
+ * Budget: 6 draw calls total (limestone, granite, floor stone, stainless, cool lights, portal liners).
  */
 
 const SHELL_DETAIL = {
@@ -35,7 +35,7 @@ const SHELL_DETAIL = {
   revealStripBackD: SHELL.revealSetback - 0.015,
   /** Base floor apron tucked beneath the 0.30 m recessed plinth so no corner ever leaks light. */
   apronOut: SHELL.plinthRecess + 0.05,
-  /** Terrazzo pit floor under the Sinking Floor disc well at (0, 74). */
+  /** Stone pit floor under the Sinking Floor disc well at (0, 74). */
   discPitR: DISC.wellR + 0.3,
   /** Subtle Ando stone tone variation and vertex shading for recessed joints/plinths. */
   panelToneMin: 0.93,
@@ -311,7 +311,7 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
 
   const limeSoup = new ColorSoup();
   const graniteBag = new GeoBag(lib, 'darkMarble', 2.0);
-  const terrazzoBag = new GeoBag(lib, 'darkMarble', kit.metersPerTile.terrazzo);
+  const stoneBag = new GeoBag(lib, 'metroStoneDark');
   const stainlessBag = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless);
   const lightsBag = new GeoBag(lib, 'wallStone', 1);
   const linerBag = new GeoBag(lib, 'darkMarble', 2.0);
@@ -609,7 +609,7 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
     }
   }
 
-  // ---- Base floor field (y = -72.5): dark terrazzo with FLUSH 3 m brushed-stainless division strips ----
+  // ---- Base floor field (y = -72.5): dark stone slabs (the joints are in the stone) ----
   // Partitioned into 6 strictly disjoint rectangles outside VESPER.floor [-58,58] x [64,84] so Glass Floor, F6 & lifts stay clear.
   {
     const ap = SHELL_DETAIL.apronOut;
@@ -624,52 +624,18 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
       [tr.xMin - ap, fl.xMin, fl.zMin, fl.zMax],                // West 2 m water-trough strip
       [fl.xMax, tr.xMax + ap, fl.zMin, fl.zMax],                // East 2 m onyx-reveal strip
     ];
-    const pitch = SHELL.floorGrid;
-    const halfS = SHELL.stripW / 2;
     const cx = OCULUS.cx, cz = OCULUS.cz;
     const up = v3(0, 1, 0);
-    const flatQuad = (bag: GeoBag, x0: number, x1: number, z0: number, z1: number): void => {
-      if (x1 - x0 < 1e-4 || z1 - z0 < 1e-4) return;
-      bag.add(quadGeo(v3(x0, yBase, z0), v3(x0, yBase, z1), v3(x1, yBase, z1), v3(x1, yBase, z0), up));
-    };
+    for (const [x0, x1, z0, z1] of rects) stoneBag.add(quadGeo(v3(x0, yBase, z0), v3(x0, yBase, z1), v3(x1, yBase, z1), v3(x1, yBase, z0), up));
 
-    /** Splits [a, b] into alternating { start, end, isStrip } spans aligned to grid origin + k * pitch. */
-    const splitAxis = (a: number, b: number, origin: number): Array<{ a: number; b: number; strip: boolean }> => {
-      const spans: Array<{ a: number; b: number; strip: boolean }> = [];
-      const k0 = Math.floor((a - origin) / pitch) - 1;
-      const k1 = Math.ceil((b - origin) / pitch) + 1;
-      let cursor = a;
-      for (let k = k0; k <= k1; k++) {
-        const g = origin + k * pitch;
-        const s0 = Math.max(a, g - halfS), s1 = Math.min(b, g + halfS);
-        if (s1 <= cursor + 1e-5) continue;
-        if (s0 > cursor + 1e-5) spans.push({ a: cursor, b: s0, strip: false });
-        if (s1 > Math.max(cursor, s0) + 1e-5) spans.push({ a: Math.max(cursor, s0), b: s1, strip: true });
-        cursor = s1;
-        if (cursor >= b - 1e-5) break;
-      }
-      if (cursor < b - 1e-5) spans.push({ a: cursor, b, strip: false });
-      return spans;
-    };
-
-    for (const [rx0, rx1, rz0, rz1] of rects) {
-      const xs = splitAxis(rx0, rx1, cx);
-      const zs = splitAxis(rz0, rz1, cz);
-      for (const sx of xs) {
-        for (const sz of zs) {
-          flatQuad(sx.strip || sz.strip ? stainlessBag : terrazzoBag, sx.a, sx.b, sz.a, sz.b);
-        }
-      }
-    }
-
-    // Finished terrazzo pit floor directly beneath the Sinking Floor disc well at (0, 74).
+    // Finished stone pit floor directly beneath the Sinking Floor disc well at (0, 74).
     const pitN = 48;
     const pitR = SHELL_DETAIL.discPitR;
     const pitTopY = VESPER.topY - VESPER.slabThickness;
     const pit = new THREE.CircleGeometry(pitR, pitN);
     pit.rotateX(-Math.PI / 2);
     pit.translate(cx, yBase, cz);
-    terrazzoBag.add(pit);
+    stoneBag.add(pit);
     // Inward-facing dark cylindrical pit liner from base floor (-72.5) up to the Crossing slab underside (-71.5).
     for (let i = 0; i < pitN; i++) {
       const a0 = (i / pitN) * Math.PI * 2, a1 = ((i + 1) / pitN) * Math.PI * 2, am = (a0 + a1) / 2;
@@ -702,7 +668,7 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
     metalness: 0,
   });
 
-  // Plain satin stainless for crisp 6 cm floor division strips & slot channels (avoids streaky grain at grazing angles).
+  // Plain satin stainless for the slot channels (avoids streaky grain at grazing angles).
   const shellStainlessMat = new THREE.MeshStandardMaterial({
     name: 'metroDeepShellStainless',
     color: 0xcdd2d5,
@@ -722,7 +688,7 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
 
   addMesh(limeSoup.build(), limeMat, 'cavernWallsLimestone', false);
   addMesh(graniteBag.merge(), graniteMat, 'cavernWallGranite', false);
-  addMesh(terrazzoBag.merge(), kit.deep.terrazzo, 'cavernBaseTerrazzo', false);
+  addMesh(stoneBag.merge(), kit.deepStone.dark, 'cavernBaseFloor', false);
   addMesh(stainlessBag.merge(), shellStainlessMat, 'cavernShellStainless', false);
   addMesh(lightsBag.merge(), kit.deep.emissive.coolRing, 'cavernShellLights', true);
   addMesh(linerBag.merge(), linerMat, 'cavernPortalLiners', true);
