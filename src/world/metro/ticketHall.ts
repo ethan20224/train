@@ -56,33 +56,34 @@ function spacedWidth(ctx: CanvasRenderingContext2D, text: string, track: number)
 }
 
 // ---- identity -------------------------------------------------------------------------------------------------------------------
-const ID_W = 4096, ID_H = 512;
+const ID_W = 4096, ID_H = Math.round((4096 * (TH.identity.yTop - TH.identity.yBottom)) / TH.identity.width); // matches exact 11.0 x 1.15 m aspect (no vertical squash)
+const ID_ENAMEL = ['#1f428d', '#146f4d', '#861e24'] as const; // restrained enamel rule tones matching architecture.ts
 
 function identityTexture(aniso: number): THREE.CanvasTexture {
   const I = TH.identity;
   const [c, ctx] = makeCanvas(ID_W, ID_H);
-  const ppm = ID_W / I.width;                       // pixels per metre
+  const ppm = ID_W / I.width;                       // pixels per metre (equal in x and y)
   const midY = (I.yTop - I.yCentre) * ppm;
-  // Fit the word to 78 % of the strip: light weight, wide tracking (a 2035 wordmark).
-  let size = 300, track = 0;
+  // Fit the word to 78 % of the strip: medium-light weight, wide tracking (a 2035 wordmark).
+  let size = 260, track = 0;
   for (let k = 0; k < 6; k++) {
-    ctx.font = `400 ${size}px ${FONT}`;
+    ctx.font = `500 ${size}px ${FONT}`;
     track = size * 0.2;
     const w = spacedWidth(ctx, I.text, track);
     size *= (ID_W * 0.78) / w;
   }
-  ctx.font = `400 ${size}px ${FONT}`;
+  ctx.font = `500 ${size}px ${FONT}`;
   track = size * 0.2;
   const textW = spacedWidth(ctx, I.text, track);
   const capH = size * 0.72;
   const x0 = (ID_W - textW) / 2, base = midY + capH / 2;
   ctx.textBaseline = 'alphabetic';
-  // charcoal letters cut out against the glowing opal panels behind them
-  ctx.fillStyle = '#2a2826';
+  // charcoal letters silhouetted cleanly against the continuous glowing opal frieze behind them
+  ctx.fillStyle = '#23211f';
   spaced(ctx, I.text, x0, base, track);
-  // three-line colour rule under the lettering: enamel, not light (non-emissive tone is set by the material)
-  const ruleY = (I.yTop - I.ruleY) * ppm, ruleH = 0.05 * ppm, seg = textW / 3;
-  LINES.forEach((l, i) => { ctx.fillStyle = l.color; ctx.fillRect(x0 + i * seg + (i ? 3 : 0), ruleY, seg - (i ? 3 : 0) - (i < 2 ? 3 : 0), ruleH); });
+  // three-line enamel colour rule cleanly below the baseline
+  const ruleY = Math.max(base + 0.14 * ppm, (I.yTop - I.ruleY) * ppm), ruleH = 0.045 * ppm, seg = textW / 3;
+  LINES.forEach((_l, i) => { ctx.fillStyle = ID_ENAMEL[i]!; ctx.fillRect(x0 + i * seg + (i ? 3 : 0), ruleY, seg - (i ? 3 : 0) - (i < 2 ? 3 : 0), ruleH); });
   return finish(c, aniso);
 }
 
@@ -250,7 +251,8 @@ export function buildTicketHall(maxAnisotropy: number, assets: MetroAssets, lib:
     mesh.name = `ticketHallTotem:${part.mat}`;
     [-1, 1].forEach((side, i) => mesh.setMatrixAt(i, M.makeTranslation(side * T.x, THRESHOLD.y, T.z)));
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.frustumCulled = false; mesh.userData.noShadow = true;
+    mesh.computeBoundingSphere();
+    mesh.userData.noShadow = true;
     group.add(mesh);
     triangles += triCountOf(part.geo) * 2;
   }

@@ -15,6 +15,24 @@ function place(g: THREE.BufferGeometry, f: FareFrame): THREE.BufferGeometry {
   return g;
 }
 
+/** Chamfered rectangular bar along local X from 0..len (width w, height y0..y1, bevel c): catches edge highlights instead of razor boxes. */
+function chamferedBar(len: number, w: number, y0: number, y1: number, c: number): THREE.BufferGeometry {
+  const hw = w / 2, k = Math.min(c, hw * 0.4, (y1 - y0) * 0.4);
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + k, y0);
+  shape.lineTo(hw - k, y0);
+  shape.lineTo(hw, y0 + k);
+  shape.lineTo(hw, y1 - k);
+  shape.lineTo(hw - k, y1);
+  shape.lineTo(-hw + k, y1);
+  shape.lineTo(-hw, y1 - k);
+  shape.lineTo(-hw, y0 + k);
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: len, bevelEnabled: false, curveSegments: 1 });
+  g.rotateY(Math.PI / 2); // extrusion +Z -> +X, profile X -> -Z (symmetric), Y -> Y
+  return g;
+}
+
 export function buildFareBarriers(addGlass: (g: THREE.BufferGeometry) => void): THREE.BufferGeometry[] {
   const steel: THREE.BufferGeometry[] = [];
   const add = (g: THREE.BufferGeometry, rgb: RGB): void => { steel.push(tinted(g, rgb)); };
@@ -34,14 +52,15 @@ export function buildFareBarriers(addGlass: (g: THREE.BufferGeometry) => void): 
       if (k === n && g.end1 === 'wall') return t - 0.04;
       return t;
     };
+    const railBar = (w: number, y0: number, y1: number, c: number): THREE.BufferGeometry => place(chamferedBar(len, w, y0, y1, c), f);
     for (let k = 0; k <= n; k++) {
       if ((k === 0 && !postEnd(g.end0)) || (k === n && !postEnd(g.end1))) continue;
       const cyl = new THREE.CylinderGeometry(postR, postR, gH, 14);
       cyl.translate(postT(k), Y0 + gH / 2, 0);
       add(place(cyl, f), FARE_TINT.post);
     }
-    add(box(0, len, railW, Y0 + gH - railH, Y0 + gH), FARE_TINT.post);
-    add(box(0, len, shoeW, Y0, Y0 + shoeH), FARE_TINT.post);
+    add(railBar(railW, Y0 + gH - railH, Y0 + gH, 0.004), FARE_TINT.post);
+    add(railBar(shoeW, Y0, Y0 + shoeH, 0.003), FARE_TINT.post);
     for (let k = 0; k < n; k++) {
       // a pane runs from one post (or a cabinet face) to the next; panes tuck 12 mm into a cabinet and stand clear of every post
       const first = k === 0 && !postEnd(g.end0), last = k === n - 1 && !postEnd(g.end1);

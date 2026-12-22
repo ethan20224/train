@@ -475,9 +475,9 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
       }
     }
   };
-  // Below y = -22 the wall is the Threshold architecture's (ribs, glowing panels, skirting: threshold/architecture.ts): no polished
-  // panels, light rings or onyx band here. The panels' warm glow lights the void's diffuse materials through one extra ring source.
-  // (Task 11: the former stand-in ring source is gone; the rib-wall band sources, thresholdLightSources(), light the void's diffuse materials.)
+  // Below y = -22 the wall is the Threshold architecture's (ribs, glowing panels, skirting: threshold/architecture.ts).
+  // One wash-only bounce ring right under the strata lip softens the crown transition above the glowing bays (no visible strip).
+  rimSrc.push({ y: -22.15, r: R0 - 0.35, color: new THREE.Color().setRGB(1.0, 0.64, 0.35, THREE.LinearSRGBColorSpace).multiplyScalar(0.42) });
 
   // ---------------------------------------------------------------------------------------------
   // balustrades
@@ -632,13 +632,13 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const light = {
     cx: CX, cz: CZ, rings: ringSrc, y0: VOID_RING_FIRST_Y, pitch: VOID.lightRingPitch, extraRings: rimSrc, strips: stripSrc, bands: thresholdLightSources(),
     wrap: 0.35, softness: 0.2, gain: 1, bounce: 0.1,
-    // the eclipse below is the brightest thing in the void: cool daylight from the sky hole
-    sky: { pos: v3(CX, SKY.y, CZ), color: new THREE.Color(0.7, 0.92, 1.5), falloff: 0.004 },
+    // the eclipse below is the brightest thing in the void: subtle cool daylight from the sky hole (kept tight so the Threshold stays warm)
+    sky: { pos: v3(CX, SKY.y, CZ), color: new THREE.Color(0.58, 0.72, 1.05), falloff: 0.008 },
   };
   setSharedVoidLight(light); // escalator materials (world/metro/escalators.ts) pick the same ring light up at first compile
   // the kit's void-set materials are shared with the oculus and Phase 3: the shell works on clones only
-  const terrazzoMat = kit.terrazzo.clone(); terrazzoMat.color.setScalar(0.62); terrazzoMat.envMapIntensity = 0.45;
-  const stainlessMat = kit.stainless.clone(); stainlessMat.color.set(0xdfe6ec); stainlessMat.envMapIntensity = 0.65;
+  const terrazzoMat = kit.terrazzo.clone(); terrazzoMat.color.setRGB(1.35, 1.3, 1.22); terrazzoMat.roughness = 0.22; terrazzoMat.envMapIntensity = 0.95;
+  const stainlessMat = kit.stainless.clone(); stainlessMat.color.set(0xdcd7cf); stainlessMat.envMapIntensity = 1.0;
   const brassMat = kit.brass.clone();
   const wallStone = kit.carvedStone.clone();
   wallStone.name = 'metroVoidAshlar'; wallStone.vertexColors = true;

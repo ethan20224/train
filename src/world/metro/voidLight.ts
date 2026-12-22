@@ -54,7 +54,7 @@ export const BAND_WEIGHTS = [0.347855, 0.652145, 0.652145, 0.347855] as const;
 export const BAND_WRAP = 0.15;
 export const BAND_SOFT = 0.6;
 export const BAND_FEATHER = 0.12;
-const BAND_VFADE = [22.0, 32.0] as const;
+export const BAND_VFADE = [10.0, 18.0] as const;
 const BAND_RFADE = [0.4, 1.2] as const;
 
 const sstep = (e0: number, e1: number, x: number): number => { const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1); return t * t * (3 - 2 * t); };
@@ -111,17 +111,53 @@ export function bandGlsl(bands: readonly VoidBandSource[], prefix: string): stri
   const BGAP = bands.map((b) => { const [c0, h0] = gp(b, 0); const [c1, h1] = gp(b, 1); return `vec4(${f(c0)},${f(h0)},${f(c1)},${f(h1)})`; }).join(',');
   const BC = bands.map((b) => v3s(new THREE.Color(b.color.r * b.intensity, b.color.g * b.intensity, b.color.b * b.intensity))).join(',');
   const gapTerm = (v: string): string => `if (${v}.y > 0.0) mask *= smoothstep(${v}.y, ${v}.y + ${f(BAND_FEATHER)}, abs(mod(tw - ${v}.x + 3.14159265, 6.28318531) - 3.14159265));`;
-  return `
-#define ${U}_NB ${n}
-const float ${U}_NODE[4] = float[4](${BAND_NODES.map(fl).join(',')});
-const float ${U}_WT[4] = float[4](${BAND_WEIGHTS.map(fl).join(',')});
-const vec3 ${U}_BG[${U}_NB] = vec3[${U}_NB](${BG});
-const vec2 ${U}_BY[${U}_NB] = vec2[${U}_NB](${BY});
-const vec4 ${U}_BGAP[${U}_NB] = vec4[${U}_NB](${BGAP});
-const vec3 ${U}_BC[${U}_NB] = vec3[${U}_NB](${BC});
-float ${prefix}BandF(float y, float D2, float D) { return y / (2.0 * D2 * (D2 + y * y)) + atan(y / D) / (2.0 * D2 * D); }
-vec3 ${prefix}BandLight(vec3 P, vec3 N) {
-  vec3 acc = vec3(0.0);
+  const sameDrum = bands.every((b) => q4(b.cx) === q4(bands[0]!.cx) && q4(b.cz) === q4(bands[0]!.cz) && q4(b.radius) === q4(bands[0]!.radius));
+  const body = sameDrum ? `
+  vec3 bg0 = ${U}_BG[0];
+  float R = bg0.z;
+  vec2 pr = P.xz - bg0.xy;
+  float rho = length(pr);
+  float rf = 1.0 - smoothstep(R + ${f(BAND_RFADE[0])}, R + ${f(BAND_RFADE[1])}, rho);
+  if (rf <= 0.0) return vec3(0.0);
+  float maxVf = 0.0;
+  for (int j = 0; j < ${U}_NB; j++) {
+    vec2 by = ${U}_BY[j];
+    maxVf = max(maxVf, 1.0 - smoothstep(${f(BAND_VFADE[0])}, ${f(BAND_VFADE[1])}, abs(P.y - 0.5 * (by.x + by.y))));
+  }
+  if (maxVf <= 0.0) return vec3(0.0);
+  float phiC = rho > 1e-3 ? atan(pr.y, pr.x) : 0.0;
+  float th = 3.14159265 - 0.5 * 3.14159265 * clamp(rho / R, 0.0, 1.0);
+  float invW = 1.0 / (1.0 + ${f(BAND_WRAP)});
+  float kBase = th * rf / 3.14159265;
+  for (int k = 0; k < 4; k++) {
+    float phi = phiC + th * ${U}_NODE[k];
+    vec2 u = vec2(cos(phi), sin(phi));
+    float bb = dot(pr, u);
+    float d = -bb + sqrt(max(bb * bb + R * R - rho * rho, 0.0));
+    vec2 q = pr + d * u;
+    float tw = atan(q.y, q.x);
+    float D2 = d * d + ${f(BAND_SOFT)};
+    float D = sqrt(D2);
+    float Nu = dot(N.xz, u);
+    float wt = ${U}_WT[k] * kBase;
+    for (int j = 0; j < ${U}_NB; j++) {
+      vec2 by = ${U}_BY[j];
+      float vf = 1.0 - smoothstep(${f(BAND_VFADE[0])}, ${f(BAND_VFADE[1])}, abs(P.y - 0.5 * (by.x + by.y)));
+      if (vf <= 0.0) continue;
+      vec4 bgap = ${U}_BGAP[j];
+      vec2 g0 = bgap.xy; vec2 g1 = bgap.zw;
+      float mask = 1.0;
+      ${gapTerm('g0')}
+      ${gapTerm('g1')}
+      float a = by.x - P.y;
+      float c = by.y - P.y;
+      float I0 = ${prefix}BandF(c, D2, D) - ${prefix}BandF(a, D2, D);
+      float I1 = 0.5 * (1.0 / (D2 + a * a) - 1.0 / (D2 + c * c));
+      float g = Nu * D * D2 * I0 + N.y * D2 * I1;
+      float gref = c / sqrt(D2 + c * c) - a / sqrt(D2 + a * a);
+      acc += ${U}_BC[j] * (wt * vf * max(g + ${f(BAND_WRAP)} * gref, 0.0) * invW * mask);
+    }
+  }` : `
   for (int j = 0; j < ${U}_NB; j++) {
     vec3 bg = ${U}_BG[j]; vec2 by = ${U}_BY[j]; vec4 bgap = ${U}_BGAP[j];
     float R = bg.z;
@@ -156,7 +192,18 @@ vec3 ${prefix}BandLight(vec3 P, vec3 N) {
       sum += ${U}_WT[k] * (max(g + ${f(BAND_WRAP)} * gref, 0.0) / (1.0 + ${f(BAND_WRAP)})) * mask;
     }
     acc += ${U}_BC[j] * (th * sum * vf * rf / 3.14159265);
-  }
+  }`;
+  return `
+#define ${U}_NB ${n}
+const float ${U}_NODE[4] = float[4](${BAND_NODES.map(fl).join(',')});
+const float ${U}_WT[4] = float[4](${BAND_WEIGHTS.map(fl).join(',')});
+const vec3 ${U}_BG[${U}_NB] = vec3[${U}_NB](${BG});
+const vec2 ${U}_BY[${U}_NB] = vec2[${U}_NB](${BY});
+const vec4 ${U}_BGAP[${U}_NB] = vec4[${U}_NB](${BGAP});
+const vec3 ${U}_BC[${U}_NB] = vec3[${U}_NB](${BC});
+float ${prefix}BandF(float y, float D2, float D) { return y / (2.0 * D2 * (D2 + y * y)) + atan(y / D) / (2.0 * D2 * D); }
+vec3 ${prefix}BandLight(vec3 P, vec3 N) {
+  vec3 acc = vec3(0.0);${body}
   return acc;
 }`;
 }

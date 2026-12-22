@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { OCULUS, THRESHOLD, funPortalHalfAng } from '../src/layoutMetro';
-import { bandIrradiance, bandGlsl, BAND_NODES, BAND_WEIGHTS, BAND_WRAP, BAND_SOFT, BAND_FEATHER } from '../src/world/metro/voidLight';
+import { bandIrradiance, bandGlsl, bandHash, BAND_NODES, BAND_WEIGHTS, BAND_WRAP, BAND_SOFT, BAND_FEATHER, BAND_VFADE } from '../src/world/metro/voidLight';
 import { THRESHOLD_LOOK, thresholdExposureTrim, thresholdLightSources } from '../src/world/metro/threshold/thresholdLight';
 
 let passed = 0;
@@ -115,8 +115,15 @@ test('GLSL embeds the same constants as the TS mirror', () => {
   for (const n of BAND_NODES) assert.ok(g.includes(n.toFixed(6)), `node ${n}`);
   for (const w of BAND_WEIGHTS) assert.ok(g.includes(w.toFixed(6)), `weight ${w}`);
   assert.ok(g.includes(BAND_WRAP.toFixed(4)) && g.includes(BAND_SOFT.toFixed(4)) && g.includes(BAND_FEATHER.toFixed(4)));
+  assert.ok(g.includes(BAND_VFADE[0].toFixed(1)) && g.includes(BAND_VFADE[1].toFixed(1)));
   assert.ok(g.includes('tstBandLight'));
+  assert.ok(g.includes('bg0'), 'same-drum bands hoist the 4 azimuth taps');
   assert.equal((g.match(/atan\(/g) ?? []).length >= 1, true);
+  // vertical fade cuts out outside the Threshold (keeps rim and Crossing free of band cost)
+  assert.equal(lum(bandIrradiance(bands[0]!, new THREE.Vector3(OCULUS.cx + 15, 0, OCULUS.cz), new THREE.Vector3(0, 1, 0))), 0);
+  // bandHash changes when intensity or color changes
+  const altered = [{ ...bands[0]!, intensity: bands[0]!.intensity + 0.1 }, bands[1]!];
+  assert.notEqual(bandHash(bands), bandHash(altered));
 });
 
 test('THRESHOLD_LOOK: warm 3500 K, HDR emitter, seam trim behaves', () => {

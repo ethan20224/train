@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { MaterialLibrary } from '../../core/types';
 import { LIFT_HEAD as LH, LIFTS, SKY, THRESHOLD } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
+import { tagThresholdEnv } from '../../lighting/looks';
 import { LIFT_KINEMATICS, liftCallButtonPos, liftDoorDir, lifts } from '../../metro/lifts';
 import { GeoBag, boxMM, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import type { MetroAssets } from './assets';
@@ -11,7 +12,6 @@ import { buildFareGates } from './threshold/fareGates';
 import type { MetroMaterials } from './materials';
 import { vertexGlow } from './glow';
 import { buildTicketHall } from './ticketHall';
-import { installSharedVoidLight } from './voidLight';
 
 /**
  * The Threshold fixtures (spec §2.7): the fare line (layout in layoutMetro.ts; the speed gates are the instanced Blender gates of
@@ -50,19 +50,25 @@ export function buildThresholdFixtures(
   const group = new THREE.Group();
   group.name = 'metroThresholdFixtures';
 
-  // Lift heads: one satin-metal material (plain champagne anodised aluminium, metalness 1 / roughness 0.3: no brushed map, which reads as wood
-  // grain on flat faces); cool-tinted vertex colour for steel, HDR vertex colour for the light parts.
+  // Lift heads: champagne/stainless metal reading the 512 px Threshold reflection capture (no voidLight wash); HDR vertex colour drives the ring lights.
   const metalMat = kit.champagne.clone();
-  metalMat.name = 'thresholdMetal'; metalMat.metalness = 1; metalMat.roughness = 0.3;
+  metalMat.name = 'thresholdMetal'; metalMat.metalness = 1; metalMat.roughness = 0.28; metalMat.envMapIntensity = 1.35;
   vertexGlow(metalMat);
-  installSharedVoidLight(metalMat, 'thresholdMetal'); excludeDirectionalLight(metalMat);
-  // Fare line: plain satin stainless (the brushed map is dropped: it reads as wood grain on large faces), cabinet tint in the vertex colour.
+  excludeDirectionalLight(metalMat);
+  tagThresholdEnv(metalMat);
+  // Fare barriers (foreground divider posts/rails/shoes): plain satin stainless reflecting the Threshold rib wall, matching fareGates steel.
   const fareMat = kit.stainless.clone();
-  fareMat.name = 'thresholdFareStainless'; fareMat.color.set(0xd8d2c8); // warm-neutral satin stainless, no blue
-  fareMat.roughnessMap = null; fareMat.metalness = 1; fareMat.roughness = 0.22;
+  fareMat.name = 'thresholdFareStainless'; fareMat.color.setHex(0xdcd7cf);
+  fareMat.roughnessMap = null; fareMat.metalness = 1; fareMat.roughness = 0.2; fareMat.envMapIntensity = 1.45;
   vertexGlow(fareMat);
-  installSharedVoidLight(fareMat, 'thresholdFareStainless'); excludeDirectionalLight(fareMat);
-  const STEEL: [number, number, number] = [0.5, 0.58, 0.8];
+  excludeDirectionalLight(fareMat);
+  tagThresholdEnv(fareMat);
+  // Threshold glass (divider panes + lift tubes/lanterns): cloned so void.ts glass stays untouched; reflects the bright Threshold rib wall.
+  const divGlass = kit.glass.clone();
+  divGlass.name = 'thresholdGlassMat'; divGlass.color.setHex(0xd0dedc); divGlass.opacity = 0.2; divGlass.roughness = 0.03; divGlass.envMapIntensity = 1.9;
+  excludeDirectionalLight(divGlass);
+  tagThresholdEnv(divGlass);
+  const STEEL: [number, number, number] = [0.78, 0.76, 0.73];
 
   const stainless = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless);
   const glassStatic = new GeoBag(lib, 'glass', 1);
@@ -265,7 +271,7 @@ export function buildThresholdFixtures(
   const nrm = glassGeo.getAttribute('normal') as THREE.BufferAttribute;
   const base = Float32Array.from(pos.array);
   const baseN = Float32Array.from(nrm.array);
-  mk(glassGeo, kit.glass, 'thresholdGlass', 2);
+  mk(glassGeo, divGlass, 'thresholdGlass', 2);
   glassGeo.computeBoundingSphere();
   glassGeo.boundingSphere!.radius += 1; // leaves swing on the CPU: the bound stays valid
 

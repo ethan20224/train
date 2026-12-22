@@ -291,8 +291,8 @@ export class DepthLook {
       }
       const voidRes = await this.captureEnv('surface', VOID_LOOK.capture, voidMats, false, bothMats.length > 0, pmrem);
       this.voidEnvTex = voidRes.envTex;
-      // Threshold: the bright rib wall, seen from over the sky hole, in the deep look (the Threshold is a deep-zone space).
-      if (thrMats.length > 0) await this.captureEnv('deep', THRESHOLD_CAPTURE, thrMats, false, false, pmrem);
+      // Threshold: the bright rib wall at 512 px for crisp architectural reflections on brushed steel, newels, totems and black glass.
+      if (thrMats.length > 0) await this.captureEnv('deep', THRESHOLD_CAPTURE, thrMats, false, false, pmrem, 512);
     } finally {
       pmrem.dispose();
     }
@@ -304,7 +304,7 @@ export class DepthLook {
   }
 
   private async captureEnv(
-    zone: Zone, at: readonly [number, number, number], mats: THREE.MeshStandardMaterial[], wantSH: boolean, wantEnv: boolean, pmrem: THREE.PMREMGenerator,
+    zone: Zone, at: readonly [number, number, number], mats: THREE.MeshStandardMaterial[], wantSH: boolean, wantEnv: boolean, pmrem: THREE.PMREMGenerator, size = 256,
   ): Promise<{ sh: THREE.SphericalHarmonics3 | null; envTex: THREE.Texture | null }> {
     const needPmrem = mats.length > 0 || wantEnv;
     if (!needPmrem && !wantSH) return { sh: null, envTex: null };
@@ -340,7 +340,7 @@ export class DepthLook {
       renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
       scene.traverse((o) => { if (o.userData.noCapture && o.visible) { o.visible = false; hidden.push(o); } });
-      rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, generateMipmaps: false, minFilter: THREE.LinearFilter });
+      rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, generateMipmaps: false, minFilter: THREE.LinearFilter });
       cube = new THREE.CubeCamera(0.2, 800, rt);
       cube.position.set(...at);
       scene.add(cube);

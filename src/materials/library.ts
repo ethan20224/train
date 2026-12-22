@@ -50,8 +50,8 @@ const TUNING: Record<TexturedName, Tuning> = {
   flagshipTravertine: { color: 0xf8eedd, roughness: 0.9, metalness: 0, normalScale: 0.5 },
   flagshipPlaster: { color: 0xfff6ea, roughness: 1.0, metalness: 0, normalScale: 0.3 },
   flagshipBoucle: { color: 0xfff4e6, roughness: 1.0, metalness: 0, normalScale: 1.0 },
-  // Metro Threshold polished limestone: marble_01 ARM.G averages 0.506, so 0.30 x map ~ 0.15 mean roughness with the map's variation kept.
-  metroStonePale: { color: 0xffffff, roughness: 0.3, metalness: 0, normalScale: 0.6 },
+  // Metro Threshold polished limestone: marble_01 ARM.G averages 0.506, so 0.26 x map ~ 0.13 mean roughness for crisp bay reflections.
+  metroStonePale: { color: 0xffffff, roughness: 0.26, metalness: 0, normalScale: 0.55, envMapIntensity: 1.15 },
 };
 
 /** Materials that are another textured set with different tuning (share its textures and tile size). */
@@ -231,6 +231,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   const stoneDark = stonePale.clone();
   stoneDark.name = 'metroStoneDark';
   stoneDark.roughness = 0.435;
+  stoneDark.envMapIntensity = 0.85;
   darkenStone(stoneDark, new THREE.Color(0x2a2826));
   antiTile(stoneDark);
   materials.set('metroStoneDark', stoneDark);
@@ -242,55 +243,54 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   oakPale.roughness = 0.64;
   darkenStone(oakPale, new THREE.Color(0xc9a77c), 0.203, 0.05);
   materials.set('metroOakPale', oakPale);
-  // metroStonePale: neutralise toward warm cream (the set's honey cast read orange under the void light): desaturate, then land mid-grain
-  // albedo on ~sRGB #e9dfcf-ish (linear), keeping the veining. Dark stone was cloned above and is unaffected.
-  darkenStone(stonePale, new THREE.Color(0.66, 0.6, 0.5), 0.46, 0.35);
+  // metroStonePale: neutralise toward warm cream with ACES headroom so the rib-wall wash reads brightly near the wall and falls off cleanly.
+  darkenStone(stonePale, new THREE.Color(0.50, 0.46, 0.40), 0.46, 0.28);
   antiTile(stonePale);
   materials.set(
     'metroSteelBrushed',
-    new THREE.MeshStandardMaterial({ name: 'metroSteelBrushed', color: 0xa4a6a8, metalness: 1, roughness: 0.34 }),
+    new THREE.MeshStandardMaterial({ name: 'metroSteelBrushed', color: 0xd9d3ca, metalness: 1, roughness: 0.22, envMapIntensity: 1.45 }),
   );
   materials.set(
     'metroSteelSatin',
-    new THREE.MeshStandardMaterial({ name: 'metroSteelSatin', color: 0xb8babc, metalness: 1, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ name: 'metroSteelSatin', color: 0xdcd7cf, metalness: 1, roughness: 0.17, envMapIntensity: 1.35 }),
   );
   // Black glass is opaque: it reads purely through reflections.
   materials.set(
     'metroGlassBlack',
-    new THREE.MeshPhysicalMaterial({ name: 'metroGlassBlack', color: 0x030405, metalness: 0, roughness: 0.04, ior: 1.5, envMapIntensity: 1.4 }),
+    new THREE.MeshPhysicalMaterial({ name: 'metroGlassBlack', color: 0x050506, metalness: 0, roughness: 0.04, ior: 1.5, envMapIntensity: 1.6 }),
   );
   materials.set(
     'metroGlassClear',
     new THREE.MeshPhysicalMaterial({
       name: 'metroGlassClear',
-      color: 0xe6f2f0,
+      color: 0xe8edea,
       metalness: 0,
       roughness: 0.03,
       transparent: true,
-      opacity: 0.18,
+      opacity: 0.22,
       depthWrite: false,
-      envMapIntensity: 1.6,
+      envMapIntensity: 1.9,
       ior: 1.45,
     }),
   );
   materials.set(
     'metroWhitePaint',
-    new THREE.MeshPhysicalMaterial({ name: 'metroWhitePaint', color: 0xdcd9d1, metalness: 0, roughness: 0.42, clearcoat: 0.15, clearcoatRoughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ name: 'metroWhitePaint', color: 0xd0cbc2, metalness: 0, roughness: 0.48, envMapIntensity: 0.55 }),
   );
   // Emitter: vertex/instance colour above 1.2 is an unlit HDR emitter (vertexGlow); below that it is plain white-ish paint.
   const emit = new THREE.MeshStandardMaterial({ name: 'metroEmit', color: 0xffffff, metalness: 0, roughness: 0.6 });
   vertexGlow(emit);
   materials.set('metroEmit', emit);
-  // Opal panel: HDR 1.6 at ~3500 K (255, 196, 137).
+  // Opal panel: warm-white (~3900 K linear, reads ~3400 K on screen after ACES); low diffuse keeps the vertical glow gradient crisp.
   materials.set(
     'metroOpal',
     new THREE.MeshStandardMaterial({
       name: 'metroOpal',
-      color: 0xfff0e0,
-      emissive: new THREE.Color(1.0, 0.77, 0.54),
+      color: 0x2f261e,
+      emissive: new THREE.Color(1.0, 0.68, 0.42),
       emissiveIntensity: 1.6,
       metalness: 0,
-      roughness: 0.6,
+      roughness: 0.55,
     }),
   );
 

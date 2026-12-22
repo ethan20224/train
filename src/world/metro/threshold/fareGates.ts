@@ -22,8 +22,8 @@ const Y0 = THRESHOLD.y;
 const smooth = (t: number): number => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
 /** Closed-leaf hinge: 0.55 of the cabinet length from the unpaid end, i.e. this far from the cabinet centre toward the paid side. */
 const HINGE_X = (0.55 - 0.5) * SG.cabinetLength;
-/** Warm white (about 3500 K); the channel maximum is the brightness, so anything above 1.2 is an emitter (see vertexGlow). */
-const WARM: readonly [number, number, number] = [1, 0.77, 0.54];
+/** Warm white matched to THRESHOLD_LOOK.color (linear RGB); the channel maximum is the brightness, so anything above 1.2 is an emitter (see vertexGlow). */
+const WARM: readonly [number, number, number] = [1.0, 0.64, 0.35];
 /** Closed leaves stop this short of the lane centre line. */
 const TIP_GAP = 0.005;
 
@@ -36,9 +36,10 @@ export function laneOpenTarget(
 ): boolean {
   if (Math.abs(y - Y0) >= 1.6) return false;
   const f = lane.frame;
-  const loc = (x: number, z: number): [number, number] => [x * f.ux + z * f.uz, -x * f.uz + z * f.ux];
-  const [pa, pb] = loc(feet.x - f.cx, feet.z - f.cz);
-  const [sa, sb] = loc(vel.x * SG.lookAheadSec, vel.z * SG.lookAheadSec);
+  const dx = feet.x - f.cx, dz = feet.z - f.cz;
+  const pa = dx * f.ux + dz * f.uz, pb = -dx * f.uz + dz * f.ux;
+  const vx = vel.x * SG.lookAheadSec, vz = vel.z * SG.lookAheadSec;
+  const sa = vx * f.ux + vz * f.uz, sb = -vx * f.uz + vz * f.ux;
   const sl2 = sa * sa + sb * sb;
   let t = 0;
   if (sl2 > 1e-4) t = Math.min(1, Math.max(0, -(pa * sa + pb * sb) / sl2));
@@ -112,6 +113,26 @@ export function buildFareGates(
       c.name = `fare:${matName}`;
       excludeDirectionalLight(c);
       tagThresholdEnv(c);
+      if (matName === 'metroGlassClear') {
+        // Low-iron laminated glass reads through edge absorption and Fresnel sheen so leaves remain legible against the bright opal wall.
+        c.color.setHex(0xbfd0cd);
+        c.opacity = 0.24;
+        c.roughness = 0.04;
+        c.envMapIntensity = 1.9;
+        const prev = c.onBeforeCompile.bind(c);
+        c.onBeforeCompile = (shader, renderer) => {
+          prev(shader, renderer);
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <opaque_fragment>',
+            `float _glFres = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 2.4);
+  diffuseColor.a = mix(diffuseColor.a, 0.64, _glFres);
+  outgoingLight = mix(outgoingLight, vec3(0.32, 0.44, 0.42), _glFres * 0.42);
+  #include <opaque_fragment>`,
+          );
+        };
+        const key = c.customProgramCacheKey.bind(c);
+        c.customProgramCacheKey = () => `${key()}|fareLeafGlass`;
+      }
       m = c;
     }
     mats.set(matName, m);
@@ -124,7 +145,6 @@ export function buildFareGates(
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     mesh.name = `fare:${kind}:${matName}`;
     mesh.userData = { fareKind: kind, matName, noShadow: true };
-    mesh.frustumCulled = false;
     mesh.renderOrder = mat.transparent ? 2 : 0;
     group.add(mesh);
     calls++;
@@ -140,9 +160,13 @@ export function buildFareGates(
     M.makeRotationY(-Math.atan2(c.frame.uz, c.frame.ux)).setPosition(c.frame.cx, Y0, c.frame.cz);
     for (const m of cabMeshes) m.setMatrixAt(i, M);
   });
+  for (const m of cabMeshes) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); }
   const emit = cabMeshes.find((m) => m.userData.matName === 'metroEmit');
   const color = new THREE.Color();
-  if (emit) for (let i = 0; i < cabinets.length; i++) emit.setColorAt(i, color.setRGB(LED.idle * WARM[0], LED.idle * WARM[1], LED.idle * WARM[2]));
+  if (emit) {
+    for (let i = 0; i < cabinets.length; i++) emit.setColorAt(i, color.setRGB(LED.idle * WARM[0], LED.idle * WARM[1], LED.idle * WARM[2]));
+    emit.instanceColor!.needsUpdate = true;
+  }
 
   // ---- leaves --------------------------------------------------------------------------------------------------------------------
   const GLASS = 'metroGlassClear';
@@ -211,12 +235,19 @@ export function buildFareGates(
     for (const m of spineMeshes) m.setMatrixAt(r.gi, M);
   };
   for (const r of recs) placeLeaf(r, 0);
+  for (const m of leafMeshes) {
+    m.instanceMatrix.needsUpdate = true;
+    m.computeBoundingSphere();
+    // Leaves swing up to 90 deg about their hinge; pad the sphere by the widest leaf chord so open leaves never clip at frustum edges.
+    if (m.boundingSphere) m.boundingSphere.radius += Math.max(stdLeaf.chord, wideLeaf.chord) + 0.1;
+  }
 
   // ---- runtime -------------------------------------------------------------------------------------------------------------------
   const phase = new Float32Array(lanes.length);   // 0 closed .. 1 open
   const glow = new Float32Array(lanes.length);    // 0 idle .. 1 brightest
   const wasOpen = new Uint8Array(lanes.length);
   const cabGlow = new Float32Array(cabinets.length);
+  const vel = { x: 0, z: 0 };
   let prevX = 0, prevZ = 0, hasPrev = false;
   const flag = (m: THREE.InstancedMesh): void => { m.instanceMatrix.needsUpdate = true; };
 
@@ -226,13 +257,12 @@ export function buildFareGates(
     update(dt: number, feet: { x: number; y: number; z: number }): void {
       const onLevel = Math.abs(feet.y - Y0) < 1.6;
       // player velocity for the look-ahead (ignored across teleports and on the first frame)
-      let vx = 0, vz = 0;
+      vel.x = 0; vel.z = 0;
       if (hasPrev && dt > 1e-4) {
-        vx = (feet.x - prevX) / dt; vz = (feet.z - prevZ) / dt;
-        if (Math.hypot(vx, vz) > 14) { vx = 0; vz = 0; }
+        const vx = (feet.x - prevX) / dt, vz = (feet.z - prevZ) / dt;
+        if (Math.hypot(vx, vz) <= 14) { vel.x = vx; vel.z = vz; }
       }
       prevX = feet.x; prevZ = feet.z; hasPrev = true;
-      const vel = { x: vx, z: vz };
       let leavesMoved = false, ledMoved = false;
       for (let i = 0; i < lanes.length; i++) {
         const l = lanes[i]!;

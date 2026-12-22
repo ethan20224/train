@@ -292,8 +292,8 @@ const roundRect = (x0: number, x1: number, y0: number, y1: number, r: number, n 
 const flat = (u0: number, u1: number, v = 0): Array<{ u: number; v: number }> => [{ u: u0, v }, { u: u1, v }];
 
 const STAINLESS: RGB = [1, 1, 1];
-/** Truss cladding and newel piers: satin stainless, a touch under the bright base colour so large faces never blow out. */
-const TRUSS: RGB = [0.72, 0.72, 0.72];
+/** Truss cladding and newel piers: warm-neutral satin stainless, a touch under the bright base colour so large faces never blow out or turn cool grey. */
+const TRUSS: RGB = [0.75, 0.72, 0.68];
 const NEWEL: RGB = [0.6, 0.63, 0.67];
 /** Champagne over the stainless base colour (0xcdd2d5 base, so about 0xcdbb98 in linear): satin pale-gold aluminium. */
 const CHAMPAGNE: RGB = [1.0, 0.9, 0.7];
@@ -698,7 +698,9 @@ export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary):
     groups.set(k, [...(groups.get(k) ?? []), p.geo]);
   }
   for (const [matName, geos] of groups) {
-    const part = { mat: matName, geo: geos.length === 1 ? geos[0]! : mergeGeometries(geos, false)! };
+    const geo = geos.length === 1 ? geos[0]! : mergeGeometries(geos, false);
+    if (!geo) throw new Error(`escalator newels: mergeGeometries failed for "${matName}"`);
+    const part = { mat: matName, geo };
     const isEmit = part.mat === 'metroEmit';
     if (isEmit) part.geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(part.geo.getAttribute('position').count * 3).fill(1), 3));
     const mat = isEmit ? (lib.get('metroEmit') as THREE.MeshStandardMaterial) : voidMaterial(lib, part.mat, { tag: 'newel', thrEnv: true });
@@ -707,7 +709,8 @@ export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary):
     ends.forEach((m, i) => mesh.setMatrixAt(i, m));
     if (isEmit) for (let i = 0; i < ends.length; i++) mesh.setColorAt(i, new THREE.Color(1.8, 1.4, 0.97));
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.frustumCulled = false; mesh.userData.noShadow = true;
+    mesh.computeBoundingSphere();
+    mesh.userData.noShadow = true;
     mesh.renderOrder = mat.transparent ? 2 : 0;
     group.add(mesh);
     calls++; triangles += triCountOf(part.geo) * ends.length;

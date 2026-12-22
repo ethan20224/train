@@ -7,7 +7,7 @@ export interface TintedPart { geo: THREE.BufferGeometry; rgb: RGB }
 
 /** Cabinet body colours (linear, multiplied into the satin stainless): the void ring light adds `albedo * light`, so the tint is kept
  *  below 1 to let the metal read as dark reflective steel instead of a pale painted slab. */
-export const FARE_TINT = { body: [0.80, 0.76, 0.70], bodyLow: [0.15, 0.135, 0.12], plinth: [0.05, 0.05, 0.055], smoked: [0.012, 0.013, 0.016], post: [0.76, 0.73, 0.68] } as const satisfies Record<string, RGB>;
+export const FARE_TINT = { body: [0.80, 0.76, 0.70], bodyLow: [0.15, 0.135, 0.12], plinth: [0.05, 0.05, 0.055], smoked: [0.012, 0.013, 0.016], post: [0.95, 0.94, 0.92] } as const satisfies Record<string, RGB>;
 /** LED line: idle and peak HDR (any channel above 1.2 renders as an unlit emitter, see vertexGlow). */
 export const LED = { idle: 1.3, peak: 3.4 } as const;
 

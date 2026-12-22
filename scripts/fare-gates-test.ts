@@ -83,12 +83,14 @@ for (const lane of lanesToCheck) test(`leaf handedness (${lane.wide ? 'wide' : '
   const spine = instanced('spine')[0]!;
   const chord = lane.wide ? 0.575 : 0.425, xmax = lane.wide ? 0.03 : 0.02;
   const corners = [-0.002, xmax].flatMap((x) => [0.02, 1.35].flatMap((y) => [0, chord].map((z) => new THREE.Vector3(x, y, z))));
+  const spineCorners = [-0.013, 0.013].flatMap((x) => [0, 1.35].flatMap((y) => [-0.013, 0.013].map((z) => new THREE.Vector3(x, y, z))));
   const leaves = (glassMesh.userData.laneOf as number[]).map((l, i) => (l === li ? i : -1)).filter((i) => i >= 0);
   assert.equal(leaves.length, 2);
   const read = () => leaves.map((ti) => {
     const gi = (spine.userData.laneOf as number[]).findIndex((l, i) => l === li && ((spine.userData.laneOf as number[]).slice(0, i).filter((q) => q === li).length === leaves.indexOf(ti)));
     const hinge = worldOf(spine, gi, new THREE.Vector3(0, 0, 0));
     const cs = corners.map((c) => worldOf(glassMesh, ti, c));
+    const scs = spineCorners.map((c) => worldOf(spine, gi, c));
     const centroid = cs.reduce((a, c) => a.add(c), new THREE.Vector3()).multiplyScalar(1 / cs.length);
     // owning cabinet: its lane face passes through the hinge
     let best = { err: 9, s: 1, nx: 0, nz: 0, px: 0, pz: 0 };
@@ -96,21 +98,23 @@ for (const lane of lanesToCheck) test(`leaf handedness (${lane.wide ? 'wide' : '
       const c = line.cabinets[ci]!.frame, zx = -c.uz, zz = c.ux;
       const s = Math.sign((f.cx - c.cx) * zx + (f.cz - c.cz) * zz);
       const dist = ((hinge.x - c.cx) * zx + (hinge.z - c.cz) * zz) * s; // signed distance of the hinge from the cabinet centre plane, toward the lane
-      const err = Math.abs(dist - 0.1 - 0.02); // hinge sits 0.1 m + the glass clearance (about 0.003 to 0.031 m) out from the centre plane
+      const err = Math.abs(dist - 0.1 - 0.02); // hinge sits 0.1 m + max(|xmin|, xmax) clearance (~0.014 to 0.031 m) out from the centre plane
       if (err < best.err) best = { err, s, nx: s * zx, nz: s * zz, px: c.cx + 0.1 * s * zx, pz: c.cz + 0.1 * s * zz };
     }
-    return { hinge, cs, centroid, n: new THREE.Vector3(best.nx, 0, best.nz), face: new THREE.Vector3(best.px, 0, best.pz) };
+    return { hinge, cs, scs, centroid, n: new THREE.Vector3(best.nx, 0, best.nz), face: new THREE.Vector3(best.px, 0, best.pz) };
   });
   probe({ x: f.cx - 30 * f.uz, y: Y, z: f.cz + 30 * f.ux });
   for (const L of read()) {
     const across = L.centroid.clone().sub(L.hinge).dot(L.n);
     assert.ok(across > 0.15, `closed glass crosses the lane (${across.toFixed(3)} m)`);
+    for (const c of L.scs) assert.ok(c.clone().sub(L.face).setY(0).dot(L.n) >= 0, `closed spine clears cabinet face (${c.clone().sub(L.face).setY(0).dot(L.n).toFixed(4)})`);
   }
   probe({ x: f.cx, y: Y, z: f.cz });
   for (const L of read()) {
     const alongU = L.centroid.clone().sub(L.hinge).dot(U);
     assert.ok(alongU < -0.15, `parked glass runs toward the unpaid side (${alongU.toFixed(3)} m)`);
     for (const c of L.cs) assert.ok(c.clone().sub(L.face).setY(0).dot(L.n) >= -1e-3, `parked glass corner stays out of the cabinet (${c.clone().sub(L.face).setY(0).dot(L.n).toFixed(4)})`);
+    for (const c of L.scs) assert.ok(c.clone().sub(L.face).setY(0).dot(L.n) >= 0, `parked spine clears cabinet face (${c.clone().sub(L.face).setY(0).dot(L.n).toFixed(4)})`);
     assert.ok(L.centroid.clone().sub(L.face).setY(0).dot(L.n) > 0, 'parked glass centroid on the lane side');
   }
 });
