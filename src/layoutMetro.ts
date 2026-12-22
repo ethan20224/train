@@ -797,6 +797,65 @@ export const HALCYON = {
 
 export const GLASS_FLOOR = { xMin: -30, xMax: -10, zMin: 65, zMax: 83 } as const;
 
+// ---- Oculus mega-lift around the Sinking Floor (plan 2026-12-23 step 2) --------------------------------------------------------
+
+/** Four white masts on the diagonals about the oculus axis, from the Crossing floor to a ring-beam crown under the hall slab. */
+export const MEGA_LIFT = {
+  /** Mast azimuths about (OCULUS.cx, OCULUS.cz), degrees, measured from +x toward +z. */
+  azimuthsDeg: [45, 135, 225, 315] as readonly number[],
+  /** Radius of the mast centres. */
+  r: 4.9,
+  yBottom: DISC.bottomY, yTop: -2.5,
+  /** Tapered rounded-box section: across (radial) x along the circle (tangential), linear from base to top. */
+  base: { radial: 0.42, tangential: 0.3 }, top: { radial: 0.3, tangential: 0.22 }, edgeR: 0.04,
+  /** White steel ring beam at radius `r` on the mast heads, with one sheave housing over each mast. */
+  crown: { yBottom: -2.5, yTop: -2.0 },
+  /** Dark satin-steel block in the mast's outer slot; y = (DISC.topY + DISC.bottomY) - discY, clamped to the mast. */
+  counterweight: { width: 0.26, depth: 0.18, height: 1.6 },
+  /** Warm slot down the inner face, brightening within `band` m of the disc height. */
+  followLight: { width: 0.012, band: 3, idle: 1.25, peak: 3 },
+  /** Dark-stone collar at each deck penetration: growth round the mast section, and the navigation circle. */
+  collar: { grow: 0.08, obstacleR: 0.32 },
+  /** Levels whose decks the masts pass through. */
+  penetrations: [MERIDIAN.topY, VESPER.topY] as readonly number[],
+} as const;
+
+/** Mast axes in plan; `angle` is radians from +x toward +z. */
+export function megaLiftMastCentres(): Array<{ x: number; z: number; angle: number }> {
+  return MEGA_LIFT.azimuthsDeg.map((deg) => {
+    const angle = (deg * Math.PI) / 180;
+    return { x: OCULUS.cx + MEGA_LIFT.r * Math.cos(angle), z: OCULUS.cz + MEGA_LIFT.r * Math.sin(angle), angle };
+  });
+}
+
+/** Mast navigation circles on the deck at height y (empty for any level the masts do not pass through). */
+export function megaLiftObstacleCircles(y: number): Array<{ x: number; z: number; r: number }> {
+  if (!MEGA_LIFT.penetrations.includes(y)) return [];
+  return megaLiftMastCentres().map(({ x, z }) => ({ x, z, r: MEGA_LIFT.collar.obstacleR }));
+}
+
+/** Two bronze scan steles on the hall side (south) of the gangway's rim gate. */
+export const HALL_VALIDATOR = {
+  x: 1.55,
+  z: OCULUS.cz - OCULUS.balustradeR - 0.75,
+  y: 0,
+  bodyHeight: 0.95,
+  obstacleR: 0.16,
+  /** Warm ring: HDR at rest, and when the player is within `nearDist` m. */
+  idle: 1.3, peak: 3, nearDist: 1.2,
+} as const;
+
+export function hallValidatorObstacleCircles(): Array<{ x: number; z: number; r: number }> {
+  return ([-1, 1] as const).map((s) => ({ x: s * HALL_VALIDATOR.x, z: HALL_VALIDATOR.z, r: HALL_VALIDATOR.obstacleR }));
+}
+
+/** Docking ring round the Crossing-floor well (stone collar) and the cradle ring with buffer blocks in the pit below it. */
+export const DOCK_RING = {
+  y: VESPER.topY,
+  rInner: 4.06, rOuter: 4.7, raise: 0.12, edgeR: 0.02,
+  cradleR: 3.55, buffers: 8,
+} as const;
+
 /**
  * Live platform info screens (src/world/metro/infoScreens.ts): double-sided boards showing next train, crowding per car, a line map strip
  * and the line status. Meridian: one slim stainless column (90 mm) beside the island centre line with a cantilevered arm, board hung below it.
@@ -810,7 +869,7 @@ export const INFO_SCREENS = {
   /** Floor pylon (Vesper): portrait slab on a slim stem. */
   pylon: { w: 0.8, h: 1.6, depth: 0.08, bottomAbove: 0.45 },
   /** Meridian: column offset from the board centre along the board's width (m), column radius (90 mm dia), arm centre height over the platform, base plate radius. */
-  meridian: { z: [46, 71, 96] as readonly number[], columnOffset: 1.35, columnR: 0.045, armAbove: 3.62, basePlateR: 0.2 },
+  meridian: { z: [46, 66.5, 96] as readonly number[], columnOffset: 1.35, columnR: 0.045, armAbove: 3.62, basePlateR: 0.2 },
   halcyon: { s: [-36, 18, 40] as readonly number[], rodHalfSpan: 0.7 },
   vesper: { x: [-34.1, 27.4] as readonly number[], z: [66.3, 81.7] as readonly number[] },
 } as const;
@@ -966,7 +1025,7 @@ const KIT_EDGE: Readonly<Record<KitPlatformId, { readonly p: readonly Slot[]; re
 };
 /** Centre-line bench-planters (u, length), one phone charger standing at the north end of each; plus the amenity boxes. */
 const KIT_CENTRE: Readonly<Record<KitPlatformId, { readonly planters: ReadonlyArray<readonly [number, number]>; readonly kiosk?: readonly [number, KitFace]; readonly lounge?: readonly [number, KitFace] }>> = {
-  // Clear of the canopy exit (z < 34), the disc-well ring, the info columns (z 46, 71, 96) and the F5 opening.
+  // Clear of the canopy exit (z < 34), the disc-well ring, the info columns (z 46, 66.5, 96) and the F5 opening.
   meridian: { planters: [[-36, 5.4], [-22.5, 5.4], [8.3, 5.4], [15.8, 5.4], [40.2, 5.4]], kiosk: [-13, 1], lounge: [31, 1] },
   // Clear of the well and the F5 foot (x -8.2..8.2), the glass floor (x -30..-10) and the funicular pit (x > 50).
   vesper: { planters: [[-43, 5.4], [-35.2, 5.4], [13, 5.4], [21, 5.4]], kiosk: [30.5, -1], lounge: [39.5, 1] },
