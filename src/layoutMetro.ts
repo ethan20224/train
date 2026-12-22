@@ -305,8 +305,8 @@ export const GATE_ARC = { r: 13.5, halfAngle: Math.asin(THRESHOLD.gateX / 13.5) 
 
 /** The lift lobby: its glass line sits on x = `x` from `zMin` to `zMax`; the two cross screens run from it west to the drum wall. */
 export const LIFT_LOBBY = { x: -13.4, zMin: 71.0, zMax: 85.0, gateCentreZ: 82.0 } as const;
-/** Funicular gate line: its cabinets end this far short of the cabin's west edge (FUNICULAR.top[0]). */
-const FUNICULAR_LINE_CLEAR = 0.2;
+/** Funicular gate line: its cabinets end this far short of the cabin's west edge (FUNICULAR.top[0]), which keeps the line at x = 19.3. */
+const FUNICULAR_LINE_CLEAR = 0.6;
 
 /** Drum wall (r = THRESHOLD.rOuter about the oculus axis), nudged 0.05 m into the wall so glass seals against it. */
 const DRUM_EMBED = 0.05;
@@ -494,14 +494,14 @@ export function totemObstacleCircles(): Array<{ x: number; z: number; r: number 
   return out;
 }
 
-/** Lift tube heads above the Threshold (src/world/metro/lifts.ts): glass tube to `tubeTopY`, then a stainless-and-glass lantern up to LIFTS.headY. */
+/** Lift tube heads above the Threshold (src/world/metro/gates.ts): glass tube to `tubeTopY`, then the glass machine room up to LIFTS.headY. */
 export const LIFT_HEAD = {
-  tubeTopY: -26.0, collarH: 0.14, collarR: 1.54,
-  /** Stainless guide posts on the tube and the bands that bind them. */
-  posts: 3, postR: 0.03, bandEvery: 2.2,
-  lanternSides: 8, lanternR: 1.25, deckT: 0.1, roofT: 0.16,
-  /** Sheave: grooved stainless wheel on a horizontal axle (along x). */
-  sheaveR: 0.52, sheaveW: 0.16,
+  tubeTopY: -26.0, collarH: 0.14, collarW: 0.12,
+  /** Bands that bind the tube, tied back to the spine. */
+  bandEvery: 2.2,
+  /** Machine room plan: the hull of a circle on the lift axis and a smaller one toward the spine (offset from the lift axis). */
+  podR: 1.24, podEndR: 0.6, podEndOffset: 1.35, podEave: 0.06,
+  deckT: 0.12, roofT: 0.16,
 } as const;
 
 /** Beaux-Arts dressing of the hall-side oculus and throats (src/world/metro/oculus.ts). Heights are above the hall floor (y = 0). */
@@ -565,61 +565,224 @@ export const LIFTS = {
   cabinR: 1.2, tubeR: 1.4,
   positions: [[-17, 74], [-17, 80]] as ReadonlyArray<readonly [number, number]>,
   stops: [-30, -70, -82] as const,
-  /** Tube top (machinery head) above the Threshold. */
-  headY: -24,
+  /** Roof of the machine room above the Threshold. */
+  headY: -23.5,
 } as const;
 
-const FUNICULAR_TOP_WEST_X = 20.3; // 0.3 m outside Threshold outer edge (r = 20 at z = 74); approved deck uncut
-const FUNICULAR_BOT_EAST_X = 57.0; // <= 57.4 so entire 4 m cabin & pit sit inside continuous Crossing east balustrade (x = 57.94)
-const FUNICULAR_LEN = 4.0;
-const FUNICULAR_BOT_WEST_X = FUNICULAR_BOT_EAST_X - FUNICULAR_LEN; // 53.0
-const FUNICULAR_RUN_X = FUNICULAR_BOT_WEST_X - FUNICULAR_TOP_WEST_X; // 32.7 m
-const FUNICULAR_DROP_Y = 40.0; // THRESHOLD.y (-30) - VESPER.topY (-70)
-const FUNICULAR_SLOPE = FUNICULAR_DROP_Y / FUNICULAR_RUN_X; // ~1.22324 (~50.73 deg)
-const FUNICULAR_FLOOR_T = 0.18; // cabin deck thickness above inclined rail top at west edge
-const FUNICULAR_BEAM_D = 0.55;  // rail beam vertical depth below rail top
+/**
+ * White steel spine of each lift: a twin-column ladder mast on the tube's outer side (`side` = sign of z: the only side clear of every
+ * doorway, the drum ribs and the Halcyon walkway). Offsets `u` are measured from the lift axis along that side, `v` along x.
+ */
+export const LIFT_SPINE = {
+  side: [-1, 1] as const,
+  /** Columns: depth range (u), centre and width across (v). */
+  u0: 1.52, u1: 1.84, colV: 0.47, colW: 0.13,
+  yTop: LIFT_HEAD.tubeTopY,
+  /** Tie arms and rungs every `tiePitch`, from the lowest one up. */
+  tiePitch: 3.0,
+  /** Glass guard round the spine and counterweight on every floor: half-width (v), outer face (u), height. */
+  guard: { halfV: 0.6, u: 1.95, height: 2.2 },
+} as const;
+
+/** Hoist: ropes on the lift axis over one big sheave to a counterweight sliding between the spine columns. */
+export const LIFT_HOIST = {
+  /** The sheave spans from the car ropes (u = 0) to the counterweight ropes (u = 2 r). */
+  sheaveR: 0.83, sheaveY: -24.9,
+  counterweight: { height: 2.4, width: 0.66, depth: 0.19 },
+  /** Car floor height + counterweight centre height (constant rope length). */
+  sumY: -110.5,
+  /** Car sling: uprights and guide rails at these azimuths (atan2(z, x)), clear of every doorway of both lifts; they never turn. */
+  slingAngles: [(67.5 * Math.PI) / 180, (247.5 * Math.PI) / 180] as const,
+  /** Crosshead height above the car floor; the ropes end on it. */
+  crossheadY: 3.12,
+} as const;
+/** Counterweight centre height for a car floor height. */
+export const liftCounterweightY = (carY: number): number => LIFT_HOIST.sumY - carY;
+
+/**
+ * Plan outline (x, z), counter-clockwise, of a lift shaft: the tube circle joined to the spine's rectangle, grown by `grow`. Floors, sky slot
+ * and collars are cut to it.
+ */
+export function liftShaftOutline(lift: number, grow = 0, segs = 44): Array<[number, number]> {
+  const [lx, lz] = LIFTS.positions[lift]!, s = LIFT_SPINE.side[lift]!;
+  const r = LIFTS.tubeR + grow, hv = LIFT_SPINE.guard.halfV + grow, uo = LIFT_SPINE.guard.u + grow, f = 0.06;
+  const local: Array<[number, number]> = []; // (u, v)
+  const a0 = Math.asin(hv / r);
+  for (let i = 0; i <= segs; i++) { const a = a0 + ((2 * Math.PI - 2 * a0) * i) / segs; local.push([r * Math.cos(a), r * Math.sin(a)]); }
+  for (const sv of [-1, 1] as const) for (let i = 0; i <= 3; i++) {
+    const a = (sv < 0 ? -Math.PI / 2 : 0) + (i / 3) * (Math.PI / 2);
+    local.push([uo - f + f * Math.cos(a), sv * (hv - f) + f * Math.sin(a)]);
+  }
+  const out = local.map(([u, v]): [number, number] => [lx + v, lz + s * u]);
+  return s > 0 ? out.reverse() : out;
+}
+
+/** Plan outline (x, z), counter-clockwise, of a lift's machine room, grown by `grow`: the hull of LIFT_HEAD's two circles. */
+export function liftPodOutline(lift: number, grow = 0, segs = 40): Array<[number, number]> {
+  const [lx, lz] = LIFTS.positions[lift]!, s = LIFT_SPINE.side[lift]!;
+  const r0 = LIFT_HEAD.podR + grow, r1 = LIFT_HEAD.podEndR + grow, d = LIFT_HEAD.podEndOffset;
+  const t = Math.acos((r0 - r1) / d); // tangent points of the hull, from the +u axis
+  const local: Array<[number, number]> = [];
+  const n1 = Math.round(segs * 0.35), n0 = segs - n1;
+  for (let i = 0; i <= n1; i++) { const a = -t + (2 * t * i) / n1; local.push([d + r1 * Math.cos(a), r1 * Math.sin(a)]); }
+  for (let i = 0; i <= n0; i++) { const a = t + ((2 * Math.PI - 2 * t) * i) / n0; local.push([r0 * Math.cos(a), r0 * Math.sin(a)]); }
+  const out = local.map(([u, v]): [number, number] => [lx + v, lz + s * u]);
+  return s > 0 ? out.reverse() : out;
+}
+
+/**
+ * Funicular (Stoosbahn principle): a barrel cabin whose floor stays level rides in a carriage that follows the rail. The track is
+ * shallow at both stops and steep between them (supersedes Ruling 37's constant slope), so the carriage visibly turns round the drum.
+ * Everything derives from the rail curve: a straight stub under each station, an arc, the main incline, an arc, a stub.
+ */
+const FUN_Z = 74;
+const FUN_FLOOR = { below: 1.15, len: 3.6 } as const;
+/** Drum centres at the two stops. */
+const FUN_TOP_C = [22.5, -30 + FUN_FLOOR.below] as const, FUN_BOT_C = [55.0, -70 + FUN_FLOOR.below] as const;
+
+export const FUNICULAR_TRACK = {
+  /** Track angle under both stations (radians); rail radius of the top (crest) and bottom (sag) curves; straight stub beyond each docked carriage centre. */
+  thetaStop: (18 * Math.PI) / 180, rTop: 5.5, rBottom: 9.0, stub: 1.3,
+  /** Drum centre above the line through both wheel contacts; half wheelbase. */
+  railDrop: 2.7, wheelHalf: 1.25,
+  /** Rail gauge (half), total structure depth below the railhead. */
+  gaugeHalf: 0.92, depth: 0.7,
+  /** The built track runs this far past the docked carriage centre at each end. */
+  topOverrun: 1.6, bottomOverrun: 1.7,
+} as const;
+
+/** Barrel cabin (metres, about the drum axis, which runs along z). */
+export const FUNICULAR_DRUM = {
+  skinR: 2.15, tyreR: 2.22, halfWidth: 1.2,
+  /** Doorway half-width: the open leaves still fit inside the round end face. */
+  doorHalf: 0.86, doorH: 2.3,
+} as const;
+
+interface RailCurve { main: number; line: number; arcTop: number; arcBottom: number; length: number; p0: readonly [number, number]; a: readonly [number, number]; b: readonly [number, number] }
+const railCurve: RailCurve = (() => {
+  const T = FUNICULAR_TRACK, t = T.thetaStop, D = T.railDrop, sn = Math.sin(t), cs = Math.cos(t);
+  const p0 = [FUN_TOP_C[0] - D * sn, FUN_TOP_C[1] - D * cs] as const, p1 = [FUN_BOT_C[0] - D * sn, FUN_BOT_C[1] - D * cs] as const;
+  const a = [p0[0] + T.stub * cs, p0[1] - T.stub * sn] as const, b = [p1[0] - T.stub * cs, p1[1] + T.stub * sn] as const;
+  let lo = (40 * Math.PI) / 180, hi = (75 * Math.PI) / 180, m = lo, line = 0;
+  for (let i = 0; i < 60; i++) { // main angle whose straight joins the two arcs
+    m = (lo + hi) / 2;
+    line = (a[1] - b[1] - (T.rTop + T.rBottom) * (cs - Math.cos(m))) / Math.sin(m);
+    if ((T.rTop + T.rBottom) * (Math.sin(m) - sn) + line * Math.cos(m) > b[0] - a[0]) lo = m; else hi = m;
+  }
+  const arcTop = T.rTop * (m - t), arcBottom = T.rBottom * (m - t);
+  return { main: m, line, arcTop, arcBottom, length: 2 * T.stub + arcTop + line + arcBottom, p0, a, b };
+})();
+/** Length of rail between the two docked carriage centres. */
+export const FUNICULAR_RAIL_LEN = railCurve.length;
+
+export interface RailPoint { x: number; y: number; /** Angle below the horizontal, radians (the track falls toward +x). */ th: number }
+/** Railhead centre line at rail distance `s` from the point under the top stop (negative and beyond FUNICULAR_RAIL_LEN: the stubs run on). */
+export function funicularRail(s: number): RailPoint {
+  const T = FUNICULAR_TRACK, C = railCurve, t0 = T.thetaStop, m = C.main;
+  if (s <= T.stub) return { x: C.p0[0] + s * Math.cos(t0), y: C.p0[1] - s * Math.sin(t0), th: t0 };
+  let q = s - T.stub;
+  if (q <= C.arcTop) {
+    const t = t0 + q / T.rTop;
+    return { x: C.a[0] + T.rTop * (Math.sin(t) - Math.sin(t0)), y: C.a[1] - T.rTop * (Math.cos(t0) - Math.cos(t)), th: t };
+  }
+  q -= C.arcTop;
+  let x = C.a[0] + T.rTop * (Math.sin(m) - Math.sin(t0)), y = C.a[1] - T.rTop * (Math.cos(t0) - Math.cos(m));
+  if (q <= C.line) return { x: x + q * Math.cos(m), y: y - q * Math.sin(m), th: m };
+  x += C.line * Math.cos(m); y -= C.line * Math.sin(m);
+  q -= C.line;
+  if (q <= C.arcBottom) {
+    const t = m - q / T.rBottom;
+    return { x: x + T.rBottom * (Math.sin(m) - Math.sin(t)), y: y - T.rBottom * (Math.cos(t) - Math.cos(m)), th: t };
+  }
+  q -= C.arcBottom;
+  return { x: C.b[0] + q * Math.cos(t0), y: C.b[1] - q * Math.sin(t0), th: t0 };
+}
+
+export interface FunicularPose {
+  /** Drum centre. */
+  x: number; y: number;
+  /** Carriage angle below the horizontal, radians: the chord through both wheel contacts. The drum itself never turns. */
+  pitch: number;
+  /** Rail distance of the carriage centre. */
+  rail: number;
+}
+/** Carriage and drum for a carriage centred at rail distance `s`: both wheels exactly on the railhead. */
+export function funicularPoseAtRail(s: number): FunicularPose {
+  const { wheelHalf: w, railDrop: D } = FUNICULAR_TRACK;
+  let h = w, a = funicularRail(s - h), b = funicularRail(s + h);
+  for (let i = 0; i < 6; i++) { h += (2 * w - Math.hypot(b.x - a.x, b.y - a.y)) / 2; a = funicularRail(s - h); b = funicularRail(s + h); }
+  const pitch = Math.atan2(a.y - b.y, b.x - a.x);
+  return { x: (a.x + b.x) / 2 + D * Math.sin(pitch), y: (a.y + b.y) / 2 + D * Math.cos(pitch), pitch, rail: s };
+}
+const POSE_STEPS = 1024;
+/** Drum-centre travel at each of POSE_STEPS + 1 even rail distances. */
+const poseTravel = (() => {
+  const out = new Float64Array(POSE_STEPS + 1);
+  let p = funicularPoseAtRail(0);
+  for (let i = 1; i <= POSE_STEPS; i++) { const q = funicularPoseAtRail((FUNICULAR_RAIL_LEN * i) / POSE_STEPS); out[i] = out[i - 1]! + Math.hypot(q.x - p.x, q.y - p.y); p = q; }
+  return out;
+})();
+/** Distance the cabin floor travels between the two stops. */
+export const FUNICULAR_TRAVEL = poseTravel[POSE_STEPS]!;
+/** Pose after the cabin has travelled `d` metres from the top stop (0 .. FUNICULAR_TRAVEL). */
+export function funicularPose(d: number): FunicularPose {
+  if (d <= 0) return funicularPoseAtRail(0);
+  if (d >= FUNICULAR_TRAVEL) return funicularPoseAtRail(FUNICULAR_RAIL_LEN);
+  let lo = 0, hi = POSE_STEPS;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (poseTravel[mid]! <= d) lo = mid; else hi = mid; }
+  const f = (d - poseTravel[lo]!) / (poseTravel[hi]! - poseTravel[lo]!);
+  return funicularPoseAtRail((FUNICULAR_RAIL_LEN * (lo + f)) / POSE_STEPS);
+}
 
 export const FUNICULAR = {
-  /** [x, y] of the cabin floor's west edge at top (-30) and bottom (-70) stops (Ruling 37). */
-  top: [FUNICULAR_TOP_WEST_X, -30] as readonly [number, number],
-  bottom: [FUNICULAR_BOT_WEST_X, -70] as readonly [number, number],
-  /** Exact incline slope (rise / run) and angle in radians (~50.73 deg). */
-  slope: FUNICULAR_SLOPE,
-  slopeRad: Math.atan2(FUNICULAR_DROP_Y, FUNICULAR_RUN_X),
-  floorThickness: FUNICULAR_FLOOR_T,
-  beamDepth: FUNICULAR_BEAM_D,
-  /** Horizontal inset from Crossing floor east edge (x = 58) to cabin east edge at bottom stop. */
-  stopInset: 58 - FUNICULAR_BOT_EAST_X,
-  /** Inclined rail top endpoints [x, y] running from top stop down to the bottom pit buffer beneath cabin east end. */
-  railTopEnd: [FUNICULAR_TOP_WEST_X - 0.12, -30 - FUNICULAR_FLOOR_T + FUNICULAR_SLOPE * 0.12] as readonly [number, number],
-  railBottomEnd: [FUNICULAR_BOT_EAST_X + 0.15, -70 - FUNICULAR_FLOOR_T - FUNICULAR_SLOPE * (FUNICULAR_LEN + 0.15)] as readonly [number, number],
-  z: 74, cabinLength: FUNICULAR_LEN, cabinWidth: 2.4, cabinHeight: 2.6,
-  /** Half-width (across z) of the inclined track slab/beam. */
-  trackHalfWidth: 1.3,
-  /** Swept-volume slot in the sky plane (y = -32) clearing both cabin roof and rail underside by >= 0.34 m. */
-  skySlot: { xMin: 20.95, xMax: 28.65, halfZ: 1.6 },
-  /** Bottom pit cut into the Crossing floor beneath the bottom stop (xMin clears descending rail underside at -70). */
-  pit: { xMin: 52.15, xMax: FUNICULAR_BOT_EAST_X + 0.3, zMin: 74 - 1.5, zMax: 74 + 1.5, floorY: -76.0 },
-  /** Crossing floor under-incline guard start X: everywhere rail underside is < 2.3 m above -70 (x >= 50.52) is guarded. */
-  underTrackGuardXMin: 50.2,
-  /** Top station alcove platform outside the east Threshold drum wall (flush at -30, approved deck uncut). */
-  topStation: { xMin: 19.0, xMax: 24.8, zMin: 70.2, zMax: 77.8, portalHeight: 3.0 },
-  /** Kinematics along the incline (metres/sec). */
+  /** [x, y] of the cabin floor's west edge at the top (-30) and bottom (-70) stops. */
+  top: [FUN_TOP_C[0] - FUN_FLOOR.len / 2, -30] as readonly [number, number],
+  bottom: [FUN_BOT_C[0] - FUN_FLOOR.len / 2, -70] as readonly [number, number],
+  /** Angle of the main incline (radians). */
+  slopeRad: railCurve.main,
+  /** Level floor: this far below the drum axis. */
+  floorBelow: FUN_FLOOR.below,
+  z: FUN_Z, cabinLength: FUN_FLOOR.len, cabinWidth: 2 * FUNICULAR_DRUM.halfWidth,
+  /** Floor to the top of the drum's tyres. */
+  cabinHeight: FUN_FLOOR.below + FUNICULAR_DRUM.tyreR,
+  /** Half-width (across z) of everything that moves or carries the track. */
+  trackHalfWidth: 1.36,
+  /** Slot in the sky plane (y = -32) clearing the drum by >= 0.4 m and the girders by >= 0.25 m. */
+  skySlot: { xMin: 20.9, xMax: 30.8, halfZ: 1.6 },
+  /** Pit in the Crossing floor under the bottom stop (xMin clears the descending girders at -70). */
+  pit: { xMin: 49.4, xMax: 57.4, zMin: FUN_Z - 1.5, zMax: FUN_Z + 1.5, floorY: -73.1 },
+  /** Glass end screen east of the docked drum. */
+  bottomEndScreenX: 57.45,
+  /** The Crossing floor under the track is fenced from here east: everywhere the girders are < 2.3 m above it. */
+  underTrackGuardXMin: 47.4,
+  /** Top station bay outside the east Threshold drum wall (flush at -30). `bayXMin`: glass screen at the drop in front of the drum. */
+  topStation: { xMin: 19.0, xMax: 24.8, zMin: 70.2, zMax: 77.8, portalHeight: 4.2, bayXMin: 20.06 },
+  /** Kinematics along the cabin's path (metres/sec). */
   vmax: 3.0, accel: 0.7, minSpeed: 0.05, departDelay: 2.0, callRadius: 6.0, doorSeconds: 0.6,
 } as const;
+
+/** White Y-shaped trestles carrying the track over the Crossing floor: x of the feet, half spread of the feet across z, plinth radius. */
+export const FUNICULAR_TRESTLES = { x: [35.0, 44.5] as readonly number[], footHalfZ: 2.4, plinthR: 0.42 } as const;
+/** Navigation circles of the trestle plinths on the Crossing floor (src/obstacles.ts). */
+export const trestleObstacleCircles = (): Array<{ x: number; z: number; r: number }> =>
+  FUNICULAR_TRESTLES.x.flatMap((x) => [-1, 1].map((s) => ({ x, z: FUN_Z + s * FUNICULAR_TRESTLES.footHalfZ, r: FUNICULAR_TRESTLES.plinthR })));
 
 /** Half-angle (radians) of the funicular portal cut in the drum wall, round +x: asin((topStation.zMax - cz) / VOID.rWide) ~ 10.95 deg (z 70.2..77.8). */
 export const funPortalHalfAng = Math.asin((FUNICULAR.topStation.zMax - OCULUS.cz) / VOID.rWide);
 
-/** Elevation of the inclined funicular rail top at world x. */
-export function funicularRailTopAt(x: number): number {
-  return FUNICULAR.top[1] - FUNICULAR.floorThickness - FUNICULAR.slope * (x - FUNICULAR.top[0]);
+/** Height at world x of the line `off` metres (square to the track) above the railhead; negative = below it. */
+function trackLineAt(x: number, off: number): number {
+  let lo = -4, hi = FUNICULAR_RAIL_LEN + 4;
+  for (let i = 0; i < 48; i++) { const s = (lo + hi) / 2, p = funicularRail(s); if (p.x + off * Math.sin(p.th) < x) lo = s; else hi = s; }
+  const p = funicularRail((lo + hi) / 2);
+  return p.y + off * Math.cos(p.th);
 }
-
-/** Elevation of the inclined funicular rail beam underside at world x. */
-export function funicularRailUndersideAt(x: number): number {
-  return funicularRailTopAt(x) - FUNICULAR.beamDepth;
-}
+/** Elevation of the funicular railhead at world x. */
+export const funicularRailTopAt = (x: number): number => trackLineAt(x, 0);
+/** Elevation of the underside of the funicular track structure at world x. */
+export const funicularRailUndersideAt = (x: number): number => trackLineAt(x, -FUNICULAR_TRACK.depth);
+/** Upper envelope of the passing drum at world x. */
+export const funicularCrownAt = (x: number): number => trackLineAt(x, FUNICULAR_TRACK.railDrop + FUNICULAR_DRUM.tyreR);
 
 /** Half-width (across z) of each rail trench cut into the Crossing base floor, about VESPER.trackZ. */
 export const TRENCH = { halfWidth: 1.6 } as const;

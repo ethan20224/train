@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import {
-  CAVERN, CROSSING, DISC, DOCK_RING, FUNICULAR, GANGWAY, GLASS_FLOOR, LIFTS, OCULUS, PSD, TRENCH, VESPER,
+  CAVERN, CROSSING, DISC, DOCK_RING, FUNICULAR, GANGWAY, GLASS_FLOOR, LIFTS, LIFT_SPINE, OCULUS, PSD, TRENCH, VESPER, liftShaftOutline,
 } from '../../layoutMetro';
 import { trackOf } from '../../metro/tracks';
 import { formatTransomText } from '../../metro/choreography';
@@ -10,6 +10,7 @@ import { LINE_COLORS } from '../../metro/trainModel';
 import { GeoBag, boxMM, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import type { MetroMaterials } from './materials';
 import { LIFT_DETAIL, cradleGeos, dockingRingGeo, gangwaySillGeo, slotLiners, wellBalustrade, wellHole } from './megaLift';
+import { outlineFrames } from './machine';
 import { createPsdBank, type PsdController } from './psd';
 import { buildSlabTracks } from './track';
 
@@ -63,13 +64,6 @@ const ccw = (pts: readonly P2[]): P2[] => {
   }
   return area < 0 ? [...pts].reverse() : [...pts];
 };
-
-function circlePts(cx: number, cz: number, r: number, n = 64): Array<[number, number]> {
-  return Array.from({ length: n }, (_, i) => {
-    const a = (i / n) * Math.PI * 2;
-    return [cx + r * Math.cos(a), cz - r * Math.sin(a)] as [number, number];
-  });
-}
 
 function rectPts(x0: number, z0: number, x1: number, z1: number): Array<[number, number]> {
   return [[x0, z0], [x0, z1], [x1, z1], [x1, z0]];
@@ -361,16 +355,18 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
     stainlessBag.add(boxMM(gx0 - pW, yTop - pH, gz0, gx0 + 0.03, yTop + 0.002, gz1));
     stainlessBag.add(boxMM(gx1 - 0.03, yTop - pH, gz0, gx1 + pW, yTop + 0.002, gz1));
 
-    // Helper: split a 1D interval [a, b] along a beam line to cleanly exclude both lift tube circles (r = tubeR + 0.06)
+    // Helper: split a 1D interval [a, b] along a beam line to cleanly exclude both lift shafts (tube circle r = tubeR + 0.06 and spine rectangle)
     const rEx = LIFTS.tubeR + 0.06;
     const splitLiftTube = (fixed: number, a: number, b: number, alongZ: boolean): Array<[number, number]> => {
       let segs: Array<[number, number]> = [[a, b]];
-      for (const [lx, lz] of LIFTS.positions) {
-        const dPerp = alongZ ? fixed - lx : fixed - lz;
-        if (Math.abs(dPerp) >= rEx) continue;
-        const half = Math.sqrt(rEx * rEx - dPerp * dPerp);
-        const c = alongZ ? lz : lx;
-        const lo = c - half, hi = c + half;
+      const cuts: Array<[number, number]> = [];
+      LIFTS.positions.forEach(([lx, lz], i) => {
+        const dPerp = alongZ ? fixed - lx : fixed - lz, c = alongZ ? lz : lx;
+        if (Math.abs(dPerp) < rEx) { const half = Math.sqrt(rEx * rEx - dPerp * dPerp); cuts.push([c - half, c + half]); }
+        const g = LIFT_SPINE.guard, hv = g.halfV + 0.06, far = LIFT_SPINE.side[i]! * (g.u + 0.06);
+        if (alongZ ? Math.abs(dPerp) < hv : dPerp * far > 0 && Math.abs(dPerp) < Math.abs(far)) cuts.push(alongZ ? [lz + Math.min(0, far), lz + Math.max(0, far)] : [lx - hv, lx + hv]);
+      });
+      for (const [lo, hi] of cuts) {
         const next: Array<[number, number]> = [];
         for (const [s0, s1] of segs) {
           if (hi <= s0 || lo >= s1) { next.push([s0, s1]); continue; }
@@ -398,24 +394,15 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
       }
     }
 
-    // Brushed stainless collars where the two lift tubes pass cleanly through the glass panel
+    // Brushed stainless collars where the two lift shafts (tube and spine) pass cleanly through the glass panel
     const collarProf = ccw([
       [0, -0.15], [0.16, -0.15], [0.16, 0.018], [0.14, 0.032], [0.02, 0.032], [0, 0.018],
     ]);
-    for (const [lx, lz] of LIFTS.positions) {
-      const fr: Frame[] = [];
-      const segs = 48;
-      for (let i = 0; i <= segs; i++) {
-        const a = (i / segs) * Math.PI * 2;
-        const rad = v3(Math.cos(a), 0, Math.sin(a));
-        fr.push({ o: v3(lx + LIFTS.tubeR * rad.x, yTop, lz + LIFTS.tubeR * rad.z), a: rad, b: v3(0, 1, 0) });
-      }
-      stainlessBag.add(sweep(collarProf, fr, { closed: true }));
-    }
+    for (let i = 0; i < LIFTS.positions.length; i++) stainlessBag.add(sweep(collarProf, outlineFrames(liftShaftOutline(i), yTop), { closed: true }));
 
     // Single-surface laminated structural glass pane sheet (DoubleSide -> zero self-overdraw, exact pane-grid UVs for 0.1 m frit)
     const shape = new THREE.Shape(rectPts(gx0, gz0, gx1, gz1).map(([x, z]) => new THREE.Vector2(x, -z)));
-    shape.holes = LIFTS.positions.map(([lx, lz]) => new THREE.Path(circlePts(lx, lz, LIFTS.tubeR + 0.04, 48).map(([x, z]) => new THREE.Vector2(x, -z))));
+    shape.holes = LIFTS.positions.map((_, i) => new THREE.Path(liftShaftOutline(i, 0.04).map(([x, z]) => new THREE.Vector2(x, -z))));
     const panelGeo = new THREE.ShapeGeometry(shape, 48);
     panelGeo.rotateX(-Math.PI / 2);
     panelGeo.translate(0, yTop - 0.005, 0);

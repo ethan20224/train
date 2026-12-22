@@ -1,6 +1,6 @@
 import { PLAYER } from '../layout';
 import {
-  DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THROAT, VESPER, escalatorUnits, fareBlockers,
+  DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THROAT, VESPER, escalatorUnits, fareBlockers,
 } from '../layoutMetro';
 import { boundsOf, circleShape, obbShape, rectShape, type Region, type Shape } from '../player/regions';
 import { escalators } from './escalators';
@@ -10,7 +10,11 @@ import { walkFloorHoles, walkRegions } from './walks';
 const C = PLAYER.wallClearance;
 const F3 = FLIGHTS.find((f) => f.id === 'F3')!;
 const { cx, cz } = OCULUS;
-const liftHoles = (): Shape[] => LIFTS.positions.map(([x, z]) => circleShape(x, z, LIFTS.tubeR + C));
+/** Lift tubes, each with the glazed guard of its spine and counterweight run. */
+const liftHoles = (): Shape[] => LIFTS.positions.flatMap(([x, z], i): Shape[] => {
+  const g = LIFT_SPINE.guard, far = z + LIFT_SPINE.side[i]! * (g.u + C);
+  return [circleShape(x, z, LIFTS.tubeR + C), rectShape(x - g.halfV - C, x + g.halfV + C, Math.min(z, far), Math.max(z, far))];
+});
 const bandHoles = (bands: readonly (readonly [number, number])[], zMin: number, zMax: number): Shape[] =>
   bands.map(([a, b]) => rectShape(a - C, b + C, zMin, zMax));
 
@@ -71,8 +75,8 @@ export function metroStaticRegions(): Region[] {
       zMin: FUNICULAR.topStation.zMin + C, zMax: FUNICULAR.topStation.zMax - C,
       y: THRESHOLD.y,
       holes: [rectShape(
-        FUNICULAR.top[0] - C,
-        FUNICULAR.top[0] + FUNICULAR.cabinLength + C,
+        FUNICULAR.topStation.bayXMin - C,
+        FUNICULAR.topStation.xMax + C,
         FUNICULAR.pit.zMin - C,
         FUNICULAR.pit.zMax + C,
       ), ...fare],

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
-import { CROSS_OUTLINE, DEEP_SUN, FUNICULAR, LIFTS, OCULUS, SHELL, SKY, SKY_LOOK } from '../../layoutMetro';
+import { CROSS_OUTLINE, DEEP_SUN, FUNICULAR, LIFTS, OCULUS, SHELL, SKY, SKY_LOOK, liftShaftOutline } from '../../layoutMetro';
 import { GeoBag, boxMM, sweep, v3, type Frame, type P2 } from '../concourse/geo';
+import { outlineFrames } from './machine';
 import type { MetroMaterials } from './materials';
 
 /**
@@ -260,7 +261,7 @@ export function buildBuriedSky(lib: MaterialLibrary, kit: MetroMaterials): Burie
   const group = new THREE.Group();
   group.name = 'metroBuriedSky';
   const { cx, cz } = OCULUS;
-  const liftSlotR = LIFTS.tubeR + SKY.liftSlotPad;
+  const liftSlots = LIFTS.positions.map((_, i) => liftShaftOutline(i, SKY.liftSlotPad, SKY_DETAIL.liftSlotSegs)); // tube and spine, counter-clockwise
   const fSlot = FUNICULAR.skySlot;
   const fz0 = FUNICULAR.z - fSlot.halfZ, fz1 = FUNICULAR.z + fSlot.halfZ;
 
@@ -271,7 +272,7 @@ export function buildBuriedSky(lib: MaterialLibrary, kit: MetroMaterials): Burie
   shape.closePath();
   shape.holes.push(
     circleHoleCW(cx, cz, SKY.holeR, SKY_DETAIL.holeSegs),
-    ...LIFTS.positions.map(([lx, lz]) => circleHoleCW(lx, lz, liftSlotR, SKY_DETAIL.liftSlotSegs)),
+    ...liftSlots.map((pts) => new THREE.Path([...pts].reverse().map(([x, z]) => new THREE.Vector2(x, z)))),
     rectHoleCW(fSlot.xMin, fz0, fSlot.xMax, fz1),
   );
   const skyGeo = new THREE.ShapeGeometry(shape, 1);
@@ -288,20 +289,11 @@ export function buildBuriedSky(lib: MaterialLibrary, kit: MetroMaterials): Burie
   const rimT = SKY_DETAIL.rimThickness;
   const rimH = SKY.slotRimDepth;
   const upSeal = SKY_DETAIL.rimUpSeal;
-  // Circular collars around both lift slots: bevelled bottom lip hanging 0.3 m below SKY.y
+  // Collars around both lift slots: bevelled bottom lip hanging 0.3 m below SKY.y
   const collarProf = ccw([
     [-upSeal, 0], [rimH - 0.02, 0], [rimH, 0.015], [rimH, rimT], [-upSeal, rimT],
   ]);
-  for (const [lx, lz] of LIFTS.positions) {
-    const segs = SKY_DETAIL.liftSlotSegs;
-    const fr: Frame[] = [];
-    for (let i = 0; i <= segs; i++) {
-      const phi = (i / segs) * Math.PI * 2;
-      const rad = v3(Math.cos(phi), 0, Math.sin(phi));
-      fr.push({ o: v3(lx + liftSlotR * rad.x, SKY.y, lz + liftSlotR * rad.z), a: v3(0, -1, 0), b: rad });
-    }
-    rimsBag.add(sweep(collarProf, fr, { closed: true }));
-  }
+  for (const pts of liftSlots) rimsBag.add(sweep(collarProf, outlineFrames(pts, SKY.y).map((f): Frame => ({ o: f.o, a: v3(0, -1, 0), b: f.a })), { closed: true }));
   // Rectangular stainless reveal frame around the funicular sky slot (0.3 m deep, 45 mm walls)
   const yBot = SKY.y - rimH, yTop = SKY.y + upSeal;
   rimsBag.add(boxMM(fSlot.xMin - rimT, yBot, fz0 - rimT, fSlot.xMax + rimT, yTop, fz0));
@@ -334,7 +326,12 @@ export function buildBuriedSky(lib: MaterialLibrary, kit: MetroMaterials): Burie
     casterParts.push(g.index ? g.toNonIndexed() : g);
   };
   addDiscCaster(cx, cz, SKY.holeR, 64);
-  for (const [lx, lz] of LIFTS.positions) addDiscCaster(lx, lz, liftSlotR, 32);
+  for (const pts of liftSlots) {
+    const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z))));
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, casterY, 0);
+    casterParts.push(g.toNonIndexed());
+  }
   const fCaster = new THREE.PlaneGeometry(fSlot.xMax - fSlot.xMin, fz1 - fz0);
   fCaster.rotateX(-Math.PI / 2);
   fCaster.translate((fSlot.xMin + fSlot.xMax) / 2, casterY, FUNICULAR.z);

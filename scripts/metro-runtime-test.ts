@@ -299,7 +299,7 @@ test('funicular: pit & under-track unwalkable; gates closed when undocked; ride 
   assert.equal(funicular.gateOpen('top'), true, 'top gates opened on arrival');
   assert.equal(funicular.gateOpen('bottom'), false, 'bottom gates closed when cabin at top');
   near(feet.y, THRESHOLD.y, 1e-4, 'rider arrived flush at -30');
-  near(feet.x, FUNICULAR.top[0] + 2.0, 0.4, 'rider carried horizontally to top x');
+  near(feet.x, FUNICULAR.top[0] + FUNICULAR.cabinLength / 2, 0.4, 'rider carried horizontally to top x');
   // Pit is unwalkable when cabin is at top
   assert.equal(heightAt(55.0, FUNICULAR.z, VESPER.topY), null, 'bottom pit unwalkable while cabin at top');
 
@@ -317,7 +317,7 @@ test('funicular: pit & under-track unwalkable; gates closed when undocked; ride 
   run(feet, vel, null, 28);
   assert.equal(funicular.docked, 'bottom', 'rode back down to Crossing (-70)');
   near(feet.y, VESPER.topY, 1e-4, 'arrived flush at -70');
-  near(feet.x, FUNICULAR.bottom[0] + 2.0, 0.4, 'carried back to bottom x');
+  near(feet.x, FUNICULAR.bottom[0] + FUNICULAR.cabinLength / 2, 0.4, 'carried back to bottom x');
 });
 
 test('funicular: approach calls empty cabin from the other end; large dt spikes keep rider aboard', () => {

@@ -1,11 +1,10 @@
 import { PLAYER } from '../layout';
-import { FUNICULAR } from '../layoutMetro';
+import { FUNICULAR, FUNICULAR_DRUM, FUNICULAR_TRAVEL, funicularPose, type FunicularPose } from '../layoutMetro';
 import type { Region } from '../player/regions';
 
 /**
- * Inclined glass funicular (spec §2.6, P3-8b, Ruling 37):
- * Level 4.0 x 2.4 m cabin on an inclined ~50.7 deg rack rail running between the east Threshold top station (-30)
- * and the Crossing floor east station (-70). Mirrors the Sinking Floor disc pattern:
+ * Inclined funicular: a barrel cabin with a level 3.6 x 2.4 m floor between the east Threshold top station (-30) and the Crossing floor
+ * east station (-70). The path follows the curved rail (layoutMetro `funicularPose`); the carriage angle is reported as `pitch`.
  * - Approach either end when the cabin is away -> cabin closes doors and comes to fetch you.
  * - Board from either long side (±z), wait 2 s occupied -> doors & station gates close -> travels along the incline.
  * - Disarms on arrival so the rider steps off and back on to return.
@@ -17,13 +16,9 @@ export type FunicularState = 'docked' | 'closing' | 'moving' | 'opening';
 
 const C = PLAYER.wallClearance;
 const LEVEL = 0.6;
-const TOP_X = FUNICULAR.top[0];
-const TOP_Y = FUNICULAR.top[1];
-const BOT_X = FUNICULAR.bottom[0];
-const BOT_Y = FUNICULAR.bottom[1];
-const RUN_X = BOT_X - TOP_X;
-const DROP_Y = BOT_Y - TOP_Y; // -40
-const INCLINE_LEN = Math.hypot(RUN_X, DROP_Y);
+const [TOP_X, TOP_Y] = FUNICULAR.top;
+const [BOT_X, BOT_Y] = FUNICULAR.bottom;
+const HALF_LEN = FUNICULAR.cabinLength / 2;
 const HALF_W = FUNICULAR.cabinWidth / 2;
 
 const smooth = (x: number): number => {
@@ -33,7 +28,7 @@ const smooth = (x: number): number => {
 
 const endX = (e: FunicularEnd): number => (e === 'top' ? TOP_X : BOT_X);
 const endY = (e: FunicularEnd): number => (e === 'top' ? TOP_Y : BOT_Y);
-const endS = (e: FunicularEnd): number => (e === 'top' ? 0 : INCLINE_LEN);
+const endS = (e: FunicularEnd): number => (e === 'top' ? 0 : FUNICULAR_TRAVEL);
 
 export interface FunicularSnapshot {
   readonly x: number; // cabin west edge
@@ -44,7 +39,19 @@ export interface FunicularSnapshot {
   readonly state: FunicularState;
   readonly doorOpen01: number;
   readonly speed: number; // signed speed along incline (+ toward bottom, - toward top)
+  readonly pitch: number; // carriage angle below the horizontal (radians); the cabin floor is always level
+  readonly rail: number; // rail distance of the carriage centre from the top stop (metres)
 }
+
+/** Fixed-camera staging: where the cabin stands (0 = top, 1 = bottom), docked with open doors or passing at full speed. */
+const STAGED: Readonly<Record<string, { readonly progress: number; readonly docked?: FunicularEnd }>> = {
+  funicular: { progress: 0.66 },
+  funtop: { progress: 0, docked: 'top' },
+  funmid: { progress: 0.6 },
+  funbottom: { progress: 1, docked: 'bottom' },
+  funrail: { progress: 0.535 },
+  funcabin: { progress: 0.4 },
+};
 
 interface MutableRectRegion {
   xMin: number; xMax: number; zMin: number; zMax: number;
@@ -54,8 +61,9 @@ interface MutableRectRegion {
 }
 
 export class FunicularMover {
-  /** Distance along the incline from top stop (0 .. INCLINE_LEN). */
+  /** Distance travelled from the top stop (0 .. FUNICULAR_TRAVEL). */
   private s: number;
+  private pose: FunicularPose;
   /** Cabin west-edge x and floor height y. */
   x: number;
   y: number;
@@ -78,6 +86,7 @@ export class FunicularMover {
     this.target = initialEnd;
     this.state = 'docked';
     this.s = endS(initialEnd);
+    this.pose = funicularPose(this.s);
     this.x = endX(initialEnd);
     this.y = endY(initialEnd);
     this.doorPhase = 1;
@@ -94,8 +103,7 @@ export class FunicularMover {
 
     // Doorway connectors on both long sides (±z) at both stops, open ONLY when docked with doors open.
     const connectors: Region[] = [];
-    const doorHalfX = 1.05; // 2.1 m clear doorway centred along the 4 m cabin (walkable corridor 1.3 m after C)
-    const doorCorridorHalf = doorHalfX - C;
+    const doorCorridorHalf = FUNICULAR_DRUM.doorHalf - C;
     const zSouthLanding = FUNICULAR.pit.zMin - C - 0.15;
     const zSouthCabin = FUNICULAR.z - HALF_W + C + 0.35;
     const zNorthCabin = FUNICULAR.z + HALF_W - C - 0.35;
@@ -148,12 +156,22 @@ export class FunicularMover {
       x: this.x,
       y: this.y,
       z: FUNICULAR.z,
-      progress: this.s / INCLINE_LEN,
+      progress: this.s / FUNICULAR_TRAVEL,
       docked: this.docked,
       state: this.state,
       doorOpen01: this.doorOpen01,
       speed: this.signedSpeed,
+      pitch: this.pose.pitch,
+      rail: this.pose.rail,
     };
+  }
+
+  /** Moves the cabin to travel distance `s`; the stops themselves are exact. */
+  private place(s: number): void {
+    this.s = s;
+    this.pose = funicularPose(s);
+    this.x = s <= 0 ? TOP_X : s >= FUNICULAR_TRAVEL ? BOT_X : this.pose.x - HALF_LEN;
+    this.y = s <= 0 ? TOP_Y : s >= FUNICULAR_TRAVEL ? BOT_Y : this.pose.y - FUNICULAR.floorBelow;
   }
 
   update(dt: number, p: { x: number; y: number; z: number }): void {
@@ -208,9 +226,7 @@ export class FunicularMover {
         this.doorPhase = 0;
         this.doorOpen01 = 0;
       }
-      const prog = this.s / INCLINE_LEN;
-      this.x = TOP_X + RUN_X * prog;
-      this.y = TOP_Y + DROP_Y * prog;
+      this.place(this.s);
       if (this.state === 'opening') {
         this.armed = !this.onCabin(p);
         this.occupiedFor = 0;
@@ -233,19 +249,16 @@ export class FunicularMover {
     this.floorRegion.y = this.y;
   }
 
-  /** Fixed-camera preset staging only (`?cam=funicular`). Places the cabin gliding down out of the sky slot toward the Crossing station. */
+  /** Fixed-camera preset staging only (see STAGED): places the cabin and freezes it. */
   stageForPreset(preset: string | null): void {
-    if (preset !== 'funicular') return;
-    const prog = 0.48;
-    this.s = prog * INCLINE_LEN;
-    this.x = TOP_X + RUN_X * prog;
-    this.y = TOP_Y + DROP_Y * prog;
-    this.docked = null;
-    this.state = 'moving';
+    const st = preset === null ? undefined : STAGED[preset];
+    if (!st) return;
+    this.place(st.progress * FUNICULAR_TRAVEL);
+    this.docked = st.docked ?? null;
+    this.state = st.docked ? 'docked' : 'moving';
     this.target = 'bottom';
-    this.doorPhase = 0;
-    this.doorOpen01 = 0;
-    this.signedSpeed = FUNICULAR.vmax;
+    this.doorPhase = this.doorOpen01 = st.docked ? 1 : 0;
+    this.signedSpeed = st.docked ? 0 : FUNICULAR.vmax;
     this.floorRegion.xMin = this.x + C;
     this.floorRegion.xMax = this.x + FUNICULAR.cabinLength - C;
     this.floorRegion.y = this.y;

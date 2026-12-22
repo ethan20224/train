@@ -1,8 +1,8 @@
 // Geometry invariants of the Meridian Deep layout (spec §2). Run: npm run metro-layout-test
 import assert from 'node:assert/strict';
 import {
-  CAVERN, DISC, DROPLETS, ESCALATOR, FLIGHTS, FUNICULAR, HALCYON, LANDINGS, LIFTS, MAP_WALL, MERIDIAN, METRO_TRAIN, OCULUS, PORTAL, PORTALS, PSD, SHELL, SKY,
-  GATE_ARC, THRESHOLD, THROAT, VESPER, escalatorUnits, fareLines, funicularRailTopAt, funicularRailUndersideAt, voidRadiusAt,
+  CAVERN, DISC, DROPLETS, ESCALATOR, FLIGHTS, FUNICULAR, FUNICULAR_DRUM, FUNICULAR_RAIL_LEN, FUNICULAR_TRACK, FUNICULAR_TRAVEL, HALCYON, LANDINGS, LIFTS, MAP_WALL, MERIDIAN, METRO_TRAIN, OCULUS, PORTAL, PORTALS, PSD, SHELL, SKY,
+  GATE_ARC, THRESHOLD, THROAT, VESPER, escalatorUnits, fareLines, funicularPose, funicularRail, voidRadiusAt,
 } from '../src/layoutMetro';
 import { TRACKS as METRO_TRACKS, trackPoint } from '../src/metro/tracks';
 import { buildTeardropGeometry, computeDropletAnchors } from '../src/world/metro/droplets';
@@ -120,54 +120,52 @@ test('capsule lifts: on the Threshold annulus, outside the sky hole, on the Cros
   }
 });
 
-test('funicular (Ruling 37): ~50.7° slope, rail strictly below floor, clears deck/sky/floor outside slot & pit, both stops flush', () => {
-  const [tx, ty] = FUNICULAR.top; const [bx, by] = FUNICULAR.bottom;
-  // Both stops flush with Threshold (-30) and Crossing (-70); top west end 0.3 m outside r=20; bottom east end <= 57.4 inside Crossing east balustrade
+test('funicular: curved track, flush stops, drum and girders clear deck, portal, sky slot, pit and guard', () => {
+  const [tx, ty] = FUNICULAR.top, [bx, by] = FUNICULAR.bottom;
+  const R = FUNICULAR_DRUM.tyreR, half = FUNICULAR.cabinLength / 2;
   assert.equal(ty, THRESHOLD.y, 'top stop flush at -30');
   assert.equal(by, VESPER.topY, 'bottom stop flush at -70');
-  assert.ok(tx >= THRESHOLD.rOuter + 0.25 && tx <= THRESHOLD.rOuter + 0.35, `top west end ~20.3 (got ${tx})`);
-  assert.ok(bx + FUNICULAR.cabinLength <= 57.4, `bottom east end <= 57.4 (got ${bx + FUNICULAR.cabinLength})`);
-  assert.ok(FUNICULAR.pit.xMax < VESPER.floor.xMax - 0.5, 'bottom pit strictly inside continuous east balustrade');
+  assert.ok(Math.hypot(half, FUNICULAR.floorBelow) <= FUNICULAR_DRUM.skinR, 'the floor fits inside the barrel');
+  assert.ok(Math.hypot(2 * FUNICULAR_DRUM.doorHalf, FUNICULAR.floorBelow) <= FUNICULAR_DRUM.skinR, 'an open door leaf stays inside the round end face');
   const slopeDeg = (FUNICULAR.slopeRad * 180) / Math.PI;
-  assert.ok(slopeDeg > 48 && slopeDeg < 54, `slope ~50.7 deg (got ${slopeDeg.toFixed(2)})`);
+  assert.ok(slopeDeg > 54 && slopeDeg < 58, `main incline ~56 deg (got ${slopeDeg.toFixed(2)})`);
+  assert.ok(FUNICULAR.pit.xMax < VESPER.floor.xMax - 0.5, 'bottom pit strictly inside continuous east balustrade');
   assert.ok(tx - FUNICULAR.cabinWidth / 2 >= MERIDIAN.trackX[1] + METRO_TRAIN.width / 2 + 1, 'clear of Meridian east train');
+  assert.ok(FUNICULAR.trackHalfWidth <= FUNICULAR.pit.zMax - FUNICULAR.z - 0.1, 'carriage passes between the platform edges');
+  assert.ok(FUNICULAR.trackHalfWidth <= FUNICULAR.skySlot.halfZ - 0.2, 'carriage passes the sky slot');
 
-  // Sample 200 positions along the incline: verify every geometric invariant
-  const slot = FUNICULAR.skySlot;
-  const pit = FUNICULAR.pit;
-  for (let i = 0; i <= 200; i++) {
-    const t = i / 200;
-    const xw = tx + (bx - tx) * t;
-    const xe = xw + FUNICULAR.cabinLength;
-    const yc = ty + (by - ty) * t;
-    const yRoof = yc + FUNICULAR.cabinHeight;
+  const top = funicularPose(0), bot = funicularPose(FUNICULAR_TRAVEL);
+  assert.ok(Math.abs(top.x - half - tx) < 1e-9 && Math.abs(top.y - FUNICULAR.floorBelow - ty) < 1e-9, 'docks exactly at the top');
+  assert.ok(Math.abs(bot.x - half - bx) < 1e-9 && Math.abs(bot.y - FUNICULAR.floorBelow - by) < 1e-9, 'docks exactly at the bottom');
+  assert.ok(top.x - R >= FUNICULAR.topStation.bayXMin + 0.15 && FUNICULAR.topStation.bayXMin > THRESHOLD.rOuter, 'docked drum stands clear of the portal screen');
+  assert.ok(top.x + R <= FUNICULAR.topStation.xMax, 'docked drum inside the bay');
+  assert.ok(top.y + R <= THRESHOLD.y + FUNICULAR.topStation.portalHeight - 0.5, 'drum crown below the portal soffit');
+  assert.ok(bot.x + R <= FUNICULAR.bottomEndScreenX - 0.15 && FUNICULAR.bottomEndScreenX <= VESPER.floor.xMax - 0.4, 'docked drum clears the end screen, screen inside the balustrade');
 
-    // 1. Rail top is strictly below the level cabin floor at every x across the cabin length
-    for (let k = 0; k <= 8; k++) {
-      const x = xw + (FUNICULAR.cabinLength * k) / 8;
-      assert.ok(funicularRailTopAt(x) <= yc - 0.15, `rail below floor at t=${t.toFixed(2)} x=${x.toFixed(2)}`);
-    }
-    // 2. Cabin never intersects the approved Threshold deck (r <= 20, y in [-32, -30])
-    assert.ok(xw > THRESHOLD.rOuter + 0.1, `cabin west edge clears Threshold r=20 at t=${t.toFixed(2)}`);
-    // 3. Wherever cabin body overlaps the sky plane band [SKY.y - SKY.slotRimDepth, SKY.y], it lies strictly inside skySlot
-    if (yRoof >= SKY.y - SKY.slotRimDepth && yc <= SKY.y) {
-      assert.ok(xw >= slot.xMin + 0.1 && xe <= slot.xMax - 0.1, `cabin inside skySlot at t=${t.toFixed(2)}: [${xw.toFixed(2)}, ${xe.toFixed(2)}] vs [${slot.xMin}, ${slot.xMax}]`);
-    }
-    assert.ok(FUNICULAR.cabinWidth / 2 <= slot.halfZ - 0.3, 'cabin width clears skySlot halfZ');
-    // 4. Cabin never intersects Crossing floor outside the pit (floor is at y = -70, slab underside -71.5)
-    if (yc < VESPER.topY + 0.01) {
-      assert.ok(xw >= pit.xMin && xe <= pit.xMax, `cabin at -70 inside pit: [${xw}, ${xe}]`);
-    }
+  const slot = FUNICULAR.skySlot, pit = FUNICULAR.pit;
+  let prev = top, pitchMin = Infinity, pitchMax = -Infinity;
+  for (let i = 0; i <= 600; i++) {
+    const p = funicularPose((FUNICULAR_TRAVEL * i) / 600);
+    if (i > 0) assert.ok(p.x > prev.x && p.y < prev.y, `always east and down at ${i}`);
+    prev = p; pitchMin = Math.min(pitchMin, p.pitch); pitchMax = Math.max(pitchMax, p.pitch);
+    assert.ok(p.x - R > THRESHOLD.rOuter + 0.05, 'drum never enters the drum wall');
+    const chord = (y0: number, y1: number): number => { const h = p.y > y1 ? p.y - y1 : p.y < y0 ? y0 - p.y : 0; return h >= R ? -1 : Math.sqrt(R * R - h * h); };
+    const cs = chord(SKY.y - SKY.slotRimDepth, SKY.y);
+    if (cs > 0) assert.ok(p.x - cs >= slot.xMin + 0.4 && p.x + cs <= slot.xMax - 0.1, `drum in the sky slot at ${p.x.toFixed(2)} +- ${cs.toFixed(2)}`);
+    const cf = chord(-80, VESPER.topY);
+    if (cf > 0) assert.ok(p.x - cf >= pit.xMin + 0.4 && p.x + cf <= pit.xMax - 0.1, `drum in the pit at ${p.x.toFixed(2)}`);
   }
-  // 5. Rail underside crossing sky plane (y = -32) and Crossing floor (y = -70) lies strictly inside skySlot and pit
-  const xRailUnderAtSky = tx + (ty - FUNICULAR.floorThickness - FUNICULAR.beamDepth - SKY.y) / FUNICULAR.slope;
-  assert.ok(xRailUnderAtSky >= slot.xMin + 0.25 && xRailUnderAtSky <= slot.xMax - 0.25, `rail underside at sky (${xRailUnderAtSky.toFixed(2)}) inside skySlot`);
-  const xRailUnderAtFloor = tx + (ty - FUNICULAR.floorThickness - FUNICULAR.beamDepth - VESPER.topY) / FUNICULAR.slope;
-  assert.ok(xRailUnderAtFloor >= pit.xMin + 0.15, `rail underside at -70 (${xRailUnderAtFloor.toFixed(2)}) clears pit west lip (${pit.xMin})`);
-  // 6. Wherever rail underside is < 2.3 m above Crossing floor (-70), x is inside underTrackGuardXMin
-  assert.ok(funicularRailUndersideAt(FUNICULAR.underTrackGuardXMin) >= VESPER.topY + 2.3, 'under-incline guard covers entire < 2.3 m headroom zone');
-  // 7. Bottom rail buffer fits inside pit depth
-  assert.ok(funicularRailUndersideAt(bx + FUNICULAR.cabinLength) >= pit.floorY + 0.3, 'chassis/rail clears pit floor');
+  assert.ok(pitchMax - pitchMin > (35 * Math.PI) / 180, `the carriage visibly turns round the drum (${(((pitchMax - pitchMin) * 180) / Math.PI).toFixed(1)} deg)`);
+  // Track structure through the sky plane, the Crossing floor and over the fenced headroom zone
+  const T = FUNICULAR_TRACK;
+  assert.ok(funicularRail(-T.topOverrun).x > THRESHOLD.rOuter + 0.05, 'track starts outside the Threshold deck');
+  for (let s = -T.topOverrun; s <= FUNICULAR_RAIL_LEN + T.bottomOverrun; s += 0.02) {
+    const p = funicularRail(s), ux = p.x - T.depth * Math.sin(p.th), uy = p.y - T.depth * Math.cos(p.th);
+    if (uy <= SKY.y && p.y >= SKY.y - SKY.slotRimDepth) assert.ok(ux >= slot.xMin + 0.2 && p.x <= slot.xMax - 0.2, `girder in the sky slot at ${ux.toFixed(2)}`);
+    if (uy <= VESPER.topY && uy > pit.floorY) assert.ok(ux >= pit.xMin + 0.15 && p.x <= pit.xMax - 0.3, `girder in the pit at ${ux.toFixed(2)}`);
+    if (uy < VESPER.topY + 2.3) assert.ok(ux >= FUNICULAR.underTrackGuardXMin, `low headroom fenced at ${ux.toFixed(2)}`);
+    assert.ok(uy >= pit.floorY + 0.3, 'girders clear the pit floor');
+  }
 });
 
 test('levels stack without collisions', () => {

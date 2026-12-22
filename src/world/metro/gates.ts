@@ -1,30 +1,85 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
-import { LIFT_HEAD as LH, LIFTS, SKY, THRESHOLD } from '../../layoutMetro';
+import { LIFT_HEAD as LH, LIFTS, LIFT_HOIST, LIFT_SPINE, SKY, THRESHOLD, liftPodOutline, liftShaftOutline } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { tagThresholdEnv } from '../../lighting/looks';
-import { LIFT_KINEMATICS, liftCallButtonPos, liftDoorDir, lifts } from '../../metro/lifts';
-import { GeoBag, boxMM, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
+import { LIFT_KINEMATICS, liftDoorDir, lifts } from '../../metro/lifts';
+import { GeoBag, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import type { MetroAssets } from './assets';
 import { buildFareBarriers } from './threshold/fareBarriers';
 import { buildFareGates } from './threshold/fareGates';
 import type { MetroMaterials } from './materials';
 import { vertexGlow } from './glow';
+import { HOIST_DETAIL, buildCallButton, buildGuideRails, buildSpine, buildSpineGuard } from './liftsView';
+import { BRIGHT, IRON, LAMP, PAINT, STEEL, lit, machineMaterial, mergeParts, outlineFrames, part, rod, roundRect, spokedWheel, tube, turned, type AddPart } from './machine';
+import { bare, filleted, planSlab, plate, rbox } from './megaLift';
 import { buildTicketHall } from './ticketHall';
 
 /**
  * The Threshold fixtures (spec §2.7): the fare line (layout in layoutMetro.ts; the speed gates are the instanced Blender gates of
  * threshold/fareGates.ts, the fixed glass barriers come from threshold/fareBarriers.ts), the ticket-hall dressing (ticketHall.ts) and the
  * machinery heads of the two glass lift tubes.
- * Lift heads: stainless-and-glass lanterns showing the sheave. Everything is built with the void material set (sun-excluded,
- * lit by the void ring light, shared with the escalators) and merged per material: 4 draw calls here (lift-head metal, fare barrier stainless,
+ * Lift heads: the top of each white spine and a glass machine room with the big rope sheave turning in it. Merged per material:
+ * 4 draw calls here (lift-head machinery, fare barrier stainless,
  * glass, sheaves), 6 for the instanced fare gates (threshold/fareGates.ts) and 2 for the ticket-hall signage.
  */
 
 const Y0 = THRESHOLD.y;
 const TAU = Math.PI * 2;
 const UP = v3(0, 1, 0);
+
+/** Turn (about +x) of a wheel of radius r whose ropes hang the car of lift `li` at height `carY`: the car side of the rim moves with the car. */
+export const sheaveAngle = (li: number, carY: number, r: number): number => (LIFT_SPINE.side[li]! * carY) / r;
+
+/** Glass machine room on top of one tube: deck, shaft bearings, motor, brake, ropes over the sheave, glazing, white roof with a warm ring. */
+export function buildMachineRoom(li: number, addPlain: AddPart, glass: (g: THREE.BufferGeometry) => void): void {
+  const [lx, lz] = LIFTS.positions[li]!, side = LIFT_SPINE.side[li]!, H = LIFT_HOIST, D = HOIST_DETAIL;
+  const add: AddPart = (g, f) => addPlain(g, f.rgb[0] > 1.2 ? f : lit(f, f.metal > 0.5 ? 0.1 : 0.3)); // everything in here stands under the warm ring
+  const yD = LH.tubeTopY + LH.deckT, yR = LIFTS.headY - LH.roofT, zc = lz + side * H.sheaveR, X = v3(1, 0, 0), UPY = v3(0, 1, 0);
+  add(bare(planSlab(liftPodOutline(li, 0.05, 80), LH.tubeTopY, yD, 0.025)), PAINT);
+  add(bare(planSlab(liftPodOutline(li, LH.podEave, 80), yR, LIFTS.headY, 0.045)), PAINT);
+  const loop = (grow: number, y: number, prof: P2[]): THREE.BufferGeometry => sweep(prof, outlineFrames(liftPodOutline(li, grow, 64), y), { closed: true });
+  add(loop(0, yD, roundRect(-0.03, 0.012, 0, 0.055, 0.01)), STEEL);
+  add(loop(0, yR, roundRect(-0.03, 0.012, -0.05, 0, 0.01)), STEEL);
+  add(loop(-0.13, yR, roundRect(-0.014, 0.014, -0.014, 0.004, 0.004)), LAMP); // warm ring under the roof
+  add(loop(-0.13, yR, roundRect(-0.03, 0.03, -0.006, 0.004, 0.003)), STEEL);
+  const wall = liftPodOutline(li, -0.008, 64);
+  glass(sweep([[0, 0], [0, yR - yD - 0.1]], outlineFrames(wall, yD + 0.05)));
+  const posts = liftPodOutline(li, -0.012, 20);
+  posts.forEach(([x, z], i) => { if (i % 2 === 0) add(rod(v3(x, yD, z), v3(x, yR, z), 0.014, 10), STEEL); });
+  // under the deck: a lamp ring that lights the tube's head
+  add(turned([[1.12, -0.012], [1.2, -0.012], [1.2, 0.002], [1.12, 0.002], [1.12, -0.012]], v3(lx, LH.tubeTopY, lz), UPY, 64), LAMP);
+
+  // rope sheave on its shaft between two white bearing frames
+  add(rod(v3(lx - 0.5, H.sheaveY, zc), v3(lx + 0.44, H.sheaveY, zc), 0.05, 20), BRIGHT);
+  for (const k of [-1, 1]) {
+    const f = plate(filleted([[-0.36, yD, 0.01], [0.36, yD, 0.01], [0.34, yD + 0.07, 0.05], [0.11, H.sheaveY + 0.03, 0.12], [-0.11, H.sheaveY + 0.03, 0.12], [-0.34, yD + 0.07, 0.05]], 5), 0.045, 0, 0.006,
+      [filleted([[-0.2, yD + 0.12, 0.04], [0.2, yD + 0.12, 0.04], [0.07, H.sheaveY - 0.22, 0.03], [-0.07, H.sheaveY - 0.22, 0.03]], 4)]);
+    f.rotateY(Math.PI / 2);
+    add(f.translate(lx + k * 0.22, 0, zc), PAINT);
+    add(turned([[0.05, -0.035], [0.1, -0.035], [0.105, -0.03], [0.105, 0.03], [0.1, 0.035], [0.05, 0.035]], v3(lx + k * 0.22, H.sheaveY, zc), X, 28), STEEL);
+  }
+  // gearless motor: finned drum with a domed end
+  const fins: P2[] = [[0, 0], [0.2, 0], [0.235, 0.012]];
+  for (let i = 0; i < 7; i++) fins.push([0.262, 0.03 + i * 0.036], [0.262, 0.046 + i * 0.036], [0.243, 0.05 + i * 0.036], [0.243, 0.062 + i * 0.036]);
+  fins.push([0.235, 0.29], [0.16, 0.315], [0, 0.32]);
+  add(turned(fins, v3(lx + 0.36, H.sheaveY, zc), X, 36), IRON);
+  add(turned([[0, 0], [0.09, 0], [0.09, 0.01], [0.07, 0.022], [0, 0.024]], v3(lx + 0.675, H.sheaveY, zc), X, 24), BRIGHT);
+  for (const k of [-1, 1]) add(rbox(0.2, H.sheaveY - yD - 0.16, 0.05, lx + 0.5, (H.sheaveY - 0.16 + yD) / 2, zc + k * 0.15, 0.012), PAINT);
+  // brake disc and caliper
+  add(turned([[0.05, -0.011], [0.36, -0.011], [0.364, -0.007], [0.364, 0.007], [0.36, 0.011], [0.05, 0.011]], v3(lx - 0.36, H.sheaveY, zc), X, 48), BRIGHT);
+  add(rbox(0.12, 0.17, 0.12, lx - 0.36, H.sheaveY - 0.33, zc, 0.02), { rgb: [0.3, 0.045, 0.02], metal: 0, rough: 0.4 });
+  add(rbox(0.09, H.sheaveY - 0.4 - yD, 0.09, lx - 0.36, (H.sheaveY - 0.4 + yD) / 2, zc, 0.012), PAINT);
+  // ropes over the sheave; steel glands where they pass the deck; the governor's bracket
+  for (const v of D.ropeV) {
+    const pts = Array.from({ length: 13 }, (_, i) => { const a = (Math.PI * i) / 12; return v3(lx + v, H.sheaveY + H.sheaveR * Math.sin(a), zc - side * H.sheaveR * Math.cos(a)); });
+    add(tube(pts, D.ropeR, 32, 6), STEEL);
+  }
+  for (const u of [0, 2 * H.sheaveR]) add(rbox(0.26, 0.02, 0.09, lx, yD + 0.008, lz + side * u, 0.008), STEEL);
+  add(rbox(0.012, D.governorY - yD + 0.05, 0.08, lx + D.governorV + 0.045, (D.governorY + 0.05 + yD) / 2, lz + side * (2 * H.sheaveR - D.governorR), 0.004), STEEL);
+  add(rod(v3(lx + D.governorV - 0.03, D.governorY, lz + side * (2 * H.sheaveR - D.governorR)), v3(lx + D.governorV + 0.055, D.governorY, lz + side * (2 * H.sheaveR - D.governorR)), 0.012, 10), BRIGHT);
+}
 
 export interface ThresholdFixtures {
   group: THREE.Group;
@@ -50,13 +105,8 @@ export function buildThresholdFixtures(
   const group = new THREE.Group();
   group.name = 'metroThresholdFixtures';
 
-  // Lift heads: warm-neutral stainless reading the 512 px Threshold reflection capture (no voidLight wash); HDR vertex colour drives the ring lights.
-  const metalMat = kit.champagne.clone();
-  metalMat.name = 'thresholdMetal'; metalMat.color.setHex(0xc6cdd5); metalMat.metalness = 1; metalMat.roughness = 0.24; metalMat.envMapIntensity = 1.15;
-  vertexGlow(metalMat);
-  excludeDirectionalLight(metalMat);
-  metalMat.userData.brushStretch = 0.5;
-  tagThresholdEnv(metalMat);
+  // Lift heads: white paint, satin steel and lamps in one mesh, reading the 512 px Threshold reflection capture.
+  const metalMat = machineMaterial('thresholdLiftHeads', { zone: 'void', threshold: true, lantern: true });
   // Fare barriers (foreground divider posts/rails/shoes): plain satin stainless reflecting the Threshold rib wall, matching fareGates steel.
   const fareMat = kit.stainless.clone();
   fareMat.name = 'thresholdFareStainless'; fareMat.color.setHex(0xb8c0c9);
@@ -71,9 +121,7 @@ export function buildThresholdFixtures(
   divGlass.name = 'thresholdGlassMat'; divGlass.color.setHex(0xd0dedc); divGlass.opacity = 0.2; divGlass.roughness = 0.03; divGlass.envMapIntensity = 1.9;
   excludeDirectionalLight(divGlass);
   tagThresholdEnv(divGlass);
-  const STEEL: [number, number, number] = [0.8, 0.8, 0.8];
 
-  const stainless = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless);
   const glassStatic = new GeoBag(lib, 'glass', 1);
   const glassPanels = new GeoBag(lib, 'glass', 1);
   /** Animated glass stream (the lift landing doors): every leaf reports the REAL vertex range it takes, so the animation can never drift off its geometry. */
@@ -94,11 +142,11 @@ export function buildThresholdFixtures(
   const fareGates = buildFareGates(options.assets, lib, { onSpeedGate: options.onSpeedGate });
   group.add(hall.group, fareGates.group);
 
-  // ---- lift heads (doorways cut open toward sky hole, Threshold deck sleeves, call buttons, turning sheaves) ----
-  const lights: THREE.BufferGeometry[] = [];
+  // ---- lift heads: tube, spine top and guard, glass machine room, turning sheaves ----
+  const headParts: THREE.BufferGeometry[] = [];
+  const add: AddPart = (g, f) => { headParts.push(part(g, f)); };
   const DOOR_H = 2.45;
   const DOOR_HALF = LIFT_KINEMATICS.doorHalfAngle;
-  const tubeBottom = Y0;
   /** Band section centred on its path: a = radial, b = up. */
   const ringSection = (_a: number, w: number, h: number, c: number): P2[] => [[-w / 2, 0], [w / 2, 0], [w / 2, h - c], [w / 2 - c, h], [-w / 2 + c, h], [-w / 2, h - c]];
   const arcFrames = (r: number, y: number, a0: number, a1: number, n: number): Frame[] => Array.from({ length: n + 1 }, (_, i) => {
@@ -120,32 +168,6 @@ export function buildThresholdFixtures(
     g.computeVertexNormals();
     return g;
   };
-  const sheaveProf: P2[] = [[0, -0.085], [0.09, -0.085], [0.09, -0.05], [0.44, -0.07], [LH.sheaveR, -0.06], [LH.sheaveR - 0.04, -0.015], [LH.sheaveR - 0.04, 0.015], [LH.sheaveR, 0.06], [0.44, 0.07], [0.09, 0.05], [0.09, 0.085], [0, 0.085]];
-  const sheaveBody = latheMeters(sheaveProf, 48, 1, 1);
-  // 6 machined radial ribs on the sheave web so rotation is unmistakably readable through the lantern glass
-  const sheaveParts: THREE.BufferGeometry[] = [sheaveBody];
-  for (let k = 0; k < 6; k++) {
-    const rib = new THREE.BoxGeometry(0.032, 0.125, 0.34);
-    rib.translate(0, 0, 0.26);
-    rib.rotateY((k / 6) * TAU);
-    sheaveParts.push(rib);
-  }
-  const sheaveBag = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless);
-  for (const sp of sheaveParts) { sp.rotateZ(Math.PI / 2); sheaveBag.add(sp); }
-  const sheaveInstGeo = sheaveBag.merge()!;
-
-  const hubGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.9, 12);
-  const roofProf: P2[] = [[0, 0], [1.38, 0], [1.46, 0.02], [1.46, 0.06], [1.34, 0.1], [0.5, 0.14], [0, 0.15]];
-  const roofGeo = latheMeters(roofProf, 64, 1, 1);
-  const deckProf: P2[] = [[0, 0], [1.38, 0], [1.42, 0.03], [1.42, LH.deckT - 0.03], [1.38, LH.deckT], [0, LH.deckT]];
-  const deckGeo = latheMeters(deckProf, 64, 1, 1);
-  const collarProf: P2[] = [[0, 0], [LH.collarR - LIFTS.tubeR, 0], [LH.collarR - LIFTS.tubeR, 0.1], [LH.collarR - LIFTS.tubeR - 0.05, LH.collarH], [0, LH.collarH]];
-  const motorGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.42, 20);
-  const tubeH = LH.tubeTopY - tubeBottom;
-  const lanternY0 = LH.tubeTopY + LH.deckT, lanternY1 = LIFTS.headY - 0.15;
-  const sideLen = 2 * LH.lanternR * Math.sin(Math.PI / LH.lanternSides);
-  const axleY = (lanternY0 + lanternY1) / 2 + 0.02;
-
   // Threshold curved landing glass door leaves (2 lifts x 2 bi-parting leaves, animated inside thresholdGlass — 0 extra draw calls)
   interface LiftDoorLeaf { lift: number; sign: 1 | -1; lx: number; lz: number; start: number; count: number }
   const liftDoorLeaves: LiftDoorLeaf[] = [];
@@ -154,32 +176,22 @@ export function buildThresholdFixtures(
     const [lx, lz] = LIFTS.positions[li]!;
     const da = liftDoorDir(li, 0).angle;
     const M = (x = 0, y = 0, z = 0): THREE.Matrix4 => new THREE.Matrix4().makeTranslation(lx + x, y, lz + z);
-    // Floor collar cut open across the doorway so entry is flush
-    stainless.add(sweep(collarProf, arcFrames(LIFTS.tubeR, Y0, da + DOOR_HALF, da + TAU - DOOR_HALF, 44), { closed: true, caps: true }), M());
-    // Brushed-stainless circular shaft liner through the 2 m Threshold deck thickness (-32 .. -30)
-    const deckSleeve = new THREE.CylinderGeometry(LIFTS.tubeR + 0.01, LIFTS.tubeR + 0.01, Y0 - SKY.y, 48, 1, true);
-    deckSleeve.scale(-1, 1, 1); // inward-facing cylinder lining the bore
-    stainless.add(deckSleeve, M(0, (Y0 + SKY.y) / 2));
+    const inDoor = (x: number, z: number): boolean => { const a = Math.atan2(z - lz, x - lx); return Math.hypot(x - lx, z - lz) < LIFTS.tubeR + 0.02 && Math.abs(Math.atan2(Math.sin(a - da), Math.cos(a - da))) < DOOR_HALF; };
+    const shaft = liftShaftOutline(li, 0, 180);
+    // Floor collar round the shaft, cut open across the doorway so entry is flush; lining of the opening through the 2 m deck
+    const W = LH.collarW, collarProf: P2[] = [[0, -0.02], [W, -0.02], [W, 0.012], [W - 0.012, 0.022], [0.012, 0.022], [0, 0.012]];
+    add(sweep(collarProf, outlineFrames(shaft, Y0, (x, z) => !inDoor(x, z)), { closed: true, caps: true }), STEEL);
+    add(sweep([[0.004, Y0 - SKY.y], [0.004, 0]], outlineFrames(liftShaftOutline(li, 0, 60), SKY.y)), { rgb: [0.62, 0.58, 0.5], metal: 0, rough: 0.5, light: 0.12 });
     // Glass tube: lower section open across doorway (da ± DOOR_HALF), upper section full 360
     glassStatic.add(arcTubeGlass(LIFTS.tubeR, Y0, Y0 + DOOR_H, da + DOOR_HALF, da + TAU - DOOR_HALF, 40), M());
     glassStatic.add(arcTubeGlass(LIFTS.tubeR, Y0 + DOOR_H, LH.tubeTopY, 0, TAU, 48), M());
-    // Doorway stainless transom header & flanking jambs
-    stainless.add(sweep(ringSection(0, 0.055, 0.065, 0.008), arcFrames(LIFTS.tubeR + 0.015, Y0 + DOOR_H, da - DOOR_HALF - 0.03, da + DOOR_HALF + 0.03, 12), { closed: true, caps: true }), M());
+    // Doorway transom header and jambs, call button
+    add(sweep(ringSection(0, 0.055, 0.065, 0.008), arcFrames(LIFTS.tubeR + 0.015, Y0 + DOOR_H, da - DOOR_HALF - 0.03, da + DOOR_HALF + 0.03, 12), { closed: true, caps: true }).applyMatrix4(M()), STEEL);
     for (const edgeA of [da - DOOR_HALF - 0.012, da + DOOR_HALF + 0.012]) {
-      stainless.add(new THREE.CylinderGeometry(0.028, 0.028, DOOR_H, 8), M((LIFTS.tubeR + 0.018) * Math.cos(edgeA), Y0 + DOOR_H / 2, (LIFTS.tubeR + 0.018) * Math.sin(edgeA)));
+      const ex = lx + (LIFTS.tubeR + 0.018) * Math.cos(edgeA), ez = lz + (LIFTS.tubeR + 0.018) * Math.sin(edgeA);
+      add(rod(v3(ex, Y0, ez), v3(ex, Y0 + DOOR_H, ez), 0.028, 12), STEEL);
     }
-    // Exterior call-button housing + backlit warm indicator disc at exact liftCallButtonPos(li, 0)
-    const bp = liftCallButtonPos(li, 0);
-    const bAng = Math.atan2(bp.nz, bp.nx);
-    const housing = boxMM(-0.03, -0.10, -0.05, 0.03, 0.10, 0.05);
-    housing.rotateY(-bAng);
-    housing.translate(bp.x - bp.nx * 0.02, bp.y, bp.z - bp.nz * 0.02);
-    stainless.add(housing);
-    const led = new THREE.CylinderGeometry(0.026, 0.026, 0.014, 16);
-    led.rotateZ(Math.PI / 2);
-    led.rotateY(-bAng);
-    led.translate(bp.x + bp.nx * 0.014, bp.y, bp.z + bp.nz * 0.014);
-    lights.push(led.toNonIndexed());
+    buildCallButton(li, 0, add);
 
     // Bi-parting curved Threshold landing glass doors (added to the animated glass stream so they move on the CPU with 0 extra draw calls)
     for (const sign of [-1, 1] as const) {
@@ -191,42 +203,17 @@ export function buildThresholdFixtures(
       liftDoorLeaves.push({ lift: li, sign, lx, lz, start: r.start, count: r.count });
     }
 
-    // 3 symmetrical guide posts outside doorway (da + 60, +180, +300 deg) so no post blocks entry
-    for (let i = 0; i < LH.posts; i++) {
-      const t = da + Math.PI / 3 + (i / LH.posts) * TAU;
-      stainless.add(new THREE.CylinderGeometry(LH.postR, LH.postR, tubeH, 8), M((LIFTS.tubeR + LH.postR) * Math.cos(t), tubeBottom + tubeH / 2, (LIFTS.tubeR + LH.postR) * Math.sin(t)));
-    }
+    // bands round the tube, tied to the spine; guide rails; spine; guard
+    const ties: number[] = [];
     for (let y = Y0 + 0.7; y < LH.tubeTopY - 0.3; y += LH.bandEvery) {
+      ties.push(y + 0.015);
       const openDoor = y <= Y0 + DOOR_H + 0.05;
-      stainless.add(
-        sweep(ringSection(0, 0.028, 0.03, 0.008), arcFrames(LIFTS.tubeR + 0.015, y, openDoor ? da + DOOR_HALF : 0, openDoor ? da + TAU - DOOR_HALF : TAU, openDoor ? 44 : 64), { closed: true, caps: openDoor }),
-        M(),
-      );
+      add(sweep(ringSection(0, 0.028, 0.03, 0.008), arcFrames(LIFTS.tubeR + 0.015, y, openDoor ? da + DOOR_HALF : 0, openDoor ? da + TAU - DOOR_HALF : TAU, openDoor ? 44 : 64), { closed: true, caps: openDoor }).applyMatrix4(M()), STEEL);
     }
-    // head: deck plate, then the lantern (8 stainless corner posts, glass between, top and bottom rails), roof
-    stainless.add(deckGeo, M(0, LH.tubeTopY));
-    for (let i = 0; i < LH.lanternSides; i++) {
-      const t = ((i + 0.5) / LH.lanternSides) * TAU, t2 = ((i + 1.5) / LH.lanternSides) * TAU;
-      const p1 = v3(LH.lanternR * Math.cos(t), 0, LH.lanternR * Math.sin(t)), p2 = v3(LH.lanternR * Math.cos(t2), 0, LH.lanternR * Math.sin(t2));
-      stainless.add(new THREE.BoxGeometry(0.05, lanternY1 - lanternY0, 0.05), M(p1.x, (lanternY0 + lanternY1) / 2, p1.z));
-      const mid = p1.clone().add(p2).multiplyScalar(0.5);
-      const yaw = Math.atan2(p2.x - p1.x, p2.z - p1.z); // box long axis along z, rotate to the edge direction
-      const orient = (y: number): THREE.Matrix4 => M(mid.x, y, mid.z).multiply(new THREE.Matrix4().makeRotationY(yaw));
-      stainless.add(new THREE.BoxGeometry(0.045, 0.05, sideLen), orient(lanternY0 + 0.025));
-      stainless.add(new THREE.BoxGeometry(0.045, 0.05, sideLen), orient(lanternY1 - 0.025));
-      glassStatic.add(new THREE.BoxGeometry(0.01, lanternY1 - lanternY0 - 0.1, sideLen - 0.06), orient((lanternY0 + lanternY1) / 2));
-    }
-    stainless.add(roofGeo, M(0, lanternY1));
-    // stationary machinery inside: horizontal axle, bearing pedestals, motor (the sheave itself rotates via InstancedMesh below)
-    stainless.add(hubGeo.clone().rotateZ(Math.PI / 2), M(0, axleY, 0));
-    for (const sx of [-0.4, 0.4]) stainless.add(new THREE.BoxGeometry(0.05, axleY - lanternY0 + 0.05, 0.16), M(sx, (lanternY0 + axleY) / 2 - 0.0, 0));
-    stainless.add(motorGeo.clone().rotateZ(Math.PI / 2), M(-0.75, lanternY0 + 0.2, 0));
-    stainless.add(new THREE.BoxGeometry(0.2, 0.3, 0.3), M(-0.45, lanternY0 + 0.15, 0));
-    // warm ring light under the roof, seen through the glass
-    const ring = new THREE.RingGeometry(1.0, 1.045, 64);
-    ring.rotateX(Math.PI / 2); // faces down
-    ring.translate(lx, lanternY1 - 0.004, lz);
-    lights.push(ring.toNonIndexed());
+    buildGuideRails(li, SKY.y, LH.tubeTopY, add);
+    buildSpine(li, SKY.y, LIFT_SPINE.yTop, ties, add);
+    buildSpineGuard(li, Y0, add, (g) => { glassStatic.add(g); });
+    buildMachineRoom(li, add, (g) => { glassStatic.add(g); });
   }
 
   // ---- meshes -------------------------------------------------------------------------------------------------------
@@ -236,16 +223,7 @@ export function buildThresholdFixtures(
     group.add(m);
     return m;
   };
-  const tint = (g: THREE.BufferGeometry, rgb: [number, number, number]): THREE.BufferGeometry => {
-    const n = g.getAttribute('position').count, c = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { c[i * 3] = rgb[0]; c[i * 3 + 1] = rgb[1]; c[i * 3 + 2] = rgb[2]; }
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    return g;
-  };
-  const steelG = tint(stainless.merge()!, STEEL);
-  const ringG = mergeGeometries(lights, false)!;
-  tint(ringG, [2.6, 2.0, 1.3]);
-  const metalGeo = mergeGeometries([steelG, ringG], false)!;
+  const metalGeo = mergeParts(headParts);
   mk(metalGeo, metalMat, 'thresholdMetal');
 
   // the fixed fare barriers' stainless (posts, rails, shoes) and the ticket-hall totem frames
@@ -253,8 +231,9 @@ export function buildThresholdFixtures(
   fareGeo.computeBoundingSphere();
   mk(fareGeo, fareMat, 'thresholdFareLine');
 
-  // Rotating sheaves inside the two lift machinery heads (reuses metalMat: +1 void call)
-  const sheaveMesh = new THREE.InstancedMesh(tint(sheaveInstGeo, [0.78, 0.84, 0.96]), metalMat, LIFTS.positions.length);
+  // Turning wheels of both machine rooms: a rope sheave and a small governor wheel each
+  const sheaveInstGeo = spokedWheel(7, 64, 4, 0.12);
+  const sheaveMesh = new THREE.InstancedMesh(sheaveInstGeo, metalMat, 2 * LIFTS.positions.length);
   sheaveMesh.name = 'liftHeadSheaves';
   sheaveMesh.userData.noShadow = true;
   sheaveMesh.frustumCulled = false;
@@ -262,6 +241,8 @@ export function buildThresholdFixtures(
   const _shM = new THREE.Matrix4();
   const _shR = new THREE.Matrix4();
   const _shT = new THREE.Matrix4();
+  const _shS = new THREE.Matrix4();
+  const axleAlongX = new THREE.Matrix4().makeRotationY(Math.PI / 2);
   const prevLiftY = new Float32Array(LIFTS.positions.length).fill(NaN);
   const prevDoorOpen = new Float32Array(LIFTS.positions.length).fill(-1);
 
@@ -303,11 +284,15 @@ export function buildThresholdFixtures(
       const snap = lifts.cabin(li);
       if (snap.y !== prevLiftY[li]) {
         prevLiftY[li] = snap.y;
-        const [lx, lz] = LIFTS.positions[li]!;
-        _shT.makeTranslation(lx, axleY, lz);
-        _shR.makeRotationX(snap.y / LH.sheaveR);
-        _shM.multiplyMatrices(_shT, _shR);
-        sheaveMesh.setMatrixAt(li, _shM);
+        const [lx, lz] = LIFTS.positions[li]!, side = LIFT_SPINE.side[li]!, D = HOIST_DETAIL;
+        _shT.makeTranslation(lx, LIFT_HOIST.sheaveY, lz + side * LIFT_HOIST.sheaveR);
+        _shR.makeRotationX(sheaveAngle(li, snap.y, LIFT_HOIST.sheaveR));
+        _shM.multiplyMatrices(_shT, _shR).multiply(axleAlongX).multiply(_shS.makeScale(D.wheelR, D.wheelR, D.wheelW));
+        sheaveMesh.setMatrixAt(li * 2, _shM);
+        _shT.makeTranslation(lx + D.governorV, D.governorY, lz + side * (2 * LIFT_HOIST.sheaveR - D.governorR));
+        _shR.makeRotationX(sheaveAngle(li, snap.y, D.governorR));
+        _shM.multiplyMatrices(_shT, _shR).multiply(axleAlongX).multiply(_shS.makeScale(D.governorR, D.governorR, 0.05));
+        sheaveMesh.setMatrixAt(li * 2 + 1, _shM);
         sheaveMoved = true;
       }
       const open01 = lifts.landingDoorOpen01(li, 0);
@@ -331,7 +316,7 @@ export function buildThresholdFixtures(
     group,
     stats: {
       calls: 4 + fareGates.stats.calls + hall.stats.calls,
-      triangles: (metalGeo.getAttribute('position').count + fareGeo.getAttribute('position').count + glassGeo.getAttribute('position').count + sheaveInstGeo.getAttribute('position').count * LIFTS.positions.length) / 3 + fareGates.stats.triangles + hall.stats.triangles,
+      triangles: (metalGeo.getAttribute('position').count + fareGeo.getAttribute('position').count + glassGeo.getAttribute('position').count + sheaveInstGeo.getAttribute('position').count * sheaveMesh.count) / 3 + fareGates.stats.triangles + hall.stats.triangles,
     },
     update(dt: number, feet: { x: number; y: number; z: number }): void {
       fareGates.update(dt, feet);

@@ -3,11 +3,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { MaterialLibrary } from '../../../core/types';
 import {
   FUNICULAR, GATE_ARC, LANDINGS, LIFTS, LIFT_LOBBY, OCULUS, THRESHOLD, THRESHOLD_BENCHES, VOID, VOID_DETAIL,
-  fareLines, funPortalHalfAng, nameBayFrameAngles, thresholdRibAngles,
+  fareLines, funPortalHalfAng, liftShaftOutline, nameBayFrameAngles, thresholdRibAngles,
 } from '../../../layoutMetro';
 import { excludeDirectionalLight } from '../../../lighting/sunMask';
 import { tagThresholdEnv } from '../../../lighting/looks';
 import type { MetroAssets } from '../assets';
+import { sweep, v3, type Frame } from '../../concourse/geo';
+import { BAY_ARCH, bayArchPath, bayArchY, installBayLight, roundRect, tunnelCeilY } from '../machine';
 import { installCapturedBandAmbient, installSharedVoidLight } from '../voidLight';
 import { THRESHOLD_LOOK } from './thresholdLight';
 import { partsByMat, placed, triCountOf, voidMaterial, type MatPart } from './glbParts';
@@ -137,6 +139,7 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
   const oak = voidMaterial(lib, 'metroOakPale', { voidLight: true, tag: 'arch', thrEnv: true });
   const ambient = (m: THREE.MeshStandardMaterial): void => installCapturedBandAmbient(m, { cx: CX, cz: CZ, radius: R_WALL, holeR: THRESHOLD.rInner }, THRESHOLD_LOOK.fill);
   for (const m of [paint, stonePale, stoneDark, oak]) ambient(m);
+  for (const m of [paint, stonePale, stoneDark]) installBayLight(m); // the funicular bay, outside the drum, has its own glowing vault
   // the opal panels are emitters: the GLB's vertex colour grades the glow from the foot (dim) to the top (full)
   const opal = voidMaterial(lib, 'metroOpal', { tag: 'arch' });
   opal.vertexColors = true;
@@ -241,7 +244,7 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
   const zChord = LANDINGS.thresholdBridge.zMin;
   const phiC = Math.asin((zChord - CZ) / rH);
   const holePts = circle(rH, 96, phiC, -Math.PI - phiC);
-  const liftHoles = LIFTS.positions.map(([lx, lz]) => Array.from({ length: 48 }, (_, i) => { const a = (i / 48) * TAU; return [lx + LIFTS.tubeR * Math.cos(a), lz + LIFTS.tubeR * Math.sin(a)] as [number, number]; }));
+  const liftHoles = LIFTS.positions.map((_, i) => liftShaftOutline(i));
   // Dark regions are CUT OUT of the pale field (shared edges, no coplanar overlap): hole band + chord strip, gate-arc band, skirting ring.
   const xo = (rH + FLOOR.holeBand) * Math.cos(phiC);
   const holeBand: Array<[number, number]> = [
@@ -291,6 +294,7 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
     stoneGeos.push(arcWall(R_WALL, yPortalTop, yTop, 0, TAU, false));
     stoneGeos.push(arcWall(R_WALL, Y0, yPortalTop, funPortalHalfAng, TAU - funPortalHalfAng, false));
   }
+  buildFunicularBay({ lib, paint: paintGeos, pale: paleGeos, dark: darkGeos, opal: opalGeos, tilePale, tileDark });
   // draw calls: pale stone (floor + bench stone), dark stone (wall, drum, skirting, floor bands, bench foot), paint ribs, opal wall, oak
   const merged = (g: THREE.BufferGeometry[]): THREE.BufferGeometry[] => {
     const m = mergeGeometries(g.map(uniformAttrs), false);
@@ -346,6 +350,95 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
   }
 
   return { group, stats: { calls, triangles } };
+}
+
+/**
+ * The funicular's top station as a lit rib bay of the Threshold: the portal opening becomes an arch cut in the glowing wall with one heavy
+ * white rib round it, and the bay behind it (outside the drum, x 20 to 24.9) repeats rib, opal and dark skirting as a vault. The tunnel,
+ * screens and track belong to funicularView.ts.
+ */
+function buildFunicularBay(o: {
+  lib: MaterialLibrary; tilePale: number; tileDark: number;
+  paint: THREE.BufferGeometry[]; pale: THREE.BufferGeometry[]; dark: THREE.BufferGeometry[]; opal: THREE.BufferGeometry[];
+}): void {
+  const xEnd = FUNICULAR.topStation.xMax + 0.12, H = BAY_ARCH.half, edge = FUNICULAR.pit.zMax - FUNICULAR.z, yTop = Y0 + FUNICULAR.topStation.portalHeight;
+  const glow = (y: number): number => OPAL_GRAD_LO + (1 - OPAL_GRAD_LO) * Math.min(1, Math.max(0, (y - Y_SKIRT_TOP) / (Y_PANEL_TOP - Y_SKIRT_TOP)));
+  const drumX = (r: number, dz: number): number => CX + Math.sqrt(r * r - dz * dz);
+  /** Quad strip between two rows of points, facing `n(i)`; with the opal's vertical glow when `g` is given. */
+  const strip = (a: THREE.Vector3[], b: THREE.Vector3[], n: (i: number) => THREE.Vector3, g?: (y: number) => number): THREE.BufferGeometry => {
+    const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [];
+    a.forEach((p, i) => {
+      const q = b[i]!, k = n(i);
+      pos.push(p.x, p.y, p.z, q.x, q.y, q.z); nor.push(k.x, k.y, k.z, k.x, k.y, k.z);
+      if (g) for (const y of [p.y, q.y]) { const v = g(y); col.push(v, v, v); }
+      if (i + 1 < a.length) {
+        const j = i * 2, e1 = b[i]!.clone().sub(p), e2 = a[i + 1]!.clone().sub(p);
+        if (e1.cross(e2).dot(k) > 0) idx.push(j, j + 1, j + 2, j + 1, j + 3, j + 2); else idx.push(j, j + 2, j + 1, j + 1, j + 2, j + 3);
+      }
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    if (g) geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    return g ? geo : o.lib.applyWorldUVs(geo, o.tileDark);
+  };
+
+  // spandrel: the drum's opal wall runs down to the arch
+  {
+    const n = 40, lo: THREE.Vector3[] = [], hi: THREE.Vector3[] = [];
+    const hz = R_PANEL * Math.sin(funPortalHalfAng);
+    for (let i = 0; i <= n; i++) { const dz = -hz + (2 * hz * i) / n, x = drumX(R_PANEL, dz); lo.push(v3(x, bayArchY(Math.min(H, Math.abs(dz))), CZ + dz)); hi.push(v3(x, yTop, CZ + dz)); }
+    o.opal.push(strip(lo, hi, (i) => v3(CX - lo[i]!.x, 0, CZ - lo[i]!.z).normalize(), glow));
+  }
+  // vault and side walls: opal between the ribs, dark skirting below
+  const path = bayArchPath(-0.02, 32).slice(1, -1);
+  const wall: Array<readonly [number, number]> = [[-H - 0.02, Y_SKIRT_TOP], ...path, [H + 0.02, Y_SKIRT_TOP]];
+  const inward = (i: number): THREE.Vector3 => {
+    const p = wall[Math.max(0, i - 1)]!, q = wall[Math.min(wall.length - 1, i + 1)]!, l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    return v3(0, -(q[0] - p[0]) / l, (q[1] - p[1]) / l);
+  };
+  // the glow swells between the ribs and falls off toward each of them, so the vault reads as bays rather than one flat field
+  const ribX = [21.25, 22.45, 23.65, xEnd - 0.07];
+  for (let b = 0; b < ribX.length; b++) for (let k = 0; k < 6; k++) {
+    const at = (q: number) => wall.map(([z, y]) => { const x0 = b === 0 ? drumX(R_WALL, Math.min(H, Math.abs(z))) - 0.02 : ribX[b - 1]!; return v3(x0 + ((ribX[b]! - x0) * q) / 6, y, CZ + z); });
+    const swell = (q: number): number => 0.42 + 0.4 * Math.sin((Math.PI * q) / 6) ** 0.7;
+    const g = strip(at(k), at(k + 1), inward, glow), c = g.getAttribute('color') as THREE.BufferAttribute;
+    for (let i = 0; i < c.count; i++) { const v = c.getX(i) * swell(k + (i % 2)); c.setXYZ(i, v, v, v); }
+    o.opal.push(g);
+  }
+  for (const s of [-1, 1] as const) {
+    const z = CZ + s * (H + 0.02), x0 = drumX(R_WALL, H) - 0.02;
+    o.dark.push(strip([v3(x0, Y0, z), v3(xEnd, Y0, z)], [v3(x0, Y_SKIRT_TOP, z), v3(xEnd, Y_SKIRT_TOP, z)], () => v3(0, 0, -s)));
+    // end wall either side of the tunnel
+    const zi = CZ + s * 1.6;
+    o.dark.push(strip([v3(xEnd, Y0, zi), v3(xEnd, Y0, z)], [v3(xEnd, Y_SKIRT_TOP, zi), v3(xEnd, Y_SKIRT_TOP, z)], () => v3(-1, 0, 0)));
+  }
+  {
+    const n = 48, yc = tunnelCeilY(xEnd), zs = [...Array.from({ length: n + 1 }, (_, i) => -H + (2 * H * i) / n), -1.6001, -1.5999, 1.5999, 1.6001].sort((a, b) => a - b);
+    const lo = zs.map((z) => v3(xEnd, Math.abs(z) < 1.6 ? yc : Y_SKIRT_TOP, CZ + z)), hi = zs.map((z) => v3(xEnd, bayArchY(z), CZ + z));
+    o.opal.push(strip(lo, hi, () => v3(-1, 0, 0), (y) => 0.7 * glow(y)));
+  }
+  // ribs: the heavy one on the drum round the opening, then one every 1.2 m
+  const archFrames = (xAt: (dz: number) => number): Frame[] => {
+    const p = bayArchPath(0, 36);
+    return p.map(([z, y], i) => {
+      const a = p[Math.max(0, i - 1)]!, b = p[Math.min(p.length - 1, i + 1)]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return { o: v3(xAt(z), y, CZ + z), a: v3(0, (b[0] - a[0]) / l, -(b[1] - a[1]) / l), b: v3(1, 0, 0) }; // a = away from the opening
+    });
+  };
+  o.paint.push(sweep(roundRect(-0.1, 0.2, -0.42, 0.14, 0.05, 4), archFrames((dz) => drumX(R_PANEL, dz)), { closed: true, caps: true }));
+  for (const x of ribX) o.paint.push(sweep(roundRect(-0.22, 0.04, -0.075, 0.075, 0.03, 3), archFrames(() => x), { closed: true, caps: true }));
+  // landings: pale stone with a dark band along the platform edge, meeting the drum's floor on its round edge
+  for (const s of [-1, 1] as const) {
+    const poly = (d0: number, d1: number): Array<[number, number]> => {
+      const out: Array<[number, number]> = [[xEnd, CZ + s * d0], [xEnd, CZ + s * d1]];
+      for (let i = 0; i <= 12; i++) { const d = d1 + ((d0 - d1) * i) / 12; out.push([drumX(FLOOR.rOut, d), CZ + s * d]); }
+      return s > 0 ? out : out.reverse();
+    };
+    o.dark.push(flat(o.lib, poly(edge, edge + 0.36), [], Y0, o.tileDark));
+    o.pale.push(flat(o.lib, poly(edge + 0.36, H + 0.02), [], Y0, o.tilePale));
+  }
 }
 
 /** Same attribute set (position, normal, uv), indexed, so mixed parts merge. */

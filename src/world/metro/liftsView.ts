@@ -1,24 +1,26 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
-import { HALCYON, LIFTS, SKY, VESPER } from '../../layoutMetro';
+import { HALCYON, LIFTS, LIFT_HOIST, LIFT_SPINE, SKY, VESPER, liftCounterweightY } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { LIFT_KINEMATICS, LIFT_STOPS, liftCallButtonPos, liftDoorDir, lifts, type LiftStop } from '../../metro/lifts';
-import { boxMM, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
-import { vertexGlow } from './glow';
+import { latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
+import {
+  BRIGHT, DECK, IRON, LAMP, LAMP_SOFT, LENS, PAINT, RUBBER, STEEL, bothZoneGlass, glassPart, liftCarY, lit, machineMaterial, mergeParts, part, rod, turned,
+  type AddPart, type Finish,
+} from './machine';
 import type { MetroMaterials } from './materials';
+import { bare, filleted, plate, rbox } from './megaLift';
 
 /**
- * Twin glass capsule lifts (spec §2.6, P3-8a):
- * - Both cabins live in `metroVoid` (both-zone movers: sun-masked, env swapped at the -16 airlock via `bothZoneMaterials`),
- *   total 6 instanced draw calls for both cabins combined:
- *     1. liftCabinFrame       (2 inst: champagne rings/mullions, dark deck, stainless under-bowl/handrail/yoke, warm ceiling halo)
- *     2. liftCabinGlass       (2 inst: 304 deg panoramic ultra-clear curved glass cylinder)
- *     3. liftCabinDoorFrames  (4 inst: slim champagne top/bottom/stile rails on curved bi-parting cabin doors)
- *     4. liftCabinDoorGlass   (4 inst: curved ultra-clear sliding cabin door leaves)
- *     5. liftDepthDial        (2 inst: backlit white-onyx 0 -> -82 m depth gauge dial + 3 floor buttons with live current highlight)
- *     6. liftDepthNeedle      (2 inst: brushed stainless/champagne depth pointer tracking real-time y)
- * - Deep tubes (-82 .. -32) & deep landing doors (-70, -82) live in `metroDeep` (4 draw calls total).
+ * Twin glass capsule lifts (spec 2.6, 7.4): lanterns hung on real ropes beside a white steel spine.
+ * - Both cabins live in `metroVoid` (both-zone movers), 6 instanced draw calls: frame, glass, door frames, door glass, depth dial, needle.
+ *   They yaw in travel to face the next landing.
+ * - `liftHoist` (1 more void call) is everything that hangs and must never turn: car slings, ropes and counterweights of both lifts in one
+ *   world-space mesh. Its vertices only ever move in y (`aMove` weights the heights of the four movers), so it cannot yaw, and a rope is one
+ *   piece with one end fixed at the sheave.
+ * - Deep tubes, spines, guards and landing doors (-82 .. -32) live in `metroDeep` (4 calls). The part above the deck, with the machine
+ *   rooms and turning sheaves, is in gates.ts and shares the builders exported here.
  */
 
 const TAU = Math.PI * 2;
@@ -37,8 +39,6 @@ const _mDoor = new THREE.Matrix4();
 const _mNeedle = new THREE.Matrix4();
 const _mNeedleRot = new THREE.Matrix4();
 
-type RGB = readonly [number, number, number];
-
 function cleanGeo(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const out = g.index ? g.toNonIndexed() : g.clone();
   for (const k of Object.keys(out.attributes)) {
@@ -49,19 +49,6 @@ function cleanGeo(g: THREE.BufferGeometry): THREE.BufferGeometry {
     const n = out.getAttribute('position').count;
     out.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
   }
-  return out;
-}
-
-function tintGeo(g: THREE.BufferGeometry, rgb: RGB): THREE.BufferGeometry {
-  const out = cleanGeo(g);
-  const n = out.getAttribute('position').count;
-  const col = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    col[i * 3] = rgb[0];
-    col[i * 3 + 1] = rgb[1];
-    col[i * 3 + 2] = rgb[2];
-  }
-  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return out;
 }
 
@@ -287,40 +274,159 @@ function buildCurvedDoorLeaf(rLeaf: number, h: number, frameT = 0.024): { frame:
   return { frame, glass };
 }
 
-/** Both-zone ultra-clear glass with green Fresnel grazing edge + sun-masking. */
-function makeBothZoneGlass(): THREE.MeshPhysicalMaterial {
-  const m = new THREE.MeshPhysicalMaterial({
-    name: 'liftBothZoneGlass',
-    color: 0xe4f2ee,
-    metalness: 0,
-    roughness: 0.035,
-    transparent: true,
-    opacity: 0.11,
-    depthWrite: false,
-    envMapIntensity: 1.55,
-    ior: 1.5,
-    specularIntensity: 1,
-    side: THREE.DoubleSide,
+// ---------------------------------------------------------------------------------------------
+// shaft parts shared with the lift heads (gates.ts)
+// ---------------------------------------------------------------------------------------------
+/** World point of lift `i` at offset u toward its spine and v along x. */
+const shaftPt = (i: number, u: number, v: number, y: number): THREE.Vector3 => { const [x, z] = LIFTS.positions[i]!; return v3(x + v, y, z + LIFT_SPINE.side[i]! * u); };
+/** Box in the spine frame: size (v, y, u) centred at (u, v, y). */
+const spineBox = (i: number, w: number, h: number, d: number, u: number, v: number, y: number, r = 0.01): THREE.BufferGeometry => { const p = shaftPt(i, u, v, y); return rbox(w, h, d, p.x, p.y, p.z, r); };
+
+/** White twin-column spine between two heights, with the counterweight's guide rails; `ties` are the heights tied back to the tube. */
+export function buildSpine(i: number, y0: number, y1: number, ties: readonly number[], add: AddPart): void {
+  const S = LIFT_SPINE, um = (S.u0 + S.u1) / 2, h = y1 - y0, ym = (y0 + y1) / 2;
+  for (const k of [-1, 1] as const) {
+    add(spineBox(i, S.colW, h, S.u1 - S.u0, um, k * S.colV, ym, 0.03), PAINT);
+    // machined rail the counterweight's shoes run on
+    const vi = S.colV - S.colW / 2, ur = LIFT_HOIST.sheaveR * 2;
+    add(spineBox(i, 0.05, h, 0.014, ur, k * (vi - 0.02), ym, 0.003), BRIGHT);
+    add(spineBox(i, 0.012, h, 0.07, ur, k * (vi - 0.005), ym, 0.003), STEEL);
+  }
+  const inner = 2 * (S.colV - S.colW / 2);
+  ties.forEach((y, n) => {
+    add(spineBox(i, inner + 0.04, 0.13, 0.05, S.u1 - 0.035, 0, y, 0.016), PAINT);
+    for (const k of [-1, 1] as const) {
+      // tie arm: from the column's inner face to the ring that binds the tube
+      const a = Math.asin((S.colV - 0.06) / (LIFTS.tubeR + 0.03)), p = shaftPt(i, (LIFTS.tubeR + 0.03) * Math.cos(a), k * (S.colV - 0.06), y), q = shaftPt(i, S.u0 + 0.03, k * S.colV, y);
+      add(rod(p, q, 0.026, 12), PAINT);
+      const side = LIFT_SPINE.side[i]!;
+      add(turned([[0, 0], [0.05, 0], [0.05, 0.014], [0.03, 0.026], [0, 0.026]], shaftPt(i, S.u0 - 0.002, k * S.colV, y), v3(0, 0, -side), 18), STEEL);
+      const next = ties[n + 1];
+      if (next !== undefined) add(rod(shaftPt(i, S.u1 - 0.035, k * (inner / 2), y), shaftPt(i, S.u1 - 0.035, -k * (inner / 2), next), 0.011, 8), STEEL);
+    }
   });
-  excludeDirectionalLight(m);
+}
+
+/** Rails inside the tube that the car sling's rollers run on. */
+export function buildGuideRails(i: number, y0: number, y1: number, add: AddPart): void {
+  const [x, z] = LIFTS.positions[i]!;
+  for (const a of LIFT_HOIST.slingAngles) {
+    const M = new THREE.Matrix4().makeRotationY(-a).setPosition(x, 0, z);
+    add(rbox(0.045, y1 - y0, 0.014, 1.365, (y0 + y1) / 2, 0, 0.003).applyMatrix4(M), BRIGHT);
+    add(rbox(0.012, y1 - y0, 0.075, 1.386, (y0 + y1) / 2, 0, 0.003).applyMatrix4(M), STEEL);
+  }
+}
+
+/** Glass guard round the spine and the counterweight's run on a walkable floor. */
+export function buildSpineGuard(i: number, y: number, add: AddPart, glass: (g: THREE.BufferGeometry) => void): void {
+  const { halfV: hv, u: ue, height: H } = LIFT_SPINE.guard, uIn = Math.sqrt((LIFTS.tubeR + 0.05) ** 2 - hv * hv), len = ue - uIn;
+  for (const k of [-1, 1] as const) {
+    for (const u of [uIn + 0.012, ue]) add(rod(shaftPt(i, u, k * hv, y), shaftPt(i, u, k * hv, y + H), 0.02, 14), STEEL);
+    add(spineBox(i, 0.05, 0.05, len, (uIn + ue) / 2, k * hv, y + H, 0.014), STEEL);
+    add(spineBox(i, 0.05, 0.1, len, (uIn + ue) / 2, k * hv, y + 0.05, 0.01), STEEL);
+    glass(glassPart(spineBox(i, 0.014, H - 0.14, len - 0.05, (uIn + ue) / 2, k * hv, y + 0.09 + (H - 0.14) / 2, 0.002)));
+  }
+  add(spineBox(i, 2 * hv, 0.05, 0.05, ue, 0, y + H, 0.014), STEEL);
+  add(spineBox(i, 2 * hv, 0.1, 0.05, ue, 0, y + 0.05, 0.01), STEEL);
+  glass(glassPart(spineBox(i, 2 * hv - 0.05, H - 0.14, 0.014, ue, 0, y + 0.09 + (H - 0.14) / 2, 0.002)));
+}
+
+/** Call-button plate with its lit ring, at the exact interaction point. */
+export function buildCallButton(i: number, stop: LiftStop, add: AddPart): void {
+  const b = liftCallButtonPos(i, stop), n = v3(b.nx, 0, b.nz), g = rbox(0.045, 0.2, 0.1, 0, 0, 0, 0.018);
+  g.rotateY(-Math.atan2(b.nz, b.nx));
+  g.translate(b.x - b.nx * 0.02, b.y, b.z - b.nz * 0.02);
+  add(g, STEEL);
+  add(turned([[0.02, 0], [0.03, 0], [0.03, 0.005], [0.02, 0.005], [0.02, 0]], v3(b.x, b.y, b.z).addScaledVector(n, 0.002), n, 24), LAMP);
+  add(turned([[0, 0], [0.018, 0], [0.018, 0.006], [0.015, 0.009], [0, 0.009]], v3(b.x, b.y, b.z).addScaledVector(n, 0.002), n, 24), BRIGHT);
+}
+
+// ---------------------------------------------------------------------------------------------
+// hoist: slings, ropes, counterweights
+// ---------------------------------------------------------------------------------------------
+/** Offsets (v) of the four ropes, matching the sheave's grooves; sheave radius over the rim and its width. */
+export const HOIST_DETAIL = { ropeV: [-0.078, -0.026, 0.026, 0.078] as const, ropeR: 0.008, wheelR: (LIFT_HOIST.sheaveR - 0.008) / 0.955, wheelW: 0.26, governorV: 0.27, governorR: 0.14, governorY: -25.3 } as const;
+
+/** World-space hoist geometry of both lifts. `aMove` = weights of (car 0, car 1, counterweight 0, counterweight 1) heights added to y. */
+export function buildHoistGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const H = LIFT_HOIST, W = H.counterweight, ur = 2 * H.sheaveR;
+  const moving = (g: THREE.BufferGeometry, f: Finish, mover: number): void => {
+    const out = part(g, f), p = out.getAttribute('position'), m = new Float32Array(p.count * 4);
+    for (let k = 0; k < p.count; k++) m[k * 4 + mover] = 1;
+    out.setAttribute('aMove', new THREE.BufferAttribute(m, 4));
+    parts.push(out);
+  };
+  /** Rope from `y0` on the mover up to the fixed world height `y1`. */
+  const rope = (i: number, u: number, v: number, y0: number, y1: number, mover: number, r: number): void => {
+    const g = new THREE.CylinderGeometry(r, r, 1, 6, 1, true), q = shaftPt(i, u, v, 0);
+    const p = g.getAttribute('position') as THREE.BufferAttribute;
+    for (let k = 0; k < p.count; k++) p.setXYZ(k, q.x + p.getX(k), p.getY(k) > 0 ? y1 : y0, q.z + p.getZ(k));
+    const out = part(g, STEEL), w = new Float32Array(out.getAttribute('position').count * 4), op = out.getAttribute('position');
+    for (let k = 0; k < op.count; k++) if (Math.abs(op.getY(k) - y0) < 1e-3) w[k * 4 + mover] = 1;
+    out.setAttribute('aMove', new THREE.BufferAttribute(w, 4));
+    parts.push(out);
+  };
+  for (let i = 0; i < LIFTS.positions.length; i++) {
+    const [x, z] = LIFTS.positions[i]!, car = i, cw = 2 + i;
+    // ---- car sling (heights above the car floor) ----
+    const yc = H.crossheadY, turn = (a: number): THREE.Matrix4 => new THREE.Matrix4().makeRotationY(-a).setPosition(x, 0, z);
+    const M0 = turn(H.slingAngles[0]);
+    for (const s of [-1, 1]) moving(plate(filleted([[-1.32, yc - 0.1, 0.02], [-0.3, yc - 0.12, 0.2], [0.3, yc - 0.12, 0.2], [1.32, yc - 0.1, 0.02], [1.32, yc + 0.03, 0.03], [0.32, yc + 0.12, 0.3], [-0.32, yc + 0.12, 0.3], [-1.32, yc + 0.03, 0.03]], 6), 0.018, s * 0.055, 0.005, [-0.8, -0.45, 0.45, 0.8].map((c) => Array.from({ length: 16 }, (_, k): P2 => [c + 0.038 * Math.cos((k / 16) * TAU), yc - 0.03 + 0.038 * Math.sin((k / 16) * TAU)]))).applyMatrix4(M0), PAINT, car);
+    for (const a of H.slingAngles) {
+      const M = turn(a);
+      moving(rbox(0.055, yc + 0.18, 0.13, 1.285, (yc - 0.16) / 2, 0, 0.014).applyMatrix4(M), PAINT, car);
+      for (const y of [-0.02, yc - 0.04]) {
+        // roller guides on the rail: one on its nose, two pinching the blade
+        moving(rbox(0.03, 0.17, 0.15, 1.302, y, 0, 0.01).applyMatrix4(M), STEEL, car);
+        for (const s of [-1, 1]) moving(turned([[0, -0.014], [0.026, -0.014], [0.03, -0.01], [0.03, 0.01], [0.026, 0.014], [0, 0.014]], v3(1.352, y + 0.045, s * 0.039), v3(1, 0, 0), 18).applyMatrix4(M), RUBBER, car);
+        moving(turned([[0, -0.016], [0.018, -0.016], [0.022, -0.01], [0.022, 0.01], [0.018, 0.016], [0, 0.016]], v3(1.32, y - 0.05, 0), v3(0, 0, 1), 18).applyMatrix4(M), RUBBER, car);
+      }
+    }
+    // turntable: the race the cabin turns in, at floor level and on the crown
+    moving(bare(new THREE.LatheGeometry([[1.214, -0.15], [1.262, -0.15], [1.27, -0.142], [1.27, -0.068], [1.262, -0.06], [1.214, -0.06], [1.214, -0.15]].map(([r, y]) => new THREE.Vector2(r!, y!)), 72)).translate(x, 0, z), STEEL, car);
+    moving(turned([[0, yc - 0.22], [0.2, yc - 0.22], [0.215, yc - 0.2], [0.215, yc - 0.13], [0.2, yc - 0.11], [0, yc - 0.11]], v3(x, 0, z), v3(0, 1, 0), 36), BRIGHT, car);
+    // rope hitch: plate, springs, sockets
+    moving(rbox(0.34, 0.03, 0.2, x, yc + 0.135, z, 0.008), STEEL, car);
+    for (const v of HOIST_DETAIL.ropeV) {
+      moving(turned([[0, 0.15], [0.017, 0.15], [0.017, 0.23], [0.012, 0.27], [0, 0.29]], v3(x + v, yc, z), v3(0, 1, 0), 10), BRIGHT, car);
+      rope(i, 0, v, yc + 0.28, H.sheaveY, car, HOIST_DETAIL.ropeR);
+      rope(i, ur, v, W.height / 2 + 0.16, H.sheaveY, cw, HOIST_DETAIL.ropeR);
+    }
+    rope(i, ur, HOIST_DETAIL.governorV, W.height / 2 - 0.05, HOIST_DETAIL.governorY, cw, 0.005);
+    // ---- counterweight (heights about its centre) ----
+    const hh = W.height / 2, box = (w: number, h: number, d: number, v: number, y: number, r = 0.008): THREE.BufferGeometry => spineBox(i, w, h, d, ur, v, y, r);
+    for (const k of [-1, 1]) {
+      moving(box(0.045, W.height, W.depth, k * (W.width / 2 - 0.0225), 0, 0.012), PAINT, cw);
+      for (const y of [-hh + 0.14, hh - 0.14]) for (const e of [-1, 1]) moving(spineBox(i, 0.05, 0.14, 0.016, ur + e * 0.0165, k * (W.width / 2 + 0.018), y, 0.004), STEEL, cw);
+    }
+    for (const y of [-hh + 0.045, hh - 0.045]) moving(box(W.width - 0.05, 0.09, W.depth, 0, y, 0.014), PAINT, cw);
+    const n = 9, y0 = -hh + 0.1, p = (W.height - 0.2) / n;
+    for (let k = 0; k < n; k++) moving(box(W.width - 0.1, p - 0.008, W.depth - 0.022, 0, y0 + p * (k + 0.5), 0.01), IRON, cw);
+    moving(box(0.26, 0.05, 0.1, 0, hh + 0.02, 0.012), STEEL, cw);
+    for (const v of HOIST_DETAIL.ropeV) { const q = shaftPt(i, ur, v, 0); moving(turned([[0, hh + 0.04], [0.017, hh + 0.04], [0.017, hh + 0.11], [0.012, hh + 0.15], [0, hh + 0.17]], q, v3(0, 1, 0), 10), BRIGHT, cw); }
+  }
+  return mergeParts(parts);
+}
+/** Heights of the hoist's four movers: (car 0, car 1, counterweight 0, counterweight 1). */
+const uHoist = { value: new THREE.Vector4() };
+function hoistMaterial(): THREE.MeshStandardMaterial {
+  const m = machineMaterial('liftHoistMachine', { zone: 'both', lantern: true });
   const prev = m.onBeforeCompile.bind(m);
   m.onBeforeCompile = (shader, renderer) => {
     prev(shader, renderer);
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `float edgeF = pow(1.0 - clamp(abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0), 3.0);
-       outgoingLight = mix(outgoingLight, vec3(0.30, 0.62, 0.50), edgeF * 0.45);
-       diffuseColor.a = mix(diffuseColor.a, 0.58, edgeF);
-       #include <opaque_fragment>`,
-    );
+    shader.uniforms.uHoist = uHoist;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'attribute vec4 aMove;\nuniform vec4 uHoist;\nvoid main() {')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed.y += dot(aMove, uHoist);');
   };
   const key = m.customProgramCacheKey.bind(m);
-  m.customProgramCacheKey = () => `${key()}|glassEdge`;
+  m.customProgramCacheKey = () => `${key()}|hoist`;
   return m;
 }
 
 export interface LiftsView {
-  /** Both glass capsule cabins (goes in `metroVoid`, <= 6 calls). */
+  /** Both glass capsule cabins and their hoist (goes in `metroVoid`, 7 calls). */
   voidGroup: THREE.Group;
   /** Deep glass shafts (-82 .. -32) & deep landing doors (-70, -82) (goes in `metroDeep`, 4 calls). */
   deepGroup: THREE.Group;
@@ -340,17 +446,9 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
   deepGroup.name = 'metroDeepLiftTubes';
 
   // ---- Both-zone materials for the 2 cabins (sun-masked, env swapped at -16) ----
-  const cabinMetalMat = new THREE.MeshStandardMaterial({
-    name: 'liftCabinMetal',
-    color: 0xffffff,
-    metalness: 0.92,
-    roughness: 0.28,
-    envMapIntensity: 1.30,
-  });
-  vertexGlow(cabinMetalMat);
-  excludeDirectionalLight(cabinMetalMat);
-
-  const cabinGlassMat = makeBothZoneGlass();
+  const cabinMetalMat = machineMaterial('liftCabinMachine', { zone: 'both' });
+  const cabinGlassMat = bothZoneGlass('liftBothZoneGlass');
+  const hoistMat = hoistMaterial();
 
   const dialTex = makeDialTexture(renderer);
   const cabinDialMat = new THREE.MeshStandardMaterial({
@@ -399,71 +497,63 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
   });
   excludeDirectionalLight(cabinNeedleMat);
 
-  const bothZoneMaterials: THREE.Material[] = [cabinMetalMat, cabinGlassMat, cabinDialMat, cabinNeedleMat];
+  const bothZoneMaterials: THREE.Material[] = [cabinMetalMat, cabinGlassMat, cabinDialMat, cabinNeedleMat, hoistMat];
 
   // ---- Cabin prototype geometry (local: doorway at +X / phi = 0, floor top at y = 0) ----
   const R = LIFTS.cabinR; // 1.20
-  const CHAMP: RGB = [0.84, 0.76, 0.62];
-  const STEEL: RGB = [0.80, 0.84, 0.88];
-  const DARK_DECK: RGB = [0.16, 0.175, 0.20];
-  const WARM_GLOW: RGB = [2.65, 2.10, 1.48];
-  const FLOOR_GLOW: RGB = [1.55, 1.28, 0.96];
+  const white = lit(PAINT, 0.22), inside = lit(DECK, 0.32);
 
   const frameParts: THREE.BufferGeometry[] = [];
-  const addFrame = (g: THREE.BufferGeometry, rgb: RGB): void => { frameParts.push(tintGeo(g, rgb)); };
+  const addFrame: AddPart = (g, f) => { frameParts.push(part(g, f)); };
 
-  // Sculpted champagne floor ring + stainless tapered under-chassis bowl
+  // White floor ring; under it a white bowl round the lens that lights the shaft below
   const floorRingProf: P2[] = [
     [1.04, 0.0], [R, 0.0], [R, -0.02], [R, -0.14], [R - 0.04, -0.17], [1.04, -0.17],
   ];
-  addFrame(latheMeters(floorRingProf, 48, 1, 1), CHAMP);
-  const underBowlProf: P2[] = [
-    [0.0, -0.34], [0.22, -0.34], [0.46, -0.29], [0.96, -0.22], [R - 0.04, -0.17], [0.0, -0.17],
-  ];
-  addFrame(latheMeters(underBowlProf, 48, 1, 1), STEEL);
-  // Recessed dark-graphite circular floor deck + slim stainless inlay ring
+  addFrame(latheMeters(floorRingProf, 48, 1, 1), white);
+  const underBowlProf: P2[] = [[0.9, -0.31], [0.93, -0.325], [0.97, -0.32], [1.08, -0.27], [R - 0.04, -0.17]];
+  addFrame(latheMeters(underBowlProf, 64, 1, 1), lit(PAINT, 0.4));
+  addFrame(latheMeters([[0.885, -0.3], [0.9, -0.325], [0.915, -0.322]], 64, 1, 1), BRIGHT);
+  addFrame(latheMeters([[0.0, -0.365], [0.3, -0.362], [0.6, -0.345], [0.8, -0.322], [0.9, -0.3]], 64, 1, 1), LENS);
+  // Recessed stone-toned floor deck + slim stainless inlay ring
   const floorDisc = new THREE.CylinderGeometry(1.045, 1.045, 0.03, 48);
   floorDisc.translate(0, -0.015, 0);
-  addFrame(floorDisc, DARK_DECK);
+  addFrame(floorDisc, inside);
   addFrame(arcStrip(1.04, 0.018, 0.0, 0.004, 0, TAU, 48), STEEL);
   // Subtle warm recessed floor-kick micro-cove around outer 304 deg (clear of doorway)
-  addFrame(arcStrip(1.135, 0.014, 0.004, 0.014, DOOR_HALF + 0.04, TAU - DOOR_HALF - 0.04, 40), FLOOR_GLOW);
+  addFrame(arcStrip(1.135, 0.014, 0.004, 0.014, DOOR_HALF + 0.04, TAU - DOOR_HALF - 0.04, 40), LAMP_SOFT);
 
-  // Sculpted champagne ceiling ring + stainless suspension roof crown & yoke
+  // Sculpted white ceiling ring + stainless suspension roof crown & yoke
   const ceilRingProf: P2[] = [
     [0.98, CABIN_H], [R, CABIN_H], [R, CABIN_H + 0.16], [R - 0.05, CABIN_H + 0.20], [0.96, CABIN_H + 0.20], [0.96, CABIN_H + 0.02],
   ];
-  addFrame(latheMeters(ceilRingProf, 48, 1, 1), CHAMP);
+  addFrame(latheMeters(ceilRingProf, 48, 1, 1), white);
   const roofCapProf: P2[] = [
     [0.0, CABIN_H + 0.28], [0.22, CABIN_H + 0.28], [0.60, CABIN_H + 0.23], [0.98, CABIN_H + 0.20], [0.98, CABIN_H + 0.02], [0.0, CABIN_H + 0.02],
   ];
-  addFrame(latheMeters(roofCapProf, 48, 1, 1), STEEL);
-  // Overhead cable suspension yoke on roof crown
-  const yoke = new THREE.CylinderGeometry(0.08, 0.12, 0.14, 16);
-  yoke.translate(0, CABIN_H + 0.34, 0);
-  addFrame(yoke, STEEL);
+  addFrame(latheMeters(roofCapProf, 48, 1, 1), lit(PAINT, 0.34));
   // Soft warm 3200 K recessed ceiling downlight halo ring (emissive via vertexGlow)
   const haloRing = new THREE.RingGeometry(0.82, 0.94, 48);
   haloRing.rotateX(Math.PI / 2); // faces straight down into cabin
   haloRing.translate(0, CABIN_H + 0.015, 0);
-  addFrame(haloRing, WARM_GLOW);
+  addFrame(haloRing, LAMP);
   const centerGlow = new THREE.CircleGeometry(0.24, 32);
   centerGlow.rotateX(Math.PI / 2);
   centerGlow.translate(0, CABIN_H + 0.016, 0);
-  addFrame(centerGlow, WARM_GLOW);
+  addFrame(centerGlow, LAMP);
 
-  // Slim structural champagne mullions flanking doorway (±30 deg) & rear (±145 deg), plus sleek transom bar above door
+  // Slim structural white mullions flanking doorway (±30 deg) & rear (±145 deg), plus sleek transom bar above door
   const mullionAngles = [DOOR_HALF + 0.03, -DOOR_HALF - 0.03, 2.53, -2.53];
   for (const ma of mullionAngles) {
-    addFrame(arcStrip(R - 0.022, 0.044, 0.0, CABIN_H, ma - 0.018, ma + 0.018, 2), CHAMP);
+    addFrame(arcStrip(R - 0.022, 0.044, 0.0, CABIN_H, ma - 0.018, ma + 0.018, 2), white);
   }
-  addFrame(arcStrip(R - 0.022, 0.048, DOOR_H, CABIN_H, -DOOR_HALF - 0.04, DOOR_HALF + 0.04, 12), CHAMP);
+  addFrame(arcStrip(R - 0.022, 0.048, DOOR_H, CABIN_H, -DOOR_HALF - 0.04, DOOR_HALF + 0.04, 12), white);
 
-  // Sleek champagne control & depth-gauge mullion column at PANEL_PHI (-0.64 rad, right beside doorway inside cabin)
+  // Sleek white control & depth-gauge mullion column at PANEL_PHI (-0.64 rad, right beside doorway inside cabin)
   // Outer flush at R (1.20), thickness 0.034 -> inner flat mounting surface cleanly at r = 1.166 m
   const panelSpan = 0.145; // ~0.34 m arc width housing the 29 cm white-onyx dial + 3 buttons cleanly
   const panelInnerR = R - 0.034; // 1.166 m
-  addFrame(arcStrip(R - 0.017, 0.034, 0.0, CABIN_H, PANEL_PHI - panelSpan, PANEL_PHI + panelSpan, 6), CHAMP);
+  addFrame(arcStrip(R - 0.017, 0.034, 0.0, CABIN_H, PANEL_PHI - panelSpan, PANEL_PHI + panelSpan, 6), white);
 
   // Curved brushed-stainless interior handrail anchored cleanly into the flanking mullions (zero floating tips)
   const railA0 = DOOR_HALF + 0.03;
@@ -471,10 +561,7 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
   addFrame(arcStrip(R - 0.085, 0.026, 0.945, 0.975, railA0, railA1, 40), STEEL);
   for (const sa of [railA0 + 0.01, Math.PI * 0.62, Math.PI, -Math.PI * 0.62, railA1 - 0.01]) {
     const cx = Math.cos(sa), sz = Math.sin(sa);
-    const pin = new THREE.BoxGeometry(0.085, 0.022, 0.022);
-    pin.rotateY(-sa);
-    pin.translate((R - 0.048) * cx, 0.96, (R - 0.048) * sz);
-    addFrame(pin, STEEL);
+    addFrame(rod(v3((R - 0.09) * cx, 0.96, (R - 0.09) * sz), v3((R - 0.006) * cx, 0.96, (R - 0.006) * sz), 0.011, 10), STEEL);
   }
 
   // Control panel basis vectors (inward normal N toward cabin centre, right R = (-N) x UP)
@@ -507,8 +594,7 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
 
   // Curved bi-parting cabin door prototype (slides concentrically at r = R - 0.055)
   const cabinDoorProto = buildCurvedDoorLeaf(R - 0.055, DOOR_H, 0.022);
-  const cabinDoorFrameGeo = tintGeo(cabinDoorProto.frame, CHAMP);
-  cabinDoorProto.frame.dispose();
+  const cabinDoorFrameGeo = part(cabinDoorProto.frame, STEEL);
 
   // White onyx depth gauge dial + 3 floor button faceplates proud in front of control mullion (r = panelInnerR - 0.014 = 1.152 m)
   const dialFaceR = panelInnerR - 0.014;
@@ -528,7 +614,7 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
   const litStopAttr = new THREE.InstancedBufferAttribute(litStopArray, 1);
   dialGeo.setAttribute('aLitStop', litStopAttr);
 
-  // Tapered brushed-stainless/champagne depth gauge needle (local: pointing +Y, face +Z)
+  // Tapered brushed-stainless/white depth gauge needle (local: pointing +Y, face +Z)
   const needleParts: THREE.BufferGeometry[] = [];
   {
     const shape = new THREE.Shape([
@@ -549,7 +635,7 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
   for (const p of needleParts) p.dispose();
   needleGeo.computeBoundingSphere();
 
-  // ---- 6 InstancedMeshes in metroVoid (EXACTLY 6 draw calls for both cabins combined!) ----
+  // ---- 6 InstancedMeshes in metroVoid for both cabins combined ----
   const bigBound = new THREE.Sphere(new THREE.Vector3(-17, -55, 77), 40);
   const mkInst = (geo: THREE.BufferGeometry, mat: THREE.Material, count: number, name: string, order = 0): THREE.InstancedMesh => {
     const m = new THREE.InstancedMesh(geo, mat, count);
@@ -572,12 +658,7 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
   // ============================================================================================================
   // Deep-group static lift tubes (-82 .. -32) + deep landing doors (-70, -82) — 4 draw calls total in metroDeep
   // ============================================================================================================
-  const tubeStainlessMat = kit.deep.stainless.clone();
-  tubeStainlessMat.name = 'metroDeepLiftTubeStainless';
-  tubeStainlessMat.color.set(0xd2d8de);
-  tubeStainlessMat.roughness = 0.26;
-  tubeStainlessMat.envMapIntensity = 1.25;
-  vertexGlow(tubeStainlessMat);
+  const tubeStainlessMat = machineMaterial('metroDeepLiftShaftMachine', { zone: 'deep', lantern: true });
 
   const deepDoorStainlessMat = new THREE.MeshStandardMaterial({
     name: 'metroDeepLiftDoorStainless',
@@ -591,19 +672,12 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
 
   const tubeMetalParts: THREE.BufferGeometry[] = [];
   const tubeGlassParts: THREE.BufferGeometry[] = [];
-  const addTubeMetal = (g: THREE.BufferGeometry, rgb: RGB = [1, 1, 1]): void => { tubeMetalParts.push(tintGeo(g, rgb)); };
+  const addTubeMetal = (g: THREE.BufferGeometry, f: Finish = STEEL): void => { tubeMetalParts.push(part(g, f)); };
   const addTubeGlass = (g: THREE.BufferGeometry): void => { tubeGlassParts.push(cleanGeo(g)); };
 
   const RT = LIFTS.tubeR; // 1.40
   const yBot = HALCYON.topY; // -82
   const yTop = SKY.y; // -32
-  const CALL_GLOW: RGB = [2.4, 1.95, 1.45];
-  // Guide-rail angles guaranteed clear of all 3 doorways on each tube
-  const guideRailAngles: ReadonlyArray<readonly number[]> = [
-    [(68 * Math.PI) / 180, (-145 * Math.PI) / 180, (-65 * Math.PI) / 180], // Lift 0 (doors at 0°, 135°)
-    [(65 * Math.PI) / 180, Math.PI, (-115 * Math.PI) / 180],                // Lift 1 (doors at -19.4°, 0°, -45°)
-  ];
-
   // Deep doorway spans on each tube: Crossing (-70) and Halcyon (-82)
   const deepDoorStops: readonly LiftStop[] = [1, 2];
 
@@ -635,18 +709,22 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
       }
     }
 
-    // 3. Three slim brushed-stainless vertical guide rails (-82 .. -32), clear of all doorways
-    const railH = yTop - yBot;
-    for (const ga of guideRailAngles[i]!) {
-      const rail = new THREE.CylinderGeometry(0.022, 0.022, railH, 8);
-      rail.translate(lx + (RT + 0.024) * Math.cos(ga), (yBot + yTop) / 2, lz + (RT + 0.024) * Math.sin(ga));
-      addTubeMetal(rail);
+    // 3. Guide rails for the car sling, the white spine tied to every ring, its guards on both floors, its foot and buffer
+    buildGuideRails(i, yBot - 0.4, yTop, addTubeMetal);
+    const ties: number[] = [];
+    for (let y = yBot + 1.5; y <= yTop - 0.4; y += LIFT_SPINE.tiePitch) ties.push(y);
+    buildSpine(i, yBot + 0.02, yTop, ties, addTubeMetal);
+    for (const y of [yBot, VESPER.topY]) buildSpineGuard(i, y, addTubeMetal, addTubeGlass);
+    for (const k of [-1, 1]) {
+      addTubeMetal(spineBox(i, 0.24, 0.03, LIFT_SPINE.u1 - LIFT_SPINE.u0 + 0.1, (LIFT_SPINE.u0 + LIFT_SPINE.u1) / 2, k * (LIFT_SPINE.colV - 0.03), yBot + 0.015, 0.006), STEEL);
     }
+    addTubeMetal(turned([[0, 0], [0.09, 0], [0.09, 0.02], [0.045, 0.035], [0.045, 0.16], [0.07, 0.17], [0.075, 0.25], [0.06, 0.27], [0, 0.27]], shaftPt(i, 2 * LIFT_HOIST.sheaveR, 0, yBot), v3(0, 1, 0), 24), IRON);
 
     // 4. Lower buffer collar below Halcyon island (-83.5 .. -82.0)
     const pit = new THREE.CylinderGeometry(RT + 0.04, RT + 0.04, 1.5, 36, 1, true);
+    pit.scale(-1, 1, 1);
     pit.translate(lx, yBot - 0.75, lz);
-    addTubeMetal(pit, [0.42, 0.45, 0.48]);
+    addTubeMetal(pit, { rgb: [0.3, 0.28, 0.25], metal: 0, rough: 0.7 });
 
     // 5. Doorway portal frames + sleek call-button beacons at Crossing (-70) and Halcyon (-82)
     for (const s of deepDoorStops) {
@@ -656,18 +734,7 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
       addTubeMetal(T(arcStrip(RT + 0.015, 0.055, sy + DOOR_H, sy + DOOR_H + 0.065, da - DOOR_HALF - 0.03, da + DOOR_HALF + 0.03, 12)));
       addTubeMetal(T(arcStrip(RT + 0.015, 0.055, sy, sy + DOOR_H, da - DOOR_HALF - 0.025, da - DOOR_HALF + 0.005, 2)));
       addTubeMetal(T(arcStrip(RT + 0.015, 0.055, sy, sy + DOOR_H, da + DOOR_HALF - 0.005, da + DOOR_HALF + 0.025, 2)));
-      // Sleek call-button housing + warm backlit indicator disc at exact liftCallButtonPos(i, s)
-      const bp = liftCallButtonPos(i, s);
-      const bAng = Math.atan2(bp.nz, bp.nx);
-      const housing = boxMM(-0.03, -0.10, -0.05, 0.03, 0.10, 0.05);
-      housing.rotateY(-bAng);
-      housing.translate(bp.x - bp.nx * 0.02, bp.y, bp.z - bp.nz * 0.02);
-      addTubeMetal(housing, [0.82, 0.85, 0.88]);
-      const led = new THREE.CylinderGeometry(0.026, 0.026, 0.014, 16);
-      led.rotateZ(Math.PI / 2);
-      led.rotateY(-bAng);
-      led.translate(bp.x + bp.nx * 0.014, bp.y, bp.z + bp.nz * 0.014);
-      addTubeMetal(led, CALL_GLOW);
+      buildCallButton(i, s, addTubeMetal);
     }
   }
 
@@ -707,11 +774,22 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
   const needleOffsetZ = (dialFaceR - 0.008) * pSin;
   const needleBaseLocal = new THREE.Matrix4().makeTranslation(needleOffsetX, DIAL_Y, needleOffsetZ).multiply(panelBasis);
 
+  // ---- hoist: one world-space mesh, moved in y only ----
+  const hoistGeo = buildHoistGeometry();
+  hoistGeo.boundingSphere = bigBound.clone();
+  const hoistMesh = new THREE.Mesh(hoistGeo, hoistMat);
+  hoistMesh.name = 'liftHoist';
+  hoistMesh.userData.noShadow = true;
+  hoistMesh.frustumCulled = false;
+  voidGroup.add(hoistMesh);
+
   // ---- Zero-allocation per-frame update ----
   const update = (): void => {
     let litDirty = false;
     for (let i = 0; i < 2; i++) {
       const s = lifts.cabin(i);
+      liftCarY.value.setComponent(i, s.y);
+      uHoist.value.setComponent(i, s.y).setComponent(2 + i, liftCounterweightY(s.y));
       const ry = -s.doorAngle;
 
       // Cabin frame, panoramic glass, depth dial (rotated smoothly with doorAngle)
@@ -784,7 +862,7 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
 
   const tris = (g: THREE.BufferGeometry, mult = 1): number => (g.getAttribute('position').count / 3) * mult;
   const triangles =
-    tris(cabinFrameGeo, 2) + tris(cabinGlassGeo, 2) + tris(cabinDoorFrameGeo, 4) +
+    tris(hoistGeo) + tris(cabinFrameGeo, 2) + tris(cabinGlassGeo, 2) + tris(cabinDoorFrameGeo, 4) +
     tris(cabinDoorProto.glass, 4) + tris(dialGeo, 2) + tris(needleGeo, 2) +
     tris(deepTubeMetalGeo) + tris(deepTubeGlassGeo) + tris(deepDoorProto.frame, 8) + tris(deepDoorProto.glass, 8);
 
@@ -794,6 +872,6 @@ export function buildLiftsView(_lib: MaterialLibrary, kit: MetroMaterials, rende
     bothZoneMaterials,
     deepMaterials,
     update,
-    stats: { voidCalls: 6, deepCalls: 4, triangles: Math.round(triangles) },
+    stats: { voidCalls: 7, deepCalls: 4, triangles: Math.round(triangles) },
   };
 }

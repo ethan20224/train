@@ -1,5 +1,5 @@
 // Root Wall invariants (src/metro/rootWallLayout.ts). Run: node_modules/.bin/tsx scripts/metro-rootwall-test.ts
-import { DROPLETS, FUNICULAR, OCULUS, PORTAL, ROOT_WALL as RW, VESPER, funicularRailTopAt, funicularRailUndersideAt } from '../src/layoutMetro';
+import { DROPLETS, FUNICULAR, OCULUS, PORTAL, ROOT_WALL as RW, VESPER, funicularCrownAt, funicularRailUndersideAt } from '../src/layoutMetro';
 import { BORES, boreDist, reliefDepth, rootMinXAt, rootWallPlan } from '../src/metro/rootWallLayout';
 
 let passed = 0;
@@ -83,7 +83,7 @@ const funi = (x: number, y: number, z: number, rad: number): boolean => {
   if (x < FUNICULAR.top[0] - rad || x > FUNICULAR.bottom[0] + FUNICULAR.cabinLength + 0.3 + rad) return false;
   if (Math.abs(z - FUNICULAR.z) > FUNICULAR.trackHalfWidth + 0.5 + rad) return false;
   const xx = Math.min(FUNICULAR.bottom[0] + FUNICULAR.cabinLength, Math.max(FUNICULAR.top[0], x));
-  const lo = funicularRailUndersideAt(xx) - 0.5 - rad, hi = funicularRailTopAt(xx) + FUNICULAR.floorThickness + FUNICULAR.cabinHeight + 0.5 + rad;
+  const lo = funicularRailUndersideAt(xx) - 0.5 - rad, hi = funicularCrownAt(xx) + 0.5 + rad;
   return y > lo && y < hi;
 };
 const hit = pts.filter((p) => funi(p.x, p.y, p.z, p.rad));

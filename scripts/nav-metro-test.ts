@@ -281,7 +281,7 @@ test('Crossing floor (P3-4): well ring blocks all round when closed, Vesper edge
   // Funicular bottom pit and under-incline headroom guard (< 2.3 m) are never walkable on Crossing floor
   assert.equal(heightAt(55.0, FUNICULAR.z, VESPER.topY), null, 'funicular bottom pit unwalkable');
   assert.equal(heightAt(51.2, FUNICULAR.z, VESPER.topY), null, 'funicular under-incline guard unwalkable');
-  const pGuard = walk(at(48.0, FUNICULAR.z, VESPER.topY), new Vector3(56.0, 0, FUNICULAR.z));
+  const pGuard = walk(at(45.0, FUNICULAR.z, VESPER.topY), new Vector3(56.0, 0, FUNICULAR.z));
   assert.ok(pGuard.x <= FUNICULAR.underTrackGuardXMin - PLAYER.wallClearance + 0.02, `under-track guard held at x=${pGuard.x.toFixed(2)}`);
   // Funicular top station side landings at -30 are walkable off Threshold annulus; cabin bay is unwalkable without cabin
   assert.notEqual(heightAt(22.0, 71.4, THRESHOLD.y), null, 'funicular top south landing walkable');

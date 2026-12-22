@@ -33,7 +33,7 @@ import {
   flagshipDeckY,
   type Vec3,
 } from '../layout';
-import { BOARDWALK, HALL_VALIDATOR, STREAM, halcyonPoint } from '../layoutMetro';
+import { BOARDWALK, FUNICULAR_RAIL_LEN, FUNICULAR_TRAVEL, HALL_VALIDATOR, STREAM, funicularPose, funicularRail, halcyonPoint } from '../layoutMetro';
 import { boardwalkPlan } from '../metro/walks';
 import { LAB } from '../flagship/lab/labRoom';
 
@@ -72,7 +72,7 @@ export const PRESET_NAMES = [
   'shopseast',
   'throat',
   'throatbridge',
-  'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
+  'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'funtop', 'funmid', 'funbottom', 'funrail', 'funcabin', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'liftlobby', 'liftsky', 'liftroom', 'liftup', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
 ] as const;
@@ -297,7 +297,23 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
   mapwall: { position: [0, MERIDIAN.topY + EYE, 70], target: [0, (MAP_WALL.yMin + MAP_WALL.yMax) / 2, MAP_WALL.z], intent: 'From the Meridian island facing the map wall and running clock under the sky.' },
   waterwall: { position: [-35, VESPER.topY + EYE, 74], target: [WATER_WALL.x, -56, 74], fov: 66, intent: 'Crossing floor west end facing the 36 m living water wall, top specular weir glint, parted Vesper portals, bench-planters and stainless foot trough.' },
   onyx: { position: [34, VESPER.topY + EYE, 68.0], target: [60, -54, 76.5], fov: 66, intent: 'Crossing floor east end (clear of the funicular) facing the Root Wall: the colossal strangler fig pouring its roots over the east wall and wrapping both Vesper east portals, crown spreading under the sky.' },
-  funicular: { position: [51.0, VESPER.topY + EYE + 0.3, 81.2], target: [31.5, -45.5, FUNICULAR.z], fov: 66, intent: 'From the east Crossing floor beside the bottom station looking up the 50.7 deg brushed-stainless rack incline as the glass funicular cabin glides out of the buried blue sky slot toward the camera.' },
+  funicular: { position: [51.0, VESPER.topY + EYE + 0.3, 81.2], target: [31.5, -45.5, FUNICULAR.z], fov: 66, intent: 'From the east Crossing floor beside the bottom station looking up the white girder track as the level barrel cabin comes down out of the buried sky toward the camera.' },
+  funtop: { position: [12.6, THRESHOLD.y + EYE, 70.6], target: [22.6, THRESHOLD.y + 1.75, 74.2], fov: 60, intent: 'Threshold: the funicular portal arch in the rib wall and the lit vault behind it, the barrel cabin docked behind its glass screens with the doors open.' },
+  funmid: {
+    // Square to the track beside the passing cabin (staged at 0.6 of the ride, src/metro/funicular.ts).
+    ...(() => { const p = funicularPose(0.6 * FUNICULAR_TRAVEL); return { position: [p.x - 2.6, p.y + 0.4, FUNICULAR.z - 8.6] as Vec3, target: [p.x + 0.2, p.y - 0.7, FUNICULAR.z] as Vec3 }; })(),
+    fov: 52, intent: 'Mid-incline: the barrel level in its tilted cradle, wheels on the rails, girders, rope and rollers under it, the cavern behind.',
+  },
+  funbottom: { position: [48.6, VESPER.topY + EYE, 67.2], target: [55.2, VESPER.topY + 2.1, 74.2], fov: 62, intent: 'Crossing floor: the bottom station, white portal ribs stepping down with the track, the barrel docked behind glass screens with the doors open.' },
+  funrail: {
+    // Just over one rail, looking up between the girders at the oncoming carriage (staged at 0.54).
+    ...(() => { const s = 0.7 * FUNICULAR_RAIL_LEN, r = funicularRail(s), q = funicularRail(s - 6); return { position: [r.x + 1.05, r.y + 0.75, FUNICULAR.z + 1.55] as Vec3, target: [q.x + 0.3, q.y + 0.35, FUNICULAR.z - 0.25] as Vec3 }; })(),
+    fov: 60, intent: 'Rail close-up: plate girders, chairs and railheads, the haul rope on its rollers, the carriage and its cradle coming down.',
+  },
+  funcabin: {
+    ...(() => { const p = funicularPose(0.4 * FUNICULAR_TRAVEL), y = p.y - FUNICULAR.floorBelow; return { position: [p.x + 1.4, y + 1.6, FUNICULAR.z + 0.62] as Vec3, target: [p.x - 2.4, y + 1.35, FUNICULAR.z - 0.25] as Vec3 }; })(),
+    fov: 82, intent: 'Inside the barrel on the 56 deg incline, looking uphill: the floor is level while the track climbs past the glass.',
+  },
   escalator: { position: [5.0, LANDINGS.L1.y + EYE, 80.7], target: [5.6, -17.5, 66], fov: 62, intent: 'At the top of F2 looking down the flight: steps flowing away, glass balustrades, handrails, warm skirt lines.' },
   speedgates: { position: [10.9, THRESHOLD.y + EYE, 80.9], target: [8.1, THRESHOLD.y + 0.7, 87.5], fov: 62, intent: 'Threshold: the whole east fare line from the F3 landing, receding along z: satin stainless cabinets, glass leaves, the glass run to the drum wall.' },
   tickethall: { position: [-9.2, THRESHOLD.y + EYE, 80.9], target: [-5.0, THRESHOLD.y + 1.9, 93.0], fov: 72, intent: 'Threshold ticket hall from the paid side: the MERIDIAN DEEP identity on the drum wall, the west gate line, the west wayfinding totem.' },
@@ -311,9 +327,13 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
   mast: { position: [-5.5, MERIDIAN.topY + EYE, 81.6], target: [-3.5, MERIDIAN.topY + 1.35, 77.4], fov: 58, intent: 'Meridian deck, close on the north-west mast: counterweight on its rails, stone kerb and pad, guide slot through the well glass.' },
   docked: { position: [-2.6, VESPER.topY + EYE, 64.8], target: [0.6, VESPER.topY + 0.3, OCULUS.cz - 1.5], fov: 66, intent: 'Crossing floor: the disc docked in its stone collar, gate leaves open, cradle in the gap, masts on their plinths.' },
   validator: { position: [-0.55, 1.62, 62.55], target: [-1.55, 0.72, HALL_VALIDATOR.z], fov: 52, intent: 'Hall gangway: the bronze scan stele beside the rim gate.' },
-  lifts: { position: [-11.2, THRESHOLD.y + EYE, 71.5], target: [-17, -25.6, 77], fov: 62, intent: 'Threshold: the two glass lift tubes rising to their stainless-and-glass machinery lanterns, sheaves visible.' },
+  lifts: { position: [-11.2, THRESHOLD.y + EYE, 71.5], target: [-17, -25.6, 77], fov: 62, intent: 'Threshold: the two glass lift tubes on their white spines, rising to the glass machine rooms with the rope sheaves.' },
   lift: { position: [-17.78, -39.5 + EYE, 74.38], target: [10, -45.5, 69.5], fov: 76, intent: 'Inside the south glass capsule lift descending out of the buried sky: white onyx depth gauge and champagne frame foreground, buried noon sky overhead, Meridian bridge, sunlit cavern and Crossing floor spreading beyond.' },
   twin: { position: [-17.55, -52.5 + EYE, 73.65], target: [-15.8, -49.5, 80.5], fov: 68, intent: 'Inside the descending glass capsule lift looking across at the empty twin cabin gliding past in its ringed glass tube, warm ceiling halo glowing against the sunlit cavern.' },
+  liftlobby: { position: [-14.0, THRESHOLD.y + EYE, 76.4], target: [-17.4, THRESHOLD.y + 2.3, 80.4], fov: 70, intent: 'Lift lobby: the north lift docked with open doors, its sling and ropes, the white spine and its glass guard, the machine room above.' },
+  liftsky: { position: [-11.2, MERIDIAN.topY + 0.6, 85.6], target: [-17.2, -38.2, 77.0], fov: 60, intent: 'Beside the Meridian bridge: both cabins hanging in the shafts under the sky, undersides glowing, counterweights and white spines beside them.' },
+  liftroom: { position: [-13.3, -24.3, 76.2], target: [-17.1, -24.85, 73.1], fov: 56, intent: 'Machine room of the south lift: the spoked rope sheave on its bearings, motor, brake disc, ropes dropping to the car and the counterweight.' },
+  liftup: { position: [-13.9, VESPER.topY + 1.55, 76.3], target: [-16.8, -55.5, 73.6], fov: 72, intent: 'On the glass floor looking up the shafts: the lit lens under the cabin coming down, the white spine and its counterweight.' },
   wellgate: { position: [-3.2, VESPER.topY + EYE, 65.5], target: [0, VESPER.topY + 0.75, OCULUS.cz - 3.2], fov: 62, intent: 'Crossing floor: 2035 Monolith circular ultra-clear glass well ring and curved sliding glass leaves in slim stainless frames (closed while the disc is docked above).' },
   deep: { position: [-35, HALCYON.topY + EYE, 59], target: [0, HALCYON.topY + 1, 94], intent: 'Along the Halcyon platform diagonal.' },
   halcyon: (() => {

@@ -192,6 +192,16 @@ interface Cabin {
 
 const wrapAngleDelta = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
+interface StagedCabin { readonly y: number; readonly to: LiftStop; readonly docked?: LiftStop }
+const STAGED: Readonly<Record<string, readonly [StagedCabin, StagedCabin]>> = {
+  lift: [{ y: -39.5, to: 1 }, { y: -48.5, to: 0 }],
+  twin: [{ y: -52.5, to: 1 }, { y: -50.8, to: 0 }],
+  liftlobby: [{ y: -44, to: 0 }, { y: -30, to: 0, docked: 0 }],
+  liftsky: [{ y: -36.2, to: 1 }, { y: -44.6, to: 0 }],
+  liftroom: [{ y: -33, to: 0 }, { y: -52, to: 0 }],
+  liftup: [{ y: -59, to: 1 }, { y: -48, to: 1 }],
+};
+
 export class LiftsController {
   private readonly rnd: () => number;
   private readonly cabins: Cabin[];
@@ -536,25 +546,24 @@ export class LiftsController {
   }
 
   /**
-   * Fixed-camera preset staging only (`?cam=lift` / `?cam=twin`). Never called in normal interactive play.
-   * Places the glass capsules mid-descent so fixed-camera screenshots and perf benchmarks are deterministic.
+   * Fixed-camera preset staging only (see STAGED). Never called in normal interactive play.
+   * Places the glass capsules mid-travel, or docked with open doors, so fixed-camera screenshots and perf benchmarks are deterministic.
    */
   stageForPreset(preset: string | null): void {
-    if (preset === 'lift') {
-      const c0 = this.cabins[0]!, c1 = this.cabins[1]!;
-      c0.y = -39.5; c0.docked = null; c0.state = 'moving'; c0.targetStop = 1; c0.doorAngle = 0; c0.doorOpen01 = 0; c0.signedSpeed = -2.5;
-      c0.floorRegion.y = c0.y;
-      c1.y = -48.5; c1.docked = null; c1.state = 'moving'; c1.targetStop = 0; c1.doorAngle = 0; c1.doorOpen01 = 0; c1.signedSpeed = 2.5;
-      c1.floorRegion.y = c1.y;
-      this.frozen = true;
-    } else if (preset === 'twin') {
-      const c0 = this.cabins[0]!, c1 = this.cabins[1]!;
-      c0.y = -52.5; c0.docked = null; c0.state = 'moving'; c0.targetStop = 1; c0.doorAngle = 0; c0.doorOpen01 = 0; c0.signedSpeed = -2.5;
-      c0.floorRegion.y = c0.y;
-      c1.y = -50.8; c1.docked = null; c1.state = 'moving'; c1.targetStop = 0; c1.doorAngle = 0; c1.doorOpen01 = 0; c1.signedSpeed = 2.5;
-      c1.floorRegion.y = c1.y;
-      this.frozen = true;
-    }
+    const st = preset === null ? undefined : STAGED[preset];
+    if (!st) return;
+    st.forEach((pose, i) => {
+      const c = this.cabins[i]!, docked = pose.docked ?? null;
+      c.y = docked === null ? pose.y : LIFT_STOPS[docked]!;
+      c.docked = docked;
+      c.state = docked === null ? 'moving' : 'open';
+      c.targetStop = docked ?? pose.to;
+      c.doorAngle = docked === null ? 0 : c.dirs[docked]!.angle;
+      c.doorPhase = c.doorOpen01 = docked === null ? 0 : 1;
+      c.signedSpeed = docked === null ? (pose.to === 0 ? LIFT_KINEMATICS.vmax : -LIFT_KINEMATICS.vmax) : 0;
+      c.floorRegion.y = c.y;
+    });
+    this.frozen = true;
   }
 
   regions(): readonly Region[] {
