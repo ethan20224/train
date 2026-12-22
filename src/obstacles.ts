@@ -5,7 +5,7 @@ import { shedObstacles } from './world/shed/layoutData';
 import { hotelObstacles } from './world/hotel/layoutData';
 import { platformObstacles } from './world/platformEnds/data';
 import { shopObstacles } from './world/shops/layoutData';
-import { HALCYON, THRESHOLD, halcyonPlanterObstacleCircles, infoScreenObstacleCircles, kitObstacleCircles, thresholdBenchObstacleCircles, totemObstacleCircles } from './layoutMetro';
+import { HALCYON, HALL_VALIDATOR, MEGA_LIFT, THRESHOLD, hallValidatorObstacleCircles, halcyonPlanterObstacleCircles, infoScreenObstacleCircles, kitObstacleCircles, megaLiftObstacleCircles, thresholdBenchObstacleCircles, totemObstacleCircles } from './layoutMetro';
 
 /**
  * Collidable props that are not part of the spec layout (benches, lamp posts, signs, ...).
@@ -55,4 +55,8 @@ export const METRO_OBSTACLES: readonly PropObstacle[] = [
   ...kitObstacleCircles(),
   // Halcyon island planter beds and their benches (world/metro/halcyonArt.ts), at the Halcyon platform level.
   ...halcyonPlanterObstacleCircles().map((c) => ({ ...c, level: HALCYON.topY })),
+  // Mega-lift masts where they pass through the Meridian deck and the Crossing floor.
+  ...MEGA_LIFT.penetrations.flatMap((y) => megaLiftObstacleCircles(y).map((c) => ({ ...c, level: y }))),
+  // Bronze scan steles at the hall gangway (world/metro/oculus.ts).
+  ...hallValidatorObstacleCircles().map((c) => ({ ...c, level: HALL_VALIDATOR.y })),
 ];
