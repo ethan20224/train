@@ -466,6 +466,45 @@ export function thresholdBenchObstacleCircles(): Array<{ x: number; z: number; r
 }
 
 /**
+ * Threshold centrepieces (src/world/metro/threshold/centrepieces/): a Foucault pendulum behind the centre bench, a split-flap board over the
+ * station name, and the city model in two halves on the south-east and south-west arcs. `bearing` is measured from south toward +x.
+ */
+export const THRESHOLD_CENTREPIECES = {
+  /**
+   * The cable hangs in the only strip of the south arc that is open from the floor to the stone dome: between the drum wall and landing L2
+   * (LANDINGS.L2.zMin). The rose runs from the skirting band to the back of the centre bench.
+   */
+  pendulum: {
+    x: 0, z: 56.16, pivotY: -7.05, bobY: -29.44, bobR: 0.33,
+    /** Swing amplitude at the bob, stylus tip above the floor at rest, peg circle and peg height. */
+    amplitude: 1.13, tipClear: 0.05, pegR: 1.02, pegs: 60, pegH: 0.14,
+    /** Guard rail circle and the radius of the inlaid rose. */
+    guardR: 1.62, guardH: 0.86, roseR: 1.735,
+    /** Turn of the swing plane, degrees a minute: one minute here is one hour of the Earth. */
+    precessionDegPerMin: 15,
+  },
+  /** Free-standing departure board: two columns either side of the station name, the case above it, facing south. */
+  board: { z: 92.55, columnX: 4.86, footR: 0.21, yBottom: -26.72, yTop: -23.62, halfW: 4.62, depth: 0.42 },
+  /** City model halves: ring sectors in plan (west half mirrored), glass-topped case. Heights above the floor. */
+  city: { rIn: 13.9, rOut: 16.7, bearing0: (36 * Math.PI) / 180, bearing1: (66 * Math.PI) / 180, plinthH: 0.32, streetH: 0.92, caseH: 1.96, corner: 0.2 },
+} as const;
+/** Navigation circles of the board's two column feet at the Threshold level (src/obstacles.ts). */
+export const boardObstacleCircles = (): Array<{ x: number; z: number; r: number }> => {
+  const B = THRESHOLD_CENTREPIECES.board;
+  return [-1, 1].map((s) => ({ x: OCULUS.cx + s * B.columnX, z: B.z, r: B.footR }));
+};
+/** Plan footprints of the city model for navigation: each half as `n` boxes along its arc (their corners cover the outer curve). */
+export function cityFootprints(n = 6): ObbShape[] {
+  const C = THRESHOLD_CENTREPIECES.city, out: ObbShape[] = [], da = (C.bearing1 - C.bearing0) / n;
+  const rIn = C.rIn * Math.cos(da / 2), rm = (rIn + C.rOut) / 2;
+  for (const s of [-1, 1]) for (let i = 0; i < n; i++) {
+    const a = s * (C.bearing0 + (i + 0.5) * da), sn = Math.sin(a), cs = Math.cos(a);
+    out.push({ kind: 'obb', cx: OCULUS.cx + rm * sn, cz: OCULUS.cz - rm * cs, ux: sn, uz: -cs, halfLen: (C.rOut - rIn) / 2, halfWid: C.rOut * Math.tan(da / 2) });
+  }
+  return out;
+}
+
+/**
  * Ticket-hall dressing (src/world/metro/ticketHall.ts): the station identity on the north drum wall and one wayfinding totem per F3 landing.
  * Identity: charcoal lettering silhouetted on the glowing panels of the north name bay (THRESHOLD_NAME_BAY: no ribs across the lettering),
  * 0.12 m off the wall, in front of the panel glass. Totems stand beside the arrival path, in line with a main-line cabinet (not a lane), facing the F3 exits (south).

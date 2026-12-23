@@ -1,6 +1,6 @@
 import { PLAYER } from '../layout';
 import {
-  BRIDGE_GUARD, DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THROAT, VESPER, escalatorUnits, f5MouthClosed, fareBlockers,
+  BRIDGE_GUARD, DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THRESHOLD_CENTREPIECES, THROAT, VESPER, cityFootprints, escalatorUnits, f5MouthClosed, fareBlockers,
 } from '../layoutMetro';
 import { boundsOf, circleShape, obbShape, rectShape, type Region, type Shape } from '../player/regions';
 import { escalators } from './escalators';
@@ -30,6 +30,12 @@ export const HALL_HOLES: readonly Shape[] = [
  * Lanes are simply the gaps between the cabinet holes.
  */
 const fareHoles = (): Shape[] => fareBlockers().map((b) => obbShape(b.cx, b.cz, b.ux, b.uz, b.halfLen + SPEED_GATES.collidePad, b.halfWid + SPEED_GATES.collidePad));
+
+/** Pendulum guard rail and the two halves of the city model, cut out of the annulus with the usual wall clearance. */
+const centrepieceHoles = (): Shape[] => {
+  const P = THRESHOLD_CENTREPIECES.pendulum;
+  return [circleShape(P.x, P.z, P.guardR + 0.03 + C), ...cityFootprints().map((b) => obbShape(b.cx, b.cz, b.ux, b.uz, b.halfLen + C, b.halfWid + C))];
+};
 
 function landing(l: { y: number; zMin: number; zMax: number; halfX: number }, holes?: readonly Shape[]): Region {
   return { xMin: -l.halfX + C, xMax: l.halfX - C, zMin: l.zMin + C, zMax: l.zMax - C, y: l.y, ...(holes ? { holes } : {}) };
@@ -67,7 +73,7 @@ export function metroStaticRegions(): Region[] {
   return [
     landing(LANDINGS.L1),
     landing(LANDINGS.L2),
-    { ...boundsOf(annulus), y: THRESHOLD.y, circle: annulus, holes: [circleShape(cx, cz, THRESHOLD.rInner + C), ...bandHoles(ESCALATOR_BANDS.outer, F3_LOW_FOOTPRINT_Z0, F3.to - 0.3), ...liftHoles(), ...fare] },
+    { ...boundsOf(annulus), y: THRESHOLD.y, circle: annulus, holes: [circleShape(cx, cz, THRESHOLD.rInner + C), ...bandHoles(ESCALATOR_BANDS.outer, F3_LOW_FOOTPRINT_Z0, F3.to - 0.3), ...liftHoles(), ...fare, ...centrepieceHoles()] },
     landing(LANDINGS.thresholdBridge, fare),
     // Funicular top station side landings outside the east Threshold drum wall (flush at -30; cabin bay cut out)
     {
