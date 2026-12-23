@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
-import { CROSS_OUTLINE, DEEP_SUN, FUNICULAR, LIFTS, OCULUS, SHELL, SKY, SKY_LOOK, liftShaftOutline } from '../../layoutMetro';
+import { hallVersion } from '../../core/hallVersion';
+import { CAVERN, CAVERN_SHELL, CROSS_OUTLINE, DEEP_SUN, FUNICULAR, LIFTS, OCULUS, SHELL, SKY, SKY_LOOK, liftShaftOutline } from '../../layoutMetro';
 import { GeoBag, boxMM, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { outlineFrames } from './machine';
 import type { MetroMaterials } from './materials';
@@ -267,6 +268,11 @@ export function buildBuriedSky(lib: MaterialLibrary, kit: MetroMaterials): Burie
 
   // ---- 1. Single-sided downward-facing sky plane (y = -32) ----
   const outerPts = chamferedSkyOutline(SKY_DETAIL.perimeterTuck);
+  if (hallVersion === 'grand') { // the sky reaches over the rain vortex's apse behind the west wall (the shell's vault hides its edge)
+    const x = CAVERN.transept.xMin - SKY_DETAIL.perimeterTuck, r = CAVERN_SHELL.apse.rTop + 0.3, back = CAVERN_SHELL.vortex.x - r, z = CAVERN_SHELL.vortex.z;
+    const i = outerPts.findIndex(([px], k) => Math.abs(px - x) < 1e-6 && Math.abs(outerPts[(k + 1) % outerPts.length]![0] - x) < 1e-6);
+    outerPts.splice(i + 1, 0, [x, z + r], [back, z + r], [back, z - r], [x, z - r]);
+  }
   const shape = new THREE.Shape();
   outerPts.forEach(([x, z], i) => { if (i === 0) shape.moveTo(x, z); else shape.lineTo(x, z); });
   shape.closePath();

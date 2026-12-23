@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { forestGroundY } from '../../metro/forestGround';
 import { newWaterField, pondWorld, streamSamples, waterField, waterRegion, type WetStone } from '../../metro/streamPlan';
 import { patchForest } from './forest';
-import { WF_GLSL } from './waterfallRock';
+import { WF_GLSL } from './cavern/waterGlsl';
 
 /**
  * The water of the stream and the koi pond: ONE transparent mesh (a 0.45 m grid kept where the water edge is near) shaded by a

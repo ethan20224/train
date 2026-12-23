@@ -3,7 +3,7 @@ import { STREAM } from '../../layoutMetro';
 import { KOI, koiPose, newKoiPose, pondEdge, pondWorld, type LilyInst } from '../../metro/streamPlan';
 import { patchForest } from './forest';
 import { STREAM_GLSL, followInstance } from './streamWater';
-import { WF_GLSL } from './waterfallRock';
+import { WF_GLSL } from './cavern/waterGlsl';
 
 /**
  * Koi and lily pads of the pond, one draw call each.

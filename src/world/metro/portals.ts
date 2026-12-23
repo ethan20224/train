@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
+import { hallVersion } from '../../core/hallVersion';
 import { METRO_TRAIN, PORTAL, PORTALS, type PortalBoreSpec } from '../../layoutMetro';
 import { TIMING } from '../../metro/timetable';
 import { LINE_COLORS } from '../../metro/trainModel';
@@ -171,11 +172,14 @@ export function buildPortals(lib: MaterialLibrary, _kit: MetroMaterials): Portal
       g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
       frameBag.add(g, mat);
     };
-    // Left jamb, right jamb, top lintel (all 0.30 m deep, crisp mitered flush corners; open bottom sill for track bed)
-    addLocalBox(-hw - tFr, -hw, 0, h + tFr, d0, d1);
-    addLocalBox(+hw, +hw + tFr, 0, h + tFr, d0, d1);
-    addLocalBox(-hw, +hw, h, h + tFr, d0, d1);
-    // Dark charcoal horseshoe transition spandrel at d = 0.26..0.30 bridging the square stainless reveal to the horseshoe arch
+    // Left jamb, right jamb, top lintel (all 0.30 m deep, crisp mitered flush corners; open bottom sill for track bed). In the Living
+    // Cavern the shell itself folds into the bore (shell.ts), so there only the Halcyon hall's bores carry the steel frame.
+    if (bore.line === 'halcyon' || hallVersion === 'classic') {
+      addLocalBox(-hw - tFr, -hw, 0, h + tFr, d0, d1);
+      addLocalBox(+hw, +hw + tFr, 0, h + tFr, d0, d1);
+      addLocalBox(-hw, +hw, h, h + tFr, d0, d1);
+    }
+    // Dark charcoal horseshoe transition spandrel at d = 0.26..0.30 bridging the square reveal to the horseshoe arch
     const spandrelShape = new THREE.Shape([
       new THREE.Vector2(-hw, 0), new THREE.Vector2(+hw, 0),
       new THREE.Vector2(+hw, h), new THREE.Vector2(-hw, h),

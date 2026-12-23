@@ -14,6 +14,7 @@ const read = () => page.evaluate(() => ({
   halls: [...document.querySelectorAll('#intro .hall')].map((b) => ({ id: b.dataset.hall, text: b.innerText.replace(/\s+/g, ' ').trim(), enters: b.classList.contains('prompt'), disabled: b.disabled })),
   search: location.search, pitch: window.__meridian.camera.rotation.x,
   inscription: !!window.__meridian.scene.getObjectByName('inscription'),
+  living: !!window.__meridian.scene.getObjectByName('vortexWater'), original: !!window.__meridian.scene.getObjectByName('waterfallWater'),
 }));
 const ready = () => page.waitForFunction(() => document.querySelector('#intro.ready') && window.__meridian?.ready, undefined, { timeout: 180000, polling: 100 });
 const shoot = async (n) => { await page.waitForTimeout(900); await page.screenshot({ path: path.join(out, `${n}.png`) }); };
@@ -21,16 +22,16 @@ try {
   await ready();
   let s = await read();
   assert.deepEqual(s.halls.map((h) => h.id), ['classic', 'grand']);
-  assert.match(s.halls[0].text, /Grand Hall \(1910 original\)/);
-  assert.match(s.halls[1].text, /Grand Hall \(restored grandeur\)/);
-  assert.ok(s.halls[1].enters && !s.halls[1].disabled && !s.halls[0].disabled && s.inscription, 'default is the restored hall, ready to enter');
+  assert.match(s.halls[0].text, /Classic 1910 hall & original cavern/);
+  assert.match(s.halls[1].text, /Restored grand hall & Living Cavern/);
+  assert.ok(s.halls[1].enters && !s.halls[1].disabled && !s.halls[0].disabled && s.inscription && s.living && !s.original, 'default is the restored hall with the Living Cavern, ready to enter');
   await shoot('start-grand');
   await Promise.all([page.waitForURL(/hall=classic/, { waitUntil: 'commit' }), page.click('#intro [data-hall=classic]', { noWaitAfter: true })]);
   await page.waitForFunction(() => document.querySelector('#intro .prompt .state')?.textContent, undefined, { timeout: 60000 });
   await shoot('start-switching');
   await ready();
   s = await read();
-  assert.ok(s.halls[0].enters && !s.inscription, 'the original hall is loaded');
+  assert.ok(s.halls[0].enters && !s.inscription && s.original && !s.living, 'the original hall and cavern are loaded');
   assert.match(s.search, /q=low/, 'other parameters survive the switch');
   await shoot('start-classic');
   await page.setViewportSize({ width: 430, height: 800 });
