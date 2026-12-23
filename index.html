@@ -33,16 +33,24 @@
       }
       #intro .rule { width: min(360px, 60vw); height: 1px; background: rgba(212, 176, 106, 0.18); position: relative; overflow: hidden; }
       #intro .rule i { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: var(--gold); transition: transform 0.35s ease-out; }
-      #intro .prompt {
-        font-size: 1.05rem; letter-spacing: 0.4em; padding-left: 0.4em; text-transform: uppercase;
-        opacity: 0; transition: opacity 0.8s ease; cursor: pointer; background: none; border: 0; color: var(--gold); font-family: inherit;
-        padding-top: 0.5rem; padding-bottom: 0.5rem;
+      #intro .halls { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.4rem; margin-top: 0.6rem; }
+      #intro .hall {
+        display: grid; justify-items: center; gap: 0.55rem; width: min(19rem, 84vw); padding: 1.5rem 1rem 1.25rem;
+        font-family: inherit; color: var(--gold); background: transparent; border: 1px solid rgba(212, 176, 106, 0.26); border-radius: 0; cursor: pointer;
+        transition: border-color 0.35s ease, background-color 0.35s ease;
       }
-      #intro.ready .prompt { opacity: 1; animation: breathe 3.2s ease-in-out infinite; }
+      #intro .hall .name { font-size: 1.5rem; letter-spacing: 0.14em; padding-left: 0.14em; }
+      #intro .hall .version { font-size: 1.12rem; letter-spacing: 0.1em; padding-left: 0.1em; color: rgba(212, 176, 106, 0.9); }
+      #intro .hall .state { margin-top: 0.5rem; font-size: 0.95rem; letter-spacing: 0.22em; padding-left: 0.22em; text-transform: uppercase; color: rgba(212, 176, 106, 0.85); }
+      #intro .hall.prompt { border-color: rgba(212, 176, 106, 0.6); }
+      #intro .hall:disabled { cursor: progress; }
+      #intro .hall:not(:disabled):hover { border-color: var(--gold); background: rgba(212, 176, 106, 0.07); }
+      #intro.ready .hall.prompt { border-color: var(--gold); }
+      #intro.ready .hall.prompt .state { color: var(--gold); animation: breathe 3.2s ease-in-out infinite; }
       #intro.ready .rule i { transform: scaleX(1); }
-      #intro .prompt:focus-visible { outline: 1px solid var(--gold-dim); outline-offset: 8px; }
+      #intro .hall:focus-visible { outline: 1px solid var(--gold); outline-offset: 5px; }
       @keyframes breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
-      @media (prefers-reduced-motion: reduce) { #intro.ready .prompt { animation: none; } }
+      @media (prefers-reduced-motion: reduce) { #intro.ready .hall.prompt .state { animation: none; } }
       #intro .fail { max-width: 40ch; text-align: center; font-size: 0.95rem; letter-spacing: 0.08em; color: #e8b8a0; }
 
       #pause {
@@ -67,7 +75,14 @@
       <div class="content">
         <h1>GRAND MERIDIAN</h1>
         <div class="rule" aria-hidden="true"><i></i></div>
-        <button class="prompt" type="button" disabled>Click to enter</button>
+        <div class="halls" role="group" aria-label="Choose your Grand Hall">
+          <button class="hall" type="button" data-hall="classic">
+            <span class="name">Grand Hall</span><span class="version">(1910 original)</span><span class="state"></span>
+          </button>
+          <button class="hall" type="button" data-hall="grand">
+            <span class="name">Grand Hall</span><span class="version">(restored grandeur)</span><span class="state"></span>
+          </button>
+        </div>
       </div>
     </div>
     <div id="pause" role="dialog" aria-label="Paused">

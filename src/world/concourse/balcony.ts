@@ -27,7 +27,7 @@ function arcadeWall(bags: Bags): void {
     bags.stone.add(g, m);
     // cornice (scaled copy of the wall cornice): flush with the deck at y = 6
     const prof: P2[] = CORNICE_PROFILE.map(([a, b]): P2 => [a * 0.82, 5.0 + (b - 22.6) * (1.0 / 1.4)]);
-    bags.stone.add(sweep(prof, lineFrames(v3(x0, 0, BALCONY.zMax), v3(x1, 0, BALCONY.zMax), v3(0, 0, 1), v3(0, 1, 0)), { caps: true }));
+    bags.carved.add(sweep(prof, lineFrames(v3(x0, 0, BALCONY.zMax), v3(x1, 0, BALCONY.zMax), v3(0, 0, 1), v3(0, 1, 0)), { caps: true }));
   }
   // skirting along the south wall on the deck
   const prof: P2[] = [[0.2, 6.0], [0.2, 6.55], [0.14, 6.62], [0.0, 6.62]];
@@ -140,7 +140,7 @@ function flankAndRails(bags: Bags): void {
     const g = new THREE.ExtrudeGeometry(sh, { depth: x1 - x0, bevelEnabled: false });
     g.rotateY(-Math.PI / 2);
     g.translate(x1, 0, 0);
-    bags.stone.add(g);
+    bags.carved.add(g);
     // cap moulding sweeping along the slope
     const capProf: P2[] = [[-0.26, 0], [0.26, 0], [0.26, 0.06], [0.2, 0.1], [0.2, 0.14], [0.16, 0.2], [-0.16, 0.2], [-0.2, 0.14], [-0.2, 0.1], [-0.26, 0.06]];
     const xc = (x0 + x1) / 2;

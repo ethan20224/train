@@ -1,9 +1,12 @@
 /**
  * Intro / pause / debug overlays (markup lives in index.html).
- *  - Intro: black, title, thin gold progress line, then "Click to enter" -> 2 s fade from black.
+ *  - Intro: black, title, thin gold progress line, and the two halls to choose from. The one this page is loading becomes "Click to enter"
+ *    (-> 2 s fade from black); choosing the other reloads the page with it (core/hallVersion.ts).
  *  - Pause: shown when pointer lock is released after entering (Esc); click resumes.
  *  - Debug (`&debug=1`): fps, frame ms, draw calls, triangles, geometries/textures, pixel ratio, tier.
  */
+
+import { hallUrl, hallVersion, type HallVersion } from '../core/hallVersion';
 
 export interface DebugStats {
   fps: number;
@@ -26,23 +29,38 @@ function el<T extends HTMLElement>(id: string): T {
 export class UI {
   private readonly intro = el<HTMLDivElement>('intro');
   private readonly bar = el<HTMLElement>('intro').querySelector<HTMLElement>('.rule i');
-  private readonly prompt = el<HTMLElement>('intro').querySelector<HTMLButtonElement>('.prompt');
+  private readonly halls = [...el<HTMLElement>('intro').querySelectorAll<HTMLButtonElement>('.hall')];
+  /** The hall this page is loading: the button that enters. */
+  private readonly prompt = this.halls.find((b) => b.dataset.hall === hallVersion);
   private readonly pause = el<HTMLDivElement>('pause');
   private readonly debug = el<HTMLPreElement>('debug');
   private enterHandler: (() => void) | null = null;
 
   constructor() {
     if (!this.bar || !this.prompt) throw new Error('intro markup incomplete');
-    this.prompt.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.fire();
-    });
-    this.intro.addEventListener('click', () => {
-      if (this.intro.classList.contains('ready')) this.fire();
-    });
+    this.prompt.classList.add('prompt');
+    this.prompt.disabled = true;
+    for (const b of this.halls) {
+      this.setState(b, b === this.prompt ? 'Preparing' : 'Click to switch');
+      b.addEventListener('click', () => (b === this.prompt ? this.fire() : this.switchTo(b)));
+    }
     window.addEventListener('keydown', (e) => {
-      if ((e.code === 'Enter' || e.code === 'Space') && this.intro.classList.contains('ready')) this.fire();
+      // a focused hall button answers these keys itself
+      if ((e.code === 'Enter' || e.code === 'Space') && !this.halls.includes(document.activeElement as HTMLButtonElement)) this.fire();
     });
+  }
+
+  private setState(b: HTMLButtonElement, text: string): void {
+    const s = b.querySelector('.state');
+    if (s) s.textContent = text;
+  }
+
+  /** Only one hall is ever built: load the page again with the other one. */
+  private switchTo(b: HTMLButtonElement): void {
+    this.enterHandler = null;
+    for (const h of this.halls) h.disabled = true;
+    this.setState(b, 'Opening');
+    window.location.replace(hallUrl(window.location.href, b.dataset.hall as HallVersion));
   }
 
   /** 0..1 while loading. */
@@ -50,12 +68,15 @@ export class UI {
     if (this.bar) this.bar.style.transform = `scaleX(${Math.min(1, Math.max(0, p))})`;
   }
 
-  /** Loading done: show "Click to enter". `onEnter` runs inside the user gesture (click / key). */
+  /** Loading done: the loaded hall's button says "Click to enter". `onEnter` runs inside the user gesture (click / key). */
   ready(onEnter: () => void): void {
     this.enterHandler = onEnter;
     this.setProgress(1);
     this.intro.classList.add('ready');
-    if (this.prompt) this.prompt.disabled = false;
+    if (this.prompt) {
+      this.prompt.disabled = false;
+      this.setState(this.prompt, 'Click to enter');
+    }
     this.prompt?.focus({ preventScroll: true });
   }
 

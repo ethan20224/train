@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { FrameInfo } from '../../core/types';
 import { KIOSK } from '../../layout';
 import { smoothstep } from '../concourse/geo';
+import { CLOCK_CASE_HALF, CLOCK_FACE_R } from './kiosk';
 
 const ROMAN = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
 
@@ -109,8 +110,8 @@ export interface ClockRig {
   update(f: FrameInfo): void;
 }
 
-const FACE_R = 0.6;
-const CASE_HALF = 0.74;
+const FACE_R = CLOCK_FACE_R;
+const CASE_HALF = CLOCK_CASE_HALF;
 
 /** Hands position from the frozen time 6:47:47 (second hand rests at 47 s). */
 const HOUR_ANGLE = (6 + (47 + 47 / 60) / 60) * 30; // deg clockwise from 12
@@ -147,15 +148,15 @@ export function buildClock(
 
   // faces (one merged geometry: 4 discs)
   const faceMat = new THREE.MeshStandardMaterial({
-    name: 'clockFace', map: faceMap, emissiveMap: faceMap, emissive: new THREE.Color(0xffe2b4), emissiveIntensity: 0.6,
+    name: 'clockFace', map: faceMap, emissiveMap: faceMap, emissive: new THREE.Color(0xffe2b4), emissiveIntensity: 0.95,
     roughness: 0.45, metalness: 0,
   });
   const faceGeos: THREE.BufferGeometry[] = [];
   const staticHands: THREE.BufferGeometry[] = [];
   const bezel: THREE.BufferGeometry[] = [];
-  const secGeo = new THREE.ShapeGeometry(handShape(FACE_R * 0.9, FACE_R * 0.2, 0.012, 'second'));
+  const secGeo = new THREE.ShapeGeometry(handShape(FACE_R * 0.9, FACE_R * 0.2, 0.018, 'second'));
   // second hand lollipop disc near the tail end
-  const disc = new THREE.CircleGeometry(0.03, 14);
+  const disc = new THREE.CircleGeometry(0.045, 14);
   disc.translate(0, FACE_R * 0.62, 0);
   const secMerged = mergeSimple([secGeo, disc]);
 
@@ -166,13 +167,13 @@ export function buildClock(
     const face = new THREE.CircleGeometry(FACE_R, 64);
     face.applyMatrix4(place(CASE_HALF + 0.004));
     faceGeos.push(face);
-    const ring = new THREE.TorusGeometry(FACE_R + 0.025, 0.035, 8, 64);
+    const ring = new THREE.TorusGeometry(FACE_R + 0.035, 0.055, 8, 64);
     ring.applyMatrix4(place(CASE_HALF + 0.012));
     bezel.push(ring);
-    const hour = new THREE.ShapeGeometry(handShape(FACE_R * 0.52, FACE_R * 0.12, 0.022, 'hour'));
+    const hour = new THREE.ShapeGeometry(handShape(FACE_R * 0.52, FACE_R * 0.12, 0.036, 'hour'));
     hour.rotateZ(-THREE.MathUtils.degToRad(HOUR_ANGLE));
     hour.applyMatrix4(place(CASE_HALF + 0.012));
-    const minute = new THREE.ShapeGeometry(handShape(FACE_R * 0.86, FACE_R * 0.14, 0.016, 'minute'));
+    const minute = new THREE.ShapeGeometry(handShape(FACE_R * 0.86, FACE_R * 0.14, 0.026, 'minute'));
     minute.rotateZ(-THREE.MathUtils.degToRad(MIN_ANGLE));
     minute.applyMatrix4(place(CASE_HALF + 0.02));
     staticHands.push(hour, minute);
