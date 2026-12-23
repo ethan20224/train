@@ -8,6 +8,7 @@ export async function launch({ headed = false } = {}) {
 export async function open(browser, query, { w = 1440, h = 900, dpr = 1, noHmr = false, init = null } = {}) {
   const context = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr });
   const page = await context.newPage();
+  page.setDefaultNavigationTimeout(180000); // a busy machine can take over 30 s to serve the modules cold
   const errors = [];
   if (init) await page.addInitScript(init);
   // Long scripted runs: other agents / editors touching files make Vite full-reload the page mid-run. Stub the HMR socket.

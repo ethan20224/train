@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { frontageMarbles } from '../materials/hallKit';
 import type { BuildContext, WorldModule } from '../core/types';
 import { SHOPS } from '../layout';
 import { Bucket, countStats } from './hotel/kit';
@@ -23,12 +24,8 @@ export async function buildShops(ctx: BuildContext): Promise<WorldModule> {
 
   const atlas = makeShopAtlas(renderer);
 
-  const darkMat = lib.get('darkMarble').clone();
-  darkMat.roughness = 0.24;
-  darkMat.envMapIntensity = 1.2;
-  const marbleMat = lib.get('columnMarble').clone();
-  if (marbleMat.normalScale) marbleMat.normalScale.set(0.1, 0.1);
-  marbleMat.roughness = 0.38;
+  const marbles = frontageMarbles(renderer, lib);
+  const { dark: darkMat, light: marbleMat } = marbles;
   const woodMat = lib.get('wood').clone();
   woodMat.emissive = new THREE.Color(0x7a4220);
   woodMat.emissiveIntensity = 0.8;
@@ -53,8 +50,8 @@ export async function buildShops(ctx: BuildContext): Promise<WorldModule> {
   const b: Buckets = {
     wood: new Bucket(lib, lib.tileSize('wood')),
     brass: new Bucket(lib, lib.tileSize('brass')),
-    dark: new Bucket(lib, lib.tileSize('darkMarble')),
-    marble: new Bucket(lib, lib.tileSize('columnMarble')),
+    dark: new Bucket(lib, marbles.darkTile),
+    marble: new Bucket(lib, marbles.lightTile),
     silver: new Bucket(null),
     glass: new Bucket(null),
     glow: new Bucket(null, 1, true),

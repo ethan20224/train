@@ -16,6 +16,14 @@ export interface RunParts {
 }
 export const emptyParts = (): RunParts => ({ dark: [], wood: [], brass: [], glass: [] });
 
+/** A box running along z whose two end faces are buried in posts or neighbouring bars: a third fewer triangles. */
+function rail(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): THREE.BufferGeometry {
+  const g = box(x0, x1, y0, y1, z0, z1);
+  g.setIndex(Array.from(g.getIndex()!.array).slice(0, 24)); // BoxGeometry order: +x -x +y -y | +z -z
+  g.clearGroups();
+  return g;
+}
+
 const H = PS.barrierHeight;
 const PLINTH = 0.38;
 const RAIL_Y = H - 0.08;
@@ -44,13 +52,13 @@ function bay(p: RunParts, z0: number, z1: number): void {
   const gy0 = PLINTH + 0.02;
   const gy1 = RAIL_Y - 0.02;
   // plinth + inlay + cap
-  p.dark.push(box(-0.055, 0.055, 0, PLINTH, a, b));
-  p.brass.push(box(-0.059, 0.059, 0.17, 0.182, a, b));
-  p.brass.push(box(-0.062, 0.062, PLINTH, PLINTH + 0.02, a, b));
+  p.dark.push(rail(-0.055, 0.055, 0, PLINTH, a, b));
+  p.brass.push(rail(-0.059, 0.059, 0.17, 0.182, a, b));
+  p.brass.push(rail(-0.062, 0.062, PLINTH, PLINTH + 0.02, a, b));
   // walnut top rail with brass cap lines
-  p.wood.push(box(-0.05, 0.05, RAIL_Y, H - 0.01, a, b));
-  p.brass.push(box(-0.054, 0.054, H - 0.01, H, a, b));
-  p.brass.push(box(-0.046, 0.046, RAIL_Y - 0.02, RAIL_Y, a, b));
+  p.wood.push(rail(-0.05, 0.05, RAIL_Y, H - 0.01, a, b));
+  p.brass.push(rail(-0.054, 0.054, H - 0.01, H, a, b));
+  p.brass.push(rail(-0.046, 0.046, RAIL_Y - 0.02, RAIL_Y, a, b));
   // glass + centre glazing bar + bevel hairline (proud brass frame on both faces of the pane)
   const g = new THREE.PlaneGeometry(b - a, gy1 - gy0);
   g.rotateY(Math.PI / 2);
@@ -63,8 +71,8 @@ function bay(p: RunParts, z0: number, z1: number): void {
   {
     const x0 = -0.011;
     const x1 = 0.011;
-    p.brass.push(box(x0, x1, gy0 + ins, gy0 + ins + t, a + ins, b - ins));
-    p.brass.push(box(x0, x1, gy1 - ins - t, gy1 - ins, a + ins, b - ins));
+    p.brass.push(rail(x0, x1, gy0 + ins, gy0 + ins + t, a + ins, b - ins));
+    p.brass.push(rail(x0, x1, gy1 - ins - t, gy1 - ins, a + ins, b - ins));
     p.brass.push(box(x0, x1, gy0 + ins, gy1 - ins, a + ins, a + ins + t));
     p.brass.push(box(x0, x1, gy0 + ins, gy1 - ins, b - ins - t, b - ins));
   }

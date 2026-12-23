@@ -84,7 +84,7 @@ function medallion(bags: Bags, y: number, cx: number, cz: number): void {
   }
   bags.dark.add(soups.dark.build());
   bags.floor.add(soups.floor.build());
-  bags.brass.add(soups.brass.build());
+  bags.gilt.add(soups.brass.build());
 }
 
 export function buildFloor(bags: Bags): void {
@@ -100,7 +100,7 @@ export function buildFloor(bags: Bags): void {
   // border band (dark), 1.0 m
   bags.dark.add(planarShape([-30, zS, 30, zN], [rectPts(-29, zS + 1, 29, zN - 1)], 0));
   // brass inline between border and field
-  bags.brass.add(planarShape([-29, zS + 1, 29, zN - 1], [rectPts(-28.94, zS + 1.06, 28.94, zN - 1.06)], 0));
+  bags.gilt.add(planarShape([-29, zS + 1, 29, zN - 1], [rectPts(-28.94, zS + 1.06, 28.94, zN - 1.06)], 0));
   const oculus: Array<[number, number]> = [];
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2;
@@ -119,7 +119,7 @@ export function buildFloor(bags: Bags): void {
   // ---- balcony deck (y = BALCONY.topY) ----------------------------------------------------------
   const y = BALCONY.topY;
   bags.col.add(planarShape([-30, 0, 30, 8], [rectPts(-29.3, 0.7, 29.3, 7.3)], y));
-  bags.brass.add(planarShape([-29.3, 0.7, 29.3, 7.3], [rectPts(-29.24, 0.76, 29.24, 7.24)], y));
+  bags.gilt.add(planarShape([-29.3, 0.7, 29.3, 7.3], [rectPts(-29.24, 0.76, 29.24, 7.24)], y));
   bags.floor.add(planarShape([-29.24, 0.76, 29.24, 7.24], [], y));
   void at;
   void boxMM;

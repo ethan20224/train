@@ -33,6 +33,7 @@
     "metro-rootwall-test": "tsx scripts/metro-rootwall-test.ts",
     "day-night-test": "tsx scripts/day-night-test.ts",
     "sky-hint-test": "tsx scripts/sky-hint-test.ts",
+    "hall-choice-test": "node scripts/hall-choice-test.mjs",
     "drill-test": "tsx scripts/drill-test.ts",
     "centrepieces-test": "tsx scripts/centrepieces-test.ts",
     "shelter-test": "tsx scripts/shelter-test.ts",

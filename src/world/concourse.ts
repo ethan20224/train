@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import type { BuildContext, MaterialName, WorldModule } from '../core/types';
+import { hallVersion } from '../core/hallVersion';
 import { GeoBag } from './concourse/geo';
 import { buildShell, type Bags } from './concourse/shell';
 import { buildWindows } from './concourse/windows';
 import { buildColonnade } from './concourse/colonnade';
 import { buildFloor } from './concourse/floor';
 import { buildBalcony } from './concourse/balcony';
-import { buildChandeliers, buildSconces, buildTorcheres, type LampBags } from './concourse/fixtures';
+import { buildChandeliers, buildCorniceLamps, buildSconces, buildTorcheres, type LampBags } from './concourse/fixtures';
+import { buildInscription, buildInscriptionFrieze } from './concourse/inscription';
+import { ASHLAR_TILE, CARVED_TILE, MARBLE_TILE, hallKit } from '../materials/hallKit';
 
 /**
  * The concourse: hall shell, coffered barrel vault, colonnade, windows, floor, balcony, stair, light fixtures.
@@ -14,21 +17,27 @@ import { buildChandeliers, buildSconces, buildTorcheres, type LampBags } from '.
  * Each sub-builder is isolated so one failure can never take the whole world down.
  */
 export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
+  if (hallVersion === 'classic') return (await import('./classicHall/concourse')).buildConcourse(ctx);
   const { materials } = ctx;
   const root = new THREE.Group();
   root.name = 'concourse';
 
   const bag = (m: MaterialName, tile?: number): GeoBag => new GeoBag(materials, m, tile);
+  const kit = hallKit(ctx.renderer, materials.get('brass'));
+  // the material name only sets the default tile size; every hall bag states its own
   const bags: Bags = {
-    stone: bag('wallStone', 11.0),
-    dark: bag('darkMarble'),
-    col: bag('columnMarble'),
-    floor: bag('floorMarble'),
+    stone: bag('wallStone', ASHLAR_TILE),
+    carved: bag('wallStone', CARVED_TILE),
+    dark: bag('darkMarble', MARBLE_TILE),
+    col: bag('columnMarble', MARBLE_TILE),
+    siena: bag('columnMarble', 2 * MARBLE_TILE),
+    floor: bag('floorMarble', MARBLE_TILE),
+    gilt: bag('brass'),
     brass: bag('brass'),
     iron: bag('castIron'),
     glass: bag('glass'),
   };
-  const lamps: LampBags = { brass: bags.brass, opal: bag('glass'), bulb: bag('glass') };
+  const lamps: LampBags = { gilt: bags.gilt, brass: bags.brass, opal: bag('glass'), bulb: bag('glass'), crystal: bag('glass') };
 
   const guard = (name: string, fn: () => void): void => {
     try {
@@ -38,43 +47,22 @@ export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
     }
   };
 
-  // --- floor material: polished, subtle normal ---------------------------------------------------
-  const floorMat = materials.get('floorMarble').clone();
-  // The env cube is captured once at one point (no parallax), so a near-mirror floor (roughness 0.12) reflected a
-  // blocky, wrong-perspective copy of the lunette / arches that read as mottled shadow. 0.34 keeps a soft sheen.
-  floorMat.roughness = 0.34;
-  floorMat.envMapIntensity = 0.7;
-  if (floorMat.normalScale) floorMat.normalScale.set(0.25, 0.25);
-  const darkMat = materials.get('darkMarble').clone();
-  darkMat.roughness = 0.26;
-  // smoother cream marble for columns/balustrades: the library normal map is quite rocky for turned surfaces
-  const colMat = materials.get('columnMarble').clone();
-  if (colMat.normalScale) colMat.normalScale.set(0.1, 0.1);
-  colMat.roughness = 0.55;
-  darkMat.envMapIntensity = 1.2;
-  const opalMat = new THREE.MeshStandardMaterial({
-    name: 'lampOpal', color: 0xf6ead2, roughness: 0.35, emissive: new THREE.Color(0xffc27a), emissiveIntensity: 2.2,
-  });
-  const bulbMat = new THREE.MeshStandardMaterial({
-    name: 'lampBulb', color: 0xfff0d0, roughness: 0.3, emissive: new THREE.Color(0xffb85c), emissiveIntensity: 5,
-  });
-
   const extra: THREE.Object3D[] = [];
   guard('shell', () => {
-    const r = buildShell(bags, materials.get('wallStone'), materials.get('brass'));
+    const r = buildShell(bags, kit.vault, kit.gilt);
     if (r.coffers) { r.coffers.name = 'coffers'; extra.push(r.coffers); }
     if (r.rosettes) { r.rosettes.name = 'rosettes'; extra.push(r.rosettes); }
   });
   guard('windows', () => buildWindows(bags));
   guard('colonnade', () => {
-    const r = buildColonnade(bags, materials, colMat, materials.get('wallStone'));
+    const r = buildColonnade(bags, materials, kit.cream, kit.gilt);
     r.columns.name = 'columns';
-    r.pilasters.name = 'pilasters';
-    extra.push(r.columns, r.pilasters);
+    r.capitals.name = 'capitals';
+    extra.push(r.columns, r.capitals);
   });
   guard('floor', () => buildFloor(bags));
   guard('balcony', () => {
-    const r = buildBalcony(bags, materials, colMat);
+    const r = buildBalcony(bags, materials, kit.cream);
     r.balusters.name = 'balusters';
     extra.push(r.balusters);
   });
@@ -82,6 +70,11 @@ export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
     buildChandeliers(lamps);
     buildSconces(lamps);
     buildTorcheres(lamps);
+    buildCorniceLamps(lamps);
+  });
+  guard('inscription', () => {
+    buildInscriptionFrieze(bags.dark, bags.gilt);
+    extra.push(buildInscription(ctx.renderer, kit.gilt));
   });
 
   const emit = (b: GeoBag, mat: THREE.Material, name: string, shadow: boolean): void => {
@@ -93,15 +86,19 @@ export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
     mesh.receiveShadow = true;
     root.add(mesh);
   };
-  emit(bags.stone, materials.get('wallStone'), 'stone', true);
-  emit(bags.col, colMat, 'columnMarble', true);
-  emit(bags.dark, darkMat, 'darkMarble', true);
-  emit(bags.floor, floorMat, 'floor', true);
-  emit(bags.brass, materials.get('brass'), 'brass', true);
+  emit(bags.stone, kit.ashlar, 'stone', true);
+  emit(bags.carved, kit.carved, 'carvedStone', true);
+  emit(bags.col, kit.cream, 'columnMarble', true);
+  emit(bags.siena, kit.siena, 'sienaMarble', false);
+  emit(bags.dark, kit.verde, 'darkMarble', true);
+  emit(bags.floor, kit.floor, 'floor', true);
+  emit(bags.gilt, kit.gilt, 'gilt', true);
+  emit(bags.brass, kit.bronze, 'brass', true);
   emit(bags.iron, materials.get('castIron'), 'ironWork', true);
   emit(bags.glass, materials.get('glass'), 'glass', false);
-  emit(lamps.opal, opalMat, 'lampOpal', false);
-  emit(lamps.bulb, bulbMat, 'lampBulb', false);
+  emit(lamps.opal, kit.opal, 'lampOpal', false);
+  emit(lamps.bulb, kit.bulb, 'lampBulb', false);
+  emit(lamps.crystal, kit.crystal, 'crystal', false);
   for (const o of extra) root.add(o);
 
   if (new URLSearchParams(window.location.search).get('debug') === '1') {

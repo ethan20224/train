@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js';
 import type { BuildContext, WorldModule } from '../core/types';
 import { BAYS, CAVERN, CONCOURSE, CROSS_OUTLINE, DEEP_SUN, LOUNGE_ROOM, SHED, SKY, VAULT } from '../layout';
+import { hallVersion } from '../core/hallVersion';
+import { captureHallEnv } from './hallEnv';
 import { SUN_COLOR, SUN_DIR, lookShared } from './shared';
 
 /**
@@ -13,6 +15,8 @@ import { SUN_COLOR, SUN_DIR, lookShared } from './shared';
 const SUN_INTENSITY = 8.5;
 const ENV_INTENSITY = 1.1;
 const PROBE_INTENSITY = 0.9;
+/** Average (band 0) of the diffuse probe in the original hall, which every non-hall surface was tuned against. */
+const PROBE_LEVEL = new THREE.Vector3(0.602, 0.3502, 0.2061);
 const CAPTURE_SIZE = 256;
 /** Total shadow texels (4096^2); the aspect of the light-space box decides the split. */
 const SHADOW_TEXELS = 4096 * 4096;
@@ -203,6 +207,10 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
     cubeCam.updateMatrixWorld(true);
     const pmrem = new THREE.PMREMGenerator(renderer);
 
+    // 2a. The Grand Hall's own capture first (the scene-wide one below then sees a fully lit hall): hall materials and the
+    // floor-reflection pass project it onto the room.
+    lookShared.hallCube = captureHallEnv(renderer, scene, pmrem);
+
     scene.environment = null;
     cubeCam.update(renderer, scene);
     let envRT = pmrem.fromCubemap(rt.texture);
@@ -217,6 +225,13 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
     try {
       const gen = await LightProbeGenerator.fromCubeRenderTarget(renderer, rt);
       probe.sh.copy(gen.sh);
+      // Hold the ambient level: the probe and the scene-wide environment also light the metro's upper void, the platforms and the shops,
+      // all graded against the original hall. Hall materials have their own capture and take their own share (hallEnv.ts).
+      if (hallVersion === 'grand') {
+        const gain = PROBE_LEVEL.clone().divide(probe.sh.coefficients[0]!);
+        for (const c of probe.sh.coefficients) c.multiply(gain);
+        scene.environmentIntensity = ENV_INTENSITY * gain.y;
+      }
     } catch (e) {
       console.warn('light probe generation failed', e);
     }
@@ -255,5 +270,8 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
     renderer.shadowMap.needsUpdate = true;
   };
 
-  return { name: 'lighting', object: root, finalize };
+  return {
+    name: 'lighting', object: root, finalize,
+    update: () => { lookShared.floorReflections = ctx.quality.planarReflections; },
+  };
 }

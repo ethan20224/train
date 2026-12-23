@@ -24,7 +24,11 @@ export const lookShared: {
   sun: THREE.DirectionalLight | null;
   /** True once lighting.finalize has rendered the static shadow map. */
   shadowReady: boolean;
-} = { sun: null, shadowReady: false };
+  /** Raw hall reflection cube (lighting/hallEnv.ts), or null before finalize. */
+  hallCube: THREE.CubeTexture | null;
+  /** Screen-space floor reflections (follows the quality ladder's planarReflections). */
+  floorReflections: boolean;
+} = { sun: null, shadowReady: false, hallCube: null, floorReflections: true };
 
 /** Linear depth-compare shadow texture of the sun (hardware PCF `sampler2DShadow`), or null before finalize. */
 export function sunShadowTexture(): THREE.DepthTexture | null {

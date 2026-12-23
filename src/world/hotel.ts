@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { frontageMarbles } from '../materials/hallKit';
 import type { BuildContext, WorldModule } from '../core/types';
 import { BOOKING_OFFICE, CONCIERGE, LOUNGE_ROOM } from '../layout';
 import { Bucket, countStats } from './hotel/kit';
@@ -38,12 +39,8 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
   const frondTex = makeFrondTexture(renderer);
 
   // --- materials (shared; one per bucket) ------------------------------------------------------
-  const darkMat = lib.get('darkMarble').clone();
-  darkMat.roughness = 0.24;
-  darkMat.envMapIntensity = 1.2;
-  const marbleMat = lib.get('columnMarble').clone();
-  if (marbleMat.normalScale) marbleMat.normalScale.set(0.1, 0.1);
-  marbleMat.roughness = 0.38;
+  const marbles = frontageMarbles(renderer, lib);
+  const { dark: darkMat, light: marbleMat } = marbles;
   const leatherMat = new THREE.MeshStandardMaterial({
     name: 'hotelLeather', map: leatherTex, roughnessMap: leatherTex, vertexColors: true, roughness: 0.46, metalness: 0.0, envMapIntensity: 1.1,
   });
@@ -110,8 +107,8 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
     leather: new Bucket(lib, 0.6, true),
     wood: new Bucket(lib, lib.tileSize('wood')),
     brass: new Bucket(lib, lib.tileSize('brass')),
-    dark: new Bucket(lib, lib.tileSize('darkMarble')),
-    marble: new Bucket(lib, lib.tileSize('columnMarble')),
+    dark: new Bucket(lib, marbles.darkTile),
+    marble: new Bucket(lib, marbles.lightTile),
     silver: new Bucket(null),
     shade: new Bucket(null),
     glow: new Bucket(null),

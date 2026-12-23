@@ -3,6 +3,8 @@ import { arcFrames, rotatedBoxZ, sweep, v3, type P2 } from './geo';
 import { SIDE_WALLS, WALLS } from './frames';
 import { LUNETTE_BASE_Y, LUNETTE_OPEN_R, sideWindows, type Bags, type Opening } from './shell';
 
+type GlazingBags = Pick<Bags, 'iron' | 'glass'>;
+
 /** Depth (local w) of the glazing plane in the deep reveal. */
 const GLASS_W = -1.95;
 
@@ -70,7 +72,7 @@ function glassOutline(o: Opening): THREE.BufferGeometry {
   return g;
 }
 
-export function buildWindows(bags: Bags): void {
+export function buildWindows(bags: GlazingBags): void {
   for (const wall of SIDE_WALLS) {
     for (const o of sideWindows(wall)) {
       const m = wall.m.clone().multiply(new THREE.Matrix4().makeTranslation(o.cu, 0, 0));
@@ -83,7 +85,7 @@ export function buildWindows(bags: Bags): void {
 }
 
 /** South lunette: radiating sunburst mullions. Centre (0, LUNETTE_BASE_Y), radius LUNETTE_OPEN_R. */
-function buildLunetteGrid(bags: Bags): void {
+function buildLunetteGrid(bags: GlazingBags): void {
   const m = WALLS.south.m;
   const w = -1.1;
   const R = LUNETTE_OPEN_R - 0.12;

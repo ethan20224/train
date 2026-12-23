@@ -9,6 +9,8 @@
  * No other module may hard-code these numbers.
  */
 
+import { hallVersion } from './core/hallVersion';
+
 export type Vec2 = readonly [x: number, z: number];
 export type Vec3 = readonly [x: number, y: number, z: number];
 
@@ -569,7 +571,8 @@ export const START_POSE = {
   position: [0, BALCONY.topY, 3] as Vec3,
   /** Camera Euler-Y in radians. A three.js camera looks along -Z at yaw 0, so facing +Z (north) is PI. */
   yaw: Math.PI,
-  pitchDeg: -8,
+  /** The restored hall is met looking level, so the vault and chandeliers are in the first view. */
+  pitchDeg: hallVersion === 'classic' ? -8 : -1,
 } as const;
 
 // ---------------------------------------------------------------------------
