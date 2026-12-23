@@ -1,11 +1,13 @@
 // Metro train model invariants (P4-2). Run: node_modules/.bin/tsx scripts/metro-trainmodel-test.ts
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { doorOffsets } from '../src/metro/tracks';
-import { createSharedMaterials, createTrainRig, getTrainGeometry, LINE_COLORS } from '../src/metro/trainModel';
+import { doorOffsets, TRACKS, trackOf, type MetroTrack } from '../src/metro/tracks';
+import { createDrill } from '../src/metro/drill';
+import { SIGN_ATLAS, SIGN_RECTS } from '../src/metro/trainInterior';
+import { createSharedMaterials, createTrainRig, DOOR_SLIDE_GLSL, getTrainGeometry, LINE_COLORS } from '../src/metro/trainModel';
 import { createTrainsView, POOL_SIZE, TUNNEL_DARK_DIST, tunnelVisibilityFactor } from '../src/world/metro/trainsView';
-import { METRO_TRAIN, PSD } from '../src/layoutMetro';
-import type { TrainState } from '../src/metro/timetable';
+import { HALCYON, MERIDIAN, METRO_TRAIN, PSD, TRACK_DETAIL, VESPER } from '../src/layoutMetro';
+import { createTimetable, type TrainState } from '../src/metro/timetable';
 
 let passed = 0;
 const test = (name: string, fn: () => void): void => { fn(); passed++; console.log(`ok   ${name}`); };
@@ -96,6 +98,87 @@ test('a rig changes line by swapping geometry and values: same meshes, same mate
   assert.equal(seen.size, 3);
   rig.setLine('meridian');
   assert.deepEqual(look(), g0, 'geometry is cached per line');
+});
+
+// ---- doors open on the platform side only ----
+/** A point on the platform each track serves, straight across from the middle of the train (from the platform layouts, not from platformSide). */
+const PLATFORM: Record<(typeof LINES)[number], readonly [number, number]> = {
+  meridian: [(MERIDIAN.island.xMin + MERIDIAN.island.xMax) / 2, trackOf('meridian', 0).origin[1]],
+  vesper: [trackOf('vesper', 0).origin[0], (VESPER.trackZ[0] + VESPER.trackZ[1]) / 2],
+  halcyon: HALCYON.centre as readonly [number, number],
+};
+type Rig = ReturnType<typeof createTrainRig>;
+/** World displacement of every door-leaf vertex of a placed train, by the vertex shader's own rule. */
+function leafShift(group: THREE.Object3D, track: MetroTrack, open: THREE.Vector2): { platform: number; off: number; doors: Set<number> } {
+  const centre = PLATFORM[track.line], toward = new THREE.Vector3(centre[0] - track.origin[0], 0, centre[1] - track.origin[1]).normalize(), geo = getTrainGeometry(track.line), out = { platform: 0, off: 0, doors: new Set<number>() };
+  group.updateMatrixWorld(true);
+  for (const g of [geo.doorFrame, geo.doorGlass]) {
+    const p = g.getAttribute('position'), a = g.getAttribute('aSlide'), v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      const z = p.getZ(i), dx = Math.abs(a.getX(i) * (z > 0 ? open.x : open.y));
+      assert.ok(Math.abs(z) > 1.2 && a.getX(i) !== 0, 'every leaf vertex belongs to one side and slides');
+      const platformSide = v.set(p.getX(i), p.getY(i), z).applyMatrix4(group.matrixWorld).sub(group.position).dot(toward) > 0;
+      if (platformSide) { out.platform = Math.max(out.platform, dx); if (dx > 0) out.doors.add(geo.doorOffsets.findIndex((d) => Math.abs(d - p.getX(i)) < METRO_TRAIN.doorHalf + 0.01)); } else out.off = Math.max(out.off, dx);
+    }
+  }
+  return out;
+}
+
+test('door shader: both door materials slide a leaf by the open amount of its own side', () => {
+  assert.equal(DOOR_SLIDE_GLSL, 'transformed.x += aSlide * (position.z > 0.0 ? uOpen.x : uOpen.y);');
+  const rig = createTrainRig(createSharedMaterials(), 'vesper');
+  const doors = rig.materials.filter((m) => m.customProgramCacheKey().includes('metroDoorSlide'));
+  assert.equal(doors.length, 2);
+  for (const m of doors) {
+    const sh = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    m.onBeforeCompile(sh as never, null as never);
+    assert.ok(sh.vertexShader.includes('uniform vec2 uOpen;') && sh.vertexShader.includes(DOOR_SLIDE_GLSL));
+    assert.equal(sh.uniforms.uOpen!.value, rig.doorUniform.value, 'driven by the rig');
+  }
+});
+
+for (const track of TRACKS) test(`${track.line} track ${track.track}: only the platform-side doors move, all twelve of them`, () => {
+  const rigs: Rig[] = [], view = createTrainsView({ onRig: (r) => rigs.push(r) });
+  const at = (doors01: number): TrainState => ({ id: 1, line: track.line, track: track.track, s: 0, v: 0, phase: 'stopped', doors01, eta: 0 });
+  const cam = new THREE.Vector3(track.origin[0], track.railY + 3, track.origin[1]);
+  for (const k of [0, 0.4, 1]) {
+    view.update([at(k)], cam);
+    const rig = rigs.find((r) => r.group.visible)!, m = leafShift(rig.group, track, rig.doorUniform.value);
+    assert.equal(m.off, 0, 'the far side stays shut');
+    assert.ok(Math.abs(m.platform - 0.7 * k) < 1e-6, `platform side slides ${m.platform}`);
+    assert.equal(m.doors.size, k > 0 ? doorOffsets().length : 0);
+  }
+  // the screen doors stand on that same side
+  const s = TRACK_DETAIL.sites[track.line].platformSide, c = PLATFORM[track.line];
+  assert.ok((-track.dir[1] * (c[0] - track.origin[0]) + track.dir[0] * (c[1] - track.origin[1])) * s > 0, 'platformSide agrees with the platform');
+});
+
+test('a day of service, then the drill with its last trains parked: no far-side door ever moves, on any pooled rig', () => {
+  const rigs: Rig[] = [], view = createTrainsView({ onRig: (r) => rigs.push(r) }), tt = createTimetable({ seed: 7 }), drill = createDrill(tt), cam = new THREE.Vector3(0, -45, 74);
+  const opened = new Set<string>(), parked = new Set<string>();
+  const step = (): void => {
+    tt.update(0.1); drill.update(0.1);
+    const ts = tt.trains().filter((t) => t.phase !== 'gone');
+    view.update(ts, cam);
+    for (const t of ts) {
+      const tr = trackOf(t.line, t.track), rig = rigs.find((r) => r.group.visible && Math.hypot(r.group.position.x - tr.origin[0] - tr.dir[0] * t.s, r.group.position.z - tr.origin[1] - tr.dir[1] * t.s) < 1e-6 && Math.abs(r.group.position.y - tr.railY) < 1e-6)!;
+      const right = TRACK_DETAIL.sites[t.line].platformSide > 0, u = rig.doorUniform.value;
+      assert.equal(right ? u.y : u.x, 0, `${t.line} ${t.track}: far side at ${t.doors01}`);
+      assert.equal(right ? u.x : u.y, t.doors01);
+      if (t.doors01 === 1) { opened.add(`${t.line}${t.track}`); if (drill.state().phase === 'sealed') parked.add(t.line); }
+    }
+  };
+  for (let i = 0; i < 9000; i++) step();
+  assert.equal(opened.size, 6, `every track was served: ${[...opened].join()}`);
+  drill.toggle();
+  for (let i = 0; i < 6000 && drill.state().phase !== 'sealed'; i++) step();
+  for (let i = 0; i < 50; i++) step();
+  assert.equal(parked.size, 3, 'a last train stands with its doors open on each line');
+});
+
+test('sign atlas: pictures stay inside it and do not overlap', () => {
+  const r = Object.values(SIGN_RECTS).flatMap((k) => Object.values(k));
+  r.forEach((a, i) => { assert.ok(a[0] + a[2] <= SIGN_ATLAS.w && a[1] + a[3] <= SIGN_ATLAS.h, `${a}`); for (const b of r.slice(i + 1)) assert.ok(a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1], `${a} overlaps ${b}`); });
 });
 
 test('line colours are defined for all three lines', () => {

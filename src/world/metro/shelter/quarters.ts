@@ -7,6 +7,8 @@ import { shelter } from './control';
 import { WARM, createRig, type Lamp, type Rig } from './light';
 import { COTS, COUNTER, FAN, FILTERS, REST_BENCH, TABLES } from './plan';
 import { PrintSheet, text } from './print';
+import { FLAG_RATIO, NYLON, drawNato, drawUnitedStates, finishCloth } from '../ghostStation/flagArt';
+import { hungCloth } from '../ghostStation/flags';
 
 /**
  * The living quarters (spec 7.10): the 2035 shelter in the rock south of the garden. Flush limestone, satin steel, pale oak and linen under
@@ -24,8 +26,8 @@ export function buildQuarters(renderer: THREE.WebGLRenderer, env: THREE.Texture)
   const group = new THREE.Group();
   group.name = 'shelterQuarters';
   const lamps: Array<{ rig: Rig; list: readonly Lamp[] }> = [];
-  const make = (name: string, list: readonly Lamp[], build: (b: Bag, sheet: PrintSheet) => void): Rig => {
-    const rig = createRig(`shelterRoom_${name}`, list, { env, ambient: AMBIENT }), b = new Bag(), sheet = new PrintSheet(1024, renderer);
+  const make = (name: string, list: readonly Lamp[], build: (b: Bag, sheet: PrintSheet) => void, sheetSize = 1024): Rig => {
+    const rig = createRig(`shelterRoom_${name}`, list, { env, ambient: AMBIENT }), b = new Bag(), sheet = new PrintSheet(sheetSize, renderer);
     lamps.push({ rig, list });
     build(b, sheet);
     const m = new THREE.Mesh(b.geometry(), rig.material);
@@ -56,7 +58,10 @@ export function buildQuarters(renderer: THREE.WebGLRenderer, env: THREE.Texture)
     b.add(emblemGeometry(0.4), tint(S.satin, 0.12), T(Q.doorX, Y + 1.62, mess.zMin + 0.018));
     const name = (s: string, x: number, z: number, ry: number): void => sheet.put(1.3, 0.16, 330, T(x, Y + Q.archH + 0.2, z, ry), (g, w, hh) => text(g, s, w / 2, hh / 2, hh * 0.62, '#4a4238', { spacing: 0.24, max: w * 0.95, weight: 500 }), { r: 0.6 });
     name('AIR PLANT', Q.archX, mess.zMin + 0.003, 0); name('SLEEPING', mess.xMax - 0.003, Q.archZ, -Math.PI / 2);
-  });
+    // the allied flags either side of the emblem: today's fifty stars in the place of honour, NATO's compass rose
+    wallFlag(b, sheet, 25.2, mess.zMin, FLAG_RATIO.us, 2.3, (g, w, h) => drawUnitedStates(g, w, h, 50, NYLON));
+    wallFlag(b, sheet, 29.27, mess.zMin, FLAG_RATIO.nato, 5.2, drawNato);
+  }, 1536);
 
   // ---- sleeping room
   const sz = (sleeping.zMin + sleeping.zMax) / 2;
@@ -212,6 +217,18 @@ function table(b: Bag, t: { x0: number; x1: number; z0: number; z1: number }): v
   b.add(block(t.x0 + 0.35, Y + 2.04, z - 0.045, t.x1 - 0.35, Y + 2.1, z + 0.045, 0.012), S.satin);
   b.add(block(t.x0 + 0.37, Y + 2.033, z - 0.03, t.x1 - 0.37, Y + 2.043, z + 0.03, 0.002), S.led);
   for (const x of [t.x0 + 0.9, t.x1 - 0.9]) b.add(rod([x, Y + 2.1, z], [x, Q.ceilingY, z], 0.003, 6), S.satin);
+}
+/** Flag of hoist 1 m hung from a satin rod on two standoffs, on the wall at `z`. */
+function wallFlag(b: Bag, sheet: PrintSheet, x: number, z: number, ratio: number, seed: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void): void {
+  const y = Y + 2.12, w = ratio, d = 0.055, half = w / 2 + 0.07;
+  b.add(rod([x - half, y, z + d], [x + half, y, z + d], 0.011, 14), S.satin);
+  for (const s of [-1, 1]) {
+    b.add(new THREE.SphereGeometry(0.02, 18, 12), S.satin, T(x + s * (half + 0.012), y, z + d));
+    b.add(rod([x + s * half * 0.9, y, z], [x + s * half * 0.9, y, z + d], 0.008, 10), S.satin); b.add(turn([[0, 0], [0.026, 0], [0.026, 0.005], [0, 0.007]], 20).rotateX(Math.PI / 2), S.satin, T(x + s * half * 0.9, y, z + 0.001));
+  }
+  const cloth = hungCloth({ w, h: 1, ties: 2, depth: 0.036, sag: 0, seed }), uv = cloth.getAttribute('uv'), [u0, v0, u1, v1] = sheet.area(w * 700, 700, (g, aw, ah) => { draw(g, aw, ah); finishCloth(g, aw, ah, 0); });
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + (u1 - u0) * uv.getX(i), v0 + (v1 - v0) * uv.getY(i));
+  sheet.bag.add(cloth, { c: [1, 1, 1], r: 0.62, m: 0 }, T(x, y + 0.012, z + 0.018), 'keep');
 }
 /** Serving counter: stone front, steel top, urns, stacked bowls and a shelf of plates. */
 function counter(b: Bag): void {

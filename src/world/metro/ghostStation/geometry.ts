@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PropBag } from './bag';
 import { buildCar } from './car';
 import { dressPlatform, passageSign } from './dressing';
+import { flagCloth } from './flags';
 import { hallLamps, passageLamps } from './lamps';
 import type { GhostMaterialName } from './materials';
 import { PrintBag } from './printBag';
@@ -41,6 +42,7 @@ export function ghostGeometry(): GhostPart[] {
   add('ghostCarGlass', 'carGlass', false, car.glass, 6);
   splitZ(bag((b) => dressPlatform(b, prints)), 124).forEach((g, i) => add(`ghostDressing${i}`, 'props', true, g));
   add('ghostPrints', 'prints', true, prints.merge());
+  add('ghostFlags', 'flags', false, flagCloth());
   add('ghostCarPrints', 'carPrints', false, carPrints.merge());
   const lining = passageLining();
   add('ghostPassage', 'passageWall', false, lining.walls);

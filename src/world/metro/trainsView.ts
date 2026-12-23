@@ -1,8 +1,9 @@
 // Metro trains view: a pool of <= 4 train rigs placed on their tracks from the timetable state (P4-2).
 // Never allocates per frame. The controller adds `pbrMaterials` (only) to metro.userData.deepMaterials so the deep env map applies.
 import * as THREE from 'three';
-import { METRO_TRAIN } from '../../layoutMetro';
+import { METRO_TRAIN, TRACK_DETAIL } from '../../layoutMetro';
 import { createSharedMaterials, createTrainRig, LINE_COLORS, type TrainRig } from '../../metro/trainModel';
+import { trainSigns } from './trainSigns';
 import type { TrainState } from '../../metro/timetable';
 import { trackOf as defaultTrackOf, type LineId, type MetroTrack } from '../../metro/tracks';
 
@@ -12,6 +13,8 @@ export interface TrainsViewDeps {
   /** Timber texture for the Vesper interior. */
   oak?: THREE.Texture;
   trackOf?: (line: LineId, track: 0 | 1) => MetroTrack;
+  /** Hands out each pooled rig as it is made (tests). */
+  onRig?: (rig: TrainRig) => void;
 }
 export interface TrainsView {
   object: THREE.Group;
@@ -54,13 +57,14 @@ export function createTrainsView(deps: TrainsViewDeps = {}): TrainsView {
   const trackOf = deps.trackOf ?? defaultTrackOf;
   const object = new THREE.Group();
   object.name = 'metroTrains';
-  const rigs: TrainRig[] = [];
+  const rigs: TrainRig[] = [], signs = trainSigns();
   const slotId: number[] = [];
   const near: boolean[] = [];
   for (let i = 0; i < POOL_SIZE; i++) {
     // Each pool slot gets its own cloned material instances (same program cache key, independent uTunnel uniforms).
-    const rig = createTrainRig(createSharedMaterials(deps.oak ?? null), SLOT_START[i]!);
+    const rig = createTrainRig(createSharedMaterials(deps.oak ?? null, signs), SLOT_START[i]!);
     rig.group.visible = false;
+    deps.onRig?.(rig);
     // Warm slots 0-2 (near interior and far LOD card) inside DepthLook.precompile() so the first spawn has no shader or upload stall.
     if (i < 3) {
       rig.group.userData.warmupVisible = true;
@@ -103,7 +107,8 @@ export function createTrainsView(deps: TrainsViewDeps = {}): TrainsView {
       rig.group.position.set(px, track.railY, pz);
       rig.group.rotation.y = Math.atan2(-track.dir[1], track.dir[0]);
       rig.group.visible = true;
-      rig.setDoors(t.doors01);
+      // the platform is on the same side of the travel direction on both tracks of a line; the train's frame turns with the track
+      rig.setDoors(t.doors01, TRACK_DETAIL.sites[t.line].platformSide);
       rig.setTunnel(tunnelVisibilityFactor(t.s, track.portalIn, track.portalOut), t.s, track.portalIn, track.portalOut);
       // distance from the camera to the nearest point of the 81.5 m consist
       const along = THREE.MathUtils.clamp((cameraPos.x - px) * track.dir[0] + (cameraPos.z - pz) * track.dir[1], -HALF_LEN, HALF_LEN);

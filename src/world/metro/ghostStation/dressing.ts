@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GHOST_STATION as G } from '../../../layoutMetro';
 import type { P2 } from '../../concourse/geo';
 import { PropBag, SURF, T, block, pipe, rod, slab, soft, tint, turn, type Surf } from './bag';
+import { flagPoles } from './flags';
 import { BUNK, EAST_X, FURNITURE, PASSAGE_LINE, WEST_X } from './plan';
 import type { PrintBag } from './printBag';
 
@@ -180,6 +181,7 @@ export function dressPlatform(b: PropBag, p: PrintBag): void {
     b.add(soft(0.26, 0.022, 0.34, 0.006, 4, [10, 1, 10], 0.5), SURF.linen, T(c.x0 + 0.17, top + 0.012, 133.3, 0.3));
     p.quad('canteen', onEast(1.78, (c.z0 + c.z1) / 2, 0.02), 1.5); board(b, 1.78, (c.z0 + c.z1) / 2, 1.5, 0.352, 0.018, SURF.woodRaw);
   }
+  flagPoles(b);
   // ---- benches under the mask hooks ------------------------------------------------------------
   for (const id of ['bench0', 'bench1']) { const f = spot(id); bench(b, f.z0, f.z1); }
   const slots = [[135.3, 139.2], [140.6, 144.4]] as const;

@@ -66,14 +66,16 @@ export function createGhostStation(ctx: BuildContext, ghost: { leaf: THREE.Group
   };
   const load = async (): Promise<void> => {
     loading = true;
-    const [prints, geometry, { buildDust }] = await Promise.all([import('./prints'), fetchGeometry(), import('./dust')]);
-    const atlas = prints.printAtlas(renderer), meshes = place(geometry);
+    const [prints, geometry, { buildDust }, { flagSheet }] = await Promise.all([import('./prints'), fetchGeometry(), import('./dust'), import('./flags')]);
+    const atlas = prints.printAtlas(renderer), flags = flagSheet(renderer), meshes = place(geometry);
     dust = buildDust(); dust.points.visible = false; near.push(dust.points);
     station.add(...meshes, dust.points);
     station.updateMatrixWorld(true);
     jobs = [
       ...atlas.steps,
       () => { renderer.initTexture(atlas.texture); for (const k of ['prints', 'carPrints', 'passagePrints'] as const) (materials![k] as THREE.MeshStandardMaterial).map = atlas.texture; },
+      ...flags.steps,
+      () => { renderer.initTexture(flags.texture); (materials!.flags as THREE.MeshStandardMaterial).map = flags.texture; },
       ...[...meshes, dust.points].map((o) => () => show(o)),
       () => undefined, finish,
     ];
