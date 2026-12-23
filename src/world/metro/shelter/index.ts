@@ -113,7 +113,7 @@ export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials,
     },
     sound: () => ({ ...(VILLAGE ? { radio: { at: RADIO, level: radio, tune } } : {}), engine: { at: engine, level: refuge.place === 'siding' || refuge.place === 'passage' ? wingDoors.train01 : refuge.place === 'tower' ? 0.25 * wingDoors.train01 : 0 }, horn01: shelter.state.horn01, blastMove, panelMove, fans01: shelter.state.lockers01, ...totals }),
     stage(phase, inGallery) {
-      if (phase !== 'idle') {
+      if (phase !== 'idle' && shelter.state.phase !== phase) { // staged twice, the lever would go back up
         shelter.toggle();
         for (let i = 0; i < 9000 && shelter.state.phase !== phase; i++) { timetable.update(0.05); this.step(0.05); }
       }
