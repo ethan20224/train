@@ -1,20 +1,22 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
-import { CROSSING, DISC, DISC_DETAIL as DD, OCULUS } from '../../layoutMetro';
+import { CROSSING, DISC, DISC_DETAIL as DD, OCULUS, SKY } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { GeoBag, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { vertexGlow } from './glow';
 import type { MetroMaterials } from './materials';
-import { DISC_MACHINE } from './discGlass';
-import { LIFT_DETAIL, bare, filleted, guideArm, mastFrame, rbox } from './megaLift';
+import { DISC_MACHINE, glazing } from './discGlass';
+import { LIFT_DETAIL, bare, filleted, guideArm, mastFrame, plate, rbox } from './megaLift';
 
 /**
- * The Sinking Floor (spec §2.4): a round slab of the hall's own floor marble with an inlaid medallion echoing the kiosk floor,
- * a curved glass barrier with a slim brass cap and two sliding gate leaves (open toward the gangway only while docked), a polished
- * bronze bowl underneath with two rings of warm light, and four steel guide arms whose roller carriages run on the mega-lift masts. Local y = 0 is the walking surface; the group sits at world y = disc.y every displayed frame.
+ * The Sinking Floor (spec §2.4): a round glass car on a floor of the hall's own marble with an inlaid medallion echoing the kiosk floor. Curved
+ * clear walls between slim white mullions, two sliding leaves toward the gangway, a white crown under a shallow glass dome; a ring of glass
+ * let into the floor between medallion and outer band, so riders see the shaft fall away between the ribs that carry it; bronze shells below
+ * with rings of warm light. The hoist ropes take hold of the crown over the four guide arms, whose roller carriages run on the mega-lift masts.
+ * Local y = 0 is the walking surface; the group sits at world y = disc.y every displayed frame.
  * Geometry is built at world x / z so the marble's world-projected texture continues the hall floor when the disc is docked.
- * Also builds the Crossing-floor well gate (the same leaves and pilasters as the hall gangway, at the well rim).
+ * Also builds the Crossing-floor well gate (curved leaves at the well rim, driven by the same phase as the car's doors).
  */
 
 const { cx: CX, cz: CZ } = OCULUS;
@@ -77,16 +79,20 @@ const bowlY = (r: number): number => {
   return -DD.slabT - 0.05 - (DD.bowlDepth - 0.05) * (1 - k * k) ** 1.35;
 };
 
-/** On every guide arm (mast frame): the lug the hall's docking claws take hold of, and the block that anchors the two hoist ropes. */
+/** On every guide arm (mast frame): the lug the hall's docking claws take hold of. */
 export function armFittings(): THREE.BufferGeometry[] {
-  const { lug, ropeR, ropeZ, anchorY } = DISC_MACHINE;
-  const turn = (p: P2[], x: number, z: number, seg: number): THREE.BufferGeometry => bare(new THREE.LatheGeometry(p.map(([r, y]) => new THREE.Vector2(r, y)), seg).translate(x, 0, z));
-  return [
-    turn([[0.034, -0.1], [0.034, -0.052], [0.022, -0.036], [0.014, -0.026], [0.014, lug.y - 0.026], [lug.headR, lug.y - 0.02], [lug.headR, lug.y - 0.006], [lug.headR - 0.006, lug.y], [0, lug.y]], lug.r, 0, 24),
-    rbox(0.07, 0.09, 0.082, ropeR, -0.125, 0, 0.012),
-    ...[-ropeZ, ropeZ].map((z) => turn([[0.0175, -0.085], [0.0175, anchorY - 0.012], [0.012, anchorY + 0.03], [0, anchorY + 0.03]], ropeR, z, 14)),
-  ];
+  const { lug } = DISC_MACHINE;
+  const p: P2[] = [[0.034, -0.1], [0.034, -0.052], [0.022, -0.036], [0.014, -0.026], [0.014, lug.y - 0.026], [lug.headR, lug.y - 0.02], [lug.headR, lug.y - 0.006], [lug.headR - 0.006, lug.y], [0, lug.y]];
+  return [bare(new THREE.LatheGeometry(p.map(([r, y]) => new THREE.Vector2(r, y)), 24).translate(lug.r, 0, 0))];
 }
+
+/** Azimuths of the car's mullions: they line up with those of the hall enclosure; the four over the guide arms carry the floor from the crown. */
+const MULLIONS = Array.from({ length: 13 }, (_, i) => SOUTH + ((45 + 22.5 * i) * Math.PI) / 180);
+const ARMS = [1, 3, 5, 7].map((k) => (k * Math.PI) / 4);
+const isArm = (a: number): boolean => ARMS.some((q) => Math.abs(Math.sin((a - q) / 2)) < 1e-6);
+/** Glass dome of the car: height at radius r, from the crown to the hub. */
+const DOME = { r0: 3.26, y0: 2.5, r1: 0.92, rise: 0.36 } as const;
+const domeY = (r: number): number => DOME.y0 + DOME.rise * (1 - Math.max(0, (r - DOME.r1) / (DOME.r0 - DOME.r1)) ** 2);
 
 export interface DiscVisuals {
   /** Everything that moves with the disc (world y = disc.y). */
@@ -95,15 +101,15 @@ export interface DiscVisuals {
   wellGate: THREE.Group;
   /** Deep-environment materials owned by wellGate (for metro.userData.deepMaterials). */
   wellDeepMaterials: THREE.Material[];
-  /** Per displayed frame: height, and the door phases (0 shut, 1 open) of the well gate at the Crossing and of the disc's own gate. */
-  update(y: number, wellGate: number, discGate: number): void;
+  /** Per displayed frame: height, and the door phases (0 shut, 1 open) of the well gate at the Crossing and of the car itself. */
+  update(y: number, wellGate: number, carDoors: number): void;
 }
 
 /** Eased open fraction of the leaves for a phase. */
 export const gateOpenFraction = (phase: number): number => phase * phase * (3 - 2 * phase);
 
-/** Glass barrier on the disc rim: radius, height, half-angle of the south opening; the leaves run on their own radius just inside. */
-export const DISC_BARRIER = { r: DD.rimR, height: 1.1, gapHalf: (17 * Math.PI) / 180, leafR: DD.rimR - 0.036, glassT: 0.012, capTop: 1.1, shoeTop: 0.07 } as const;
+/** Wall of the car: radius, height, half-angle of the south doorway; the leaves run on their own radius just outside the fixed glass. */
+export const DISC_BARRIER = { r: DD.rimR, height: DD.wallHeight, gapHalf: (17 * Math.PI) / 180, leafR: DD.rimR + 0.042, leafTop: 2.35, glassT: 0.016 } as const;
 
 /** Curved horizontal arc-strip solid in local space around (0, 0, 0), spanning angles [a0, a1] at radius r, thickness t, y0..y1. */
 function curvedArcStrip(r: number, t: number, y0: number, y1: number, a0: number, a1: number, segs: number): THREE.BufferGeometry {
@@ -150,6 +156,24 @@ function buildCurvedWellLeaf(rLeaf: number, halfArc: number): { frame: THREE.Buf
 
 const _leafMat = new THREE.Matrix4();
 
+/** Direct sun on the car's metal and paint: none in the hall and the void (the car is not in the static shadow map, so the low hall sun would burn on it), all of it under the buried sky. */
+const uSun = { value: 0 };
+const sunAt = (y: number): number => { const t = Math.min(1, Math.max(0, (SKY.y + 1 - y) / 3)); return t * t * (3 - 2 * t); };
+function sunByHeight(mat: THREE.MeshStandardMaterial): void {
+  const call = 'getDirectionalLightInfo( directionalLight, directLight );', chunk = THREE.ShaderChunk.lights_fragment_begin;
+  if (!chunk.includes(call)) throw new Error('disc: three.js light chunk changed');
+  const prev = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.uniforms.uSun = uSun;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uSun;')
+      .replace('#include <lights_fragment_begin>', chunk.replace(call, `${call}\n\t\tdirectLight.color *= uSun;`));
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|carSun`;
+}
+
 /** Angle (rad) each barrier leaf has slid from closed. */
 const uLeaf = { value: 0 };
 /** Turns vertices about the disc axis by `aLeaf` (0 fixed, +-1 the two leaves) times the open angle. */
@@ -187,6 +211,7 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   hallBrass.color.set(0xffffff);
   vertexGlow(hallBrass);
   slideLeaves(hallBrass);
+  sunByHeight(hallBrass);
   hallBrass.side = THREE.DoubleSide;
 
   const marble = new GeoBag(lib, 'floorMarble');
@@ -197,57 +222,109 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   const { field, star } = starParts();
   marble.add(field);
   dark.add(star);
-  marble.add(flat(DD.ringR[1], DD.bandR[0]));
   marble.add(flat(DD.bandR[1] + DD.bandLine, DISC.r));
   dark.add(flat(DD.bandR[0] + DD.bandLine, DD.bandR[1]));
   brass.add(flat(DD.ringR[0], DD.ringR[1]));
   brass.add(flat(DD.bandR[0], DD.bandR[0] + DD.bandLine));
   brass.add(flat(DD.bandR[1], DD.bandR[1] + DD.bandLine));
+  // glass floor: clear pane top and bottom on a steel seat, its fired edge fading out in dots
+  const [gl0, gl1] = DD.glassR;
+  const glass = new GeoBag(lib, 'glass', 1);
+  glass.add(flat(gl0, gl1));
+  glass.add(flat(gl0, gl1, 0.05).rotateX(Math.PI).translate(0, 0, 2 * CZ)); // the underside, facing down
+  const seat = new GeoBag(lib, 'brass'), frit = new GeoBag(lib, 'brass');
+  seat.add(flat(DD.ringR[1], gl0)); seat.add(flat(gl1, DD.bandR[0]));
+  frit.add(flat(gl0, gl0 + DD.frit * 0.45, 0.0006)); frit.add(flat(gl1 - DD.frit * 0.45, gl1, 0.0006));
+  for (const [r0, dir] of [[gl0 + DD.frit * 0.45, 1], [gl1 - DD.frit * 0.45, -1]] as const) for (let row = 0; row < 3; row++) {
+    const rr = r0 + dir * (0.016 + row * 0.021), size = 0.0088 - row * 0.0023, n = Math.round((TAU * rr) / 0.03);
+    const dot = new THREE.CircleGeometry(size, 6).rotateX(-Math.PI / 2);
+    for (let i = 0; i < n; i++) { const t = ((i + (row % 2) / 2) / n) * TAU; frit.add(dot, new THREE.Matrix4().makeTranslation(CX + rr * Math.cos(t), 0.0006, CZ + rr * Math.sin(t))); }
+  }
   // slab edge band
   const edge = new THREE.CylinderGeometry(DISC.r, DISC.r, DD.slabT, N, 1, true);
   edge.translate(CX, -DD.slabT / 2, CZ);
   marble.add(edge);
 
-  // ---- rim: curved glass barrier with a slim brass cap and shoe, open toward the gangway; two leaves close the opening ----
+  // ---- the car: glass walls, white mullions and crown, glass dome, sliding leaves ------------------------------------------------------
   const BR = DISC_BARRIER;
-  const glass = new GeoBag(lib, 'glass', 1);
-  const leafBrass = [new GeoBag(lib, 'brass'), new GeoBag(lib, 'brass')] as const;
+  const paint = new GeoBag(lib, 'metroWhitePaint', 1);
+  const satin = new GeoBag(lib, 'brass'), lamp: THREE.BufferGeometry[] = [];
+  const leafSteel = [new GeoBag(lib, 'brass'), new GeoBag(lib, 'brass')] as const;
   const leafGlassBag = [new GeoBag(lib, 'glass', 1), new GeoBag(lib, 'glass', 1)] as const;
   {
-    const sec = (x0: number, x1: number, y0: number, y1: number, r: number): P2[] => filleted([[x0, y0, r], [x1, y0, r], [x1, y1, r], [x0, y1, r]], 4);
-    const s0 = SOUTH + BR.gapHalf, s1 = SOUTH + TAU - BR.gapHalf;
-    const H = BR.height;
-    const run = (bag: GeoBag, p: P2[], r: number, a0: number, a1: number): void => {
-      bag.add(sweep(p, ringFrames(r, 0, a0, a1, Math.max(2, Math.ceil((a1 - a0) / 0.045))), { closed: true, caps: true }));
+    const sec = (x0: number, x1: number, y0: number, y1: number, r: number): P2[] => filleted([[x0, y0, r], [x1, y0, r], [x1, y1, r], [x0, y1, r]], 3);
+    const run = (bag: GeoBag, p: P2[], r: number, a0: number, a1: number, closed = false): void => {
+      bag.add(sweep(p, ringFrames(r, 0, a0, a1, Math.max(2, Math.ceil((a1 - a0) / 0.05))), { closed: true, caps: !closed }));
     };
-    run(brass, sec(-0.024, 0.024, H - 0.03, H, 0.012), BR.r, s0, s1);               // cap
-    run(brass, sec(-0.015, 0.015, H - 0.044, H - 0.026, 0.004), BR.r, s0, s1);      // glazing channel under it
-    run(brass, sec(-0.022, 0.022, 0, BR.shoeTop, 0.006), BR.r, s0, s1);             // shoe
-    run(brass, sec(-0.03, 0.03, 0, 0.012, 0.004), BR.r, s0, s1);                    // foot fillet
-    const n = 12, g = 0.006 / BR.r;
-    for (let i = 0; i < n; i++) run(glass, sec(-BR.glassT / 2, BR.glassT / 2, BR.shoeTop - 0.02, H - 0.036, 0.002), BR.r, s0 + ((s1 - s0) * i) / n + g, s0 + ((s1 - s0) * (i + 1)) / n - g);
-    const post = (bag: GeoBag, r: number, a: number, w: number, d: number, y0: number, y1: number): void => {
-      bag.add(rbox(d, y1 - y0, w, r, (y0 + y1) / 2, 0, 0.005), mastFrame(a));
-    };
-    for (let i = 0; i <= n; i++) post(brass, BR.r, s0 + ((s1 - s0) * i) / n, i === 0 || i === n ? 0.034 : 0.018, i === 0 || i === n ? 0.046 : 0.026, 0, H - 0.02);
-    // leaves: glass in a slim brass frame, each half the opening, on their own track just inside the fixed glass
-    const mid = 0.003 / BR.leafR, st = 0.024 / BR.leafR;
-    for (const [k, a0, a1] of [[0, SOUTH + mid, s0 + 0.004], [1, s1 - TAU - 0.004, SOUTH - mid]] as const) {
-      run(leafBrass[k], sec(-0.011, 0.011, H - 0.044, H - 0.006, 0.005), BR.leafR, a0, a1);
-      run(leafBrass[k], sec(-0.011, 0.011, 0.014, 0.07, 0.005), BR.leafR, a0, a1);
-      for (const a of [a0 + st / 2, a1 - st / 2]) post(leafBrass[k], BR.leafR, a, 0.024, 0.022, 0.014, H - 0.006);
-      run(leafGlassBag[k], sec(-0.005, 0.005, 0.06, H - 0.036, 0.002), BR.leafR, a0 + st, a1 - st);
+    const post = (bag: GeoBag, r: number, a: number, w: number, d: number, y0: number, y1: number, f = 0.005): void => { bag.add(rbox(d, y1 - y0, w, r, (y0 + y1) / 2, 0, f), mastFrame(a)); };
+    const s0 = SOUTH + BR.gapHalf, s1 = SOUTH + TAU - BR.gapHalf, H = BR.height, r = BR.r;
+    // floor channel, broken at the doorway, with a flush track for the leaves in front of it
+    run(paint, sec(-0.026, 0.022, 0, 0.07, 0.01), r, s0, s1);
+    run(satin, sec(-0.016, 0.016, -0.004, 0.005, 0.002), BR.leafR, SOUTH - 0.62, SOUTH + 0.62);
+    // panes from mullion to mullion
+    const cuts = [s0 + 0.012, ...MULLIONS, s1 - 0.012], g = 0.004 / r;
+    for (let i = 0; i + 1 < cuts.length; i++) run(glass, sec(-BR.glassT / 2, BR.glassT / 2, 0.055, H, 0.002), r, cuts[i]! + g, cuts[i + 1]! - g);
+    for (const a of MULLIONS) post(paint, r - 0.004, a, isArm(a) ? 0.046 : 0.022, 0.05, 0.02, H, 0.009);
+    for (const a of [s0 + 0.007, s1 - 0.007]) post(paint, r - 0.006, a, 0.04, 0.052, 0, H, 0.009);
+    // crown: one closed ring over walls and doorway
+    run(paint, filleted([[-0.14, 2.43, 0.03], [-0.03, 2.36, 0.02], [0.026, 2.36, 0.012], [0.07, 2.4, 0.03], [0.07, 2.47, 0.03], [0.0, 2.525, 0.04], [-0.14, 2.505, 0.02]], 4), r, 0, TAU, true);
+    run(satin, sec(0.066, 0.0725, 2.43, 2.438, 0.002), r, 0, TAU, true);
+    // dome: ribs over every second mullion and over the doorway, one glass shell, hub
+    const rib = ((): THREE.BufferGeometry => {
+      const top: P2[] = [], low: P2[] = [];
+      for (let i = 0; i <= 14; i++) { const q = 0.9 + ((3.27 - 0.9) * i) / 14; top.push([q, domeY(q) - 0.008]); low.push([q, domeY(q) - 0.045 - 0.03 * (i / 14) ** 2]); }
+      return plate([...low, ...top.reverse()], 0.026, 0, 0.005);
+    })();
+    for (let k = 0; k < 8; k++) paint.add(rib, mastFrame(k * (Math.PI / 4)));
+    const shell: THREE.Vector2[] = [];
+    for (let i = 0; i <= 12; i++) { const q = DOME.r1 + 0.02 + ((DOME.r0 - DOME.r1 - 0.02) * i) / 12; shell.push(new THREE.Vector2(q, domeY(q))); }
+    glass.add(new THREE.LatheGeometry([...shell].reverse(), 72).translate(CX, 0, CZ)); // outside
+    glass.add(new THREE.LatheGeometry(shell.map((v) => new THREE.Vector2(v.x, v.y - 0.012)), 72).translate(CX, 0, CZ)); // inside
+    const hy = DOME.y0 + DOME.rise;
+    run(paint, filleted([[-0.09, -0.05, 0.02], [0.09, -0.05, 0.02], [0.1, 0.0, 0.03], [0.02, 0.05, 0.03], [-0.09, 0.04, 0.02]], 4).map(([x, y]): P2 => [x, y + hy]), 0.86, 0, TAU, true);
+    glass.add(new THREE.CircleGeometry(0.79, 48).rotateX(-Math.PI / 2).translate(CX, hy + 0.02, CZ));
+    glass.add(new THREE.CircleGeometry(0.79, 48).rotateX(Math.PI / 2).translate(CX, hy + 0.008, CZ));
+    // warm light: a line under the hub and one under the crown
+    const downRing = (q0: number, q1: number, y: number): THREE.BufferGeometry => { const o = new THREE.RingGeometry(q0, q1, 96); o.rotateX(Math.PI / 2); o.translate(CX, y, CZ); return o; };
+    lamp.push(downRing(0.815, 0.9, hy - 0.052), downRing(3.272, 3.292, 2.404));
+    // hoist brackets on the crown over the guide arms, a socket for each rope
+    const bracket = plate(filleted([[3.43, 2.375, 0.01], [3.5, 2.4, 0.03], [3.562, 2.455, 0.02], [3.562, 2.497, 0.012], [3.43, 2.515, 0.01]], 4), 0.086, 0, 0.008);
+    const { ropeR, ropeZ, anchorY } = DISC_MACHINE;
+    const socket = new THREE.LatheGeometry(([[0.0195, 2.485], [0.0195, anchorY - 0.02], [0.0125, anchorY + 0.03], [0, anchorY + 0.03]] as const).map(([a, y]) => new THREE.Vector2(a, y)), 14);
+    for (const a of ARMS) {
+      const M = mastFrame(a);
+      paint.add(bracket, M);
+      for (const z of [-ropeZ, ropeZ]) satin.add(socket.clone().translate(ropeR, 0, z), M);
+    }
+    // handrail on stand-offs from the mullions
+    const tube: P2[] = Array.from({ length: 12 }, (_, i): P2 => [0.018 * Math.cos((i / 12) * TAU), DD.railHeight + 0.018 * Math.sin((i / 12) * TAU)]);
+    run(satin, tube, DD.railR, s0 + 0.03, s1 - 0.03);
+    for (const a of MULLIONS) satin.add(rbox(0.075, 0.012, 0.012, DD.railR + 0.042, DD.railHeight - 0.012, 0, 0.004), mastFrame(a));
+    // leaves: glass in a slim satin frame, outside the fixed glass
+    const mid = 0.0015 / BR.leafR, st = 0.026 / BR.leafR, T = BR.leafTop;
+    for (const [k, a0, a1] of [[0, SOUTH + mid, s0 + 0.012], [1, s1 - TAU - 0.012, SOUTH - mid]] as const) {
+      run(leafSteel[k], sec(-0.011, 0.011, T - 0.045, T, 0.005), BR.leafR, a0, a1);
+      run(leafSteel[k], sec(-0.011, 0.011, 0.012, 0.085, 0.005), BR.leafR, a0, a1);
+      for (const a of [a0 + st / 2, a1 - st / 2]) post(leafSteel[k], BR.leafR, a, 0.026, 0.022, 0.012, T);
+      run(leafGlassBag[k], sec(-0.006, 0.006, 0.075, T - 0.035, 0.002), BR.leafR, a0 + st - 0.001, a1 - st + 0.001);
     }
   }
 
   // ---- underside: bronze bowl, with the downlight ring ---------------------------------------------------
-  const prof: P2[] = [];
-  for (let i = 0; i <= 28; i++) { const r = ((DISC.r - 0.04) * i) / 28; prof.push([r, bowlY(r)]); }
-  prof.push([DISC.r - 0.01, -DD.slabT - 0.015], [DISC.r + 0.01, -DD.slabT]);
-  const bowlGeo = new THREE.LatheGeometry(prof.map((p) => new THREE.Vector2(p[0], p[1])), N);
-  bowlGeo.translate(CX, 0, CZ);
+  const shellOf = (r0: number, r1: number, n: number): P2[] => Array.from({ length: n + 1 }, (_, i): P2 => { const q = r0 + ((r1 - r0) * i) / n; return [q, bowlY(q)]; });
   const bronze = new GeoBag(lib, 'brass');
-  bronze.add(bowlGeo);
+  const lathe = (p: P2[]): THREE.BufferGeometry => new THREE.LatheGeometry(p.map(([q, y]) => new THREE.Vector2(q, y)), N).translate(CX, 0, CZ);
+  bronze.add(lathe(shellOf(0, gl0 - 0.01, 14)));
+  bronze.add(lathe([...shellOf(gl1 + 0.01, DISC.r - 0.04, 14), [DISC.r - 0.01, -DD.slabT - 0.015], [DISC.r + 0.01, -DD.slabT]]));
+  // the well of the glass floor: white cheeks, and eight ribs from the hub to the rim, their tops just under the glass
+  paint.add(lathe([[gl0 - 0.01, bowlY(gl0)], [gl0 - 0.01, -0.052]]));
+  paint.add(lathe([[gl1 + 0.01, -0.052], [gl1 + 0.01, bowlY(gl1)]]));
+  {
+    const yi = bowlY(gl0) + 0.02, yo = bowlY(gl1) + 0.02, at = (t: number): number => gl0 + (gl1 - gl0) * t;
+    const hole = (t: number, q: number): P2[] => Array.from({ length: 16 }, (_, i): P2 => [at(t) + q * Math.cos((i / 16) * TAU), -0.062 + (yi + (yo - yi) * t) / 2 + 0.02 + q * Math.sin((i / 16) * TAU)]);
+    const rib = plate([[gl0 - 0.02, -0.06], [gl0 - 0.02, yi], [at(0.33), yi + 0.05], [at(0.67), yo + 0.05], [gl1 + 0.02, yo], [gl1 + 0.02, -0.06]].map(([x, y]): P2 => [x!, y!]).reverse(), 0.03, 0, 0.005, [hole(0.2, 0.05), hole(0.42, 0.05), hole(0.64, 0.045), hole(0.83, 0.035)]);
+    for (let k = 0; k < 8; k++) paint.add(rib, mastFrame(((k + 0.5) * Math.PI) / 4));
+  }
   // a shallow stepped lip where the bowl meets the slab edge
   bronze.add(sweep([[-0.03, 0], [0.03, 0], [0.03, -0.05], [-0.01, -0.07]] as P2[], ringFrames(DISC.r - 0.02, -DD.slabT, 0, TAU, N), { closed: true }));
 
@@ -260,6 +337,7 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   };
   const lightGeo = glowRing(DD.downlightR[0], DD.downlightR[1]);
   const rimGlow = glowRing(3.165, 3.235); // wide outer ring: the disc carries its own light down the masts
+  const hubGlow = glowRing(1.3, 1.37);
 
   // ---- meshes ----------------------------------------------------------------------------------------------
   const add = (geo: THREE.BufferGeometry | null, mat: THREE.Material, name: string, target: THREE.Group = group): THREE.Mesh | null => {
@@ -282,27 +360,37 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   };
   const lightG = tinted(lightGeo.toNonIndexed(), [3.0, 2.15, 1.35])!;
   const rimG = tinted(rimGlow.toNonIndexed(), [1.6, 1.12, 0.69])!;
+  const hubG = tinted(hubGlow.toNonIndexed(), [2.4, 1.72, 1.08])!;
+  const lampG = lamp.map((g) => leafed(tinted(g.toNonIndexed(), [2.6, 2.02, 1.4])!, 0));
+  const STEEL: [number, number, number] = [0.66, 0.65, 0.63];
   const B: [number, number, number] = [brassCol.r, brassCol.g, brassCol.b];
   // guide arms: satin steel, dark tyres
   const arm = guideArm();
   const steelBag = new GeoBag(lib, 'brass'), tyreBag = new GeoBag(lib, 'brass');
   arm.steel.push(...armFittings());
-  for (const a of [1, 3, 5, 7].map((k) => (k * Math.PI) / 4)) {
+  for (const a of ARMS) {
     for (const g of arm.steel) steelBag.add(g, mastFrame(a));
     for (const g of arm.dark) tyreBag.add(g, mastFrame(a));
   }
   const parts = [
     leafed(tinted(brass.merge(), B)!, 0), leafed(tinted(bronze.merge(), [B[0] * 0.5, B[1] * 0.36, B[2] * 0.24])!, 0), leafed(lightG, 0), leafed(rimG, 0),
     leafed(tinted(steelBag.merge(), [0.66, 0.645, 0.62])!, 0), leafed(tinted(tyreBag.merge(), [0.03, 0.03, 0.032])!, 0),
-    leafed(tinted(leafBrass[0].merge(), B)!, 1), leafed(tinted(leafBrass[1].merge(), B)!, -1),
+    leafed(hubG, 0), ...lampG, leafed(tinted(seat.merge(), STEEL)!, 0), leafed(tinted(satin.merge(), STEEL)!, 0), leafed(tinted(frit.merge(), [0.045, 0.047, 0.05])!, 0),
+    leafed(tinted(leafSteel[0].merge(), STEEL)!, 1), leafed(tinted(leafSteel[1].merge(), STEEL)!, -1),
   ];
   add(mergeGeometries(parts, false), hallBrass, 'discMetal');
+  const paintMat = (lib.get('metroWhitePaint') as THREE.MeshStandardMaterial).clone();
+  paintMat.name = 'discPaint';
+  paintMat.color.set(0xefeae0); paintMat.roughness = 0.36;
+  sunByHeight(paintMat);
+  add(paint.merge(), paintMat, 'discPaint');
 
-  // ---- barrier glass: fixed panes and both leaves in one mesh (the leaves turn about the axis in the vertex shader) ----
+  // ---- glass: walls, dome, floor ring and both leaves in one mesh (the leaves turn about the axis in the vertex shader) ----
   const discGlass = (lib.get('metroGlassClear') as THREE.MeshPhysicalMaterial).clone();
   discGlass.name = 'discGlass';
   // clearer than the library glass: it stands in front of the whole hall, whose bright reflections would turn it milky
-  discGlass.opacity = 0.07; discGlass.envMapIntensity = 0.55; discGlass.color.set(0xf2f6f2);
+  discGlass.opacity = 0.085; discGlass.envMapIntensity = 1.25; discGlass.color.set(0xeef5f1);
+  glazing(discGlass, false, [0.8, 2.4]); // stronger than the enclosure's: against the bright cavern the car must read as a glass vessel
   excludeDirectionalLight(discGlass); // reflections only: the low hall sun would burn a glare spot into every pane
   slideLeaves(discGlass);
   const glassMesh = add(mergeGeometries([leafed(glass.merge()!, 0), leafed(leafGlassBag[0].merge()!, 1), leafed(leafGlassBag[1].merge()!, -1)], false), discGlass, 'discGlass')!;
@@ -340,7 +428,7 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   wellGate.add(leafFrames, leafGlass);
 
   const setWellLeaves = (open01: number): void => {
-    const t = open01 * open01 * (3 - 2 * open01); // smooth ease in-out, like the disc's own gate
+    const t = open01 * open01 * (3 - 2 * open01); // smooth ease in-out, like the car's own doors
     const travel = gapHalf * 1.02 * t;
     // Positive rotateY swings SOUTH toward WEST (-x); negative rotateY swings SOUTH toward EAST (+x).
     _leafMat.makeRotationY(+(leafHalf + travel));
@@ -353,16 +441,17 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
     leafGlass.instanceMatrix.needsUpdate = true;
   };
 
-  let phase = 0, discPhase = 1; // the disc boots docked at the top
-  const setDiscLeaves = (p: number): void => { uLeaf.value = 2 * BR.gapHalf * 0.5 * 1.02 * gateOpenFraction(p); };
-  setDiscLeaves(discPhase);
+  let phase = 0, carPhase = 1; // the car boots docked at the top
+  const setCarLeaves = (p: number): void => { uLeaf.value = BR.gapHalf * 1.03 * gateOpenFraction(p); };
+  setCarLeaves(carPhase);
   setWellLeaves(0);
   return {
     group, wellGate,
     wellDeepMaterials: [wellStainless],
-    update(y: number, well: number, gate: number): void {
+    update(y: number, well: number, car: number): void {
       group.position.y = y;
-      if (gate !== discPhase) { discPhase = gate; setDiscLeaves(gate); }
+      uSun.value = sunAt(y);
+      if (car !== carPhase) { carPhase = car; setCarLeaves(car); }
       if (well !== phase) { phase = well; setWellLeaves(well); }
     },
   };

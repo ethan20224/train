@@ -374,10 +374,12 @@ export const DISC_DETAIL = {
   ringR: [1.44, 1.5] as readonly [number, number],
   star: { points: 16, outer: 1.3, inner: 0.56 },
   bandR: [2.7, 3.0] as readonly [number, number], bandLine: 0.035,
-  /** Rim: handrail on `stanchions` fine stanchions on circle `rimR`; the gap between the first and last faces the gangway (south). */
-  rimR: 3.38, stanchions: 8, railHeight: 1.0, railTubeR: 0.022, stanchionR: 0.016, kneeRailY: 0.5,
-  /** Warm downlight ring on the underside (emissive): radii. */
-  downlightR: [2.42, 2.5] as readonly [number, number],
+  /** Glass floor between the medallion and the outer inlay band: the clear ring, and the width of the fired (frit) edge on each side. */
+  glassR: [1.56, 2.64] as readonly [number, number], frit: 0.07,
+  /** Wall of the glass car: radius, height of the glass; inside handrail. */
+  rimR: 3.38, wallHeight: 2.38, railR: 3.29, railHeight: 1.0,
+  /** Warm downlight ring on the underside, just outside the glass floor (emissive): radii. */
+  downlightR: [2.72, 2.8] as readonly [number, number],
 } as const;
 
 /**

@@ -12,8 +12,8 @@ import { voidMaterial } from './threshold/glbParts';
  * docked disc, open to the ceiling, with sliding doors at the end of the gangway and a sleeve of the same glass hanging below the floor.
  * The mega-lift's machine sits on its rim, in the open:
  *  - doors: one gear between two racks (one per leaf) over the doorway, so the leaves can only part together;
- *  - hoist: from each guide arm two ropes rise to a pair of sheaves on the rim and come down on the mast, in line with the ropes of the
- *    counterweights that hang there;
+ *  - hoist: from the car's crown, over each guide arm, two ropes rise inside the tube to a pair of sheaves on the rim and come down on the
+ *    mast, in line with the ropes of the counterweights that hang there;
  *  - line shaft: joins the four inner sheaves round the rim; at the east, north and west it drives, geared down, a chain loop with a weight
  *    that climbs the outside of the glass while the disc sinks;
  *  - docking: over each arm a pin and two claws take hold of a lug on the arm.
@@ -32,11 +32,11 @@ const rad = (d: number): number => (d * Math.PI) / 180;
 // the machine: every ratio and centre in one place (scripts/disc-glass-test.ts checks that it meshes)
 // ---------------------------------------------------------------------------------------------
 const RS = 0.2;
-const SHAFT_R = 4.15, SHAFT_Y = 2.98;
+const ROPE_X = 3.53, SHAFT_R = ROPE_X + RS, SHAFT_Y = 2.98;
 /** Chain sprocket: teeth, pitch, and the radius the chain runs on. */
 const CHAIN = { teeth: 9, pitch: 0.07, links: 340 } as const;
 const CR = (CHAIN.teeth * CHAIN.pitch) / TAU;
-const PINION = 12, WHEEL = 46, GEAR_M = 0.008;
+const PINION = 12, WHEEL = 46, GEAR_M = 0.01;
 const GEAR_DIST = ((PINION + WHEEL) * GEAR_M) / 2;
 const CHAIN_X = 3.9 + CR;
 const CHAIN_TOP = SHAFT_Y - Math.sqrt(GEAR_DIST ** 2 - (SHAFT_R - CHAIN_X) ** 2);
@@ -47,9 +47,9 @@ const DOOR_M = 0.016, DOOR_Z = 20, DOOR_GEAR_R = (DOOR_Z * DOOR_M) / 2;
 const RACK_R = 3.86, DOOR_Y = 2.61;
 
 export const DISC_MACHINE = {
-  sheaveR: RS, ropeR: SHAFT_R - RS, ropeZ: 0.022, shaft: { r: SHAFT_R, y: SHAFT_Y }, outerSheaveR: 5.08 - RS,
-  /** Rope anchor and docking lug on the guide arm (heights relative to the disc's floor). */
-  anchorY: -0.045, lug: { r: 3.8, y: 0.06, headR: 0.036 },
+  sheaveR: RS, ropeR: ROPE_X, ropeZ: 0.022, shaft: { r: SHAFT_R, y: SHAFT_Y }, outerSheaveR: 5.08 - RS,
+  /** Rope sockets on the car's crown, and the docking lug on the guide arm (heights relative to the car's floor). */
+  anchorY: 2.55, lug: { r: 3.8, y: 0.06, headR: 0.036 },
   chain: { ...CHAIN, r: CR, x: CHAIN_X, yTop: CHAIN_TOP, yBottom: CHAIN_TOP - CHAIN_H, rate: CHAIN_RATE },
   gears: { pinion: PINION, wheel: WHEEL, m: GEAR_M, distance: GEAR_DIST },
   door: { m: DOOR_M, teeth: DOOR_Z, gearR: DOOR_GEAR_R, rackR: RACK_R, y: DOOR_Y },
@@ -100,25 +100,25 @@ vec3 kTurn(vec3 v, float a) { float c = cos(a), s = sin(a); return v * c + cross
   mat.customProgramCacheKey = () => `${key()}|discMachine`;
 }
 
-/** Clear face on, reflecting toward grazing angles (Schlick), so the cylinder shows its curve; polished pane edges (vertex colour 0) show pale green. */
-function glazing(mat: THREE.MeshPhysicalMaterial): void {
+/** Clear face on, reflecting toward grazing angles (Schlick), so the cylinder shows its curve; polished pane edges (`edges`: vertex colour 0) show pale green. `rim`: strength and power. */
+export function glazing(mat: THREE.MeshPhysicalMaterial, edges = true, rim: readonly [number, number] = [0.5, 4]): void {
   const prev = mat.onBeforeCompile.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prev(shader, renderer);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 color;\nvarying float vEdge;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vEdge = 1.0 - color.r;');
+      .replace('#include <common>', `#include <common>\n${edges ? 'attribute vec3 color;\n' : ''}varying float vEdge;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n  vEdge = ${edges ? '1.0 - color.r' : '0.0'};`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vEdge;')
       .replace('#include <opaque_fragment>', `{
-    float gzF = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 4.0);
-    diffuseColor.a = mix(diffuseColor.a + 0.5 * gzF, 0.55, vEdge);
+    float gzF = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), ${rim[1].toFixed(2)});
+    diffuseColor.a = mix(diffuseColor.a + ${rim[0].toFixed(2)} * gzF, 0.55, vEdge);
     outgoingLight = mix(outgoingLight, outgoingLight * 0.5 + vec3(0.26, 0.36, 0.31), vEdge);
   }
   #include <opaque_fragment>`);
   };
   const key = mat.customProgramCacheKey.bind(mat);
-  mat.customProgramCacheKey = () => `${key()}|discGlazing`;
+  mat.customProgramCacheKey = () => `${key()}|discGlazing${edges ? 'E' : ''}${rim.join('/')}`;
 }
 
 type RGB = readonly [number, number, number];
@@ -247,7 +247,7 @@ function rack(y: number, dir: 1 | -1, a0: number, a1: number): THREE.BufferGeome
 // ropes and chain
 // ---------------------------------------------------------------------------------------------
 const ROPE_R = 0.0105;
-/** Eight ropes: from the arm up over both sheaves and down to the mast head. `aS` is the length along the rope, `aHang` marks the free span whose foot follows the disc. */
+/** Eight ropes: from the car's crown up over both sheaves and down to the mast head. `aS` is the length along the rope, `aHang` marks the free span whose foot follows the disc. */
 function ropeGeometry(): THREE.BufferGeometry {
   const seg = 8, pos: number[] = [], nor: number[] = [], len: number[] = [], phi: number[] = [], hang: number[] = [];
   const [xa, xb] = [SHAFT_R, DM.outerSheaveR];
@@ -532,8 +532,8 @@ export function buildDiscGlass(lib: MaterialLibrary): DiscGlassBuild {
   const onShaft: Motion = { pivot: [SHAFT_R, SHAFT_Y, 0], axis: [0, 0, 1], spin: spinShaft };
   const xb = DM.outerSheaveR;
   const cheek = plate(filleted([
-    [3.615, 2.69, 0.006], [3.78, 2.69, 0.04], [3.9, 2.9, 0.12], [4.72, 2.9, 0.1], [4.8, 2.62, 0.03], [4.95, 2.62, 0.03], [5.0, 2.94, 0.06], [4.96, 3.05, 0.05], [3.92, 3.05, 0.12], [3.615, 2.82, 0.04],
-  ], 5), 0.018, 0, 0.004, [0, 1, 2].map((i) => circle(0.032, 4.38 + i * 0.14, 2.975, 18)));
+    [3.615, 2.69, 0.006], [3.765, 2.69, 0.02], [3.86, 2.895, 0.1], [4.72, 2.9, 0.1], [4.8, 2.62, 0.03], [4.95, 2.62, 0.03], [5.0, 2.94, 0.06], [4.96, 3.05, 0.05], [3.69, 3.05, 0.05], [3.615, 2.93, 0.06],
+  ], 5), 0.018, 0, 0.004, [0, 1, 2, 3, 4].map((i) => circle(0.032, 4.0 + i * 0.14, 2.975, 18)));
   const wheels = sheave();
   for (const a of ARMS) {
     const M = mastFrame(a);
@@ -571,7 +571,7 @@ export function buildDiscGlass(lib: MaterialLibrary): DiscGlassBuild {
 
   // line shaft: a stub at every node, universal joints, straight lengths between; pedestals carry it where there is no wheel
   const joint = 0.165, nodes = Array.from({ length: 13 }, (_, i) => SOUTH + rad(45 + 22.5 * i));
-  const pedestal = plate(filleted([[3.615, 2.69, 0.006], [3.76, 2.69, 0.02], [3.95, 2.83, 0.1], [4.15, 2.915, 0.05], [4.215, 2.98, 0.05], [4.15, 3.045, 0.05], [3.95, 2.98, 0.12], [3.615, 2.79, 0.04]], 4), 0.026, 0, 0.005);
+  const pedestal = plate(filleted([[3.63, 2.69, 0.006], [3.76, 2.69, 0.006], [3.752, 2.9, 0.06], [3.79, 2.98, 0.04], [3.76, 3.035, 0.03], [3.7, 3.035, 0.03], [3.67, 2.98, 0.04], [3.69, 2.9, 0.06]], 4), 0.026, 0, 0.005);
   nodes.forEach((a, i) => {
     const M = mastFrame(a), kind = i % 2 === 1 ? 'pedestal' : ARMS.some((q) => Math.abs(Math.sin((a - q) / 2)) < 1e-6) ? 'rope' : 'chain';
     const ends = [i > 0 ? -1 : 0, i < nodes.length - 1 ? 1 : 0].filter((s) => s !== 0);
@@ -607,7 +607,7 @@ export function buildDiscGlass(lib: MaterialLibrary): DiscGlassBuild {
   const wheelK: Motion = { pivot: [C.x, C.yTop, 0], axis: [0, 0, 1], spin: [PINION / WHEEL / RS, 0, 0] };
   const idlerK: Motion = { ...wheelK, pivot: [C.x, C.yBottom, 0] };
   const seatTop = Math.PI + CHAIN_H / CR, seatFoot = (2 * CHAIN_H + Math.PI * CR) / CR;
-  const plateSide = plate(filleted([[3.615, 2.69, 0.006], [3.79, 2.69, 0.02], [3.86, 2.72, 0.03], [3.94, 2.72, 0.03], [4.07, 2.76, 0.05], [4.21, 2.93, 0.05], [4.21, 3.04, 0.05], [4.08, 3.04, 0.05], [3.615, 2.84, 0.05]], 4), 0.016, 0, 0.004);
+  const plateSide = plate(filleted([[3.615, 2.69, 0.006], [3.79, 2.69, 0.04], [3.97, 2.81, 0.06], [4.05, 2.82, 0.04], [4.06, 2.92, 0.04], [3.99, 2.935, 0.05], [3.79, 3.045, 0.06], [3.68, 3.045, 0.04], [3.615, 2.92, 0.06]], 4), 0.016, 0, 0.004);
   for (const a of CHAINS) {
     const M = mastFrame(a), zg = 0.068;
     const zRot = (r: number): THREE.Matrix4 => new THREE.Matrix4().makeRotationZ(r);

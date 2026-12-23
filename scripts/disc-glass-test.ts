@@ -2,10 +2,12 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../src/core/types';
-import { DISC, DISC_GLASS as DG, ESCALATOR_BANDS, LANDINGS, MEGA_LIFT, OCULUS, PLAYER, VESPER } from '../src/layout';
+import { DISC, DISC_DETAIL as DD, DISC_GLASS as DG, ESCALATOR_BANDS, LANDINGS, MEGA_LIFT, OCULUS, PLAYER, VESPER } from '../src/layout';
 import { DiscMover, HALL_PIER_END_Z } from '../src/metro/disc';
 import { carryAt, heightAt, resolve, setDynamicRegions } from '../src/player/navigation';
-import { armFittings } from '../src/world/metro/disc';
+import { applyWorldUVs } from '../src/materials/library';
+import type { MetroMaterials } from '../src/world/metro/materials';
+import { DISC_BARRIER, armFittings, buildDisc } from '../src/world/metro/disc';
 import { DISC_MACHINE as M, buildDiscGlass, chainPoint, chainWeightY, doorAngle, enclosureSill, gearOutline } from '../src/world/metro/discGlass';
 import { CARRIAGE, LIFT_DETAIL, guideArm } from '../src/world/metro/megaLift';
 
@@ -93,7 +95,7 @@ test('boarding from the gangway and leaving again; the empty disc comes to someo
   assert.ok(feet.z < 60.2, 'walked out through the doors');
 });
 
-test('at the Crossing the doors wait too, and shut before the disc leaves', () => {
+test('at the Crossing the doors wait too, and shut before the car leaves', () => {
   const d = fresh();
   sendAway(d);
   for (let t = 0; t < 2; t += DT) d.update(DT, CROSSING);
@@ -135,7 +137,7 @@ test('nobody is caught: the doors wait for someone in the doorway and reopen for
 });
 
 const mats = new Map<string, THREE.MeshPhysicalMaterial>();
-const lib = { get: (n: string) => { if (!mats.has(n)) mats.set(n, new THREE.MeshPhysicalMaterial({ name: n })); return mats.get(n)!; }, tileSize: () => 1 } as unknown as MaterialLibrary;
+const lib = { get: (n: string) => { if (!mats.has(n)) mats.set(n, new THREE.MeshPhysicalMaterial({ name: n })); return mats.get(n)!; }, tileSize: () => 1, applyWorldUVs } as unknown as MaterialLibrary;
 const build = buildDiscGlass(lib);
 const verts = (g: THREE.BufferGeometry): THREE.Vector3[] => { const p = g.getAttribute('position'); return Array.from({ length: p.count }, (_, i) => new V().fromBufferAttribute(p, i)); };
 const geo = (n: string): THREE.BufferGeometry => (build.group.getObjectByName(n) as THREE.Mesh).geometry;
@@ -183,6 +185,39 @@ test('the disc, its barrier and arms pass the enclosure at every height', () => 
     assert.ok(v.x > DG.r + 0.055, `fittings stay outside the glass: ${v.x}`);
   }
   assert.ok(CARRIAGE.half < DG.slotHalf + 0.02);
+});
+
+const car = buildDisc(lib, { deep: { glass: new THREE.MeshPhysicalMaterial() } } as unknown as MetroMaterials, VESPER.topY);
+const carV = unique(car.group.children.flatMap((o) => verts((o as THREE.Mesh).geometry)));
+test('the car fits its tube at every height, with its ropes beside the beam and its doors in the doorway', () => {
+  // the walls, crown and hoist brackets above the floor; the arms below it are checked above
+  const wall = carV.filter((p) => p.y > 0.01 && Math.hypot(p.x - cx, p.z - cz) > 3.2 && !ARMS.some((a) => { const [u, w] = local(p, a); return u > 3.7 && Math.abs(w) < 0.05; }));
+  const reach = high(wall.map((p) => Math.hypot(p.x - cx, p.z - cz)));
+  const free = low([...statics, ...unique(verts(geo('discGlassPanes')))].filter((p) => p.y < 2.51 || p.y > 2.7).filter((p) => p.y < 2.9).map((p) => Math.hypot(p.x - cx, p.z - cz)));
+  assert.ok(reach < 3.57, `car reaches r ${reach.toFixed(3)}`);
+  assert.ok(free > 3.545, `tube free to r ${free.toFixed(3)}`); // the threshold and shoe
+  for (const p of statics) for (const a of ARMS) {
+    const [u, w] = local(p, a);
+    if (u > 0 && Math.abs(w) < 0.055 && p.y > 0.1) assert.ok(u > 3.575, `bracket or rope would strike r ${u.toFixed(3)} y ${p.y.toFixed(2)}`);
+  }
+  const south = carV.filter((p) => cz - p.z > 2.5 && Math.abs(p.x) < 0.6 && p.y > 2);
+  assert.ok(high(south.map((p) => Math.hypot(p.x - cx, p.z - cz))) < 3.47, 'crown inside the door motors');
+  assert.ok(DISC_BARRIER.height > PLAYER.eyeHeight + 0.5 && DISC_BARRIER.leafTop <= DISC_BARRIER.height);
+  assert.ok(DISC_BARRIER.r + 0.1 < DG.r && DISC_BARRIER.r > DISC.r - PLAYER.wallClearance + PLAYER.radius - 0.1, 'walls outside the walkable floor');
+});
+
+test('glass floor: a clear ring between medallion and band, under it the shaft', () => {
+  const [g0, g1] = DD.glassR;
+  assert.ok(g0 > DD.star.outer && g0 >= DD.ringR[1] && g1 <= DD.bandR[0] && g1 - g0 > 1);
+  // opaque parts under the clear part of the ring are only the eight ribs
+  const solid = car.group.children.filter((o) => o.name !== 'discGlass').flatMap((o) => { const g = (o as THREE.Mesh).geometry, v = verts(g); return Array.from({ length: v.length / 3 }, (_, i) => v[i * 3]!.clone().add(v[i * 3 + 1]!).add(v[i * 3 + 2]!).divideScalar(3)); });
+  for (const p of solid) {
+    const q = Math.hypot(p.x - cx, p.z - cz), t = Math.atan2(p.z - cz, p.x - cx) / (Math.PI / 4) - 0.5;
+    if (q < g0 + DD.frit + 0.035 || q > g1 - DD.frit - 0.035 || p.y > 0.5) continue;
+    assert.ok(Math.abs(t - Math.round(t)) * (Math.PI / 4) * q < 0.02, `something opaque under the glass at r ${q.toFixed(2)} y ${p.y.toFixed(2)}`);
+  }
+  fresh();
+  for (let r = 0; r <= 3; r += 0.3) for (let a = 0; a < 6.28; a += 0.4) assert.equal(heightAt(cx + r * Math.cos(a), cz + r * Math.sin(a), 0), 0, 'the whole floor is walkable');
 });
 
 test('sleeve: clear of L1, the escalators, the crown and the mast rails; the arm slots are open to the foot', () => {
@@ -262,9 +297,11 @@ test('clamps: open they let the lug through, closed they hold it', () => {
   assert.ok(Math.abs(pin - M.lug.y) < 0.002, `pin seated at ${pin}`);
 });
 
-test('ropes hang inside the deck slots and meet the mast ropes', () => {
-  assert.ok(M.ropeR < DISC.wellR && M.ropeZ + 0.011 < LIFT_DETAIL.slotHalf);
-  assert.ok(Math.abs(M.outerSheaveR + M.sheaveR - (MEGA_LIFT.r + MEGA_LIFT.top.radial / 2 + LIFT_DETAIL.ropeOut)) < 1e-9);
+test('ropes: from the crown, inside the tube, to the mast ropes', () => {
+  assert.ok(M.ropeR + 0.0105 < DISC.wellR && M.ropeR > DISC_BARRIER.r + 0.07 && M.ropeR + 0.0105 < DG.r - 0.08 - 0.03);
+  assert.ok(M.anchorY + 0.03 < M.shaft.y - 0.3, 'sockets stop short of the sheaves when docked');
+  assert.ok(Math.abs(M.shaft.r - M.sheaveR - M.ropeR) < 1e-9, 'the free span hangs plumb off the inner sheave');
+  assert.ok(Math.abs(M.outerSheaveR + M.sheaveR - (MEGA_LIFT.r + MEGA_LIFT.top.radial / 2 + LIFT_DETAIL.ropeOut)) < 1e-9, 'in line with the mast ropes');
 });
 
 test('budget', () => {
