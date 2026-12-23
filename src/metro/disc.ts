@@ -16,8 +16,8 @@ export const HALL_PIER_END_Z = OCULUS.cz - DISC_GLASS.doorFaceR - C;
  * Unoccupied and the player waits near the other end's gate => travels there empty. Trapezoid speed profile.
  * Real time (not train timescale). The ways through the doors are connectors, open only while docked at their end.
  *
- * At each end its gate works together with the landing's doors (the hall enclosure, the well gate at the Crossing): one phase
- * per end drives both. At the hall clamps lock the disc before the doors open. To leave, the doors shut, the clamps let go, and only then does
+ * It is a glass car, and at each end its doors work together with the landing's (the hall enclosure, the well gate at the Crossing): one phase
+ * per end drives both. At the hall clamps lock the car before the doors open. To leave, the doors shut, the clamps let go, and only then does
  * it move. `docked` is null from the moment it is leaving. Anyone in the doorway, or a rider who steps off again, stops the departure and the
  * doors reopen.
  */
@@ -31,7 +31,7 @@ export class DiscMover {
   private armed = true;
   readonly carry = { x: 0, y: 0, z: 0 };
   private cache: Region[] = [];
-  /** Doors of disc and landing at each end (0 shut, 1 open, linear in time), and the hall's clamps (0 released, 1 locked). */
+  /** Doors of car and landing at each end (0 shut, 1 open, linear in time), and the hall's clamps (0 released, 1 locked). */
   private readonly doors: Record<DiscEnd, number> = { top: 1, bottom: 0 };
   private clamps = 1;
   /** The end it still stands at while the doors close; `byRider`: it leaves because someone stepped on. */
@@ -46,14 +46,14 @@ export class DiscMover {
     return this.docked === end && (end === 'bottom' || this.clamps >= 1);
   }
 
-  /** Phase of the doors of disc and landing at one end: 0 shut, 1 open. */
+  /** Phase of the doors of car and landing at one end: 0 shut, 1 open. */
   doorPhase(end: DiscEnd): number { return this.doors[end]; }
   /** Docking clamps at the hall: 0 released, 1 locked. */
   get hallClamps(): number { return this.clamps; }
   /** The doors at that end stand open far enough to walk through. */
   wayOpen(end: DiscEnd): boolean { return this.doors[end] >= DISC_GLASS.passPhase; }
 
-  /** Between the landing's floor (its nav edge: the end of the hall gangway, the rim of the Crossing's well) and the disc's floor. */
+  /** Between the landing's floor (its nav edge: the end of the hall gangway, the rim of the Crossing's well) and the car's floor. */
   private inDoorway(end: DiscEnd, p: { x: number; y: number; z: number }): boolean {
     if (Math.abs(p.y - endY(end)) > LEVEL || Math.abs(p.x) > GANGWAY.halfWidth || p.z >= OCULUS.cz || this.onDisc(p)) return false;
     return end === 'top' ? p.z > HALL_PIER_END_Z : Math.hypot(p.x - OCULUS.cx, p.z - OCULUS.cz) < DISC.wellR + C - 1e-6;

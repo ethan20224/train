@@ -50,7 +50,7 @@ import { cullStaticMesh, type InstanceCuller } from './metro/instanceCull';
 import { mergeStaticMeshes } from './metro/mergeStatic';
 
 /** Disc height held for a preset's composition. */
-const STAGED_DISC_Y: Partial<Record<PresetName, number>> = { midride: -13, guidearm: -13, mast: -25.9, docked: -70, discglassaway: -70, discsleeve: -9.2, discsleeveside: -9.6, discslot: -4.6 };
+const STAGED_DISC_Y: Partial<Record<PresetName, number>> = { midride: -13, guidearm: -13, mast: -25.9, docked: -70, discglassaway: -70, discsleeve: -9.2, discsleeveside: -9.6, discslot: -4.6, capsule: -16.2, capsuledeep: -40.5, capsulefloor: -13 };
 /** Doors and clamps of the hall enclosure [0..1] held for a preset (otherwise: shut and released whenever the disc is staged away). */
 const STAGED_HALL_DOORS: Partial<Record<PresetName, readonly [number, number]>> = { discdrive: [0.42, 1] };
 const CLAMP_SOUND_AT = new THREE.Vector3(OCULUS.cx, DISC.topY + 0.3, OCULUS.cz - 3);
@@ -229,7 +229,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     const live = stagedDiscY === null, floorDoors = live ? disc.doorPhase('bottom') : stagedDiscY === DISC.bottomY ? 1 : 0;
     const held = stagedPreset ? STAGED_HALL_DOORS[stagedPreset] : undefined;
     const hallDoors = held?.[0] ?? (live ? disc.doorPhase('top') : 0), clamps = held?.[1] ?? (live ? disc.hallClamps : 0);
-    sinking.update(discY, floorDoors, Math.max(floorDoors, hallDoors)); // the disc's gate moves with the doors of the landing it stands at
+    sinking.update(discY, floorDoors, Math.max(floorDoors, hallDoors)); // the car's doors move with those of the landing it stands at
     megaLift.update(discY);
     oculus.update({ discY, doors: hallDoors, clamps }, feet);
     // the docking clamps are heard as they seat and as they let go
