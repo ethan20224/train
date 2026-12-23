@@ -13,6 +13,7 @@ import { BAY_ARCH, bayArchPath, bayArchY, installBayLight, roundRect, tunnelCeil
 import { installCapturedBandAmbient, installSharedVoidLight } from '../voidLight';
 import { THRESHOLD_LOOK } from './thresholdLight';
 import { cullMergedParts } from '../instanceCull';
+import { rosePieces, roseCircle, ROSE_R } from './centrepieces/rose';
 import { partsByMat, placed, triCountOf, voidMaterial, type MatPart } from './glbParts';
 
 /**
@@ -274,12 +275,16 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
     cap(h, 1); // east semicircular end (r0 -> r1)
   }
   const skirtIn = circle(FLOOR.skirtInner, 256, 0, TAU).slice(0, 256);
-  const paleGeos: THREE.BufferGeometry[] = [flat(lib, skirtIn, [holeBand, arcBand, ...liftHoles], Y0, tilePale)];
+  const paleGeos: THREE.BufferGeometry[] = [flat(lib, skirtIn, [holeBand, arcBand, roseCircle(ROSE_R.out), ...liftHoles], Y0, tilePale)];
   const darkGeos: THREE.BufferGeometry[] = [
     flat(lib, circle(FLOOR.rOut, 256, 0, TAU).slice(0, 256), [skirtIn.slice().reverse()], Y0, tileDark), // 0.4 m skirting band under the ribs
     flat(lib, holeBand, [holePts], Y0, tileDark), // 0.5 m band round the sky-hole edge, widening to the bridge chord strip
     flat(lib, arcBand, [], Y0, tileDark), // 1.2 m band along the gate arc's unpaid side (cabinets reach 0.8 m either side of r)
   ];
+  // compass rose under the pendulum: marble and dark stone here, its brass with the pendulum (centrepieces/pendulum.ts)
+  const rose = rosePieces();
+  for (const p of rose.pale) paleGeos.push(flat(lib, p.outer, p.holes, Y0, tilePale));
+  for (const p of rose.dark) darkGeos.push(flat(lib, p.outer, p.holes, Y0, tileDark));
   // benches: stone joins the pale floor mesh, the foot the dark stone, the seat is the one oak draw call
   const oakGeos: THREE.BufferGeometry[] = [];
   {

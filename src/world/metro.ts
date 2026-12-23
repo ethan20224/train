@@ -12,6 +12,8 @@ import { buildMetroImpostors } from './metro/impostors';
 import { createMetroMaterials } from './metro/materials';
 import { buildEscalators, buildEscalatorNewels } from './metro/escalators';
 import { buildThresholdArchitecture } from './metro/threshold/architecture';
+import { buildCentrepieces } from './metro/threshold/centrepieces';
+import { trainT } from './metro/threshold/centrepieces/cityModel';
 import { buildOculus } from './metro/oculus';
 import { buildVoidShell } from './metro/void';
 import { createGhostStation } from './metro/ghostStation';
@@ -66,6 +68,8 @@ const STAGED_TRAINS: Partial<Record<PresetName, (ts: readonly TrainState[]) => b
   trainhalcyon: standing('halcyon', 0), cabinhalcyon: standing('halcyon', 0),
   // running in, nose well onto the bridge
   bellytrain: (ts) => ts.some((t) => t.line === 'meridian' && t.track === 1 && t.phase === 'approaching' && t.s > -74),
+  // two trains just east of the interchange in the city model
+  citytrains: (ts) => ts.filter((t) => { const x = trainT(t.line, t.track, t.s); return x > 0.505 && x < 0.66; }).length >= 2,
   // 3 or 4 trains live across the lines, at least one standing, so the live map shows active dots
   mapwall: (ts) => ts.length >= 3 && ts.some((t) => t.phase === 'stopped'),
 };
@@ -208,7 +212,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   voidGroup.add(fixtures.group);
   const newels = buildEscalatorNewels(metroAssets, ctx.materials);
   const threshold = buildThresholdArchitecture(metroAssets, ctx.materials);
-  voidGroup.add(threshold.group, newels.group);
+  const centrepieces = buildCentrepieces(ctx.materials);
+  voidGroup.add(threshold.group, newels.group, centrepieces.group);
 
   // Real-time visuals: they follow the runtime every displayed frame, also at ?timescale=0 (the module update below only runs with simulation time).
   let realClock = 0;
@@ -280,6 +285,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   /** Shelter drill input (step 7): 0 = normal, 1 = the Baths are the shelter's water reserve and heat. */
   root.userData.setBathsReserve = (v: number, snap = false): void => baths.setReserve(v, snap);
   root.userData.getBathsState = () => baths.snapshot();
+  root.userData.getCentrepieces = () => centrepieces.snapshot();
   root.userData.stageTrainsForPreset = (preset: PresetName): void => {
     stagedDiscY = STAGED_DISC_Y[preset] ?? null;
     if (preset === 'bathsreserve') baths.setReserve(1, true);
@@ -303,6 +309,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     syncPortalWaves(ts, realClock);
     mapWall.updateTrains(ts);
     infoScreens.update(ts, realClock, etaForTracks(), true);
+    centrepieces.stage(ts, etaForTracks());
   };
 
   return {
@@ -327,6 +334,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
       syncPsds(ts, f.dt);
       mapWall.updateTrains(ts);
       infoScreens.update(ts, realClock, etaForTracks());
+      centrepieces.update(f.dt, ts, etaForTracks);
       droplets.updateSim(timetable.time);
       for (let k = 0; k < ts.length; k++) {
         const t = ts[k]!;

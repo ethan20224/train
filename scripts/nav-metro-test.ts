@@ -176,7 +176,10 @@ test('fare line seals: from the F3 landings you reach NO F4 head, NO lift door o
   assert.ok(open.has(6, 80.3) && open.has(-6, 80.3) && open.has(0, 85.5) && open.has(5, 82) && open.has(-5, 82) && open.has(-15, 82.5) && open.has(22, 71.4) && open.has(22, 76.6), 'control: through the lanes the F3 landings reach the F4 heads, the paid arc interior, the lobby and both funicular sides');
   const r = flood(outer, inLaneCorridor);
   assert.ok(r.count > 8000, `positive control: the unpaid ring is large (${r.count} cells)`);
-  assert.ok(r.has(0, 56) && r.has(15, 66) && r.has(-11, 90) && r.has(19.0, 74) && r.has(0, 90) && r.has(5, 88) && r.has(-5, 88), 'positive control: the unpaid ring reaches the south arc, the east arc, the north plaza (0, 90), (+-5, 88), the north-west corner and the funicular vestibule');
+  // the south and side arcs carry the centrepieces: the ring passes on both sides of each of them, and they are solid
+  assert.ok([[0, 62.6], [3.0, 56.6], [-3.0, 56.6], [9.2, 66.3], [-9.2, 66.3], [13.9, 62.3], [-13.9, 62.3], [16.8, 67.6], [-16.8, 67.6]].every(([x, z]) => r.has(x!, z!)), 'positive control: the unpaid ring reaches the south arc and runs round the pendulum and both halves of the city model');
+  for (const [x, z] of [[0, 56.16], [1.5, 56.16], [11.9, 64.4], [-11.9, 64.4], [14.9, 67.2], [-14.9, 67.2], [4.86, 92.55], [-4.86, 92.55]] as const) assert.equal(heightAt(x, z, T0), null, `centrepiece at (${x}, ${z}) is solid`);
+  assert.ok(r.has(-11, 90) && r.has(19.0, 74) && r.has(0, 90) && r.has(5, 88) && r.has(-5, 88), 'positive control: the unpaid ring reaches the north plaza (0, 90), (+-5, 88), the north-west corner and the funicular vestibule');
   for (const x of [-7, -6, -5, 5, 6, 7]) assert.ok(!r.has(x, 80.3), `F4 head x=${x} is unreachable from the F3 landings`);
   assert.ok(!r.has(0, 85.5) && !r.has(5, 82) && !r.has(-5, 82), 'the paid arc interior is unreachable ((0, 84) is inside the sky hole annulus cut, so (0, 85.5) is the walkable probe)');
   for (let li = 0; li < LIFTS.positions.length; li++) {

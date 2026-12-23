@@ -5,7 +5,7 @@ import { shedObstacles } from './world/shed/layoutData';
 import { hotelObstacles } from './world/hotel/layoutData';
 import { platformObstacles } from './world/platformEnds/data';
 import { shopObstacles } from './world/shops/layoutData';
-import { HALCYON, HALL_VALIDATOR, MEGA_LIFT, THRESHOLD, VESPER, hallValidatorObstacleCircles, halcyonPlanterObstacleCircles, infoScreenObstacleCircles, kitObstacleCircles, megaLiftObstacleCircles, thresholdBenchObstacleCircles, totemObstacleCircles, trestleObstacleCircles } from './layoutMetro';
+import { HALCYON, HALL_VALIDATOR, MEGA_LIFT, THRESHOLD, VESPER, boardObstacleCircles, hallValidatorObstacleCircles, halcyonPlanterObstacleCircles, infoScreenObstacleCircles, kitObstacleCircles, megaLiftObstacleCircles, thresholdBenchObstacleCircles, totemObstacleCircles, trestleObstacleCircles } from './layoutMetro';
 
 /**
  * Collidable props that are not part of the spec layout (benches, lamp posts, signs, ...).
@@ -49,6 +49,8 @@ export const METRO_OBSTACLES: readonly PropObstacle[] = [
   ...totemObstacleCircles().map((c) => ({ ...c, level: THRESHOLD.y })),
   // Threshold benches on the south arc (layoutMetro THRESHOLD_BENCHES), at the Threshold level
   ...thresholdBenchObstacleCircles().map((c) => ({ ...c, level: THRESHOLD.y })),
+  // Column feet of the split-flap board (world/metro/threshold/centrepieces/board.ts); the pendulum and city model are region holes (src/metro/navData.ts).
+  ...boardObstacleCircles().map((c) => ({ ...c, level: THRESHOLD.y })),
   // Platform info screens (world/metro/infoScreens.ts): Meridian screen masts and Vesper floor pylons, each at its own platform level.
   ...infoScreenObstacleCircles(),
   // Platform life and station kit (world/metro/platformKit.ts): every solid object of PLATFORM_KIT at its platform's level.
