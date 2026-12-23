@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SHELTER } from '../../../layoutMetro';
+import { SHELTER, TOWER } from '../../../layoutMetro';
 import { dayNight } from '../../../metro/dayNight';
 import { buildAir, updateAir } from './air';
 import { shelter } from './control';
@@ -7,6 +7,8 @@ import { createRig, type Rig } from './light';
 import { LODGE, skyLight, updateSky } from './lodge/patterns';
 import { COTS, DOORS, FAN, ROOMS, VILLAGE, type Door, type RoomId } from './plan';
 import type { PackedGeo, PackedPiece } from './rooms';
+import { createTower } from './tower';
+import { CX, CZ, towerPlace } from './tower/plan';
 
 /** The Restored station's refuge is the same plan as a home (lodge/); Classic keeps the concrete one (rooms/). */
 const builders = () => (VILLAGE ? import('./lodge') : import('./rooms'));
@@ -18,17 +20,23 @@ const builders = () => (VILLAGE ? import('./lodge') : import('./rooms'));
  */
 const Q = SHELTER.quarters, D = SHELTER.deepWay, F = Q.y, KEEP = 45;
 const WARM_AMBIENT = [1.85, 1.28, 0.78] as const, HAZE = [0.034, 0.022, 0.012, 0.011] as const;
-type Node = RoomId | 'way' | 'garden';
+/** `down`: the stairs from the street to the dorm tower; `tower`: its shaft, which draws itself (tower/). */
+type Node = RoomId | 'way' | 'garden' | 'down' | 'tower';
+/** Where the camera is this frame: the stairs turn twice, so neither end is seen from everywhere on them. */
+let eyeAt: Node | null = null, eyeZ = 0;
 interface Piece { group: THREE.Group; rig: Rig; data: PackedPiece }
 interface Portal { a: Node; b: Node; box: THREE.Box3; open: () => boolean }
 
 const portals: readonly Portal[] = [
   ...DOORS.map((d: Door): Portal => ({ a: d.a, b: d.b, open: () => true, box: d.axis === 'x' ? new THREE.Box3(new THREE.Vector3(d.p0, F + d.sill, d.at - d.w / 2), new THREE.Vector3(d.p1, F + d.h, d.at + d.w / 2)) : new THREE.Box3(new THREE.Vector3(d.at - d.w / 2, F + d.sill, d.p0), new THREE.Vector3(d.at + d.w / 2, F + d.h, d.p1)) })),
   { a: 'spine', b: 'way', open: () => true, box: new THREE.Box3(new THREE.Vector3(ROOMS.spine.x1, F, D.door.z - D.door.w / 2), new THREE.Vector3(D.pads[2]![0] - D.pad, F + D.door.h, D.door.z + D.door.w / 2)) },
+  { a: 'spine', b: 'down', open: () => eyeAt !== 'tower' && (eyeAt !== 'down' || eyeZ > 37.4), box: new THREE.Box3(new THREE.Vector3(TOWER.well.x0, F - 0.35, TOWER.well.z0), new THREE.Vector3(TOWER.well.x1, F + 0.04, TOWER.well.z1)) },
+  { a: 'down', b: 'tower', open: () => eyeAt === 'down' || eyeAt === 'tower', box: new THREE.Box3(new THREE.Vector3(CX - TOWER.tunnel.half, TOWER.topY, CZ + TOWER.wall - 0.1), new THREE.Vector3(CX + TOWER.tunnel.half, TOWER.topY + TOWER.tunnel.crown, CZ + TOWER.wall + 0.7)) },
   { a: 'airlock', b: 'garden', open: () => shelter.door01 > 0, box: new THREE.Box3(new THREE.Vector3(Q.lobby.xMin, F, Q.lobby.zMin), new THREE.Vector3(Q.lobby.xMax, F + 2.5, 54.1)) },
 ];
 /** The room (or tunnel) a point is in; null anywhere else. */
 export function placeOf(p: { x: number; y: number; z: number }): Node | null {
+  const deep = towerPlace(p); if (deep) return deep;
   if (p.y > F - 0.5 && p.y < F + 5.6) {
     if (p.x > Q.lobby.xMin && p.x < Q.lobby.xMax && p.z > ROOMS.airlock.z1 && p.z < 53.9) return 'airlock';
     for (const r of Object.values(ROOMS)) if (p.x > r.x0 - 0.31 && p.x < r.x1 + 0.31 && p.z > r.z0 - 0.31 && p.z < r.z1 + 0.31) return r.id;
@@ -50,7 +58,7 @@ export interface Refuge {
   readonly enclosed: boolean;
   /** The room the camera is in, null outside. */
   readonly place: string | null;
-  snapshot(): { built: boolean; place: string | null; drawn: string[] };
+  snapshot(): { built: boolean; place: string | null; drawn: string[]; tower: object };
 }
 
 export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture): Refuge {
@@ -64,6 +72,7 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
   const one = new THREE.InstancedMesh(tri(), speck.material, 1); one.setColorAt(0, new THREE.Color(1, 1, 1));
   warm.add(new THREE.Mesh(tri(), speck.material), new THREE.Mesh(tri(), speck.print(dot)), one, ...buildAir('warm', [{ a: [0, F, 0], color: [0, 0, 0], power: 2, reach: 1, cut: 0.5 }], F - 2));
   warm.traverse((o) => { o.userData.noShadow = true; o.userData.warmupVisible = true; o.userData.noCapture = true; }); warm.visible = false;
+  const tower = createTower(renderer, env); group.add(tower.group); warm.add(...tower.warm);
 
   const pieces = new Map<string, Piece>();
   let queue: PackedPiece[] = [], worker: Worker | null = null, state: 'none' | 'loading' | 'ready' = 'none', arrived = false, ticket = 0, alone = 0, shown: THREE.Group | null = null, place: Node | null = null, enclosed = false;
@@ -86,7 +95,7 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     return { group: g, rig, data: p };
   };
   const drop = (): void => {
-    ticket++; worker?.terminate(); worker = null; queue = []; state = 'none'; arrived = false; shelter.built = false; cots = null; rotor = null;
+    tower.drop(); ticket++; worker?.terminate(); worker = null; queue = []; state = 'none'; arrived = false; shelter.built = false; cots = null; rotor = null;
     for (const p of pieces.values()) { p.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh && !(o as THREE.Points).isPoints) return; m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; if (mat.isMeshStandardMaterial) { if (mat.map) { (mat.map.image as Partial<ImageBitmap>).close?.(); mat.map.dispose(); } mat.dispose(); } (m as THREE.InstancedMesh).isInstancedMesh && (m as THREE.InstancedMesh).dispose(); }); p.group.removeFromParent(); }
     pieces.clear();
   };
@@ -163,7 +172,7 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
   };
   const ALL: R4 = [-1.02, 1.02, -1.02, 1.02];
   const visibility = (camera: THREE.PerspectiveCamera): void => {
-    const eye = camera.position; place = placeOf(eye); seen.clear();
+    const eye = camera.position; place = eyeAt = placeOf(eye); eyeZ = eye.z; seen.clear();
     camera.updateMatrixWorld(); vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     if (place) look(place, ALL, eye, 6, null);
     else if (shelter.door01 > 0 && eye.z > 53.8 && eye.z < 96 && Math.abs(eye.y - F) < 12) { const p = portals[portals.length - 1]!, c = clip(p.box, ALL, eye); if (c) look('airlock', c, eye, 5, p); }
@@ -186,13 +195,15 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
       else if (state === 'loading' && arrived) finish();
       if (pieces.size) { if (VILLAGE) updateSky(dt); visibility(camera); updateAir(dt, viewHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))); spin = (spin + dt * (2.2 + 7 * shelter.state.lockers01)) % (Math.PI * 2); pose(); }
       else { place = placeOf(camera.position); enclosed = false; }
+      tower.update(dt, camera, state === 'ready' && place !== null, seen.has('tower'));
     },
     async prepare(camera) {
       if (!near(camera.position)) return;
       await load(true);
       for (let p = queue.shift(); p; p = queue.shift()) pieces.set(p.id, install(p));
       group.updateMatrixWorld(true); finish(); if (VILLAGE) updateSky(0); visibility(camera);
+      await tower.prepare(camera, seen.has('tower'));
     },
-    snapshot: () => ({ built: state === 'ready', place, drawn: [...pieces].filter(([, p]) => p.group.visible).map(([id]) => id) }),
+    snapshot: () => ({ built: state === 'ready', place, drawn: [...pieces].filter(([, p]) => p.group.visible).map(([id]) => id), tower: tower.snapshot() }),
   };
 }

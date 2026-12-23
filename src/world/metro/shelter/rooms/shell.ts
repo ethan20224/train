@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { sweep, v3, type P2 } from '../../../concourse/geo';
+import { TOWER } from '../../../../layoutMetro';
 import { S, T, cut, face, tint, type Surf } from '../bag';
 import { DOORS, ROOMS, type Door, type RoomId } from '../plan';
 import { F, type Kit } from './kit';
@@ -45,7 +46,9 @@ export function shell(k: Kit, id: RoomId, o: Finish = {}, extra: Openings = {}):
   const flat = (y: number, up: boolean, s: Surf): void => void k.bag.add(up
     ? face(v3(r.x0, y, r.z1), v3(r.x1, y, r.z1), v3(r.x1, y, r.z0), v3(r.x0, y, r.z0), r.x0, r.z0)
     : face(v3(r.x0, y, r.z0), v3(r.x1, y, r.z0), v3(r.x1, y, r.z1), v3(r.x0, y, r.z1), r.x0, r.z0), s, undefined, 'keep');
-  flat(F, true, floor);
+  const well = TOWER.well; // the street's floor stops round the tower's stairs
+  if (id === 'spine') for (const [x0, x1, z0, z1] of [[r.x0, well.x0, r.z0, r.z1], [well.x1, r.x1, r.z0, r.z1], [well.x0, well.x1, r.z0, well.z0]] as const) k.bag.add(face(v3(x0, F, z1), v3(x1, F, z1), v3(x1, F, z0), v3(x0, F, z0), x0, r.z0 - z1 + r.z1), floor, undefined, 'keep');
+  else flat(F, true, floor);
   if (!o.vault && !o.open) flat(F + r.h, false, ceil);
   for (const side of ['n', 's', 'w', 'e'] as const) {
     const { m, sg, u0, u1 } = wallFrame(id, side), off = { n: 0.37, s: 11.9, w: 23.3, e: 35.7 }[side];

@@ -62,7 +62,7 @@ await page.keyboard.press('KeyE'); await page.waitForTimeout(200);
 check((await state()).sh.phase === 'unsealing', 'E returns the lever');
 await phase('idle', 60000); await page.waitForTimeout(1500);
 // normal service: the refuge can still be reached from above, and its hidden door lets people out into the garden, then is a wall again
-await route([[-4.3, 131.2], [-4.3, 134.3], [-4.3, 141]], -37.7); await goto(66.4, 141, -56, { maxMs: 60000 }); await goto(66.4, 42.4, F, { maxMs: 60000 }); if (village) { await route([[46.2, 43.0], [45.2, 43.75], [38.2, 43.75], [36.6, 43.0]]); check((await state()).sh.radio > 0.2, `the wall radio is playing: ${(await state()).sh.radio.toFixed(2)}`); await snap('8-street'); } await route([[27.37, 42.4], [27.37, 50.0]]); await page.waitForTimeout(3200);
+await route([[-4.3, 131.2], [-4.3, 134.3], [-4.3, 141]], -37.7); await goto(66.4, 141, -56, { maxMs: 60000 }); await goto(66.4, 42.4, F, { maxMs: 60000 }); if (village) { await route([[46.2, 43.0], [45.2, 43.75], [38.2, 43.75], [36.6, 42.3]]); check((await state()).sh.radio > 0.2, `the wall radio is playing: ${(await state()).sh.radio.toFixed(2)}`); await snap('8-street'); } await route([[27.37, 42.4], [27.37, 50.0]]); await page.waitForTimeout(3200);
 check((await state()).sh.door01 === 1, 'the hidden door opens from inside'); await goto(27.37, 56.45, -71.87); await page.waitForTimeout(3500);
 check((await state()).sh.door01 === 0, 'and is a wall again behind them');
 await put(0, -46, 100); await page.waitForTimeout(2500);

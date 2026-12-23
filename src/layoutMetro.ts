@@ -1909,6 +1909,39 @@ export const SHELTER = {
   blast: { d0: 0.07, d1: 0.25, lap: 0.12, stagger: 0.42 },
 } as const;
 
+/**
+ * The dorm tower (src/world/metro/shelter/tower/): an inverted skyscraper of homes under the refuge. All rock beside the little square is taken
+ * (0.6 m to the rooms on either side), so its stairs start in the street's own floor at the west edge of the square, behind a portal, and pass
+ * under the canteen: `stair` runs [axis, across, from, to, steps]; every riser is `riser`, every flight 30 degrees. The passage opens on the top
+ * ring of a round shaft with `bays` sides: wall apothem `wall`, slab edge `edge`, railing `rail`. `floors` rings hang `floorH` apart over the
+ * garden; bay 0 is north (+z), counted toward +x. Bridges to the lift core turn `bridgeStep` bays per floor on the way down.
+ */
+const TOWER_RISER = 0.17, TOWER_GOING = 0.17 / Math.tan(Math.PI / 6), TOWER_X = 29.5;
+const TOWER_Z = { a: 43.7, p1: 42.7, b: 42.7 - 20 * TOWER_GOING, c: 42.7 - 20 * TOWER_GOING - 1.6, end: 42.7 - 41 * TOWER_GOING - 1.6 };
+const TOWER_TOP = SHELTER.quarters.y - 60 * TOWER_RISER;
+export const TOWER = {
+  axis: [TOWER_X, TOWER_Z.end - 18.4] as readonly [number, number],
+  floors: 10, floorH: 3.3, slab: 0.32, topY: TOWER_TOP, gardenY: TOWER_TOP - 33,
+  bays: 28, wall: 15, rail: 12.62, edge: 12.5, roomDepth: 5.2,
+  /** Beds: 25 homes a floor (the other three bays are the stairs, the wash house and the commons), eight berths each. */
+  homes: 25, berths: 8, stairBay: 7, washBay: 21, commonsBay: 0, /** the top bridge stands a little to one side of the way in: straight ahead is the drop */ bridgeFrom: 4, bridgeStep: 3,
+  /** Glass tube, cabin and landing ring of the lift; bridges. */
+  lift: { tubeR: 1.75, cabinR: 1.58, ringR: 3.1, doorHalf: 0.5 }, bridgeHalf: 0.85,
+  /** The sun: height of its glass over the garden, radius; crown of the dome over the top ring. */
+  sun: { y: 33 + 5.5, r: 4.6 }, domeH: 8.3,
+  riser: TOWER_RISER, going: TOWER_GOING,
+  /** Portal and stairwell in the street's floor: where the first riser stands, the end of the opening, and its street side. */
+  well: { x0: 31.95, x1: TOWER_X + 1 + 19 * TOWER_GOING, z0: 42.93, z1: 44.4 },
+  tunnel: {
+    first: { x0: TOWER_X + 1, z0: 43.0, z1: 44.4, steps: 19 },
+    /** Square landings: x, z, half x, half z, y. */
+    pads: [[TOWER_X, TOWER_Z.a, 1, 1, SHELTER.quarters.y - 19 * TOWER_RISER], [TOWER_X, (TOWER_Z.b + TOWER_Z.c) / 2, 1.1, 0.8, SHELTER.quarters.y - 39 * TOWER_RISER]] as ReadonlyArray<readonly [number, number, number, number, number]>,
+    /** Flights heading south: z from, z to, steps; then the level passage to the shaft wall. */
+    flights: [[TOWER_Z.p1, TOWER_Z.b, 20], [TOWER_Z.c, TOWER_Z.end, 21]] as ReadonlyArray<readonly [number, number, number]>,
+    end: TOWER_Z.end, half: 1.1, spring: 1.55, crown: 2.42,
+  },
+} as const;
+
 /** Depth zones (camera eye y). */
 export const ZONES = {
   switchY: -16, hysteresis: 1,

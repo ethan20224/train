@@ -33,8 +33,9 @@ import {
   flagshipDeckY,
   type Vec3,
 } from '../layout';
-import { BATHS, BOARDWALK, CAVERN_SHELL, FUNICULAR_RAIL_LEN, FUNICULAR_TRAVEL, HALL_VALIDATOR, STREAM, funicularPose, funicularRail, halcyonPoint } from '../layoutMetro';
+import { TOWER, BATHS, BOARDWALK, CAVERN_SHELL, FUNICULAR_RAIL_LEN, FUNICULAR_TRAVEL, HALL_VALIDATOR, STREAM, funicularPose, funicularRail, halcyonPoint } from '../layoutMetro';
 import { boardwalkPlan } from '../metro/walks';
+import { bayPoint, floorY } from '../world/metro/shelter/tower/plan';
 import { LAB } from '../flagship/lab/labRoom';
 
 /**
@@ -75,6 +76,7 @@ export const PRESET_NAMES = [
   'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'vortex', 'vortexpool', 'vortexup', 'caustics', 'canopywest', 'vortexlookout', 'banyan', 'banyancrown', 'terrace', 'terraces', 'gardenwall', 'cavernnorth', 'funicular', 'funtop', 'funmid', 'funbottom', 'funrail', 'funcabin', 'deep', 'train', 'trainmeridian', 'trainvesper', 'trainhalcyon', 'cabinmeridian', 'cabinvesper', 'cabinhalcyon', 'bridgesouth', 'bridgef5', 'belly', 'bellytrain', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'liftlobby', 'liftsky', 'liftroom', 'liftup', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'shelterslot', 'shelterslotsealed', 'shelterboard', 'shelterboardsealed', 'shelterlever', 'shelterblastopen', 'shelterblast', 'sheltertunnel', 'sheltertunnellanding', 'shelterlocker', 'shelterlockeropen', 'shelterlockermed', 'shelterdoor', 'shelterdrill',
   'shelterairlock', 'shelterstreet', 'sheltercommand', 'sheltercommandwide', 'shelterradio', 'sheltertouch', 'shelterwelcome', 'sheltervillage', 'sheltersquare', 'sheltercrossstreet', 'shelterchalk', 'shelterwindow', 'sheltercanteen', 'shelterkitchen', 'shelterstores', 'shelterdorm', 'shelterfamilies', 'shelterschool', 'shelterquiet', 'sheltergym', 'shelterinfirmary', 'shelterwash', 'shelterlaundry', 'sheltergenerator', 'shelterplant', 'sheltertanks', 'sheltergarden', 'shelterworkshop', 'shelterdeepway', 'shelteramberoff', 'shelteramber', 'sheltertrain',
+  'towerdoor', 'towertunnel', 'towerreveal', 'towerbalcony', 'towergallery', 'towerlift', 'towercabin', 'towerroom', 'towerup', 'towergarden', 'towerpool', 'towerplaque', 'towercapacity', 'towerfallout', 'towerfalloutclassic',
   'bathsentry', 'bathsslot', 'baths', 'bathspool', 'bathstrain', 'bathssteam', 'bathshot', 'bathsplatform', 'bathsreserve',
   'eschall', 'escmouth', 'escvoid', 'escinfill', 'escthreshold', 'escrim', 'escf5', 'escf5ends', 'escf5foot', 'escf6', 'escf6mouth', 'escf6foot',
   'wellglass', 'dischall', 'discglass', 'discglassaway', 'discdrive', 'dischoist', 'discclamp', 'discsleeve', 'discsleeveside', 'discslot',
@@ -83,7 +85,7 @@ export const PRESET_NAMES = [
   'pendulum', 'pendulumpegs', 'flapboard', 'flapboardclose', 'citymodel', 'cityclose', 'citytrains', 'centrepieces',
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
-  'ghostgrille', 'ghostgrilleup', 'ghostdoor', 'ghostdooropen', 'ghostpassage', 'ghostplatform', 'ghostvault', 'ghostcar', 'ghostcarinside', 'ghostbunks', 'ghostcanteen', 'ghostmap', 'ghosttunnel', 'ghostnorth',
+  'ghostgrille', 'ghostgrilleup', 'ghostdoor', 'ghostdooropen', 'ghostpassage', 'ghostplatform', 'ghostvault', 'ghostcar', 'ghostcarinside', 'ghostbunks', 'ghostcanteen', 'ghostmap', 'ghosttunnel', 'ghostnorth', 'ghosthistory',
 ] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
@@ -116,6 +118,25 @@ const startDir = new THREE.Vector3(0, 0, -1).applyEuler(
 const SG = SHELTER.gallery, SQ = SHELTER.quarters, SG_EYE = SG.y + EYE, SQ_EYE = SQ.y + EYE;
 const deckEye = -71.8 + EYE;
 const view = (position: Vec3, target: Vec3, fov: number, intent: string): CameraPreset => ({ position, target, fov, intent });
+/** A standing place in the dorm tower: storey, bay, metres in front of the bay's wall. */
+const TW = TOWER.axis, ring = (k: number, b: number, z: number, x = 0, up: number = EYE): Vec3 => { const [px, pz] = bayPoint(b, x, z); return [px, floorY(k) + up, pz]; };
+const TOWER_PRESETS = {
+  towerdoor: view([39.0, SQ_EYE, 41.35], [34.2, SQ.y + 1.15, 43.9], 68, 'The little square, looking at the portal of the dorm tower\u2019s stairs.'),
+  towertunnel: view([TW[0] + 0.1, TOWER.tunnel.pads[1]![4] + EYE - 0.1, TOWER.tunnel.pads[1]![1] - 0.3], [TW[0], TOWER.topY + 0.9, TOWER.tunnel.end - 5], 72, 'Down the last flight of the stair tunnel: low and dim, light at the end of it.'),
+  towerreveal: view(ring(10, 0, 1.97, 0.72), [TW[0] - 1.6, TOWER.topY - 4.4, TW[1] - 5], 90, 'The reveal: out of the tunnel onto the top balcony, the whole shaft below, the sun overhead.'),
+  towerbalcony: view(ring(10, 25.4, 2.05), [TW[0] + 1, TOWER.topY - 0.4, TW[1] - 1], 84, 'Along the top ring: dome, sun, bridge and the head of the lift.'),
+  towergallery: view(ring(6, 9.4, 1.35), ring(6, 13.2, 1.0, 0, 1.25), 72, 'A ring gallery half way down: doors, lamps, somebody\u2019s boots.'),
+  towerlift: view(ring(8, 11.2, 2.0), [TW[0], floorY(6) + 1.2, TW[1]], 76, 'The glass lift and the bridges that turn round it, one to a floor.'),
+  towercabin: view([TW[0] + 0.25, floorY(7) + 0.5 + EYE, TW[1] - 0.55], [TW[0] - 1.2, floorY(7) + 1.55, TW[1] + 3], 84, 'Riding: the rings going by through two walls of glass.'),
+  towerroom: view(ring(10, 2, -0.62, -0.42, 1.66), ring(10, 2, -4.6, 0.25, 0.95), 84, 'A family\u2019s room with its door open: bunks, curtains, the lamp over the rug.'),
+  towerup: view([TW[0] - 9.4, TOWER.gardenY + EYE, TW[1] - 3.4], [TW[0] - 1.2, TOWER.gardenY + 15, TW[1] - 0.4], 88, 'From the garden, straight up: ten rings of lit doors and the sun.'),
+  towergarden: view([TW[0] + 1.6, TOWER.gardenY + EYE, TW[1] + 12.6], [TW[0] - 1.8, TOWER.gardenY + 3.4, TW[1] - 4], 76, 'The garden: trees, benches, the foot of the lift.'),
+  towerpool: view([TW[0] - 6.6, TOWER.gardenY + EYE - 0.1, TW[1] - 11.0], [TW[0] + 3, TOWER.gardenY + 1.6, TW[1] - 2.6], 76, 'By the pool: the rings and the sun lie in it.'),
+  towerplaque: view([23.85, SQ_EYE - 0.05, 43.05], [23.76, SQ.y + 1.64, 44.4], 58, 'Welcome hall: the dedication plaque.'),
+  towercapacity: view([24.6, SQ_EYE, 41.5], [24.75, SQ.y + 1.95, 44.4], 62, 'Welcome hall: plaque and capacity sign.'),
+  towerfallout: view([27.9, SQ_EYE - 0.1, 22.0], [27.86, SQ.y + 1.32, 20.42], 52, 'War room (Restored): the fallout clock.'),
+  towerfalloutclassic: view([29.75, SQ_EYE, 28.5], [29.62, SQ.y + 1.7, 26.6], 56, 'Command centre (Classic): the fallout board.'),
+} as const satisfies Partial<Record<PresetName, CameraPreset>>;
 /** The shelter (spec 7.10). Trains, doors and light are run to the state named in world/metro.ts STAGED_SHELTER. */
 const SHELTER_PRESETS = {
   shelterslot: view([-1.4, SG_EYE, SG.zMin + 1.15], [0.6, -50, 74], 66, 'Command gallery, at the slot: the whole nave in daylight, bridge below, map wall at the far end.'),
@@ -195,7 +216,7 @@ const bathsView = (p: Vec3, q: Vec3, fov: number, intent: string): CameraPreset 
 };
 
 export const PRESETS: Record<PresetName, CameraPreset> = {
-  ...SHELTER_PRESETS,
+  ...SHELTER_PRESETS, ...TOWER_PRESETS,
   ...ESCALATOR_PRESETS,
   balcony: {
     position: startPos,
@@ -611,6 +632,7 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
   ghostcarinside: { position: [5.35, -10 + EYE, 105.6], target: [5.95, -8.95, 114], fov: 70, intent: 'Inside the car: cots, dressing cabinet and wash stand opposite the rattan seat, under three gas globes.' },
   ghostbunks: { position: [9.7, -10 + 1.6, 108.9], target: [12.9, -8.95, 113.4], fov: 62, intent: 'Three-tier bunks made up with blankets, coats and hats on the hooks between the rows.' },
   ghostcanteen: { position: [10.55, -10 + 1.55, 125.3], target: [12.1, -9.2, 129.6], fov: 58, intent: 'The canteen table as it was left: cups, teapot, cards and the Courier of 14 January 1941.' },
+  ghosthistory: { position: [10.75, -10 + 1.66, 145.75], target: [13.05, -8.42, 146.35], fov: 66, intent: 'Three panels on the platform wall: 1910, 1962, 2035.' },
   ghostmap: { position: [11.45, -10 + 1.62, 102.1], target: [13.05, -8.44, 102.33], fov: 52, intent: 'The shelter map: the plan, and an old service way going north and down.' },
   ghosttunnel: { position: [8.75, -10 + EYE, 150.6], target: [10.1, -8.95, 154.6], fov: 58, intent: 'North end: a riveted iron door ajar on darkness, sandbags beside it.' },
   ghostnorth: { position: [9.2, -10 + EYE, 150.8], target: [7.6, -8.7, 122], fov: 66, intent: 'Looking back south along the platform to the grille and the void beyond it.' },

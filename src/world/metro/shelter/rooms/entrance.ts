@@ -6,6 +6,8 @@ import { drawEmblem, text, wear } from '../print';
 import { CREAM, F, INK, RUG_BLUE, RUG_RED, crayon, poster, sheetOfPaper, type Draw, type Kit } from './kit';
 import { basket, bench, boots, books, bucket, can, coat, crate, curtain, dial, folded, jar, lantern, leaf, mug, plant, rack, run, sack, sofa, stool, telephone, tray, wheel, wool } from './props';
 import { onWall, shell } from './shell';
+import { dedication } from '../backstory';
+import { towerDoor } from '../tower/ways';
 
 const Q = SHELTER.quarters;
 /** Frame of a piece standing against a wall (its back at z = 0), or centred. */
@@ -145,12 +147,8 @@ export function spine(k: Kit): void {
     k.at(sg * 43.85, 0, 0, 0, () => { for (const y of [1.2, 1.5]) k.box(-0.42, y, 0, 0.42, y + 0.025, 0.2, S.timber); books(k, -0.4, 0.38, 1.225, 0.18, 3); books(k, -0.4, 0.1, 1.525, 0.18, 17); plant(k, 0.27, 1.525, 0.1, 0.26, 0); });
   });
   k.flat(2.9, 1.7, 110, RUG_RED, 23.4, F + 0.005, 42.55, 0, 'rugA'); k.at(23.0, F, 43.55, 0, () => stool(k, 0, 0, 0.4)); lantern(k, 23.0, F + 0.4, 43.55);
-  // north side, by the airlock: notices and a bench
-  stand(k, P.bench, 's', (w, d) => {
-    k.at(0, 0, d / 2 + 0.02, 0, () => bench(k, w, d - 0.08)); for (let i = 0; i < 6; i++) coat(k, -1.6 + i * 0.42 + (i > 2 ? 1.1 : 0), 1.78, 0.02, wool(i * 3 + 2), 0.8 - 0.25 * ((i * 7) % 3 === 0 ? 1 : 0), 0.38);
-    k.box(-w / 2, 1.76, 0, -w / 2 + 1.25, 1.84, 0.025, S.timber); k.box(w / 2 - 1.3, 1.76, 0, w / 2, 1.84, 0.025, S.timber); boots(k, -1.2, 0, 0.3, 0.2); boots(k, -0.7, 0, 0.32, -0.15, S.rubber); boots(k, 0.9, 0, 0.3, 0.1, S.leather, 0.7); boots(k, 1.2, 0, 0.33, -0.3, S.rubber, 0.62);
-    folded(k, 0.3, 0.45, 0.24, 0.3, 0.24, 2, wool(1)); basket(k, -0.1, 0.45, 0.24, 0.15, 0.14, wool(0));
-  });
+  // north side, by the airlock: what the place is; then the head of the tower's stairs, in the street's own floor
+  dedication(k); towerDoor(k);
   onWall(k, 'spine', 's', (sg) => {
     k.at(sg * 43.3, 0, 0, 0, () => pinboard(k, 1.7, 1.0, 1.75 + 0.35, [[sheetOfPaper('THIS WEEK', ['Mon|choir', 'Tue|lamp oil', 'Wed|barber', 'Thu|film: The Kid', 'Fri|bread day', 'Sat|dance', 'Sun|quiet']), 0.3, 0.42], [crayon(1), 0.36, 0.26], [sheetOfPaper('LOST', ['One grey mitten.', 'Left hand.', 'Ask for Ada, bunk 7'], { hand: true, paper: '#e3d9b8' }), 0.26, 0.2], [sheetOfPaper('ROSTER', ['Stoves|Otto', 'Fans|Ines', 'Garden|school', 'Night|Mr. Osei']), 0.3, 0.36], [crayon(4), 0.3, 0.22]], 2));
     k.at(sg * 52.3, 0, 0, 0, () => { framed(k, 0.55, 0.73, 330, GARDEN, 0.42, 1.75); framed(k, 0.55, 0.73, 330, QUIET, -0.42, 1.75); });

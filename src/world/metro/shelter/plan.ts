@@ -3,6 +3,7 @@ import { SHELTER } from '../../../layoutMetro';
 import { hallVersion } from '../../../core/hallVersion';
 import { circleShape, rectShape, type Region, type Shape } from '../../../player/regions';
 import { shelter } from './control';
+import { towerRegions, wellHole } from './tower/plan';
 
 /** Walkable plan and furniture footprints of the shelter (pure: navigation, tests and the builders read the same numbers). */
 const C = PLAYER.wallClearance, R = PLAYER.radius;
@@ -62,7 +63,7 @@ export const BUNKS_B: readonly Bunk[] = ([[41.8, 26.78, 'e'], [45.5, 26.78, 'w']
 /** Everything a person walks round, room by room. The builders put their pieces on exactly these. */
 export const FURN = {
   airlock: { stalls: f(22.6, 24.9, 46.2, 51.2), suits: f(29.2, 31.0, 46.9, 51.4), post: f(29.3, 31.0, 45.0, 45.7) },
-  spine: { cots: f(21.6, 28.3, 40.4, 41.35), bench: f(32.0, 35.8, 43.9, 44.4), stores: f(41.9, 45.3, 43.9, 44.4), cart: f(48.6, 50.7, 43.45, 44.4), bench2: f(50.6, 54.6, 40.4, 40.9), tubs: f(61.9, 63.6, 40.4, 41.1), chair: f(21.6, 22.6, 43.3, 44.4) },
+  spine: { cots: f(21.6, 28.3, 40.4, 41.35), stores: f(41.9, 45.3, 43.9, 44.4), cart: f(48.6, 50.7, 43.45, 44.4), bench2: f(50.6, 54.6, 40.4, 40.9), tubs: f(61.9, 63.6, 40.4, 41.1), chair: f(21.6, 22.6, 43.3, 44.4) },
   canteen: { t0: f(32.9, 36.7, 45.95, 47.55), t1: f(32.9, 36.7, 49.65, 51.25), t2: f(41.4, 44.6, 45.95, 47.55), t3: f(41.4, 44.6, 49.65, 51.25), radiogram: f(31.6, 32.2, 47.8, 49.4), ledge: f(46.4, 46.8, 45.9, 49.3) },
   kitchen: { range: f(48.3, 52.1, 51.3, 52.2), sink: f(49.0, 52.4, 45.0, 45.7), table: f(49.5, 51.9, 47.7, 48.8), hatch: f(47.4, 48.0, 45.9, 49.3), dresser: f(53.4, 54.0, 50.0, 52.2) },
   pantry: { east: f(61.0, 61.6, 45.2, 52.0), north: f(54.8, 60.6, 51.6, 52.2), middle: f(56.4, 59.6, 48.9, 49.9), sacks: f(54.6, 56.4, 45.0, 46.7), water: f(59.6, 60.7, 45.0, 46.2) },
@@ -97,10 +98,10 @@ export const SQUARE = { x0: 36.05, x1: 45.75, top: 5.3, fountain: [39.9, 42.4, 0
 export const RADIO = [45.15, Q.y + 1.62, 44.2] as const;
 /** Furniture of the village street: main street (with the welcome hall at its west end) and cross passage. */
 export const STREET = {
-  spine: { cots: FURN.spine.cots, desk: f(21.6, 23.75, 41.35, 43.3), chair: FURN.spine.chair, coats: f(28.6, 31.6, 43.9, 44.4), bench: FURN.spine.bench, planter: f(33.0, 34.6, 40.4, 40.86), cart: FURN.spine.cart, bench2: FURN.spine.bench2, planter2: f(54.9, 56.5, 43.94, 44.4), tubs: FURN.spine.tubs },
+  spine: { cots: FURN.spine.cots, desk: f(21.6, 23.75, 41.35, 43.3), chair: FURN.spine.chair, coats: f(28.6, 31.6, 43.9, 44.4), planter: f(33.0, 34.6, 40.4, 40.86), cart: FURN.spine.cart, bench2: FURN.spine.bench2, planter2: f(54.9, 56.5, 43.94, 44.4), tubs: FURN.spine.tubs },
   cross: { benchA: f(40.8, 41.2, 33.6, 35.4), benchB: f(40.8, 41.2, 23.2, 25.0), planterA: f(38.6, 38.94, 24.8, 26.0), planterB: f(38.6, 38.94, 17.2, 18.6), planterC: f(40.86, 41.2, 10.2, 11.6) },
 } as const satisfies Record<'spine' | 'cross', Readonly<Record<string, Foot>>>;
-export const STREET_ROUND = { spine: { fountain: SQUARE.fountain, tree: SQUARE.tree, clock: [38.05, 40.55, 0.1], lamp0: [36.75, 44.18, 0.1], lamp1: [46.1, 44.18, 0.1] } } as const satisfies Partial<Record<RoomId, Readonly<Record<string, Round>>>>;
+export const STREET_ROUND = { spine: { fountain: SQUARE.fountain, tree: SQUARE.tree, clock: [38.05, 40.55, 0.1], lamp1: [46.1, 44.18, 0.1] } } as const satisfies Partial<Record<RoomId, Readonly<Record<string, Round>>>>;
 /** What people walk round in a room of the station that is loaded. */
 export const feetOf = (id: RoomId): Readonly<Record<string, Foot>> => (VILLAGE && (id === 'spine' || id === 'cross') ? STREET[id] : FURN[id]);
 export const roundOf = (id: RoomId): Readonly<Record<string, Round>> => (VILLAGE && id === 'spine' ? STREET_ROUND.spine : (ROUND as Partial<Record<RoomId, Readonly<Record<string, Round>>>>)[id] ?? {});
@@ -130,7 +131,7 @@ function wayRegions(): Region[] {
 export function refugeRegions(): Region[] {
   const out: Region[] = Object.values(ROOMS).map((r): Region => ({
     xMin: r.x0 + C, xMax: r.x1 - C, zMin: r.z0 + C, zMax: r.z1 - C, y: Q.y,
-    holes: [...Object.values(feetOf(r.id)).map(hole), ...Object.values(roundOf(r.id)).map(([x, z, q]) => circleShape(x, z, q + R))],
+    holes: [...Object.values(feetOf(r.id)).map(hole), ...Object.values(roundOf(r.id)).map(([x, z, q]) => circleShape(x, z, q + R)), ...(r.id === 'spine' ? [wellHole()] : [])],
   }));
   for (const d of DOORS) {
     if (d.kind === 'glass') continue;
@@ -161,6 +162,6 @@ export function shelterRegions(): Region[] {
     xMin: G.xMin + C, xMax: G.boardX - 0.35 - C, zMin: G.zMin + 0.32, zMax: G.zMax - C, y: G.y,
     holes: [rectShape(G.lever.x - G.lever.r - R, G.lever.x + G.lever.r + R, G.zMin, G.lever.z + G.lever.r + 0.12), hole(CABINETS), hole(CHART_DESK), ...STOOLS.map(([x, z]) => circleShape(x, z, 0.17 + R))],
   });
-  out.push(...wayRegions(), ...refugeRegions());
+  out.push(...wayRegions(), ...refugeRegions(), ...towerRegions());
   return out;
 }

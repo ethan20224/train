@@ -5,6 +5,7 @@ import { dressPlatform, passageSign } from './dressing';
 import { flagCloth } from './flags';
 import { hallLamps, passageLamps } from './lamps';
 import type { GhostMaterialName } from './materials';
+import { historyQuads } from './historyBoards';
 import { PrintBag } from './printBag';
 import { storedSize, vertexKind, type VertexKind } from './unpack';
 import { backdrop, doorChamber, hallFabric, hallWalls, passageLining, platformFloor, tunnelMouth, vaultGeometry, windowSplay } from './shell';
@@ -42,6 +43,7 @@ export function ghostGeometry(): GhostPart[] {
   add('ghostCarGlass', 'carGlass', false, car.glass, 6);
   splitZ(bag((b) => dressPlatform(b, prints)), 124).forEach((g, i) => add(`ghostDressing${i}`, 'props', true, g));
   add('ghostPrints', 'prints', true, prints.merge());
+  add('ghostHistory', 'history', true, historyQuads());
   add('ghostFlags', 'flags', false, flagCloth());
   add('ghostCarPrints', 'carPrints', false, carPrints.merge());
   const lining = passageLining();

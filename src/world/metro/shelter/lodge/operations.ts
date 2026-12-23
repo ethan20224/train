@@ -13,6 +13,7 @@ import { COOL, G, LAMP, MOOD } from './finish';
 import { banker, dress, sconce, type Lodge } from './kit';
 import { MORE } from './patterns';
 import { corkboard, leatherChair } from './props';
+import { falloutScreen } from '../backstory';
 
 // ---- the command centre: the old guard -------------------------------------------------------------------------------------------------
 export function command(k: Lodge): void {
@@ -90,7 +91,7 @@ export function warRoom(k: Lodge): void {
   shell(k, 'radio', { beams: 'z', pitch: 2.8 }); dress(k, 'radio', {});
   onWall(k, 'radio', 'n', () => { // the glass wall: one dark sheet, the pictures inside it
     k.box(21.62, 0.8, 0, 29.98, 2.84, 0.05, G.graphite, 0.01); k.box(21.72, Y0 - 0.05, 0.05, 29.88, Y0 + YH + 0.05, 0.062, G.blackGlass, 0.004); k.box(21.72, 2.8, 0.05, 29.88, 2.81, 0.066, { c: LED, r: 0.5, m: 0, e: 2.4 }, 0);
-    const z = 0.0635; k.screen(1.85, YH, 330, systems, 22.75, YC, z); k.screen(3.24, YH, 330, nightMap(true), 25.38, YC, z); k.screen(1.52, YH * 0.62, 330, railways, 27.86, Y0 + YH * 0.69, z); k.screen(1.52, YH * 0.35, 330, camera, 27.86, Y0 + YH * 0.175, z); k.screen(1.1, YH, 330, people, 29.24, YC, z);
+    const z = 0.0635; k.screen(1.85, YH, 330, systems, 22.75, YC, z); k.screen(3.24, YH, 330, nightMap(true), 25.38, YC, z); k.screen(1.52, YH * 0.62, 330, railways, 27.86, Y0 + YH * 0.69, z); k.screen(1.52, YH * 0.35, 420, falloutScreen, 27.86, Y0 + YH * 0.175, z); k.screen(1.1, YH, 330, people, 29.24, YC, z);
     // live figures over the still ones: the tiles of `systems` are 0.5 of the sheet each way
     const px = 1 / 330, W = (1.85 * 330 - 48) / 2, T = (YH * 330 - 76) / 2, tl = (a: number, b: number): [number, number] => [22.75 - 0.925 + (16 + a * (W + 16) + W / 2) * px, Y0 + YH - (46 + b * (T + 16)) * px];
     for (const [a, b, kind, c, s] of [[0, 0, MORE.trace, [0.25, 0.7, 1], 1], [1, 0, MORE.bars, [0.2, 0.85, 0.55], 2], [0, 1, MORE.trace, [0.25, 0.85, 0.55], 3], [1, 1, MORE.trace, [0.25, 0.7, 1], 4]] as const) { const [x, y] = tl(a, b), tall = a === 0 && b === 1 ? 0.76 : 0.36; k.live(kind, (W - 24) * px, T * tall * px, x, y - T * (0.96 - tall / 2) * px, z + 0.012, c, s); }
