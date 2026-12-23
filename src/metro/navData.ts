@@ -3,6 +3,7 @@ import {
   DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THROAT, VESPER, escalatorUnits, fareBlockers,
 } from '../layoutMetro';
 import { boundsOf, circleShape, obbShape, rectShape, type Region, type Shape } from '../player/regions';
+import { bathsPlatformHole, bathsRegions } from '../world/metro/baths/plan';
 import { escalators } from './escalators';
 import { walkFloorHoles, walkRegions } from './walks';
 
@@ -102,10 +103,12 @@ export function metroStaticRegions(): Region[] {
         ...walkFloorHoles(),
       ],
     },
-    { ...boundsOf(deep), y: HALCYON.topY, obb: deep, holes: [...liftHoles(), rectShape(-60, -26.52, VESPER.f6OpeningZ[0] - C, VESPER.f6OpeningZ[1] + C)] },
+    { ...boundsOf(deep), y: HALCYON.topY, obb: deep, holes: [...liftHoles(), rectShape(-60, -26.52, VESPER.f6OpeningZ[0] - C, VESPER.f6OpeningZ[1] + C), bathsPlatformHole()] },
     ...escalatorRegions(),
     // Canopy walk off the Meridian island, forest boardwalks off the Crossing floor (src/metro/walks.ts)
     ...walkRegions(),
+    // The Baths: stair and bridge off the Halcyon island, passage, hall, terrace, hot chamber (src/world/metro/baths/plan.ts)
+    ...bathsRegions(),
   ];
 }
 // The glass floor (GLASS_FLOOR) is part of the Crossing floor: walkable, no separate region.

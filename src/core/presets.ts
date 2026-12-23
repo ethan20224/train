@@ -33,7 +33,7 @@ import {
   flagshipDeckY,
   type Vec3,
 } from '../layout';
-import { BOARDWALK, FUNICULAR_RAIL_LEN, FUNICULAR_TRAVEL, HALL_VALIDATOR, STREAM, funicularPose, funicularRail, halcyonPoint } from '../layoutMetro';
+import { BATHS, BOARDWALK, FUNICULAR_RAIL_LEN, FUNICULAR_TRAVEL, HALL_VALIDATOR, STREAM, funicularPose, funicularRail, halcyonPoint } from '../layoutMetro';
 import { boardwalkPlan } from '../metro/walks';
 import { LAB } from '../flagship/lab/labRoom';
 
@@ -73,6 +73,7 @@ export const PRESET_NAMES = [
   'throat',
   'throatbridge',
   'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'funtop', 'funmid', 'funbottom', 'funrail', 'funcabin', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'liftlobby', 'liftsky', 'liftroom', 'liftup', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
+  'bathsentry', 'bathsslot', 'baths', 'bathspool', 'bathstrain', 'bathssteam', 'bathshot', 'bathsplatform', 'bathsreserve',
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
 ] as const;
@@ -102,6 +103,12 @@ const startPos: Vec3 = [START_POSE.position[0], START_POSE.position[1] + EYE, ST
 const startDir = new THREE.Vector3(0, 0, -1).applyEuler(
   new THREE.Euler(THREE.MathUtils.degToRad(START_POSE.pitchDeg), START_POSE.yaw, 0, 'YXZ'),
 );
+
+/** Camera in hall-local (s, y, t) of the Halcyon hall. */
+const bathsView = (p: Vec3, q: Vec3, fov: number, intent: string): CameraPreset => {
+  const [px, pz] = halcyonPoint(p[0], p[2]), [tx, tz] = halcyonPoint(q[0], q[2]);
+  return { position: [px, p[1], pz], target: [tx, q[1], tz], fov, intent };
+};
 
 export const PRESETS: Record<PresetName, CameraPreset> = {
   balcony: {
@@ -352,6 +359,16 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     const [px, pz] = halcyonPoint(-42.5, 0.0), [tx, tz] = halcyonPoint(-55.0, 0.0);
     return { position: [px, HALCYON.topY + EYE, pz] as Vec3, target: [tx, HALCYON.topY + 2.0, tz] as Vec3, fov: 62, intent: 'Halcyon SW end balustrade looking straight at the recessed Hollow Bay hero poster between the two tunnel portals.' };
   })(),
+  // The Baths (src/world/metro/baths): hall-local (s, t) through bathsView.
+  bathsentry: bathsView([33.5, HALCYON.topY + EYE, -3.2], [44.6, HALCYON.topY + 2.5, 5.2], 64, 'Halcyon, the quiet end of the island: the stacked-stone stair and its bridge reaching over the track into a dark slot in the wall, the fluted glass beside it.'),
+  bathsslot: bathsView([43.75, BATHS.entry.deckY + EYE, 4.6], [43.75, BATHS.entry.deckY + 1.1, 14], 64, 'On the bridge over the Halcyon track: the dark slot in the pale wall, under its light line, and the stone passage behind it.'),
+  baths: bathsView([36.6, BATHS.room.floorY + EYE, 15.6], [16, BATHS.room.floorY + 1.0, 13.6], 72, 'Arriving at the foot of the inner stair: the long pool against the fluted glass, monoliths, light slots, the valve wall at the far end.'),
+  bathspool: bathsView([29.6, BATHS.room.floorY + 1.25, 16.3], [22.5, BATHS.room.floorY - 0.4, 12.4], 58, 'Close over the long pool: lit from below, depth, the glass mirrored in still water.'),
+  bathstrain: bathsView([12.4, BATHS.room.floorY + 1.25, 17.7], [21.5, BATHS.room.floorY + 1.0, 10], 70, 'From the stone bench across the long pool: a Halcyon train slides past behind the fluted glass and in the water.'),
+  bathssteam: bathsView([15.4, BATHS.room.terraceY + EYE, 25.6], [28.5, BATHS.room.terraceY + 1.0, 20.8], 72, 'On the terrace: the second pool and its slab bridge in steam, daylight down the back wall.'),
+  bathshot: bathsView([13.0, BATHS.room.terraceY + EYE, 20.7], [8.0, BATHS.room.terraceY + 0.1, 23.8], 74, 'Inside the hot chamber: the small amber pool, one slot of daylight in thick steam.'),
+  bathsplatform: bathsView([25.4, HALCYON.topY + EYE, 1.9], [20.6, HALCYON.topY + 1.35, 10], 62, 'From the Halcyon platform across the track: steam and warm pool light behind the reeds.'),
+  bathsreserve: bathsView([22.4, BATHS.room.floorY + EYE, 17.5], [5, BATHS.room.floorY + 1.0, 15.2], 66, 'Reserve mode: level staffs lit, valves turned, amber water, thick steam.'),
   train: {
     position: [45.2, VESPER.topY + EYE, 66.8],
     target: [20.0, VESPER.railY + 2.35, VESPER.trackZ[0] + 0.3],

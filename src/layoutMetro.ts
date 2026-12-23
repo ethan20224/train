@@ -1719,3 +1719,30 @@ export const STREAM = {
   lilies: { pads: 36, flowers: 4, radius: [0.1, 0.22] as readonly [number, number] },
   seed: 3141,
 } as const;
+
+/**
+ * The Baths (user-approved 2026-12-23, src/world/metro/baths/*): a hot-spring hall in dark stacked quartzite behind the Halcyon hall's
+ * north-west long wall. Hall-local coordinates as in HALCYON_ART: s along the hall, t across (+t = north-west), y = world height.
+ * Solids, pools, light slots and walkable regions are derived in src/world/metro/baths/plan.ts.
+ */
+export const BATHS = {
+  /** Fluted glass in the shared wall: whole stack-bond columns (from, to) of the 37-column long wall, and its clear height. */
+  glass: { cols: [21, 30] as readonly [number, number], y0: -82.35, y1: -77.8, t: 10.1 },
+  /**
+   * Entry over track 0 at the quiet NE end of the island: a stone stair up to a bridge through a dark slot in the shared wall.
+   * `s`: outer width of stair, bridge and slot; the first riser stands at tFoot, the top riser at tTop; parapets are parapetW thick.
+   */
+  entry: { s: [42.7, 44.8] as readonly [number, number], deckY: -78.55, soffitY: -78.85, headY: -76.06, tFoot: -2.75, tTop: 2.57, risers: 20, parapetW: 0.15, parapetH: 1.05 },
+  /** Stone passage behind the slot: turns at tTurn and comes down to the hall floor with the same riser and going. */
+  passage: { tTurn: [13.5, 15.6] as readonly [number, number], ceilingY: -76.1 },
+  room: { s: [4.5, 37.2] as readonly [number, number], t: [10.35, 26.6] as readonly [number, number], floorY: -82, terraceY: -81.5, ceilingY: -75.6 },
+  /** Pools: footprint, still water level, depth below it and heat (0 tepid .. 1 hottest: warmer light, more steam). */
+  pools: [
+    { id: 'long1', s: [8.6, 19.0], t: [10.35, 15.4], waterY: -82.13, depth: 1.45, heat: 0.25 },
+    { id: 'long2', s: [21.2, 31.0], t: [10.35, 15.4], waterY: -82.13, depth: 1.45, heat: 0.25 },
+    { id: 'terrace', s: [19.6, 30.4], t: [20.6, 24.8], waterY: -81.86, depth: 1.15, heat: 0.6 },
+    { id: 'hot', s: [7.0, 11.2], t: [21.0, 25.0], waterY: -81.62, depth: 0.95, heat: 1 },
+  ] as ReadonlyArray<{ readonly id: string; readonly s: readonly [number, number]; readonly t: readonly [number, number]; readonly waterY: number; readonly depth: number; readonly heat: number }>,
+  /** Reserve mode raises the water by this much (m). */
+  reserveRise: 0.07,
+} as const;
