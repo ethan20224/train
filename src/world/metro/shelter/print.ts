@@ -7,27 +7,33 @@ type G2 = CanvasRenderingContext2D;
 export const SANS = '"Gill Sans", "Gill Sans MT", "Futura", "Avenir Next", "Helvetica Neue", Arial, sans-serif';
 
 export class PrintSheet {
-  private readonly canvas = document.createElement('canvas');
+  /** Off screen where there is no document: the refuge draws its sheets in a worker. */
+  readonly canvas = typeof document === 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
   private readonly g: G2;
-  private x = 2; private y = 2; private row = 0;
+  /** Rows filled so far: top, height and the next free x. */
+  private readonly rows: Array<{ y: number; h: number; x: number }> = [];
+  private y = 2;
   readonly texture: THREE.CanvasTexture;
   readonly bag = new Bag();
-  constructor(private readonly size: number, renderer: THREE.WebGLRenderer) {
+  constructor(private readonly size: number, renderer?: THREE.WebGLRenderer) {
     this.canvas.width = this.canvas.height = size;
-    this.g = this.canvas.getContext('2d')!;
-    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.g = this.canvas.getContext('2d') as G2;
+    this.texture = new THREE.CanvasTexture(this.canvas as HTMLCanvasElement);
     this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    if (renderer) this.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   }
   /** Draws into a fresh area (canvas pixels, origin top left) and returns its uv rectangle [u0, v0, u1, v1], v up. */
   area(w: number, h: number, draw: (g: G2, w: number, h: number) => void): [number, number, number, number] {
     const W = Math.ceil(w), H = Math.ceil(h);
-    if (this.x + W + 2 > this.size) { this.x = 2; this.y += this.row + 4; this.row = 0; }
-    if (this.y + H + 2 > this.size) throw new Error('shelter/print: sheet full');
+    let row = this.rows.filter((r) => r.h >= H && r.h <= H * 1.35 + 6 && r.x + W + 2 <= this.size).sort((a, b) => a.h - b.h)[0];
+    if (!row && this.y + H + 2 <= this.size) { row = { y: this.y, h: H, x: 2 }; this.rows.push(row); this.y += H + 4; }
+    row ??= this.rows.filter((r) => r.h >= H && r.x + W + 2 <= this.size).sort((a, b) => a.h - b.h)[0];
+    if (!row) throw new Error('shelter/print: sheet full');
+    const { x, y } = row;
+    row.x += W + 4;
     const g = this.g;
-    g.save(); g.beginPath(); g.rect(this.x, this.y, W, H); g.clip(); g.translate(this.x, this.y); draw(g, W, H); g.restore();
-    const S = this.size, r: [number, number, number, number] = [this.x / S, 1 - (this.y + H) / S, (this.x + W) / S, 1 - this.y / S];
-    this.x += W + 4; this.row = Math.max(this.row, H);
+    g.save(); g.beginPath(); g.rect(x, y, W, H); g.clip(); g.translate(x, y); draw(g, W, H); g.restore();
+    const S = this.size, r: [number, number, number, number] = [x / S, 1 - (y + H) / S, (x + W) / S, 1 - y / S];
     this.texture.needsUpdate = true;
     return r;
   }

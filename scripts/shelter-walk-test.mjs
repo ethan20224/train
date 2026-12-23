@@ -1,6 +1,7 @@
 // The shelter through the REAL controls: node scripts/shelter-walk-test.mjs [--headed] [--hall=classic] [--shots=<dir>] (dev server on DEV_URL)
-// tunnel mouth -> every flight -> gallery -> lever (E) -> watch the drill from the slot -> boardwalk -> quarters and back -> lever again -> as before.
-// The Ghost Station end of the tunnel is not joined in this build, so the player is set down at the mouth and again on the boardwalk.
+// tunnel mouth -> every flight -> gallery -> lever (E) -> watch the drill from the slot -> boardwalk -> hidden door -> every room of the refuge ->
+// up the Deep Way to the gallery -> lever again -> as before; then, in normal service, down the Deep Way and out by the hidden door from inside.
+// The player is set down at the mouth and once on the boardwalk; everything else is walked.
 import fs from 'node:fs';
 import { launch, open } from './lib.mjs';
 const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8);
@@ -26,7 +27,7 @@ const goto = async (tx, tz, y, { tol = 0.3, maxMs = 40000 } = {}) => {
 const put = async (x, y, z) => { await page.evaluate(([a, b, c]) => { window.__meridian.feet.set(a, b, c); }, [x, y, z]); await page.waitForTimeout(1600); };
 const snap = async (n) => { if (!shots) return; fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/${n}.png` }); };
 const phase = async (p, ms) => { const t0 = Date.now(); for (;;) { const s = await state(); if (s.sh.phase === p) return s; if (Date.now() - t0 > ms) { check(false, `phase ${p} (stuck in ${s.sh.phase})`); return s; } await page.waitForTimeout(100); } };
-await page.evaluate(() => { const d = []; window.__frames = d; let last = performance.now(); window.__slow = []; const f = (t) => { const dt = t - last; d.push(dt); last = t; if (dt > 60) { const m = window.__meridian, s = m.scene.getObjectByName('metro').userData.getShelterState(); window.__slow.push(`${dt.toFixed(0)} ms: ${s.phase} at (${m.feet.toArray().map((v) => v.toFixed(0))})`); } requestAnimationFrame(f); }; requestAnimationFrame(f); });
+await page.evaluate(() => { const d = []; window.__frames = d; let last = performance.now(); window.__slow = []; const f = (t) => { const dt = t - last; d.push(dt); last = t; if (dt > 90) { const m = window.__meridian, s = m.scene.getObjectByName('metro').userData.getShelterState(); window.__slow.push(`${dt.toFixed(0)} ms: ${s.phase} at (${m.feet.toArray().map((v) => v.toFixed(0))})`); } requestAnimationFrame(f); }; requestAnimationFrame(f); });
 
 const before = (await state()).sh;
 check(before.phase === 'idle' && before.visor01 === 0 && before.door01 === 0, 'nothing found: idle, visor down, door shut');
@@ -47,19 +48,27 @@ s = await phase('sealed', 90000); await page.waitForTimeout(900); s = await stat
 check(s.sh.flaps.every((f) => f === 1), `every flap turned: ${s.sh.flaps}`);
 await snap('4-sealed');
 await put(27.37, -71.87, 56.4); await aimAt(27.37, -70.6, 50); await snap('5-door');
-for (const [x, z] of [[27.37, 51], [32.2, 48.6], [34.6, 48.6], [32.2, 48.6], [27.4, 50.2], [22.3, 49.7], [22.32, 45], [22.32, 42.4], [23.8, 39]]) await goto(x, z, -71.76);
-await aimAt(22.4, -70.4, 34.5); await snap('6-plant');
-for (const [x, z] of [[22.4, 42.2], [22.32, 45], [22.3, 49.7], [27.37, 51]]) await goto(x, z, -71.76);
-await goto(27.37, 56.45, -71.87);
-await put(4.6, -37.7, 130.7); await aimAt(5.1, -36.6, 129.62);
+const F = -71.76, route = async (list, y = F) => { for (const [x, z] of list) await goto(x, z, y); };
+check((await state()).sh.refuge.built, 'the refuge stands behind the open door');
+await route([[27.37, 50.5], [27.37, 42.4], [30.0, 41.8], [29.8, 38.2], [33.4, 36.8], [35.8, 33.2], [39.9, 33.2]]); await snap('6-command');
+await route([[39.9, 42.4], [39.2, 48.6], [45.6, 50.4], [48.6, 50.5]]); await route([[45.6, 50.4], [39.2, 48.8], [39.6, 42.4], [47, 42.4], [47, 36.0], [48.4, 33.8], [48.4, 30.6], [59.6, 30.6], [59.6, 28.0], [59.6, 30.6], [59.6, 35.6], [59.6, 30.6], [48.4, 30.6], [48.4, 25.1], [52, 22.8], [52, 19.6]]);
+await route([[46, 19.6], [46, 16.4], [46, 19.6], [54.9, 19.6], [54.9, 15.5], [54.9, 19.6], [60.9, 19.6], [60.9, 16.6], [60.9, 19.6], [39.9, 19.6], [39.9, 15.0], [35.4, 14.6], [24.0, 14.6], [23.0, 11.6], [23.0, 8.6], [23.0, 11.6], [24.0, 14.6], [35.4, 14.6], [39.9, 15.0], [39.9, 5.1], [42.9, 5.1], [55, 5.1]]); await snap('7-garden');
+await route([[42.9, 5.1], [39.9, 4.8], [36.8, 5.6], [39.9, 4.8], [39.9, -2.4], [39.9, 15], [39.9, 42.4], [61.5, 42.4], [66.4, 42.4]]);
+await goto(66.4, 76, -65.2); await goto(66.4, 141, -56, { maxMs: 60000 }); await goto(-4.3, 141, -37.7, { maxMs: 60000 }); await goto(-4.3, 134.3, -37.7); await goto(-4.3, 131.2, -37.7); await goto(4.6, 130.7, -37.7);
+await aimAt(5.1, -36.6, 129.62);
 check(/open/i.test((await state()).prompt), `prompt: "${(await state()).prompt}"`);
 await page.keyboard.press('KeyE'); await page.waitForTimeout(200);
 check((await state()).sh.phase === 'unsealing', 'E returns the lever');
 await phase('idle', 60000); await page.waitForTimeout(1500);
+// normal service: the refuge can still be reached from above, and its hidden door lets people out into the garden, then is a wall again
+await route([[-4.3, 131.2], [-4.3, 134.3], [-4.3, 141]], -37.7); await goto(66.4, 141, -56, { maxMs: 60000 }); await goto(66.4, 42.4, F, { maxMs: 60000 }); await route([[27.37, 42.4], [27.37, 50.0]]); await page.waitForTimeout(3200);
+check((await state()).sh.door01 === 1, 'the hidden door opens from inside'); await goto(27.37, 56.45, -71.87); await page.waitForTimeout(3500);
+check((await state()).sh.door01 === 0, 'and is a wall again behind them');
 await put(0, -46, 100); await page.waitForTimeout(2500);
 s = await state();
 check(['amber01', 'blastDoors01', 'hiddenDoors01', 'lockers01', 'cots01', 'bathsReserve01', 'door01', 'visor01', 'lever01'].every((k) => s.sh[k] === 0) && s.sh.flaps.every((f) => f === 0), 'everything is as it was');
 const fr = (await page.evaluate(() => window.__frames)).slice(60).sort((a, b) => a - b);
+check(!(await state()).sh.refuge.place, 'outside');
 console.log(`frames: n ${fr.length}, median ${fr[fr.length >> 1].toFixed(1)} ms, p99 ${fr[Math.floor(fr.length * 0.99)].toFixed(1)} ms, max ${fr.at(-1).toFixed(1)} ms`);
 for (const l of await page.evaluate(() => window.__slow)) console.log(`  slow frame ${l}`);
 check(errors.length === 0, `no console errors${errors.length ? `: ${errors.slice(0, 4).join(' | ')}` : ''}`);

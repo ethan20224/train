@@ -4,10 +4,10 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import type { P2 } from '../../concourse/geo';
 
 /** Procedural surface patterns of the shelter material (light.ts evaluates them; uv is in metres). */
-export const PAT = { plain: 0, brick: 1, stone: 2, brushed: 3, paint: 4, tread: 5, lino: 6, cloth: 7, slab: 8 } as const;
+export const PAT = { plain: 0, brick: 1, stone: 2, brushed: 3, paint: 4, tread: 5, lino: 6, cloth: 7, slab: 8, board: 9, gloss: 10, screed: 11, plank: 12, plankV: 13, tile: 14, chipped: 15, leaf: 16 } as const;
 export interface Surf { readonly c: readonly [number, number, number]; readonly r: number; readonly m: number; readonly p?: number; /** emitted radiance as a multiple of the colour */ readonly e?: number }
 
-/** Finishes. 1940s: enamel, bakelite, brass, riveted steel, brick. 2035: flush limestone, satin steel, pale oak, linen. Linear colours. */
+/** Finishes. 1940s: enamel, bakelite, brass, riveted steel, brick. The refuge: board-formed concrete, chipped gloss paint, timber, wool. Linear colours. */
 export const S = {
   brick: { c: [0.3, 0.135, 0.08], r: 0.9, m: 0, p: PAT.brick },
   brickDark: { c: [0.17, 0.088, 0.06], r: 0.92, m: 0, p: PAT.brick },
@@ -38,9 +38,36 @@ export const S = {
   medRed: { c: [0.55, 0.03, 0.02], r: 0.4, m: 0 },
   led: { c: [1, 0.76, 0.5], r: 0.6, m: 0, e: 3.2 },
   bulb: { c: [1, 0.56, 0.22], r: 0.4, m: 0, e: 7 },
+  concrete: { c: [0.285, 0.272, 0.25], r: 0.88, m: 0, p: PAT.board },
+  concreteDark: { c: [0.2, 0.185, 0.165], r: 0.9, m: 0, p: PAT.board },
+  screed: { c: [0.2, 0.182, 0.158], r: 0.62, m: 0, p: PAT.screed },
+  glossGreen: { c: [0.105, 0.17, 0.125], r: 0.34, m: 0, p: PAT.gloss },
+  glossCream: { c: [0.52, 0.44, 0.31], r: 0.4, m: 0, p: PAT.gloss },
+  glossBlue: { c: [0.1, 0.165, 0.2], r: 0.36, m: 0, p: PAT.gloss },
+  glossOchre: { c: [0.42, 0.25, 0.075], r: 0.38, m: 0, p: PAT.gloss },
+  tile: { c: [0.58, 0.56, 0.49], r: 0.16, m: 0, p: PAT.tile },
+  orange: { c: [0.56, 0.135, 0.022], r: 0.42, m: 0, p: PAT.chipped },
+  olive: { c: [0.105, 0.115, 0.06], r: 0.5, m: 0, p: PAT.chipped },
+  machine: { c: [0.12, 0.17, 0.15], r: 0.42, m: 0, p: PAT.chipped },
+  greyPaint: { c: [0.21, 0.215, 0.2], r: 0.46, m: 0, p: PAT.chipped },
+  galv: { c: [0.36, 0.365, 0.36], r: 0.46, m: 0.75 },
+  copper: { c: [0.72, 0.33, 0.18], r: 0.3, m: 1, p: PAT.brushed },
+  timber: { c: [0.33, 0.195, 0.095], r: 0.62, m: 0, p: PAT.plank },
+  timberV: { c: [0.33, 0.195, 0.095], r: 0.62, m: 0, p: PAT.plankV },
+  pine: { c: [0.5, 0.33, 0.165], r: 0.66, m: 0, p: PAT.plank },
+  pineV: { c: [0.5, 0.33, 0.165], r: 0.66, m: 0, p: PAT.plankV },
+  walnut: { c: [0.13, 0.06, 0.03], r: 0.3, m: 0, p: PAT.plank },
+  wool: { c: [0.4, 0.12, 0.06], r: 0.96, m: 0, p: PAT.cloth },
+  sacking: { c: [0.36, 0.27, 0.16], r: 0.96, m: 0, p: PAT.cloth },
+  china: { c: [0.7, 0.67, 0.59], r: 0.2, m: 0 },
+  leaf: { c: [0.09, 0.2, 0.035], r: 0.5, m: 0, p: PAT.leaf },
+  soil: { c: [0.04, 0.026, 0.017], r: 0.98, m: 0 },
+  clay: { c: [0.42, 0.17, 0.085], r: 0.85, m: 0 },
 } as const satisfies Record<string, Surf>;
 
 export const tint = (s: Surf, k: number): Surf => ({ ...s, c: [s.c[0] * k, s.c[1] * k, s.c[2] * k] });
+/** Timber for round or standing pieces: planks would ring a leg. */
+export const solid = (s: Surf): Surf => (s.p === PAT.plank || s.p === PAT.plankV ? { ...s, p: PAT.paint } : s);
 export const T = (x: number, y: number, z: number, ry = 0, rx = 0, rz = 0): THREE.Matrix4 =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), new THREE.Vector3(1, 1, 1));
 
@@ -85,6 +112,27 @@ export class Bag {
 export function block(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r = 0.012): THREE.BufferGeometry {
   const w = Math.abs(x1 - x0), h = Math.abs(y1 - y0), d = Math.abs(z1 - z0);
   return new RoundedBoxGeometry(w, h, d, r > 0.03 ? 3 : 1, Math.min(r, w / 2.01, h / 2.01, d / 2.01)).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+}
+/** Block with a small flat chamfer on every edge: a third of the triangles of `block`, for the many plain pieces. */
+export function cut(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r = 0.006): THREE.BufferGeometry {
+  const lo = [Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)], hi = [Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)], c = Math.min(r, ...lo.map((v, i) => (hi[i]! - v) / 2.01)), out: number[] = [];
+  /** Corner `s` (three signs) as it lies on the face of `axis`. */
+  const at = (s: readonly number[], axis: number): number[] => [0, 1, 2].map((i) => (s[i]! > 0 ? hi[i]! - (i === axis ? 0 : c) : lo[i]! + (i === axis ? 0 : c)));
+  const quad = (a: number[], b: number[], d: number[], e: number[], n: readonly number[]): void => {
+    const u = b.map((v, i) => v - a[i]!), w = d.map((v, i) => v - a[i]!), f = (u[1]! * w[2]! - u[2]! * w[1]!) * n[0]! + (u[2]! * w[0]! - u[0]! * w[2]!) * n[1]! + (u[0]! * w[1]! - u[1]! * w[0]!) * n[2]!;
+    for (const p of f > 0 ? [a, b, d, a, d, e] : [a, d, b, a, e, d]) out.push(...p);
+  };
+  for (let k = 0; k < 3; k++) {
+    const i = (k + 1) % 3, j = (k + 2) % 3;
+    const sg = (a: number, b: number, d: number): number[] => { const v = [0, 0, 0]; v[k] = a; v[i] = b; v[j] = d; return v; };
+    for (const s of [-1, 1]) quad(at(sg(s, -1, -1), k), at(sg(s, 1, -1), k), at(sg(s, 1, 1), k), at(sg(s, -1, 1), k), sg(s, 0, 0));
+    for (const a of [-1, 1]) for (const b of [-1, 1]) quad(at(sg(-1, a, b), i), at(sg(1, a, b), i), at(sg(1, a, b), j), at(sg(-1, a, b), j), sg(0, a, b)); // edges along k
+  }
+  for (const a of [-1, 1]) for (const b of [-1, 1]) for (const d of [-1, 1]) { const s = [a, b, d], p = [at(s, 0), at(s, 1), at(s, 2)]; for (const q of a * b * d > 0 ? p : [p[0]!, p[2]!, p[1]!]) out.push(...q); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  g.computeVertexNormals();
+  return g;
 }
 /** Cylinder between two points. */
 export function rod(a: readonly [number, number, number], b: readonly [number, number, number], r: number, seg = 12, r1 = r): THREE.BufferGeometry {
