@@ -55,7 +55,7 @@ function ladder(k: Kit, x: number, h: number): void {
   });
 }
 /** Balustrade from (x0, z0) to (x1, z1) on the gallery's floor. */
-function rail(k: Kit, a: readonly [number, number], b: readonly [number, number], ya = U, yb = U): void {
+function rail(k: Kit, a: readonly [number, number], b: readonly [number, number], ya: number = U, yb: number = U): void {
   const L = Math.hypot(b[0] - a[0], b[1] - a[1]), dy = yb - ya, P = (t: number, h: number): P3 => [a[0] + (b[0] - a[0]) * t, Y + ya + dy * t + h, a[1] + (b[1] - a[1]) * t], n = Math.max(2, Math.round(L / 0.125));
   k.add(rod(P(0, 1.02), P(1, 1.02), 0.032, 10), WOODS); k.add(rod(P(0, 0.1), P(1, 0.1), 0.014, 6), METAL); k.add(rod(P(0, 0.9), P(1, 0.9), 0.01, 6), METAL);
   for (let i = 1; i < n; i++) { const p = P(i / n, 0.1); if (HOME) k.many('baluster', (g) => g.add(turn([[0.008, 0], [0.008, 0.25], [0.017, 0.33], [0.02, 0.4], [0.011, 0.47], [0.008, 0.55], [0.008, 0.8]], 7), G.iron), p[0], p[1], p[2]); else if (i % 2) k.many('baluster', (g) => g.add(rod([0, 0, 0], [0, 0.8, 0], 0.009, 5), STEEL), p[0], p[1], p[2]); }
