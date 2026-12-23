@@ -97,7 +97,7 @@ test('Meridian board is out of the disc sweep, clear of the F4 landing and the w
 test('docking ring sits round the well on the Crossing floor', () => {
   assert.equal(DOCK_RING.y, VESPER.topY);
   assert.equal(DOCK_RING.rInner, 4.06);
-  assert.equal(DOCK_RING.rOuter, 4.7);
+  assert.ok(DOCK_RING.rOuter > MEGA_LIFT.r + MEGA_LIFT.base.radial / 2 + 0.15 && DOCK_RING.raise <= 0.025, 'one round collar under the masts, all but flush');
   assert.ok(DOCK_RING.cradleR > DISC.r && DOCK_RING.cradleR < DOCK_RING.rInner);
   assert.ok(DOCK_RING.rInner > DISC.wellR && DOCK_RING.rOuter > DISC.wellR + PLAYER.wallClearance);
 });

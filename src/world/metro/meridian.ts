@@ -12,7 +12,7 @@ import { GeoBag, Soup, arcFrames, boxMM, latheMeters, sweep, v3, type Frame, typ
 import { bellyLineMaterial, installBellyWash } from './bridgeLight';
 import { TERRAZZO, type MetroMaterials } from './materials';
 import { mitredRun } from './openingGuard';
-import { LIFT_DETAIL, filleted, guideSlots, meridianKerbGeo, planSlab, slotLiners, wellBalustrade, wellHole } from './megaLift';
+import { LIFT_DETAIL, filleted, guideSlots, mastFrame, meridianKerbGeo, planSlab, rbox, slotLiners, wellBalustrade, wellHole } from './megaLift';
 import { createPsdBank, type PsdController } from './psd';
 import { buildSlabTracks } from './track';
 import { solidSpans } from './trackside';
@@ -461,12 +461,13 @@ export function buildMeridianBridge(lib: MaterialLibrary, kit: MetroMaterials, o
     balGlassGeos.push(...ring.glass);
     for (const g of slotLiners(BRIDGE_BELLY.ring.yBottom - 0.006, yTop + LIFT_DETAIL.meridianKerb.raise + 0.002, LIFT_DETAIL.hole.r0, false)) balMetalBag.add(g);
 
-    // its steel cap carries the same oak rail, open at the slots
+    // the bridge's oak rail runs round it at hand height on stand-offs, open at the masts
     {
-      const cut = Math.asin((guideSlots()[0]!.half + 0.03) / (DISC.wellR + 0.06)), az = guideSlots().map((q) => q.angle).sort((a, b) => a - b);
+      const rRail = DISC.wellR + 0.15, cut = Math.asin(0.19 / rRail), az = guideSlots().map((q) => q.angle).sort((a, b) => a - b);
       az.forEach((a, i) => {
         const b = i + 1 < az.length ? az[i + 1]! : az[0]! + Math.PI * 2;
-        oak(sweep(railProf(flat + 0.022), arcFrames(v3(cx, yTop, cz), v3(1, 0, 0), v3(0, 0, 1), DISC.wellR + 0.06, a + cut, b - cut, 30, v3(0, 1, 0)), { closed: true, caps: true, smooth: 50 }));
+        oak(sweep(railProf(flat + 0.022), arcFrames(v3(cx, yTop, cz), v3(1, 0, 0), v3(0, 0, 1), rRail, a + cut, b - cut, 30, v3(0, 1, 0)), { closed: true, caps: true, smooth: 50 }));
+        for (let k = 0; k < 5; k++) balMetalBag.add(rbox(0.075, 0.012, 0.03, DISC.wellR + 0.1025, flat + 0.018, 0, 0.004).applyMatrix4(mastFrame(a + cut + 0.05 + ((b - a - 2 * cut - 0.1) * k) / 4, yTop)));
       });
     }
 

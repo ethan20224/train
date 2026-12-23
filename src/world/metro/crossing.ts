@@ -28,10 +28,10 @@ import { buildSlabTracks } from './track';
  *    trench-edge light lines.
  *  - Walkable laminated structural glass panel (x -30..-10, z 65..83) on a 1.5 m brushed-stainless T-grid with 0.10 m
  *    ceramic frit pane borders, lift-tube collars, `depthWrite: false` and explicit `renderOrder: 3`.
- *  - 1.1 m ultra-clear glass balustrades with brushed-stainless caps around the -70 disc well ring (325° open at south
+ *  - Ultra-clear glass with brushed-stainless caps: a barrier taller than a person around the -70 disc well ring (325° open at south
  *    for the curved sliding glass well gate in disc.ts), F6 opening, and east/west floor ends (open at funicular).
  *
- *  - The dark stone docking collar round the disc well (the mega-lift masts stand on its pads), the steel cradle in the pit below and
+ *  - The dark stone docking collar round the disc well (the mega-lift masts stand on it), the steel cradle in the pit below and
  *    the stone sill that carries the gangway to the docked disc.
  *
  * Budget: 15 draw calls here + 2 curved leaf calls in disc.ts = 17 calls total. Seating lives in platformKit.ts.
@@ -438,7 +438,7 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
     group.add(panelMesh);
   }
 
-  // ---- 4. Ultra-clear 1.1 m glass balustrades (disc well 325° ring, F6 opening, east/west floor ends) ----
+  // ---- 4. Ultra-clear glass: 1.1 m balustrades and the 2.2 m well barrier (disc well 325° ring, F6 opening, east/west floor ends) ----
   {
     const B = CROSSING_DETAIL;
     const addGlassRun = (pts: ReadonlyArray<readonly [number, number]>, postEnd0 = true, postEnd1 = true): void => {
@@ -470,10 +470,10 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
     };
 
     // A. Crossing-floor -70 disc well ring (r = 4.06, open at SOUTH +-17.5 deg for the sliding leaves in disc.ts and at the four guide-arm
-    // slots). Its base channel grips the inner edge of the docking collar.
+    // slots, which glass fins close off out to the masts). It stands on the inner edge of the docking collar.
     const south = -Math.PI / 2;
     const gap = CROSSING.wellGateHalfAngle;
-    const ring = wellBalustrade(yTop, DOCK_RING.raise + 0.02, true);
+    const ring = wellBalustrade(yTop, 0.1, true);
     for (const g of ring.metal) stainlessBag.add(g);
     balGlassGeos.push(...ring.glass);
     for (const g of slotLiners(LIFT_DETAIL.slotBottom, yTop + DOCK_RING.raise + 0.002, LIFT_DETAIL.slotEndR, true)) stainlessBag.add(g);

@@ -1,8 +1,9 @@
-// Mega-lift visuals against their layout and navigation: guide arms, slots, counterweights, light lines, gate leaves, docking ring. Run: npm run megalift-visual-test
+// Mega-lift visuals against their layout and navigation: guide arms, slots, counterweights, light lines, car doors, docking ring. Run: npm run megalift-visual-test
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../src/core/types';
 import { CROSSING, DISC, DOCK_RING, ESCALATOR, ESCALATOR_BANDS, ESCALATOR_VIS, GANGWAY, HALL_VALIDATOR, MEGA_LIFT, MERIDIAN, OCULUS, VESPER, megaLiftMastCentres } from '../src/layoutMetro';
+import { PLAYER } from '../src/layout';
 import { heightAt, setDynamicRegions } from '../src/player/navigation';
 import { disc } from '../src/metro/disc';
 import { applyWorldUVs } from '../src/materials/library';
@@ -10,7 +11,7 @@ import type { MetroMaterials } from '../src/world/metro/materials';
 import {
   CARRIAGE, LIFT_DETAIL, buildMegaLift, counterweightY, cradleGeos, dockingRingGeo, followLightAt, gangwaySillGeo, guideArm, guideSlots, mastRadial, meridianKerbGeo, wellBalustrade,
 } from '../src/world/metro/megaLift';
-import { DISC_BARRIER, gateOpenFraction, gatePhaseStep } from '../src/world/metro/disc';
+import { DISC_BARRIER, gateOpenFraction } from '../src/world/metro/disc';
 import { validatorGlow } from '../src/world/metro/oculus';
 
 let passed = 0;
@@ -44,14 +45,12 @@ test('the light lines peak at the disc and idle 3 m away', () => {
   assert.ok(followLightAt(-31, -30) > followLightAt(-32, -30));
 });
 
-test('gate leaves: open while docked, closed in motion, monotone over gateSeconds', () => {
-  let p = 1, t = 0, last = 1;
-  const dt = 1 / 120;
-  while (p > 0) { p = gatePhaseStep(p, false, dt); t += dt; assert.ok(gateOpenFraction(p) <= last); last = gateOpenFraction(p); }
-  assert.ok(Math.abs(t - GANGWAY.gateSeconds) <= dt * 1.5, `closes in ${t}`);
-  assert.equal(gateOpenFraction(gatePhaseStep(0, false, 1)), 0);
-  assert.equal(gateOpenFraction(gatePhaseStep(0, true, 1)), 1);
-  assert.ok(2 * DISC_BARRIER.r * Math.sin(DISC_BARRIER.gapHalf) > 1.9, 'clear opening on the disc');
+test('car doors: eased, monotone, wide enough', () => {
+  let last = 0;
+  for (let p = 0; p <= 1; p += 0.01) { assert.ok(gateOpenFraction(p) >= last); last = gateOpenFraction(p); }
+  assert.equal(gateOpenFraction(0), 0);
+  assert.equal(gateOpenFraction(1), 1);
+  assert.ok(2 * DISC_BARRIER.r * Math.sin(DISC_BARRIER.gapHalf) > 1.9, 'clear opening of the car');
 });
 
 test('roller carriages never leave the rail, from the hall to the Crossing', () => {
@@ -96,7 +95,35 @@ test('nothing stands in a slot: glass, kerbs and collar leave it open', () => {
   assert.ok(!verts(meridianKerbGeo()).some(inSlot), 'Meridian kerb');
 });
 
-test('docking ring: height, clear of the F5 trusses, open at the gangway, a pad under every mast', () => {
+test('well glass: taller than a person, clear of the disc, its ropes and the gate leaves, closed to every mast', () => {
+  const G = LD.wellGlass;
+  assert.ok(G.height >= PLAYER.eyeHeight + 0.4, `${G.height} m`);
+  for (const [yFloor, gate] of [[MERIDIAN.topY, false], [VESPER.topY, true]] as const) {
+    const b = wellBalustrade(yFloor, 0.1, gate), vs = [...b.metal, ...b.glass].flatMap(verts), gl = b.glass.flatMap(verts);
+    // the Crossing's gate leaves run at r 4.022, 28 mm thick
+    assert.ok(Math.min(...vs.map((v) => Math.hypot(v.x - cx, v.z - cz))) > DISC.wellR + 0.036, 'clear of the gate leaves');
+    assert.ok(Math.abs(Math.max(...vs.map((v) => v.y)) - yFloor - G.height) < 1e-3);
+    for (const m of megaLiftMastCentres()) {
+      const loc = gl.map((v) => [(v.x - cx) * Math.cos(m.angle) + (v.z - cz) * Math.sin(m.angle), -(v.x - cx) * Math.sin(m.angle) + (v.z - cz) * Math.cos(m.angle)] as const);
+      for (const s of [-1, 1]) {
+        const fin = loc.filter(([u, w]) => u > 4.12 && Math.abs(w - s * G.finHalf) < 0.02).map(([u]) => u);
+        const face = MEGA_LIFT.r - mastRadial(yFloor + G.height) / 2;
+        assert.ok(fin.length > 0 && Math.abs(Math.max(...fin) - face) < 0.006, `fin reaches the mast at ${yFloor}`);
+      }
+    }
+    // no opening in the ring a head could pass: gaps between neighbouring panes, slots and gate excepted
+    const step = 0.25, seen = new Set(gl.filter((v) => Math.abs(Math.hypot(v.x - cx, v.z - cz) - 4.06) < 0.02).map((v) => Math.round((Math.atan2(v.z - cz, v.x - cx) * 180) / Math.PI / step)));
+    let gap = 0, worst = 0;
+    for (let k = -180 / step; k <= 180 / step; k++) {
+      const deg = k * step, inGate = gate && Math.abs(deg + 90) < 18.5;
+      if (seen.has(k) || inGate) { gap = 0; continue; }
+      worst = Math.max(worst, ++gap);
+    }
+    assert.ok(worst * step < 3.6, `gap of ${worst * step} deg`);
+  }
+});
+
+test('docking ring: height, clear of the F5 trusses, open at the gangway, stone under every mast', () => {
   const truss = ESCALATOR_BANDS.inner[1]![0] + ESCALATOR.unitWidth / 2 - ESCALATOR_VIS.trussHalfWidth;
   const g = dockingRingGeo(), vs = verts(g);
   g.computeBoundingBox();

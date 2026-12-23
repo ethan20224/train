@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
-import { DISC, ESCALATOR, FLIGHTS, GANGWAY, HALL_VALIDATOR as HV, OCULUS, OCULUS_DETAIL as OD, THROAT, voidRadiusAt } from '../../layoutMetro';
+import { ESCALATOR, FLIGHTS, GANGWAY, HALL_VALIDATOR as HV, OCULUS, OCULUS_DETAIL as OD, THROAT, voidRadiusAt } from '../../layoutMetro';
 import { GeoBag, at, boxMM, gridLathe, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
+import { ENCLOSURE_DECK_END, ENCLOSURE_PARAPET_END, buildDiscGlass } from './discGlass';
 import { hdrFromKelvin, type MetroMaterials } from './materials';
 
 /**
  * The hall side of the oculus (spec §2.1): moulded stone curb, bronze openwork balustrade, the gangway with its
- * sliding gates, the throat curbs and balustrades, and the carved dome underside. Everything above the floor is
+ * bronze gate (its leaves stay parked open: the doors that guard the disc are those of the glass enclosure at the end of the gangway,
+ * discGlass.ts), the throat curbs and balustrades, and the carved dome underside. Everything above the floor is
  * lit by the hall sun (hall materials); the dome and soffit mouldings below the slab use the void's masked stone.
  * All coordinates come from layoutMetro.ts.
  */
@@ -345,11 +347,11 @@ function addValidators(bronze: GeoBag, brass: GeoBag): { mesh: THREE.Mesh; set(i
 // ---------------------------------------------------------------------------------------------
 export interface OculusBuild {
   group: THREE.Group;
-  /** Per displayed frame: slides the gate leaves toward `open` (GANGWAY.gateSeconds, real time, ease); the validators wake as the player nears. */
-  update(open: boolean, feet: { x: number; y: number; z: number }): void;
+  /** Per displayed frame: the disc's height with the doors and clamps of its enclosure; the validators wake as the player nears. */
+  update(lift: { discY: number; doors: number; clamps: number }, feet: { x: number; y: number; z: number }): void;
 }
 
-export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen: boolean): OculusBuild {
+export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials): OculusBuild {
   const group = new THREE.Group();
   group.name = 'metroOculus';
 
@@ -491,14 +493,14 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen
 
   // ---- gangway ------------------------------------------------------------------------------------
   const zA = GATE_Z - 0.4;                                  // under the sill plate
-  const zB = CZ - DISC.r - GANGWAY.discClearance;                // deck end, short of the disc edge
+  const zB = CZ - ENCLOSURE_DECK_END;                       // deck end, under the threshold of the glass doors
   const hw = GANGWAY.halfWidth;
   dark.add(boxMM(-hw, -0.1, zA, hw, -0.004, zB));
   const girder: P2[] = [
     [-0.12, -GANGWAY.girderDepth], [0.12, -GANGWAY.girderDepth], [0.12, -0.22], [0.17, -0.2], [0.17, -0.08], [0.12, -0.05], [0.12, 0], [-0.12, 0],
   ];
   const capP: P2[] = [[-0.055, 0], [0.055, 0], [0.055, 0.05], [0.035, 0.09], [-0.035, 0.09], [-0.055, 0.05]];
-  const pz0 = GATE_Z + 0.2, pz1 = zB - 0.02;
+  const pz0 = GATE_Z + 0.2, pz1 = CZ - ENCLOSURE_PARAPET_END;
   for (const sg of [1, -1] as const) {
     bronze.add(sweep(girder, edgeFrames(v3(sg * hw, 0, zA), v3(sg * hw, 0, zB), v3(sg, 0, 0)), { closed: true, caps: true }));
     bronze.add(boxMM(sg * hw - 0.045, 0, pz0, sg * hw + 0.045, 0.1, pz1));
@@ -613,14 +615,16 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen
 
 
   const ringLevel: [number, number] = [HV.idle, HV.idle];
-  let phase = startOpen ? 1 : 0;
   let lastS = performance.now() / 1000;
-  gate.setOpen(phase);
+  gate.setOpen(1);
+  const enclosure = buildDiscGlass(lib);
+  group.add(enclosure.group);
   return {
     group,
-    update(open: boolean, feet: { x: number; y: number; z: number }): void {
+    update(lift, feet): void {
+      enclosure.update(lift.discY, lift.doors, lift.clamps);
       const nowS = performance.now() / 1000;
-      const dt = Math.min(0.1, nowS - lastS); // REAL time: the gate must work at ?timescale=0 too
+      const dt = Math.min(0.1, nowS - lastS); // REAL time: they must work at ?timescale=0 too
       lastS = nowS;
       const k = 1 - Math.exp(-dt / 0.12);
       for (let i = 0; i < 2; i++) {
@@ -628,12 +632,6 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen
         ringLevel[i]! += (validatorGlow(near) - ringLevel[i]!) * k;
         validators.set(i, ringLevel[i]!);
       }
-      const target = open ? 1 : 0;
-      if (phase === target) return;
-      const dir = Math.sign(target - phase);
-      phase += dir * (dt / GANGWAY.gateSeconds);
-      if ((dir > 0 && phase >= target) || (dir < 0 && phase <= target)) phase = target;
-      gate.setOpen(phase);
     },
   };
 }

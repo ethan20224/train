@@ -42,7 +42,7 @@ test('hall: cannot step into the oculus or a throat; floor around them is walkab
   assert.equal(heightAt(0, OCULUS.cz, 0), null, 'oculus centre');
   assert.equal(heightAt(OCULUS.curbOuterR, OCULUS.cz, 0), null, 'curb');
   assert.equal(heightAt(10.2, 66, 0), null, 'throat');
-  assert.equal(heightAt(0, 70, 0), null, 'gangway is closed without the disc runtime');
+  assert.equal(heightAt(0, 70, 0), null, 'the glass doors on the gangway are shut without the disc runtime');
   near(heightAt(0, 60, 0)!, 0, 1e-9, 'floor south of the oculus');
   const p = walk(at(-15, 74, 0), new Vector3(15, 0, 74));
   assert.ok(p.x <= -(OCULUS.curbOuterR + PLAYER.wallClearance) + 1e-6, `blocked at the curb, x=${p.x}`);
