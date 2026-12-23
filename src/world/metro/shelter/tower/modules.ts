@@ -64,7 +64,7 @@ function window(k: Kit): void {
 const LAMP_X = -0.13;
 function lampFar(k: Kit): void { if (HOME_STYLE) k.add(new THREE.CylinderGeometry(0.056, 0.088, 0.16, 9, 1, true).translate(LAMP_X, 2.2, 0.13), { ...GLOW, e: 2.1 }); else { k.add(turn([[0.098, 0], [0.1, 0.03], [0.07, 0.045], [0.07, 0.1], [0.045, 0.145], [0, 0.155]], 9).rotateX(Math.PI / 2).translate(LAMP_X, 2.2, 0), { ...GLOW, e: 3.2 }); } k.add(bar(LAMP_X - 0.02, 2.02, 0, LAMP_X + 0.02, 2.14, 0.13), FIN.metal); }
 
-export type Shell = 'shut' | 'ajar' | 'openFar' | 'openNear' | 'commons' | 'arrival' | 'stairs' | 'arcade';
+export type Shell = 'shut' | 'ajar' | 'openFar' | 'openNear' | 'commons' | 'arrival' | 'stairs' | 'arcade' | 'siding';
 export function bayWall(k: Kit, kind: Shell): void {
   const home = kind === 'shut' || kind === 'ajar' || kind === 'openFar' || kind === 'openNear';
   if (home) {
@@ -80,6 +80,7 @@ export function bayWall(k: Kit, kind: Shell): void {
     k.add(bar(-1.36, 2.55, 0, 1.36, 2.9, 0.045), HOME_STYLE ? G.green : S.greyPaint); return;
   }
   if (kind === 'stairs') { const o: Opening = { x0: -0.72, x1: 0.72, y0: 0, y1: 2.3 }; walled(k, [o], 0.4); cased(k, o, HOME_STYLE ? 0.13 : 0.09); k.add(bar(-0.86, 2.47, 0, 0.86, 2.83, 0.045), HOME_STYLE ? G.green : S.greyPaint); return; }
+  if (kind === 'siding') { const o: Opening = { x0: -1.4, x1: 1.4, y0: 0, y1: 2.7 }; walled(k, [o], 0.4); cased(k, o, 0.12); return; } // the way to the evacuation train (wings/)
   // arches: the way in from the street, and the arcade round the garden
   const big = kind === 'arrival', half = big ? W.tunnel.half : 1.18, sill = big ? 0 : 0.46, spring = big ? W.tunnel.spring : 1.5, crown = big ? W.tunnel.crown : 2.52, top = big ? H + W.slab : H, n = 16;
   const arc = (q: number): P2[] => Array.from({ length: n + 1 }, (_, i): P2 => { const a = (Math.PI * i) / n; return [(half + q) * Math.cos(a), spring + (crown - spring + q) * Math.sin(a)]; }), ring: P2[] = [[half, sill], ...arc(0), [-half, sill]];
