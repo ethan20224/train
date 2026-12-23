@@ -205,6 +205,7 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
     const zJadeN = fl.zMin + PSD.inset + CROSSING.inlayOffset; // 64.85
     const zJadeS = fl.zMax - PSD.inset - CROSSING.inlayOffset; // 83.15
 
+    const xOx = VESPER.f6OpeningX[0] - 1.8; // the oxblood path turns to F6 here
     const inlays: InlayRect[] = [
       // Jade along both Vesper PSD lines (boarding zone x ±45, 0.5 m inside PSD line, outside GLASS_FLOOR z 65..83)
       { x0: VESPER.platformXMin, z0: zJadeN - hw, x1: VESPER.platformXMax, z1: zJadeN + hw, rgb: jadeCol },
@@ -213,11 +214,11 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
       { x0: -6.0 - hw, z0: 67.5 - hw, x1: -6.0 + hw, z1: 71.8, rgb: blueCol },
       { x0: +6.0 - hw, z0: 67.5 - hw, x1: +6.0 + hw, z1: 71.8, rgb: blueCol },
       { x0: -8.5, z0: 67.5 - hw, x1: +12.0, z1: 67.5 + hw, rgb: blueCol },
-      // Oxblood path leading from the central axis to the glass panel (x = -10) and west from the glass panel to F6 mouth (x = -47)
+      // Oxblood path leading from the central axis to the glass panel (x = -10) and west from the glass panel to F6 mouth
       { x0: GLASS_FLOOR.xMax, z0: 74.0 - hw, x1: -4.4, z1: 74.0 + hw, rgb: oxCol },
-      { x0: -48.5 - hw, z0: 71.2 - hw, x1: GLASS_FLOOR.xMin, z1: 71.2 + hw, rgb: oxCol },
-      { x0: -48.5 - hw, z0: 67.8 - hw, x1: -48.5 + hw, z1: 71.2 + hw, rgb: oxCol },
-      { x0: -48.5 - hw, z0: 67.8 - hw, x1: -47.15, z1: 67.8 + hw, rgb: oxCol },
+      { x0: xOx - hw, z0: 71.2 - hw, x1: GLASS_FLOOR.xMin, z1: 71.2 + hw, rgb: oxCol },
+      { x0: xOx - hw, z0: 67.8 - hw, x1: xOx + hw, z1: 71.2 + hw, rgb: oxCol },
+      { x0: xOx - hw, z0: 67.8 - hw, x1: VESPER.f6OpeningX[0] - 0.45, z1: 67.8 + hw, rgb: oxCol },
     ];
 
     // The square round the disc well is one shape with the well (and its guide-arm slots) cut out; the partition below skips it.
@@ -487,7 +488,7 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
     }
     stainlessBag.add(sweep(ccw([[-0.06, -0.005], [0.06, -0.005], [0.06, 0.010], [-0.06, 0.010]]), thrFrames, { closed: true, caps: true }));
 
-    // B. F6 escalator opening (x in [-46.7, -41.0], z in [66.0, 69.6]): open at WEST mouth (x = -46.7), guarded N/E/S
+    // B. F6 escalator opening : open at its west mouth, guarded N/E/S
     const [fx0, fx1] = VESPER.f6OpeningX;
     const [fz0, fz1] = VESPER.f6OpeningZ;
     // dark stone kerb (the floor bands' stone), clear glass, satin rail, carried on beside the newels at the mouth; the slab's cut edge is lined

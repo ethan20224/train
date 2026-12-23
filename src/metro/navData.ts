@@ -1,6 +1,6 @@
 import { PLAYER } from '../layout';
 import {
-  BRIDGE_GUARD, DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THRESHOLD_CENTREPIECES, THROAT, VESPER, cityFootprints, escalatorEndClosed, escalatorUnits, fareBlockers,
+  BRIDGE_GUARD, DISC, ESCALATOR, ESCALATOR_VIS, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THRESHOLD_CENTREPIECES, THROAT, TIME_BRIDGE, VESPER, cityFootprints, escalatorEndClosed, escalatorUnits, fareBlockers, timeBridgeBay,
 } from '../layoutMetro';
 import { boundsOf, circleShape, obbShape, rectShape, type Region, type Shape } from '../player/regions';
 import { bathsPlatformHole, bathsRegions } from '../world/metro/baths/plan';
@@ -12,6 +12,9 @@ import { ghostStationRegions } from '../world/metro/ghostStation/plan';
 /** Static metro walkability (spec §2). Movers and their gangways are dynamic (src/metro/disc.ts). */
 const C = PLAYER.wallClearance;
 const F3 = FLIGHTS.find((f) => f.id === 'F3')!;
+const F6 = FLIGHTS.find((f) => f.id === 'F6')!;
+/** Under F6 the Halcyon platform is closed from here to its foot: less than 2.3 m under the truss. */
+const F6_LOW_X = F6.to - (2.3 + ESCALATOR_VIS.trussDepth / Math.cos((ESCALATOR.angleDeg * Math.PI) / 180)) / Math.tan((ESCALATOR.angleDeg * Math.PI) / 180);
 const { cx, cz } = OCULUS;
 /** Lift tubes, each with the glazed guard of its spine and counterweight run. */
 const liftHoles = (): Shape[] => LIFTS.positions.flatMap(([x, z], i): Shape[] => {
@@ -48,6 +51,12 @@ function landing(l: { y: number; zMin: number; zMax: number; halfX: number }, ho
   return { xMin: -l.halfX + C, xMax: l.halfX - C, zMin: l.zMin + C, zMax: l.zMax - C, y: l.y, ...(holes ? { holes } : {}) };
 }
 
+/** The bowed lookout in the north rail of L1: the part of its circle beyond the landing's own edge line. */
+function lookout(): Region {
+  const { cz: z0, r } = timeBridgeBay(), circle = circleShape(TIME_BRIDGE.bay.x, z0, r - 0.07 - C);
+  return { ...boundsOf(circle), zMin: LANDINGS.L1.zMax - C - 0.1, y: LANDINGS.L1.y, circle };
+}
+
 function escalatorRegions(): Region[] {
   const h = ESCALATOR.walkCorridorHalf;
   const ext = ESCALATOR.endOverlap;
@@ -79,6 +88,7 @@ export function metroStaticRegions(): Region[] {
   const fare = fareHoles();
   return [
     landing(LANDINGS.L1, endHoles(LANDINGS.L1.y)),
+    lookout(),
     landing(LANDINGS.L2, endHoles(LANDINGS.L2.y)),
     { ...boundsOf(annulus), y: THRESHOLD.y, circle: annulus, holes: [circleShape(cx, cz, THRESHOLD.rInner + C), ...bandHoles(ESCALATOR_BANDS.outer, F3_LOW_FOOTPRINT_Z0, F3.to - 0.3), ...endHoles(THRESHOLD.y), ...liftHoles(), ...fare, ...centrepieceHoles()] },
     landing(LANDINGS.thresholdBridge, [...endHoles(THRESHOLD.y), ...fare]),
@@ -118,7 +128,7 @@ export function metroStaticRegions(): Region[] {
         ...walkFloorHoles(),
       ],
     },
-    { ...boundsOf(deep), y: HALCYON.topY, obb: deep, holes: [...liftHoles(), ...endHoles(HALCYON.topY), rectShape(-60, -26.52, VESPER.f6OpeningZ[0] - C, VESPER.f6OpeningZ[1] + C), bathsPlatformHole()] },
+    { ...boundsOf(deep), y: HALCYON.topY, obb: deep, holes: [...liftHoles(), ...endHoles(HALCYON.topY), rectShape(F6_LOW_X, F6.to - 0.3, VESPER.f6OpeningZ[0] - C, VESPER.f6OpeningZ[1] + C), bathsPlatformHole()] },
     ...escalatorRegions(),
     // Canopy walk off the Meridian island, forest boardwalks off the Crossing floor (src/metro/walks.ts)
     ...walkRegions(),
