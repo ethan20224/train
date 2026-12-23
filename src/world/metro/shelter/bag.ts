@@ -74,8 +74,11 @@ export const T = (x: number, y: number, z: number, ry = 0, rx = 0, rz = 0): THRE
 /** Collects parts of one room into one mesh: position, normal, uv (metres), colour and (roughness, metalness, pattern, emission). */
 export class Bag {
   private readonly parts: THREE.BufferGeometry[] = [];
+  /** Swaps finishes on the way in: the Restored refuge builds some rooms from the same parts in its own materials (lodge/). */
+  finish?: (s: Surf) => Surf;
   /** `uv`: 'box' projects metres from the part's own coordinates before `m`; 'keep' uses the geometry's uv, already in metres. */
   add(g: THREE.BufferGeometry, s: Surf, m?: THREE.Matrix4, uv: 'box' | 'keep' = 'box'): this {
+    if (this.finish) s = this.finish(s);
     const geo = g.index ? g.toNonIndexed() : g.clone();
     for (const n of Object.keys(geo.attributes)) if (n !== 'position' && n !== 'normal' && n !== 'uv') geo.deleteAttribute(n);
     if (!geo.getAttribute('normal')) geo.computeVertexNormals();
@@ -98,6 +101,16 @@ export class Bag {
     return this;
   }
   get size(): number { return this.parts.length; }
+  /** Put back what `geometry` gave. */
+  take(g: THREE.BufferGeometry): void { this.parts.push(g); }
+  /** `n` placed copies of `g` (matrices and colours as for an InstancedMesh) written straight into this mesh: fewer draws for small groups. */
+  bake(g: THREE.BufferGeometry, mats: ArrayLike<number>, cols: ArrayLike<number>): void {
+    for (let i = 0, m = new THREE.Matrix4(); i < mats.length / 16; i++) {
+      const c = g.clone(), col = c.getAttribute('color'); c.applyMatrix4(m.fromArray(mats as number[], i * 16));
+      for (let j = 0; j < col.count; j++) col.setXYZ(j, col.getX(j) * cols[i * 3]!, col.getY(j) * cols[i * 3 + 1]!, col.getZ(j) * cols[i * 3 + 2]!);
+      this.parts.push(c);
+    }
+  }
   geometry(): THREE.BufferGeometry {
     const out = mergeGeometries(this.parts, false);
     if (!out) throw new Error('shelter: empty or unmergeable part list');

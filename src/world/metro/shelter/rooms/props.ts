@@ -281,6 +281,7 @@ export function telephone(k: Kit, x: number, y: number, z: number, ry = 0): void
 }
 /** Ladder tray along x at the origin, length l, hung from `top`: cables lie in it and sag a little. */
 export function tray(k: Kit, l: number, w: number, top: number, cables = 6): void {
+  if (k.own.has('trays')) return;
   for (const z of [0, w]) k.box(0, 0, z - 0.012, l, 0.06, z + 0.012, S.galv, 0.004);
   const n = Math.max(2, Math.round(l / 0.32)); for (let i = 0; i < n; i++) { const x = (l * (i + 0.5)) / n; k.box(x - 0.012, 0, 0, x + 0.012, 0.014, w, S.galv, 0.002); }
   for (let i = 0; i < cables; i++) { const z = 0.045 + ((w - 0.09) * i) / Math.max(1, cables - 1), r = 0.011 + 0.009 * Math.abs(Math.sin(i * 4.1)), s = [S.rubber, tint(S.greyPaint, 0.6), S.rubber, { c: [0.22, 0.06, 0.03], r: 0.7, m: 0 } as Surf][i % 4]!, p: P3[] = []; for (let q = 0; q <= Math.max(2, Math.round(l / 2.6)); q++) { const N = Math.max(2, Math.round(l / 2.6)); p.push([(l * q) / N, 0.014 + r + 0.004 * (q % 2), z + 0.012 * Math.sin(q * 2.3 + i)]); } k.pipe(p, r, s, 0.5, 6); }

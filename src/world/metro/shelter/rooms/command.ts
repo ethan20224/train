@@ -10,7 +10,7 @@ import { onWall, shell } from './shell';
 
 const LINE = { meridian: '#27496e', vesper: '#2f7a5d', halcyon: '#8f2f2a' } as const;
 /** Survey map of the city with the three lines, drawn for the plotting table: coast, river, streets, contours, stations. */
-const cityMap: Draw = (g, w, h) => {
+export const cityMap: Draw = (g, w, h) => {
   let s = 5; const r = (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   g.fillStyle = '#d6c79f'; g.fillRect(0, 0, w, h);
   for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(${r() > 0.5 ? '255,240,205' : '120,90,45'},0.05)`; g.beginPath(); g.ellipse(r() * w, r() * h, r() * w * 0.05, r() * h * 0.05, 0, 0, 7); g.fill(); }
@@ -74,7 +74,7 @@ export function command(k: Kit): void {
     mug(k, 2.25, h + 0.004, 0.9, [0.5, 0.46, 0.38], 1); mug(k, -2.2, h + 0.004, -0.75, [0.12, 0.2, 0.16], 3); k.flat(0.21, 0.3, 380, sheetOfPaper('21.00', ['Meridian|clear', 'Vesper|clear', 'Halcyon|1 late', 'Doors|shut', 'Souls|412'], { hand: true }), 1.95, h + 0.006, 0.55, -0.3);
     for (const x of [-1.6, 0, 1.6]) k.dish(x, 2.2, 0, H - 0.36, 13, { r: 0.3, reach: 10, cut: 0.12 });
   });
-  k.flat(7.2, 4.8, 70, RUG_GREEN, 29.8, F + 0.003, 33.0, 0);
+  if (!k.own.has('rug')) k.flat(7.2, 4.8, 70, RUG_GREEN, 29.8, F + 0.003, 33.0, 0);
   // wall of gauges with its desk
   stand(k, P.gauges, 'w', (w, d) => {
     k.shade(-w / 2, w / 2, 0, d); const n = 6, p = w / n;
@@ -96,17 +96,17 @@ export function command(k: Kit): void {
     for (const x of [-2.3, 2.4]) k.dish(x, 3.05, 1.25, H, 15, { r: 0.22, reach: 5.6, cut: 0.02 });
     k.box(-w / 2, 2.62, 0.05, w / 2, 2.68, 0.45, S.machine); for (let i = 0; i < 5; i++) books(k, -w / 2 + 0.4 + i * 1.95, -w / 2 + 0.4 + i * 1.95 + 0.5 + 0.2 * (i % 2), 2.68, 0.32, i * 9); plant(k, 2.6, 2.68, 0.25, 0.4, 0);
   });
-  for (const [z, a] of [[30.3, 0.2], [33.4, -0.15], [36.3, 0.35]] as const) k.at(23.32, F, z, 0, () => chair(k, 0, 0, -Math.PI / 2 + a, S.walnut, { ...S.leather, c: [0.1, 0.035, 0.02] }));
+  if (!k.own.has('chairs')) for (const [z, a] of [[30.3, 0.2], [33.4, -0.15], [36.3, 0.35]] as const) k.at(23.32, F, z, 0, () => chair(k, 0, 0, -Math.PI / 2 + a, S.walnut, { ...S.leather, c: [0.1, 0.035, 0.02] }));
   // logbooks: a desk under a long shelf, one volume for every month
   stand(k, P.logs, 's', (w, d) => {
     k.shade(-w / 2, w / 2, 0, d); k.add(block(-w / 2, 0.74, 0, w / 2, 0.78, d, 0.01), S.walnut); for (const x of [-w / 2 + 0.22, w / 2 - 0.22]) { k.box(x - 0.2, 0.02, 0.05, x + 0.2, 0.74, d - 0.06, S.walnut); for (const y of [0.16, 0.38, 0.6]) { k.box(x - 0.18, y - 0.09, d - 0.062, x + 0.18, y + 0.09, d - 0.05, tint(S.walnut, 1.3)); k.add(new THREE.TorusGeometry(0.022, 0.004, 5, 12, Math.PI), S.brass, x, y, d - 0.046, 0, 0, Math.PI); } }
     openBook(k, 0.1, 0.78, d * 0.52, 0.05, ['14 Mar   Surface: rain, no wind.', '   Periscope clear to the river.', '   412 souls. All accounted.', '   Two births, bunks 3 and 11.', '15 Mar   Fan 2 bearing warm.', '   Greased. Quiet again.', '16 Mar   Children sang at supper.', '   Nobody asked them to stop.', '17 Mar   Spring 41 degrees.', '   Bread rose.']);
     for (let row = 0; row < 3; row++) { const y = 1.28 + row * 0.36; k.box(-w / 2, y - 0.025, 0, w / 2, y, 0.24, S.walnut); for (let i = 0; i < 27; i++) k.many('ledger', (b) => { b.add(plate(rect(0, 0, 0.09, 0.27), 0.2, 0.006), { c: [1, 1, 1], r: 0.6, m: 0, p: 7 }); b.add(plate(rect(0.012, 0.012, 0.078, 0.258), 0.197, 0), S.paper); for (const q of [0.05, 0.21]) b.add(plate(rect(-0.001, q, 0.091, q + 0.008), 0.201, 0), S.brass); }, -w / 2 + 0.06 + i * 0.13 + (i > 13 ? 0.03 : 0), y, 0.02, 0, [[0.16, 0.05, 0.03], [0.05, 0.09, 0.07], [0.08, 0.07, 0.13]][row] as [number, number, number], 0, i === 13 ? -0.16 : 0); }
     for (const q of [-w / 2 + 0.01, w / 2 - 0.01]) k.box(q - 0.015, 1.2, 0, q + 0.015, 2.36, 0.24, S.walnut);
-    k.at(-1.25, 0.78, 0.35, 0, () => { k.turn([[0.08, 0], [0.085, 0.012], [0.02, 0.026], [0.011, 0.05], [0.009, 0.36]], S.brass); k.add(turn([[0.028, 0.12], [0.075, 0.08], [0.125, 0.0]], 24), S.enamelGreen, 0, 0.32, 0.02); k.add(new THREE.SphereGeometry(0.03, 10, 8), S.bulb, 0, 0.35, 0.02); }); k.lamp(-1.25, 1.1, 0.42, 3.2, { reach: 3.2 });
+    if (!k.own.has('desk lamps')) k.at(-1.25, 0.78, 0.35, 0, () => { k.turn([[0.08, 0], [0.085, 0.012], [0.02, 0.026], [0.011, 0.05], [0.009, 0.36]], S.brass); k.add(turn([[0.028, 0.12], [0.075, 0.08], [0.125, 0.0]], 24), S.enamelGreen, 0, 0.32, 0.02); k.add(new THREE.SphereGeometry(0.03, 10, 8), S.bulb, 0, 0.35, 0.02); }); k.lamp(-1.25, 1.1, 0.42, 3.2, { reach: 3.2 });
     telephone(k, 1.3, 0.78, 0.4, -0.2); mug(k, 0.62, 0.78, 0.5, [0.45, 0.1, 0.06], 2);
   });
-  k.at(25.8, F, 38.55, 0, () => chair(k, 0, 0, 0.2, S.walnut, wool(3)));
+  if (!k.own.has('chairs')) k.at(25.8, F, 38.55, 0, () => chair(k, 0, 0, 0.2, S.walnut, wool(3)));
   // telephone exchange and the repeater of the gallery's board
   stand(k, P.exchange, 's', (w, d) => {
     k.shade(-w / 2, w / 2, 0, d); k.box(-w / 2, 0, 0.05, w / 2, 0.76, d - 0.2, S.walnut, 0.01); k.add(block(-w / 2, 0.76, 0, w / 2, 0.8, d, 0.01), S.walnut);
@@ -120,7 +120,7 @@ export function command(k: Kit): void {
     telephone(k, 0.6, 0.8, 0.5, 0.2); openBook(k, 1.6, 0.8, 0.5, -0.1, ['20.10  Gallery: all lines run', '20.25  Garden wants light', '20.40  Kitchen: bread is up', '20.55  Gallery: good night']);
     k.dish(-0.9, 2.2, 0.75, H, 12, { r: 0.18, reach: 6.5, cut: 0.1 });
   });
-  k.at(33.6, F, 38.35, 0, () => chair(k, 0, 0, 0.1, S.walnut, wool(1)));
+  if (!k.own.has('chairs')) k.at(33.6, F, 38.35, 0, () => chair(k, 0, 0, 0.1, S.walnut, wool(1)));
   // periscope: up through forty fathoms of rock to a grating by the river
   { const [x, z, q] = ROUND.command.periscope; k.at(x, F, z, 0, () => {
     k.shade(-q, q, -q, q, 0.8); k.turn([[q, 0], [q, 0.1], [q - 0.03, 0.125], [0, 0.125]], S.galv, 0, 0, 0, 40); k.turn([[0.3, 0.125], [0.3, 0.14], [0.17, 0.17], [0.13, 0.2]], S.greyPaint, 0, 0, 0, 28);
@@ -139,12 +139,12 @@ export function command(k: Kit): void {
   stand(k, P.roster, 'n', (w, d) => { k.shade(-w / 2, w / 2, 0, d); for (let i = 0; i < 6; i++) locker(k, -w / 2 + 0.22 + i * 0.43, i === 3 ? S.olive : S.greyPaint, 1.8, 0.42, 0.45, ['A. BERG', 'OSEI', 'MARSH', 'KEYS', 'I. FAN', 'OTTO'][i]); folded(k, 0.4, 1.8, 0.24, 0.4, 0.34, 2, wool(1)); });
   onWall(k, 'command', 'n', (sg) => { [[31.0, 21, 10, 'DEEP'], [31.72, 21, 10, 'SURFACE'], [32.44, 14, 10, 'ELSEWHERE']].forEach(([x, h, m, n]) => clock(k, sg * (x as number), 2.75, 0.27, h as number, m as number, n as string)); });
   stand(k, P.east, 'e', (w, d) => { const ys = rack(k, w, d, 2.1, 5, S.walnut, 0.14, S.walnut); for (const [i, y] of ys.entries()) for (let j = 0; j < 9; j++) if ((i * 7 + j) % 5) k.many('chart', (b) => { b.add(rod([0, 0, 0.01], [0, 0, d - 0.03], 0.036, 12), S.paper); b.add(rod([0, 0, d - 0.032], [0, 0, d - 0.028], 0.015, 10), { c: [0.05, 0.04, 0.03], r: 1, m: 0 }); }, -w / 2 + 0.2 + j * 0.3, y + 0.04, 0, 0, [1, 0.96 - 0.05 * (j % 3), 0.9 - 0.08 * (j % 3)]); });
-  onWall(k, 'command', 'e', (sg) => { k.at(sg * 34.0, 0, 0.02, 0, () => leaf(k, 1.44, 2.16, false)); k.at(sg * 29.6, 0, 0, 0, () => { framed(k, 1.5, 2.0, 250, refugePlan('command'), 0, 1.75); }); });
+  onWall(k, 'command', 'e', (sg) => { k.at(sg * 34.0, 0, 0.02, 0, () => leaf(k, 1.44, 2.16, false)); if (!k.own.has('plan')) k.at(sg * 29.6, 0, 0, 0, () => { framed(k, 1.5, 2.0, 250, refugePlan('command'), 0, 1.75); }); });
   onWall(k, 'command', 's', (sg) => { k.at(sg * (29.8 + 1.1 + 0.03), 0, 0, 0, () => k.at(-1.1, 0, 0.02, 0, () => leaf(k, 1.08, 2.46, true))); k.at(sg * (29.8 - 1.1 - 0.03), 0, 0.02, 0, () => leaf(k, 1.08, 2.46, true)); });
   k.at(r.x0, F + H - 0.62, 27.4, 0, () => tray(k, r.x1 - r.x0, 0.42, 0.62, 8)); k.at(r.x1 - 0.1, F + 3.3, r.z1, Math.PI / 2, () => k.at(0, 0, -0.3, 0, () => tray(k, r.z1 - r.z0, 0.3, H - 3.3, 5)));
 }
 /** The view that is pinned up for everybody who has not had their turn: rooftops, the river, first light. */
-const periscopeView: Draw = (g, w, h) => {
+export const periscopeView: Draw = (g, w, h) => {
   g.fillStyle = '#14110d'; g.fillRect(0, 0, w, h); g.save(); g.beginPath(); g.arc(w * 0.5, h * 0.5, h * 0.46, 0, 7); g.clip();
   const l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, '#5d7383'); l.addColorStop(0.45, '#c8a983'); l.addColorStop(0.58, '#e2bd86'); g.fillStyle = l; g.fillRect(0, 0, w, h);
   let s = 41; const r = (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; };
@@ -156,7 +156,7 @@ const periscopeView: Draw = (g, w, h) => {
 
 // ---- radio room ----------------------------------------------------------------------------------------------------------------
 /** Grey receiver: tuning drum, dials, speaker cloth, a warm scale. */
-function receiver(k: Kit, w: number, h: number, d: number, seed: number, s: Surf): void {
+export function receiver(k: Kit, w: number, h: number, d: number, seed: number, s: Surf): void {
   k.box(-w / 2, 0.012, 0, w / 2, h, d, s, 0.014); k.box(-w / 2 + 0.018, 0.03, d - 0.002, w / 2 - 0.018, h - 0.018, d + 0.006, tint(s, 1.12), 0.004); for (const x of [-w / 2 + 0.05, w / 2 - 0.05]) for (const q of [0.07, h - 0.05]) k.turn([[0.008, 0], [0.008, 0.003], [0, 0.005]], S.galv, x, q, d + 0.006, 8, Math.PI / 2);
   const sw = w * 0.42, sy = h * 0.66; k.box(-sw / 2 - 0.012, sy - 0.05, d + 0.004, sw / 2 + 0.012, sy + 0.05, d + 0.012, S.bakeliteBlack, 0.004);
   k.print(sw, 0.085, 420, (g, W, H) => { const l = g.createLinearGradient(0, 0, 0, H); l.addColorStop(0, '#f4c877'); l.addColorStop(1, '#d08b34'); g.fillStyle = l; g.fillRect(0, 0, W, H); g.fillStyle = '#2a1605'; for (let i = 0; i <= 50; i++) g.fillRect(W * (0.03 + 0.0188 * i), H * 0.2, 1.4, H * (i % 5 ? 0.2 : 0.38)); for (let i = 0; i <= 5; i++) text(g, String(3 + i * 3), W * (0.05 + 0.18 * i), H * 0.76, H * 0.25, '#2a1605', { spacing: 0 }); g.fillStyle = '#a5200c'; g.fillRect(W * (0.2 + 0.6 * Math.abs(Math.sin(seed * 3))), 0, 2.4, H); }, 0, sy, d + 0.0135, 0, 0, 0, undefined, { e: 0.55, r: 0.3, c: [1, 0.78, 0.5] });
@@ -164,7 +164,7 @@ function receiver(k: Kit, w: number, h: number, d: number, seed: number, s: Surf
   dial(k, -w * 0.36, h * 0.74, d + 0.006, 0.045, 'S', 0.3 + 0.3 * Math.abs(Math.sin(seed)), S.bakeliteBlack); k.turn([[0.055, 0], [0.058, 0.006], [0.05, 0.01], [0, 0.007]], S.bakeliteBlack, w * 0.36, h * 0.74, d + 0.006, 20, Math.PI / 2); for (let i = 0; i < 4; i++) k.box(w * 0.36 - 0.04, h * 0.74 - 0.03 + i * 0.018, d + 0.014, w * 0.36 + 0.04, h * 0.74 - 0.024 + i * 0.018, d + 0.018, S.galv, 0.001);
   jewel(k, w * 0.2, h * 0.4, d + 0.006, [1, 0.3, 0.05], seed % 2 === 0); toggle(k, -w * 0.2, h * 0.4, d + 0.006, seed % 2 === 0);
 }
-function headphones(k: Kit, x: number, y: number, z: number, ry: number): void {
+export function headphones(k: Kit, x: number, y: number, z: number, ry: number): void {
   k.at(x, y, z, ry, () => { for (const s of [-1, 1]) { k.turn([[0.02, 0], [0.043, 0.004], [0.045, 0.022], [0.034, 0.03], [0, 0.032]], S.bakeliteBlack, s * 0.085, 0, 0.0, 18); k.turn([[0.03, 0.029], [0.043, 0.032], [0.036, 0.046], [0.02, 0.04]], S.leather, s * 0.085, 0, 0, 16); } k.add(new THREE.TorusGeometry(0.085, 0.006, 6, 22, Math.PI).scale(1, 1.15, 1.6).rotateX(-1.35), S.leather, 0, 0.02, 0); k.pipe([[0.085, 0.01, 0.04], [0.14, 0.006, 0.1], [0.05, 0.006, 0.17], [-0.12, 0.006, 0.15]], 0.0045, S.rubber, 0.06, 6); });
 }
 export function radio(k: Kit): void {

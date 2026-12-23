@@ -1,5 +1,6 @@
 import { PLAYER } from '../../../layout';
 import { SHELTER } from '../../../layoutMetro';
+import { hallVersion } from '../../../core/hallVersion';
 import { circleShape, rectShape, type Region, type Shape } from '../../../player/regions';
 import { shelter } from './control';
 
@@ -31,6 +32,11 @@ export const CHART_DESK: Foot = { x0: -2.6, x1: -0.9, z0: G.zMax - 0.75, z1: G.z
 export const STOOLS: ReadonlyArray<readonly [number, number]> = [[-2.9, G.zMin + 0.75], [1.6, G.zMin + 0.8]];
 
 // ---- the refuge ----------------------------------------------------------------------------------------------------------------
+/**
+ * The Restored station (`?hall=grand`) has the refuge done up as a home (lodge/): the main street and the cross passage are a village street, with
+ * a little square where they meet. Same rooms, same doors; only what stands on the floor of those two passages differs, and it is all below.
+ */
+export const VILLAGE = hallVersion === 'grand' && (globalThis as { name?: string }).name !== 'shelterClassic'; // a worker has no page address: Classic's goes by its name (refuge.ts)
 export type RoomId = keyof typeof RF.rooms;
 export interface Room { readonly id: RoomId; readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; readonly h: number }
 export const ROOMS = Object.fromEntries(Object.entries(RF.rooms).map(([id, [x0, x1, z0, z1, h]]) => [id, { id, x0, x1, z0, z1, h }])) as unknown as Readonly<Record<RoomId, Room>>;
@@ -39,6 +45,8 @@ export type DoorKind = 'blast' | 'steel' | 'open' | 'curtain' | 'glass';
 export interface Door { readonly a: RoomId; readonly b: RoomId; readonly axis: 'x' | 'z'; readonly at: number; readonly w: number; readonly h: number; readonly sill: number; readonly kind: DoorKind; readonly p0: number; readonly p1: number }
 export const DOORS: readonly Door[] = RF.doors.map((d): Door => {
   const [f, t, axis, at, w, h, kind] = d, A = ROOMS[f], B = ROOMS[t], hi = axis === 'x' ? 'x1' : 'z1', lo = axis === 'x' ? 'x0' : 'z0', [a, b] = A[hi] < B[lo] + 0.01 ? [A, B] : [B, A];
+  // the square: the pier between street and passage is gone, the opening takes the passage's whole width
+  if (VILLAGE && a.id === 'cross' && b.id === 'spine') return { a: a.id, b: b.id, axis, at: (ROOMS.cross.x0 + ROOMS.cross.x1) / 2, w: 2.5, h: 2.9, sill: 0, kind, p0: a[hi], p1: b[lo] };
   return { a: a.id, b: b.id, axis, at, w, h, sill: d.length > 7 ? (d as readonly unknown[])[7] as number : 0, kind, p0: a[hi], p1: b[lo] };
 });
 
@@ -82,6 +90,20 @@ export const ROUND = {
   command: { periscope: [35.0, 29.5, 0.85] }, gym: { bag: [32.5, 24.6, 0.24] }, tanks: { t0: [30.3, 2.35, 1.95], t1: [34.7, 2.35, 1.95] }, radio: { chair0: [23.6, 21.95, 0.24], chair1: [26.9, 21.95, 0.24] },
   dormA: { chair0: [50.1, 36.1, 0.22], chair1: [52.4, 36.1, 0.22] }, infirmary: { stool: [49.6, 16.6, 0.2] },
 } as const satisfies Partial<Record<RoomId, Readonly<Record<string, readonly [number, number, number]>>>>;
+type Round = readonly [number, number, number];
+/** The square where the main street meets the cross passage: no rock is free beside it, so it opens upward (`top`) between x0 and x1. */
+export const SQUARE = { x0: 36.05, x1: 45.75, top: 5.3, fountain: [39.9, 42.4, 0.74], tree: [43.75, 42.4, 0.8] } as const;
+/** The wall radio on the square: where its music comes from. */
+export const RADIO = [45.15, Q.y + 1.62, 44.2] as const;
+/** Furniture of the village street: main street (with the welcome hall at its west end) and cross passage. */
+export const STREET = {
+  spine: { cots: FURN.spine.cots, desk: f(21.6, 23.75, 41.35, 43.3), chair: FURN.spine.chair, coats: f(28.6, 31.6, 43.9, 44.4), bench: FURN.spine.bench, planter: f(33.0, 34.6, 40.4, 40.86), cart: FURN.spine.cart, bench2: FURN.spine.bench2, planter2: f(54.9, 56.5, 43.94, 44.4), tubs: FURN.spine.tubs },
+  cross: { benchA: f(40.8, 41.2, 33.6, 35.4), benchB: f(40.8, 41.2, 23.2, 25.0), planterA: f(38.6, 38.94, 24.8, 26.0), planterB: f(38.6, 38.94, 17.2, 18.6), planterC: f(40.86, 41.2, 10.2, 11.6) },
+} as const satisfies Record<'spine' | 'cross', Readonly<Record<string, Foot>>>;
+export const STREET_ROUND = { spine: { fountain: SQUARE.fountain, tree: SQUARE.tree, clock: [38.05, 40.55, 0.1], lamp0: [36.75, 44.18, 0.1], lamp1: [46.1, 44.18, 0.1] } } as const satisfies Partial<Record<RoomId, Readonly<Record<string, Round>>>>;
+/** What people walk round in a room of the station that is loaded. */
+export const feetOf = (id: RoomId): Readonly<Record<string, Foot>> => (VILLAGE && (id === 'spine' || id === 'cross') ? STREET[id] : FURN[id]);
+export const roundOf = (id: RoomId): Readonly<Record<string, Round>> => (VILLAGE && id === 'spine' ? STREET_ROUND.spine : (ROUND as Partial<Record<RoomId, Readonly<Record<string, Round>>>>)[id] ?? {});
 /** Filter drums along the plant's east wall; the fan at its south end, facing the way in. */
 export const FILTERS: readonly Foot[] = [0, 1, 2].map((i) => FURN.plant[`drum${i}`]!);
 export const FAN: Foot = FURN.plant.fan!;
@@ -108,7 +130,7 @@ function wayRegions(): Region[] {
 export function refugeRegions(): Region[] {
   const out: Region[] = Object.values(ROOMS).map((r): Region => ({
     xMin: r.x0 + C, xMax: r.x1 - C, zMin: r.z0 + C, zMax: r.z1 - C, y: Q.y,
-    holes: [...Object.values(FURN[r.id] as Record<string, Foot>).map(hole), ...Object.values((ROUND as Partial<Record<RoomId, Record<string, readonly [number, number, number]>>>)[r.id] ?? {}).map(([x, z, q]) => circleShape(x, z, q + R))],
+    holes: [...Object.values(feetOf(r.id)).map(hole), ...Object.values(roundOf(r.id)).map(([x, z, q]) => circleShape(x, z, q + R))],
   }));
   for (const d of DOORS) {
     if (d.kind === 'glass') continue;
