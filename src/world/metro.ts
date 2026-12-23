@@ -274,6 +274,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   root.userData.getShelterState = () => shelter.snapshot();
   /** Joins the old service tunnel to the Ghost Station (its iron door becomes walkable, the tunnel's temporary end wall goes). */
   root.userData.setGhostLink = (on: boolean): void => shelterState.setGhostLink(on);
+  shelterState.setGhostLink(true); // the Ghost Station is part of this build
   root.userData.getGhostState = () => ghost.snapshot();
   root.userData.getMapState = () => mapWall.snapshot();
   /** Shelter drill input (step 7): 0 = normal, 1 = the Baths are the shelter's water reserve and heat. */

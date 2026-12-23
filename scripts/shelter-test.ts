@@ -70,6 +70,16 @@ test('ghost link: the iron door stays a wall until the director joins the two, t
   assert.equal(heightAt(M[0], M[2] - 1, M[1]), null);
 });
 
+test('Ghost Station platform, through the iron door, down the tunnel to the command gallery', () => {
+  shelter.setGhostLink(true);
+  updateMetroRuntime(DT, FAR);
+  let p = at(M[0], 150, M[1]);
+  for (const [x, z, y] of [[M[0], M[2] + 0.8, M[1]], ...LANDINGS_OLD.map((l) => [l.x, l.z, l.y]), [G.door.x, 131.2, G.y], [G.lever.x, 130.9, G.y]] as Array<[number, number, number]>) {
+    p = walk(p, [x, z]); arrive(p, x, z, y, 'from the platform');
+  }
+  shelter.setGhostLink(false);
+});
+
 test('gallery is sealed: slot, lever, cabinets and walls hold against random walks', () => {
   let s = 1; const rnd = (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   let p = at(0, 131, G.y);

@@ -96,7 +96,10 @@ export function backdrop(): THREE.BufferGeometry {
   const c = (x: number, y: number, z: number): THREE.Vector3 => v3(x, y, z), uv = [[0, 0], [0, 0], [0, 0], [0, 0]] as const;
   const face = (p: THREE.Vector3[], n: THREE.Vector3): void => q.quad(p, [n, n, n, n], uv);
   face([c(x0, y0, z0), c(x0, y1, z0), c(x0, y1, z1), c(x0, y0, z1)], v3(1, 0, 0)); face([c(x0, y0, z0), c(x1, y0, z0), c(x1, y0, z1), c(x0, y0, z1)], v3(0, 1, 0));
-  face([c(x0, y1, z0), c(x1, y1, z0), c(x1, y1, z1), c(x0, y1, z1)], v3(0, -1, 0)); face([c(x0, y0, z1), c(x1, y0, z1), c(x1, y1, z1), c(x0, y1, z1)], v3(0, 0, -1));
+  face([c(x0, y1, z0), c(x1, y1, z0), c(x1, y1, z1), c(x0, y1, z1)], v3(0, -1, 0));
+  // north face, open where the service tunnel runs through it
+  const tx0 = G.tunnel.x - G.tunnel.half, tx1 = G.tunnel.x + G.tunnel.half, ty0 = Y - 0.05, ty1 = Y + G.tunnel.height + 0.05;
+  for (const [a, b, lo, hi] of [[x0, tx0, y0, y1], [tx1, x1, y0, y1], [tx0, tx1, y0, ty0], [tx0, tx1, ty1, y1]] as const) face([c(a, lo, z1), c(b, lo, z1), c(b, hi, z1), c(a, hi, z1)], v3(0, 0, -1));
   face([c(x1, y0, 99.5), c(x1, y1, 99.5), c(x1, y1, z1), c(x1, y0, z1)], v3(-1, 0, 0));
   return q.build();
 }
@@ -262,21 +265,20 @@ export function doorChamber(b: PropBag): void {
   for (const x of [0.5, 0.72]) { put(slab(x - 0.02, -0.01, pocket, x + 0.02, 0.006, h), SURF.iron); put(slab(x - 0.03, top - 0.05, pocket, x + 0.03, top, h), SURF.iron); }
 }
 
-/** The sealed mouth of the old service tunnel: a riveted iron door standing ajar on darkness. */
+/** The mouth of the old service tunnel: a riveted iron door swung open on the way down to the shelter (the recess ends at SHELTER.mouth). */
 export function tunnelMouth(b: PropBag): void {
   const t = G.tunnel, z = Z1;
   // recess: rock-black, so the gap reads as depth
   const deep = tint(SURF.stoneDark, 0.16);
-  b.add(slab(t.x - t.half - 0.1, Y - 0.02, z, t.x + t.half + 0.1, Y, z + 3.4), deep);
-  b.add(slab(t.x - t.half - 0.1, Y + t.height, z + 0.02, t.x + t.half + 0.1, Y + t.height + 0.1, z + 3.4), deep);
-  for (const s of [-1, 1]) b.add(slab(t.x + s * (t.half + 0.05) - 0.05, Y, z + 0.02, t.x + s * (t.half + 0.05) + 0.05, Y + t.height, z + 3.4), deep);
-  b.add(slab(t.x - 1, Y, z + 3.4, t.x + 1, Y + 2.4, z + 3.5), tint(deep, 0.4));
+  b.add(slab(t.x - t.half - 0.1, Y - 0.02, z, t.x + t.half + 0.1, Y, z + 3), deep);
+  b.add(slab(t.x - t.half - 0.1, Y + t.height, z + 0.02, t.x + t.half + 0.1, Y + t.height + 0.1, z + 3), deep);
+  for (const s of [-1, 1]) b.add(slab(t.x + s * (t.half + 0.05) - 0.05, Y, z + 0.02, t.x + s * (t.half + 0.05) + 0.05, Y + t.height, z + 3), deep);
   // frame of riveted angle iron in a concrete surround
   const F = 0.24;
   for (const [x0, x1, y0, y1] of [[-t.half - F, -t.half, 0, t.height + F], [t.half, t.half + F, 0, t.height + F], [-t.half, t.half, t.height, t.height + F]] as const) b.add(block(t.x + x0, Y + y0, z - 0.12, t.x + x1, Y + y1, z + 0.1, 0.012), SURF.plaster);
   for (const [x0, x1, y0, y1] of [[-t.half - 0.07, -t.half + 0.03, 0, t.height + 0.05], [t.half - 0.03, t.half + 0.07, 0, t.height + 0.05], [-t.half, t.half, t.height - 0.04, t.height + 0.05]] as const) b.add(block(t.x + x0, Y + y0, z - 0.145, t.x + x1, Y + y1, z - 0.1, 0.004), SURF.ironRust);
-  // leaf, hinged on the east jamb and standing about 23 degrees open into the station, so the dark shows on the side people come from
-  const w = t.half * 2 - 0.05, H = t.height - 0.05, m = T(t.x + t.half - 0.02, Y + 0.025, z - 0.13, -0.4);
+  // leaf, hinged on the east jamb and swung back into the station, clear of the way through
+  const w = t.half * 2 - 0.05, H = t.height - 0.05, m = T(t.x + t.half - 0.02, Y + 0.025, z - 0.13, -1.65);
   const put = (src: THREE.BufferGeometry, s = SURF.ironGreen): void => { // drawn from the hinge toward +x, then mirrored
     const g = src.index ? src.toNonIndexed() : src.clone(), p = g.getAttribute('position'), n = g.getAttribute('normal');
     g.scale(-1, 1, 1);

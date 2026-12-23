@@ -6,9 +6,9 @@ export type GhostTier = 'hidden' | 'glimpse' | 'inside';
 export interface GhostView { tier: GhostTier; hideVoid: boolean; hideSurface: boolean }
 
 interface V3 { x: number; y: number; z: number }
-/** The camera is behind the void wall at the station's level. */
+/** The camera is behind the void wall at the station's level, or in the first run of the service tunnel, looking back through the iron door. */
 export const insideStation = (c: V3): boolean =>
-  c.y > G.bedY - 0.5 && c.y < G.springY + G.rise && c.z > 78 && c.z < G.zMax + 1 && c.x > 0 && c.x < 26 && Math.hypot(c.x - OCULUS.cx, c.z - OCULUS.cz) > VOID.rWide;
+  c.y > G.bedY - 0.5 && c.y < G.springY + G.rise && c.z > 78 && c.z < (Math.abs(c.x - G.tunnel.x) < 2 ? G.zMax + 10 : G.zMax + 1) && c.x > 0 && c.x < 26 && Math.hypot(c.x - OCULUS.cx, c.z - OCULUS.cz) > VOID.rWide;
 /** In the passage: the grille is round the corner. */
 const inPassage = (c: V3): boolean => c.x > EAST_X;
 
