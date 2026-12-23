@@ -5,7 +5,7 @@ import { DISC, METRO_TRAIN, OCULUS, PORTALS, VESPER } from '../layoutMetro';
 import { disc } from '../metro/disc';
 import { onMetroFrame } from '../metro/runtime';
 import { createTimetable, type TrainState } from '../metro/timetable';
-import { TRACKS, trackOf } from '../metro/tracks';
+import { TRACKS, trackOf, type LineId } from '../metro/tracks';
 import { alignedPsdDoorOpen, createClarityTracker, evaluatePortalWaves, formatCountdown, formatTransomText, nextTrainFor, timeToPortalMouth, trackIndexOf } from '../metro/choreography';
 import { loadMetroAssets } from './metro/assets';
 import { buildMetroImpostors } from './metro/impostors';
@@ -29,6 +29,7 @@ import { buildLiftsView } from './metro/liftsView';
 import { buildFunicularView } from './metro/funicularView';
 import { updateSensingHalo } from './metro/halo';
 import { createTrainsView } from './metro/trainsView';
+import { installBridgeFlicker, updateBridgeLight } from './metro/bridgeLight';
 import { buildDroplets } from './metro/droplets';
 import { buildMapWall } from './metro/mapWall';
 import { buildForest } from './metro/forest';
@@ -36,12 +37,25 @@ import { buildStream } from './metro/stream';
 import { buildInfoScreens } from './metro/infoScreens';
 import { buildPlatformKit } from './metro/platformKit';
 import { setPsdClock } from './metro/psd';
+import { makeOakTexture } from './metro/walkKit';
 import { buildWalks } from './metro/walks';
 import { cullStaticMesh, type InstanceCuller } from './metro/instanceCull';
 import { mergeStaticMeshes } from './metro/mergeStatic';
 
 /** Disc height held for a preset's composition. */
 const STAGED_DISC_Y: Partial<Record<PresetName, number>> = { midride: -13, guidearm: -13, mast: -25.9, docked: -70 };
+
+/** Presets that show a train: the timetable is run forward until this holds. */
+const standing = (line: LineId, track: 0 | 1) => (ts: readonly TrainState[]): boolean => ts.some((t) => t.line === line && t.track === track && t.phase === 'stopped' && t.doors01 >= 0.999);
+const STAGED_TRAINS: Partial<Record<PresetName, (ts: readonly TrainState[]) => boolean>> = {
+  train: standing('vesper', 0), trainvesper: standing('vesper', 0), cabinvesper: standing('vesper', 0),
+  trainmeridian: standing('meridian', 1), cabinmeridian: standing('meridian', 1),
+  trainhalcyon: standing('halcyon', 0), cabinhalcyon: standing('halcyon', 0),
+  // running in, nose well onto the bridge
+  bellytrain: (ts) => ts.some((t) => t.line === 'meridian' && t.track === 1 && t.phase === 'approaching' && t.s > -74),
+  // 3 or 4 trains live across the lines, at least one standing, so the live map shows active dots
+  mapwall: (ts) => ts.length >= 3 && ts.some((t) => t.phase === 'stopped'),
+};
 
 /** Meridian Deep (spec: docs/superpowers/specs/2026-10-06-meridian-deep-metro-design.md). Monolith & Machine cavern complete. */
 export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
@@ -62,7 +76,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   deepGroup.add(esc.deepGroup);
   const shell = buildCavernShell(ctx.materials, kit, { omitPortalLiners: true });
   const sky = buildBuriedSky(ctx.materials, kit);
-  const meridian = buildMeridianBridge(ctx.materials, kit);
+  const oak = makeOakTexture(ctx.renderer); // bridge handrail and Vesper's interior
+  const meridian = buildMeridianBridge(ctx.materials, kit, oak);
   const crossing = buildCrossing(ctx.materials, kit, ctx.renderer);
   const halcyon = buildHalcyonHall(ctx.materials, kit, { omitPortalLiners: true, renderer: ctx.renderer });
   const portals = buildPortals(ctx.materials, kit);
@@ -71,7 +86,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   const funicularView = buildFunicularView(ctx.materials, kit);
   const timetable = createTimetable({ seed: 42 });
   ctx.audio.setMetroTrainsProvider?.(() => timetable.trains());
-  const trainsView = createTrainsView(kit);
+  const trainsView = createTrainsView({ oak });
   const droplets = buildDroplets(kit);
   const mapWall = buildMapWall(ctx.materials, kit, ctx.renderer);
   const infoScreens = buildInfoScreens(ctx.materials, kit);
@@ -87,7 +102,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   );
   mergeStaticMeshes(deepGroup, [
     'meridianPsdFittings', 'vesperPsdFittings', 'halcyonPsdFittings', 'infoScreenHardware', 'platformKit_steel',
-    'meridianFloor', 'crossingFloor', 'meridianFloorBands', 'crossingFloorBands', 'cavernBaseFloor',
+    'meridianFloorBands', 'crossingFloorBands', 'cavernBaseFloor',
     'cavernShellLights', 'halcyonLights', 'vesperTracksEdgeLights', 'meridianCove', 'walksLed',
   ]);
   const railClips: InstanceCuller[] = [];
@@ -197,6 +212,10 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     updateSensingHalo(dt, feet);
   });
 
+  // what lies under the bridge catches the flicker of a crossing train (exactly zero without one)
+  for (const m of forest.deepMaterials) installBridgeFlicker(m as THREE.MeshStandardMaterial, m.name !== 'metroForestFloor');
+  for (const m of crossing.flickerMaterials) installBridgeFlicker(m);
+
   root.add(voidGroup, deepGroup, impostors.deepImpostor, impostors.surfaceImpostor);
   root.userData.deepMaterials = [
     ...kit.deepList, ...shell.deepMaterials, ...sky.deepMaterials, ...meridian.deepMaterials,
@@ -232,25 +251,12 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   root.userData.getMapState = () => mapWall.snapshot();
   root.userData.stageTrainsForPreset = (preset: PresetName): void => {
     stagedDiscY = STAGED_DISC_Y[preset] ?? null;
-    if (preset === 'train') {
-      // Fast-forward the real deterministic timetable until a Vesper track-0 train is stopped with doors open.
-      for (let i = 0; i < 6000; i++) {
-        timetable.update(0.05);
-        const ready = timetable.trains().some((t) => t.line === 'vesper' && t.track === 0 && t.phase === 'stopped' && t.doors01 >= 0.999);
-        if (ready) break;
-      }
-    } else if (preset === 'mapwall') {
-      // Fast-forward until 3–4 trains are live across lines (at least one stopped) so the live map shows active dots immediately.
-      for (let i = 0; i < 6000; i++) {
-        timetable.update(0.05);
-        const ts = timetable.trains();
-        if (ts.length >= 3 && ts.some((t) => t.phase === 'stopped')) break;
-      }
-    } else {
-      return;
-    }
+    const ready = STAGED_TRAINS[preset];
+    if (!ready) return;
+    for (let i = 0; i < 16000 && !ready(timetable.trains()); i++) timetable.update(0.05);
     const ts = timetable.trains();
     trainsView.update(ts, ctx.camera.position);
+    updateBridgeLight(ts);
     syncPsds(ts, 0, true);
     syncPortalWaves(ts, realClock);
     mapWall.updateTrains(ts);
@@ -266,6 +272,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
       timetable.update(f.dt);
       const ts = timetable.trains();
       trainsView.update(ts, f.camera.position);
+      updateBridgeLight(ts);
       syncPsds(ts, f.dt);
       mapWall.updateTrains(ts);
       infoScreens.update(ts, realClock, etaForTracks());

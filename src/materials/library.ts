@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { MaterialLibrary, MaterialName, PBRMaterial } from '../core/types';
 import manifest from './textureManifest.json';
 import { antiTile, darkenStone } from './antiTile';
+import { MARBLE_WHITE, makeWhiteMarble } from './marbleWhite';
 import { vertexGlow } from '../world/metro/glow';
 
 /**
@@ -70,6 +71,7 @@ const PROCEDURAL_TILE: Record<string, number> = {
   metroWhitePaint: 1.0,
   metroEmit: 1.0,
   metroOpal: 1.0,
+  metroMarbleWhite: MARBLE_WHITE.slabs * MARBLE_WHITE.slab,
 };
 
 /** Deterministic fbm value-noise canvas used as a subtle grunge roughness map for aged brass. */
@@ -278,6 +280,12 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   // metroStonePale: neutralise toward warm cream with ACES headroom so the rib-wall wash reads brightly near the wall and falls off cleanly.
   darkenStone(stonePale, new THREE.Color(0.54, 0.515, 0.47), 0.46, 0.28);
   antiTile(stonePale);
+  // metroMarbleWhite: polished white marble with soft grey veins. Held under full white, so the veins survive next to the glowing rib wall.
+  const marble = makeWhiteMarble();
+  marble.anisotropy = anisotropy;
+  const marbleWhite = new THREE.MeshStandardMaterial({ name: 'metroMarbleWhite', map: marble, color: new THREE.Color(0.7, 0.692, 0.672), metalness: 0, roughness: 0.15, envMapIntensity: 1.1 });
+  antiTile(marbleWhite, 0.1, 0.3);
+  materials.set('metroMarbleWhite', marbleWhite);
   materials.set(
     'metroSteelBrushed',
     new THREE.MeshStandardMaterial({ name: 'metroSteelBrushed', color: 0xadb5be, metalness: 1, roughness: 0.16, envMapIntensity: 1.12 }),

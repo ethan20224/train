@@ -22,4 +22,4 @@ Maps used: diffuse (`diff.jpg`, sRGB), OpenGL normal (`nor.jpg`), packed ARM (`a
 | strata | [dark_rock_02](https://polyhaven.com/a/dark_rock_02) (Dark Rock 02) | 1k | Amal Kumar | CC0 | Meridian Deep void strata: stratified/striated fractured rock (Poly Haven tags stratified, striated, fissured), cool dark grey; chosen over rock_06 (yellow) and marble_cliff_* (drone scale 4-20 m tiles). No clean pale limestone/plaster set exists (plastered_stone_wall is crumbling), so honedLimestone reuses wallStone desaturated |
 | metroStonePale | [marble_01](https://polyhaven.com/a/marble_01) (Marble 01) | 2k | Rob Tuytel | CC0 | Metro Threshold: polished cream limestone slabs (same set as floorMarble; 3.7 m/tile = ~1.2 m slabs, roughness ~0.15, anti-tiling). `metroStoneDark` is the same maps tinted warm charcoal, no new download |
 
-Brass, trainPaint, trainGold and glass are procedural (no downloaded textures).
+Brass, trainPaint, trainGold, glass, metroMarbleWhite (white marble) and the Meridian terrazzo are procedural (no downloaded textures).

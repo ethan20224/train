@@ -907,6 +907,74 @@ export const MERIDIAN = {
   inlayWidth: 0.08,
 } as const;
 
+/**
+ * Low protective edge of the Meridian deck (src/world/metro/meridian.ts): dark stone kerb, clear glass, oak handrail with a warm line under it.
+ * The well ring keeps its own glass and takes the oak rail only.
+ */
+export const BRIDGE_GUARD = {
+  kerbH: 0.1, kerbW: 0.09, railTop: 1.1, railW: 0.07, railH: 0.045,
+  /** Glass line outside an escalator opening's edge. */
+  offset: 0.05,
+  /** Glass between the two units at the F5 mouth stands this far outside the opening; the units' newels run `newel` past their ends. */
+  mouthInset: 0.03, newel: 0.4,
+  /** Half-width kept walkable in front of each unit at the F5 mouth (its corridor is ESCALATOR.walkCorridorHalf). */
+  mouthLaneHalf: 0.2,
+  /** The low guard round the foot of F4 starts here (the truss itself closes the lower part). */
+  f4From: 55.2,
+  /** Handrail along the screen-door line: offset from the line to the rail centre, clear of a door edge, kerb offsets. */
+  psd: { railD: 0.075, doorClear: 0.12, kerbD: [0.038, 0.084] as const, gateHalf: 0.56 },
+} as const;
+
+/** x ranges at the F5 mouth, per band, that are closed to walking: everything but a lane in front of each unit. `pad` widens the band's outer edges. */
+export function f5MouthClosed(pad = 0): Array<{ x0: number; x1: number; between: boolean }> {
+  const w = ESCALATOR.unitWidth / 2, h = BRIDGE_GUARD.mouthLaneHalf;
+  return MERIDIAN.f5OpeningX.flatMap(([a, b]) => [
+    { x0: a - pad, x1: a + w - h, between: false }, { x0: a + w + h, x1: b - w - h, between: true }, { x0: b - w + h, x1: b + pad, between: false },
+  ]);
+}
+
+/**
+ * Underside of the Meridian bridge: a shallow vault of ribs (every `ribPitch`, a deep one every second) under the box girder, with one glazed
+ * slot per bay under each track. The rib grid is centred on the platform centre and matches the 4.8 m track slabs, so slab joints fall on ribs.
+ */
+export const BRIDGE_BELLY = {
+  /** Skin height at x = 0 and at |x| = edgeX (parabola between them). */
+  yMid: -48.6, yEdge: -47.76, edgeX: 11.72,
+  ribPitch: 2.4,
+  /** Rib depth below the skin at x = 0 (deep / slim) and at the edge. */
+  ribDrop: [0.35, 0.2] as const, ribDropEdge: 0.1,
+  /** Lowest permitted point: clear of the tallest crown under the bridge (FOREST.underBridgeCapY). */
+  yLowest: -49.1,
+  /** Ring beam round the disc well. */
+  ring: { rOuter: 5.9, yBottom: -48.78 },
+  /** Recess round the F5 openings where the soffit stays flat for the riders' headroom. */
+  f5Recess: { x: [3.9, 8.1] as const, z: [104.2, 114.2] as const },
+  slot: { halfWidth: 0.36, halfLength: 0.85, sMax: 50 },
+  /** Light lines either side of each slot row: offset from the track centre, width. */
+  line: { offset: 0.62, width: 0.1 },
+} as const;
+/** Skin height at x. */
+export const bellySkinY = (x: number): number => {
+  const t = Math.min(1, Math.abs(x) / BRIDGE_BELLY.edgeX);
+  return BRIDGE_BELLY.yEdge + (BRIDGE_BELLY.yMid - BRIDGE_BELLY.yEdge) * (1 - t * t);
+};
+/** Rib depth below the skin at x. */
+export const bellyRibDrop = (x: number, deep: boolean): number => {
+  const t = Math.min(1, Math.abs(x) / BRIDGE_BELLY.edgeX);
+  return BRIDGE_BELLY.ribDropEdge + (BRIDGE_BELLY.ribDrop[deep ? 0 : 1] - BRIDGE_BELLY.ribDropEdge) * (1 - t * t);
+};
+/** Slot centres along a Meridian track (m from the platform centre): one per rib bay, none where a track balise sits. */
+export function bridgeSlotCentres(): number[] {
+  const { ribPitch: p, slot } = BRIDGE_BELLY, H = TRACK_DETAIL.sites.meridian.platformHalfLen;
+  const balises = [38.5, H + 6, H + 7.2].flatMap((b) => [-b, b]); // src/world/metro/trackside.ts
+  const out: number[] = [];
+  for (let k = Math.floor(-slot.sMax / p); (k + 0.5) * p <= slot.sMax; k++) {
+    const c = (k + 0.5) * p;
+    if (Math.abs(c) <= slot.sMax && !balises.some((b) => Math.abs(b - c) < slot.halfLength + 0.4)) out.push(c);
+  }
+  return out;
+}
+
 export const VESPER = {
   floor: { xMin: -58, xMax: 58, zMin: 64, zMax: 84 } as Rect,
   platformXMin: -45, platformXMax: 45,

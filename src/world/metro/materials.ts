@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/types';
 import { VOID_DETAIL } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
+import { antiTile } from '../../materials/antiTile';
 import { installSensingHalo } from './halo';
 
 /**
@@ -50,7 +51,13 @@ export interface MetroMaterials extends MetroMaterialSet {
   /** Separate instances for the deep world (receive the deep sun); shared textures. */
   deep: MetroMaterialSet;
   /** Deep-world floor stone: the library's pale limestone and warm charcoal (anti-tiling and tint hooks kept), lit by the deep sun, with the sensing halo. */
-  deepStone: { pale: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial };
+  deepStone: {
+    pale: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial;
+    /** Crossing garden: the same warm limestone in 1.8 m slabs (UVs at GARDEN_TILE), rougher honed. */
+    garden: THREE.MeshStandardMaterial;
+    /** Meridian deck: pale fine-grain terrazzo (UVs at TERRAZZO.cell) with thin brass strips on a 1.2 m grid. */
+    terrazzo: THREE.MeshStandardMaterial;
+  };
   /** Every deep-side material (flat), ready for `metro.userData.deepMaterials`. */
   deepList: THREE.Material[];
   /** Real-world size of one texture repeat, per material (pass to `applyWorldUVs`). */
@@ -232,6 +239,55 @@ function makeHonedLimestone(renderer: THREE.WebGLRenderer): {
   };
 }
 
+/** Meridian deck terrazzo: one texture repeat is one grid cell; brass strips `strip` wide on the cell lines (world x = originX, z = originZ + k cells). */
+export const TERRAZZO = { cell: 1.2, strip: 0.01, originX: 0.6, originZ: 74 } as const;
+/** World size of one limestone repeat on the Crossing floor: its ~1.2 m slabs at 3.7 m become ~1.8 m ones. */
+export const GARDEN_TILE = 5.55;
+
+/** Pale terrazzo: 1 to 5 mm marble chips in ivory, honey and soft grey, close in tone to the cream binder. No dark speckle. Tileable. */
+function makeTerrazzo(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+  const S = 1024, [c, g] = makeCanvas(S, S);
+  g.fillStyle = 'rgb(222,214,199)';
+  g.fillRect(0, 0, S, S);
+  let s = 90210;
+  const rnd = (): number => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const tones = [[246, 241, 230], [238, 231, 216], [208, 194, 170], [193, 172, 141], [200, 196, 188], [182, 175, 164], [228, 209, 178]] as const;
+  for (let k = 0; k < 17000; k++) {
+    const [r0, g0, b0] = tones[Math.floor(rnd() * tones.length)]!, j = (rnd() - 0.5) * 8;
+    const x = rnd() * S, y = rnd() * S, r = 0.7 + 2.6 * rnd() ** 2.4, n = 5 + Math.floor(rnd() * 3), a0 = rnd() * Math.PI * 2, q = 0.6 + rnd() * 0.4;
+    g.fillStyle = `rgb(${r0 + j},${g0 + j},${b0 + j})`;
+    for (const dx of x < 4 ? [0, S] : x > S - 4 ? [0, -S] : [0]) for (const dy of y < 4 ? [0, S] : y > S - 4 ? [0, -S] : [0]) {
+      g.beginPath();
+      for (let i = 0; i < n; i++) { const a = a0 + (i / n) * Math.PI * 2, rr = r * (0.75 + 0.35 * ((i * 7 + k) % 3) / 2); g.lineTo(x + dx + Math.cos(a) * rr, y + dy + Math.sin(a) * rr * q); }
+      g.fill();
+    }
+  }
+  return finish(c, renderer, true);
+}
+
+/** Brass divider strips drawn in the shader: their coverage of each pixel is exact, so the thin lines thin out with distance instead of crawling. */
+function installBrassGrid(mat: THREE.MeshStandardMaterial): void {
+  const T = TERRAZZO, f = (n: number): string => n.toFixed(5);
+  const prev = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (sh, r) => {
+    prev(sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGridP;')
+      .replace('#include <project_vertex>', `#include <project_vertex>\n  vGridP = ((modelMatrix * vec4(transformed, 1.0)).xz - vec2(${f(T.originX)}, ${f(T.originZ)})) / ${f(T.cell)};`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGridP;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  vec2 tgW = max(fwidth(vGridP), vec2(1e-5));
+  vec2 tgD = abs(fract(vGridP + 0.5) - 0.5);
+  vec2 tgC = clamp((tgD + 0.5 * tgW), 0.0, ${f(T.strip / T.cell / 2)}) - clamp((tgD - 0.5 * tgW), -${f(T.strip / T.cell / 2)}, ${f(T.strip / T.cell / 2)});
+  vec2 tgL = clamp(tgC / tgW, 0.0, 1.0);
+  float tgBrass = max(tgL.x, tgL.y);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.31, 0.105), tgBrass);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.34, tgBrass);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix(metalnessFactor, 0.9, tgBrass);');
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|brassGrid`;
+}
+
 // --- light colour ------------------------------------------------------------------------------------------------
 
 /** Linear-sRGB-ish colour of a blackbody (Tanner Helland fit), normalised so the brightest channel is `peak`. */
@@ -363,10 +419,18 @@ export function createMetroMaterials(renderer: THREE.WebGLRenderer, lib: Materia
   };
   // Under the 7.0 deep sun the Threshold's tone would glare and lift the whole cavern's bounce light: hold the limestone down here,
   // and keep it warm: the shade is lit by blue sky.
-  const deepStone = {
+  const stone = {
     pale: floorStone('metroStonePale', 'metroDeepStonePale', [0.6, 0.53, 0.44], 1.25),
     dark: floorStone('metroStoneDark', 'metroDeepStoneDark', [3.7, 3.2, 2.6], 0.8),
   };
+  const garden = floorStone('metroStonePale', 'metroDeepStoneGarden', [0.6, 0.53, 0.44], 0.95);
+  garden.roughness = 0.86; // x ARM.G 0.506 = 0.44: honed, a broad soft sheen instead of the polish
+  garden.normalScale.setScalar(0.85);
+  const terrazzo = new THREE.MeshStandardMaterial({ name: 'metroDeepTerrazzo', map: makeTerrazzo(renderer), color: new THREE.Color(0.42, 0.388, 0.345), roughness: 0.24, metalness: 0, envMapIntensity: 1.05 });
+  antiTile(terrazzo, 0.16, 0.3);
+  installBrassGrid(terrazzo);
+  installSensingHalo(terrazzo);
+  const deepStone = { ...stone, garden, terrazzo };
   voidSet.emissive = emissive;
   // separate instances: deep materials are mutated per depth look, the void ones must not be touched
   deepSet.emissive = {
@@ -382,7 +446,7 @@ export function createMetroMaterials(renderer: THREE.WebGLRenderer, lib: Materia
     ...voidSet,
     deep: deepSet,
     deepStone,
-    deepList: [...lit(deepSet), deepStone.pale, deepStone.dark, deepSet.emissive.warmStrip, deepSet.emissive.coveStrip, deepSet.emissive.coolRing],
+    deepList: [...lit(deepSet), deepStone.pale, deepStone.dark, deepStone.garden, deepStone.terrazzo, deepSet.emissive.warmStrip, deepSet.emissive.coveStrip, deepSet.emissive.coolRing],
     metersPerTile: METERS_PER_TILE,
     proceduralTextureMB,
   };

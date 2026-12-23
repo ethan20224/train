@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { METRO_TRAIN } from '../src/layoutMetro';
 import {
   alignedPsdDoorOpen,
+  BRIDGE_DWELL_GLOW,
+  bridgeLightOf,
   carCrowding,
   createClarityTracker,
   formatCountdown,
@@ -228,6 +230,35 @@ test('carCrowding is deterministic, bounded and varies between trains and cars',
     }
   }
   assert.ok(seen.size > 100, `only ${seen.size} distinct values across 160 cars`);
+});
+
+test('Meridian bridge light: runs ahead of the nose, never jumps, meets the nose at the stop, follows the train out, and is zero otherwise', () => {
+  const tt = createTimetable({ seed: 42 }), half = METRO_TRAIN.length / 2, DT = 1 / 60;
+  const last = new Map<number, { head: number; glow: number; flicker: number; phase: string }>();
+  const light = { nose: 0, tail: 0, head: 0, glow: 0, flicker: 0 };
+  let arrivals = 0, lit = 0, leadAtMouth = 0;
+  for (let i = 0; i < 60 * 900; i++) {
+    tt.update(DT);
+    for (const t of tt.trains()) {
+      bridgeLightOf(t, light);
+      if (t.line !== 'meridian') { assert.ok(light.glow === 0 && light.flicker === 0, `${t.line} train lights the Meridian bridge`); continue; }
+      const out = TRACKS[t.track]!.portalOut;
+      assert.ok(light.glow >= 0 && light.glow <= 1 && light.flicker >= 0 && light.flicker <= 1 && (light.flicker === 0 || light.glow > 0));
+      assert.ok(light.head <= out + 1e-9 && (light.head >= light.nose - 1e-9 || light.nose > out), 'the head is never behind the nose while that is on the bridge');
+      if (t.s < -170 || t.s - half > out) assert.equal(light.glow, 0, `dark with the train away (s ${t.s.toFixed(0)})`);
+      if (t.phase === 'stopped') { assert.equal(light.head, light.nose); assert.equal(light.flicker, 0); assert.ok(Math.abs(light.glow - BRIDGE_DWELL_GLOW) < 1e-9); }
+      const was = last.get(t.id);
+      if (was) {
+        assert.ok(Math.abs(light.glow - was.glow) < 0.05 && Math.abs(light.flicker - was.flicker) < 0.05, `strength jumps at s ${t.s.toFixed(1)}`);
+        if (light.glow > 0 && was.glow > 0) assert.ok(Math.abs(light.head - was.head) < 1.5, `head jumps at s ${t.s.toFixed(1)}: ${was.head} -> ${light.head}`);
+        if (was.phase === 'approaching' && t.phase === 'stopped') arrivals++;
+      }
+      if (light.glow > 0.5 && t.phase === 'approaching') { lit++; if (light.nose < -TRACKS[t.track]!.portalIn + 0.4) leadAtMouth = light.head - light.nose; }
+      last.set(t.id, { head: light.head, glow: light.glow, flicker: light.flicker, phase: t.phase });
+    }
+  }
+  assert.ok(arrivals >= 4 && lit > 0, `${arrivals} Meridian arrivals seen`);
+  assert.ok(leadAtMouth > 35, `light leads the nose by ${leadAtMouth.toFixed(1)} m at the bore mouth`);
 });
 
 console.log(`\n${passed} choreography checks passed`);

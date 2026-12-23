@@ -1,6 +1,6 @@
 import { PLAYER } from '../layout';
 import {
-  DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THROAT, VESPER, escalatorUnits, fareBlockers,
+  BRIDGE_GUARD, DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THROAT, VESPER, escalatorUnits, f5MouthClosed, fareBlockers,
 } from '../layoutMetro';
 import { boundsOf, circleShape, obbShape, rectShape, type Region, type Shape } from '../player/regions';
 import { escalators } from './escalators';
@@ -85,8 +85,10 @@ export function metroStaticRegions(): Region[] {
       xMin: -doorX, xMax: doorX, zMin: isl.zMin + C, zMax: isl.zMax - C, y: MERIDIAN.topY,
       holes: [
         circleShape(cx, cz, DISC.wellR + C),
-        ...bandHoles(inner, MERIDIAN.f4FootprintZ[0] + 0.3, MERIDIAN.f4FootprintZ[1]),
-        ...bandHoles(inner, MERIDIAN.f5OpeningZ[0], MERIDIAN.f5OpeningZ[1] - 0.3),
+        // F4: under the low truss, to the guard behind it. F5: the opening to its glass; at the mouth only a lane in front of each unit stays open.
+        ...bandHoles(inner, MERIDIAN.f4FootprintZ[0] + 0.3, MERIDIAN.f4FootprintZ[1] + BRIDGE_GUARD.offset + C),
+        ...bandHoles(inner, MERIDIAN.f5OpeningZ[0] - BRIDGE_GUARD.offset - C, MERIDIAN.f5OpeningZ[1] - 0.3),
+        ...f5MouthClosed(C).map((m) => rectShape(m.x0, m.x1, MERIDIAN.f5OpeningZ[1] - 0.3, MERIDIAN.f5OpeningZ[1] + (m.between ? BRIDGE_GUARD.newel : 0))),
       ],
     },
     {

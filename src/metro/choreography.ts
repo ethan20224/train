@@ -209,6 +209,32 @@ export function evaluatePortalWaves(
   }
 }
 
+// ---- 3b. Meridian bridge: light in the belly that runs ahead of the train, flicker under it (src/world/metro/bridgeLight.ts) ----
+
+/** The train's light on the bridge, in metres along its track (0 = platform centre): lit from `tail` to `nose` and on ahead to `head`. */
+export interface BridgeLight { nose: number; tail: number; head: number; /** 0..1 strength of the lines */ glow: number; /** 0..1 strength of the flicker below */ flicker: number }
+
+/** Strength the lines settle to while the train stands at the platform. */
+export const BRIDGE_DWELL_GLOW = 0.45;
+
+/**
+ * The light keeps WAVE_LEAD_SEC ahead of the nose, like the tunnel wave, so the wave runs out of the bore and on along the bridge without a
+ * jump; as the train brakes the lead shrinks to nothing. On departure it follows the train out. Zero for other lines and for trains away
+ * from the bridge. Writes into `out` (no allocation).
+ */
+export function bridgeLightOf(train: TrainState, out: BridgeLight): BridgeLight {
+  out.nose = train.s + HALF_LEN; out.tail = train.s - HALF_LEN; out.head = out.nose; out.glow = 0; out.flicker = 0;
+  if (train.line !== 'meridian' || train.phase === 'gone') return out;
+  const tr = trackOf(train.line, train.track);
+  out.head = Math.min(out.nose + WAVE_LEAD_SEC * train.v, tr.portalOut);
+  let presence = 1;
+  if (train.phase === 'approaching') presence = smooth((WAVE_LEAD_SEC + 0.4 - timeToPortalMouth(train)) / 0.8);
+  else if (train.phase === 'departing') presence = 1 - smooth((out.tail - (tr.portalOut - 14)) / 14);
+  out.glow = presence * (BRIDGE_DWELL_GLOW + (1 - BRIDGE_DWELL_GLOW) * smooth(train.v / 6));
+  out.flicker = presence * smooth((train.v - 0.3) / 4);
+  return out;
+}
+
 // ---- 4. Transom display text ----
 
 /**

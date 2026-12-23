@@ -72,7 +72,7 @@ export const PRESET_NAMES = [
   'shopseast',
   'throat',
   'throatbridge',
-  'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'funtop', 'funmid', 'funbottom', 'funrail', 'funcabin', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'liftlobby', 'liftsky', 'liftroom', 'liftup', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
+  'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'funtop', 'funmid', 'funbottom', 'funrail', 'funcabin', 'deep', 'train', 'trainmeridian', 'trainvesper', 'trainhalcyon', 'cabinmeridian', 'cabinvesper', 'cabinhalcyon', 'bridgesouth', 'bridgef5', 'belly', 'bellytrain', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'liftlobby', 'liftsky', 'liftroom', 'liftup', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
 ] as const;
@@ -358,6 +358,23 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     fov: 58,
     intent: 'On the Crossing floor beside the Vesper screen doors with a mirror train dwelling and doors open, looking along its nose, flank and open saloon toward the Meridian bridge.',
   },
+  // One stopped train per line (staged in world/metro.ts), from its nose and from inside. Trains stop centred on the platform, 40.75 m each way.
+  trainmeridian: { position: [14.6, MERIDIAN.railY + 3.3, 25.2], target: [10.3, MERIDIAN.railY + 1.9, 38], fov: 50, intent: 'Beside the south end of the Meridian bridge: the view train at the platform, long raked nose, glass running up over the roof.' },
+  trainvesper: { position: [45.4, VESPER.railY + 2.3, 60.7], target: [36.5, VESPER.railY + 2.0, VESPER.trackZ[0] + 0.3], fov: 62, intent: 'Beside the Vesper track: the garden train, round front with one oval pane, cream over sage, timber glowing behind picture windows.' },
+  trainhalcyon: (() => {
+    const [px, pz] = halcyonPoint(45.7, 8.3), [tx, tz] = halcyonPoint(36.0, 6.2);
+    return { position: [px, HALCYON.railY + 2.3, pz] as Vec3, target: [tx, HALCYON.railY + 1.95, tz] as Vec3, fov: 62, intent: 'In the Halcyon hall ahead of the night express: split screen, bronze flutes and lamps on a near-black body.' };
+  })(),
+  cabinmeridian: { position: [MERIDIAN.trackX[1], MERIDIAN.railY + 2.75, 62], target: [MERIDIAN.trackX[1] + 0.3, MERIDIAN.railY + 2.55, 45], fov: 78, intent: 'Inside the Meridian: pairs of seats looking out, glass overhead to a slim lit spine, the cavern sky above.' },
+  cabinvesper: { position: [14, VESPER.railY + 2.7, VESPER.trackZ[0]], target: [30, VESPER.railY + 2.25, VESPER.trackZ[0] - 0.25], fov: 74, intent: 'Inside the Vesper: slatted timber vault with two light lines, timber walls, green benches under wide windows, forest outside.' },
+  cabinhalcyon: (() => {
+    const [px, pz] = halcyonPoint(12, HALCYON.trackOffset), [tx, tz] = halcyonPoint(28, HALCYON.trackOffset - 0.3);
+    return { position: [px, HALCYON.railY + 2.7, pz] as Vec3, target: [tx, HALCYON.railY + 2.1, tz] as Vec3, fov: 74, intent: 'Inside the Halcyon: dark panels, oxblood leather wing seats in pairs, table lamps, bronze ribs across a low coffered ceiling.' };
+  })(),
+  bridgesouth: { position: [4.6, MERIDIAN.topY + EYE, 34.4], target: [-1.2, MERIDIAN.topY + 0.2, 26], fov: 66, intent: 'Meridian deck, south end: stone kerb, clear glass and oak rail, the canopy walk leaving between two stone posts.' },
+  bridgef5: { position: [2.6, MERIDIAN.topY + EYE, 116.8], target: [6.6, MERIDIAN.topY + 0.1, 110], fov: 62, intent: 'Meridian deck: the F5 opening, guarded on every side and across the gap between the two units.' },
+  belly: { position: [22, VESPER.topY + EYE, 70], target: [-4, MERIDIAN.topY - 1, 74], fov: 62, intent: 'From the Crossing floor: the ribbed warm-white belly of the Meridian bridge, slots under both tracks, the ring round the disc well.' },
+  bellytrain: { position: [19, VESPER.topY + EYE, 60.8 + 5], target: [5, MERIDIAN.topY - 1, 84], fov: 66, intent: 'From the Crossing floor as a Meridian train runs in: the belly lines lit ahead of it, its underside passing over the slots.' },
   droplets: {
     position: [-2.5, MERIDIAN.topY + EYE, 105.0],
     target: [-23.0, -33.2, 74.0],

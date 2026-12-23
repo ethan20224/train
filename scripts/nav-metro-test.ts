@@ -260,6 +260,25 @@ test('edges hold: void, Meridian island, Crossing floor tracks, Halcyon island, 
   assert.notEqual(heightAt(0, 81.8, THRESHOLD.y), null, 'Threshold bridge across the hole');
 });
 
+test('Meridian guards: nobody walks through the F5 glass, stands over an opening, or gets under the F4 truss', () => {
+  const y = MERIDIAN.topY, Cl = PLAYER.wallClearance, [z0, z1] = MERIDIAN.f5OpeningZ, f4Z = MERIDIAN.f4FootprintZ[1];
+  for (const s of [-1, 1]) {
+    for (const x of [4.3, 6, 7.7]) for (const z of [z0 + 0.01, z0 - 0.04, z0 - Cl + 0.02]) assert.equal(heightAt(s * x, z, y), null, `F5 south edge (${s * x}, ${z})`);
+    assert.ok(walk(at(s * 6, 104, y), new Vector3(s * 6, 0, 112)).z <= z0 - Cl, 'F5 south glass stops a walker');
+    for (const x of [4.0, 4.4, 5.5, 6, 6.5, 7.6]) assert.equal(heightAt(s * x, z1 - 0.2, y), null, `F5 mouth, open floor at x ${s * x}`);
+    for (const z of [z1 - 0.2, z1, z1 + 0.3]) assert.equal(heightAt(s * 6, z, y), null, `gap between the F5 units at z ${z}`);
+    for (const dir of ['down', 'up'] as const) {
+      const u = unit('F5', dir, s as 1 | -1);
+      assert.ok(walk(at(u.across, z1 + 1.6, y), new Vector3(u.across, 0, z1 - 1)).z < z1 - 0.5, `F5 ${dir} unit still boards`);
+    }
+    for (const x of [4.3, 6, 7.7]) assert.equal(heightAt(s * x, f4Z + Cl - 0.02, y), null, `behind the F4 guard at x ${s * x}`);
+    assert.notEqual(heightAt(s * 6, f4Z + Cl + 0.2, y), null, 'floor beyond the F4 guard');
+    assert.notEqual(heightAt(s * 8.22, 110, y), null, 'side passage beside F5');
+  }
+  const p = walk(at(0, 31, y), new Vector3(0, 0, 26));
+  assert.ok(p.z < 27, 'the canopy walk gap stays open');
+});
+
 test('Crossing floor (P3-4): well ring blocks all round when closed, Vesper edge screens and floor ends hold', () => {
   // The monolith benches (CROSSING.benches) were removed in db036a6 and now live in PLATFORM_KIT, so they are no longer checked here.
   // Well ring blocks from every compass angle when disc is docked above (no open gangway)

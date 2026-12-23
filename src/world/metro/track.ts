@@ -6,7 +6,7 @@ import type { MetroTrack } from '../../metro/tracks';
 import { GeoBag, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { vertexGlow } from './glow';
 import type { MetroMaterials } from './materials';
-import { Sink, TRACK_COLORS as C, buildTrackside, ccw2 } from './trackside';
+import { Sink, TRACK_COLORS as C, buildTrackside, ccw2, solidSpans } from './trackside';
 
 /**
  * Detailed modern slab track (spec §2.6; P3-3, reused by P3-4 Vesper and P3-5 Halcyon; upgraded 2026-11-23).
@@ -58,6 +58,8 @@ export interface SlabTrackSpec {
   /** Parametric range [sMin, sMax] along track.dir from track.origin. */
   sMin: number;
   sMax: number;
+  /** Openings through the slab between the plinths (sorted, disjoint): half-width across the track and s ranges. */
+  slots?: { halfWidth: number; ranges: ReadonlyArray<readonly [number, number]> };
   /** Optional thin cool 4000 K line along a trench wall/under-edge. */
   edgeLights?: ReadonlyArray<{
     /** Perpendicular offset from track centre along right-hand normal (-dir.z, dir.x). */
@@ -192,6 +194,11 @@ export function buildSlabTrackGeos(specs: readonly SlabTrackSpec[], lib: Materia
     [-(hg - pW / 2), top - pC], [-(hg - pW / 2 + pC), top],
     [-(hg + pW / 2 - pC), top], [-(hg + pW / 2), top - pC],
   ]);
+  /** The same section with a slot of half-width `w` through its middle: the +a half (mirror it for the other). */
+  const slotHalf = (w: number): P2[] => ccw2([
+    [w, -sD], [hg + pW / 2, -sD], [hg + pW / 2, top - pC], [hg + pW / 2 - pC, top], [hg - pW / 2 + pC, top], [hg - pW / 2, top - pC],
+    [hg - pW / 2, RAIL.troughY], [w, RAIL.troughY],
+  ]);
   const shift = (prof: readonly P2[], da: number): P2[] => prof.map(([a, b]) => [a + da, b] as P2);
 
   const up = v3(0, 1, 0);
@@ -214,7 +221,12 @@ export function buildSlabTrackGeos(specs: readonly SlabTrackSpec[], lib: Materia
       const sa = n * RAIL.slabPitch - RAIL.slabPitch / 2, sb = sa + RAIL.slabPitch;
       const a = Math.max(sMin, sa + RAIL.slabGap / 2), b = Math.min(sMax, sb - RAIL.slabGap / 2);
       if (b - a < 0.3) continue;
-      plinthBag.add(sweep(SLAB_PROF, [frameAt(a), frameAt(b)], { closed: true, caps: true }));
+      for (const [s0, s1] of solidSpans(a, b, spec.slots?.ranges)) plinthBag.add(sweep(SLAB_PROF, [frameAt(s0), frameAt(s1)], { closed: true, caps: true }));
+      for (const [s0, s1] of spec.slots?.ranges ?? []) {
+        if (s0 < a || s1 > b) continue;
+        const half = slotHalf(spec.slots!.halfWidth);
+        for (const p of [half, ccw2(half.map(([x, y]) => [-x, y] as P2))]) plinthBag.add(sweep(p, [frameAt(s0), frameAt(s1)], { closed: true, caps: false }));
+      }
       for (let k = 0; k < 8; k++) {
         const s = sa + 0.3 + k * RAIL.clipPitch;
         if (s < a + 0.12 || s > b - 0.12) continue;
@@ -232,7 +244,7 @@ export function buildSlabTrackGeos(specs: readonly SlabTrackSpec[], lib: Materia
       steel.prism(shift(UIC60_HEAD, side * hg), sMin, sMax, C.head, 40);
       steel.prism(shift(UIC60_WEB_FOOT, side * hg), sMin, sMax, C.railDark, 40);
     }
-    buildTrackside({ track, sMin, sMax, steel, matte });
+    buildTrackside({ track, sMin, sMax, steel, matte, open: spec.slots?.ranges });
     const sg = steel.toGeometry(), mg = matte.toGeometry();
     if (sg) steelParts.push(sg);
     if (mg) compositeParts.push(mg);

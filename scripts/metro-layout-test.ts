@@ -2,8 +2,11 @@
 import assert from 'node:assert/strict';
 import {
   CAVERN, DISC, DROPLETS, ESCALATOR, FLIGHTS, FUNICULAR, FUNICULAR_DRUM, FUNICULAR_RAIL_LEN, FUNICULAR_TRACK, FUNICULAR_TRAVEL, HALCYON, LANDINGS, LIFTS, MAP_WALL, MERIDIAN, METRO_TRAIN, OCULUS, PORTAL, PORTALS, PSD, SHELL, SKY,
-  GATE_ARC, THRESHOLD, THROAT, VESPER, escalatorUnits, fareLines, funicularPose, funicularRail, voidRadiusAt,
+  BRIDGE_BELLY, BRIDGE_GUARD, ESCALATOR_BANDS, FOREST, GATE_ARC, MEGA_LIFT, THRESHOLD, TRACK_DETAIL, bellyRibDrop, bellySkinY, bridgeSlotCentres, THROAT, VESPER, escalatorUnits, fareLines, funicularPose, funicularRail, voidRadiusAt,
 } from '../src/layoutMetro';
+import { planForest } from '../src/metro/forestLayout';
+import { LIFT_DETAIL } from '../src/world/metro/megaLift';
+import { solidSpans } from '../src/world/metro/trackside';
 import { TRACKS as METRO_TRACKS, trackPoint } from '../src/metro/tracks';
 import { buildTeardropGeometry, computeDropletAnchors } from '../src/world/metro/droplets';
 import { GATES, KIOSK } from '../src/layout';
@@ -225,6 +228,38 @@ test('kinetic droplets (Ruling 35): r in [21, 38], >= 2 m clear of walls/lifts, 
   assert.ok(tris <= 200 && tris >= 60, `teardrop tris=${tris}`);
   geo.dispose();
   console.log(`     droplets: ${pts.length} instances, ${tris} tris/droplet`);
+});
+
+test('Meridian belly: clears every crown, keeps the F5 headroom, wraps masts and guide slots, and hides under the deck', () => {
+  const B = BRIDGE_BELLY, crowns = planForest().trees.filter((t) => Math.abs(t.crownX) - t.crownRH < FOREST.bridgeHalfX && t.crownZ > CAVERN.nave.zMin && t.crownZ < CAVERN.nave.zMax);
+  const crownTop = Math.max(...crowns.map((t) => t.crownY + t.crownRV));
+  for (let x = -B.edgeX; x <= B.edgeX; x += 0.1) {
+    const low = bellySkinY(x) - bellyRibDrop(x, true) - 0.02;
+    assert.ok(low >= B.yLowest && low >= crownTop + 0.5, `rib at x ${x.toFixed(1)}: ${low.toFixed(2)} over crowns at ${crownTop.toFixed(2)}`);
+    assert.ok(bellySkinY(x) <= -47.75, 'the skin stays under the track bed');
+  }
+  assert.ok(B.ring.yBottom >= B.yLowest && B.ring.yBottom < bellySkinY(0), 'ring beam stands proud of the skin');
+  assert.ok(B.ring.rOuter > LIFT_DETAIL.hole.r1 + 0.3 && B.ring.rOuter > MEGA_LIFT.r, 'ring beam carries the mast openings');
+  const [a, b] = ESCALATOR_BANDS.inner[1]!, [rx, rz] = [B.f5Recess.x, B.f5Recess.z];
+  assert.ok(rx[0] <= a - 0.25 && rx[1] >= b + 0.25 && rz[1] >= MERIDIAN.f5OpeningZ[1], 'recess is wider than the F5 band');
+  const lowest = Math.min(...[rx[0], rx[1]].map((x) => bellySkinY(x) - bellyRibDrop(x, true)));
+  assert.ok(lowest - yAt('F5', rz[0]) >= 2.3, `headroom on F5 where the vault begins: ${(lowest - yAt('F5', rz[0])).toFixed(2)}`);
+});
+
+test('Meridian slots: one per bay, clear of plinths, ribs, balises and each other; guards stay about 1.1 m', () => {
+  const S = BRIDGE_BELLY.slot, c = bridgeSlotCentres();
+  assert.ok(c.length >= 34, `${c.length} slots per track`);
+  assert.ok(c.every((s, i) => Math.abs(s + c[c.length - 1 - i]!) < 1e-9), 'symmetric: both tracks share one list');
+  assert.ok(S.halfWidth < TRACK_DETAIL.halfGauge - 0.27 - 0.05, 'between the plinths');
+  for (const s of c) {
+    const toRib = Math.abs(((s / BRIDGE_BELLY.ribPitch) % 1 + 1) % 1 - 0.5) * BRIDGE_BELLY.ribPitch;
+    assert.ok(toRib < 1e-6 && BRIDGE_BELLY.ribPitch / 2 - S.halfLength >= 0.3, 'mid-bay');
+    for (const m of [38.5, 51, 52.2]) assert.ok(Math.abs(Math.abs(s) - m) >= S.halfLength + 0.3, `slot at ${s} meets the balise at ${m}`);
+  }
+  assert.deepEqual(solidSpans(0, 10, [[2, 3], [5, 6]]), [[0, 2], [3, 5], [6, 10]]);
+  assert.deepEqual(solidSpans(2.5, 5.5, [[2, 3], [5, 6]]), [[3, 5]]);
+  assert.deepEqual(solidSpans(0, 1), [[0, 1]]);
+  assert.ok(BRIDGE_GUARD.railTop >= 1.05 && BRIDGE_GUARD.railTop <= 1.15);
 });
 
 console.log(`\n${passed} metro layout checks passed`);

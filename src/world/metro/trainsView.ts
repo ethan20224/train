@@ -5,16 +5,17 @@ import { METRO_TRAIN } from '../../layoutMetro';
 import { createSharedMaterials, createTrainRig, LINE_COLORS, type TrainRig } from '../../metro/trainModel';
 import type { TrainState } from '../../metro/timetable';
 import { trackOf as defaultTrackOf, type LineId, type MetroTrack } from '../../metro/tracks';
-import type { MetroMaterials } from './materials';
 
 export { LINE_COLORS };
 
 export interface TrainsViewDeps {
+  /** Timber texture for the Vesper interior. */
+  oak?: THREE.Texture;
   trackOf?: (line: LineId, track: 0 | 1) => MetroTrack;
 }
 export interface TrainsView {
   object: THREE.Group;
-  /** PBR materials of the pooled trains (body, glass, doors, upholstery, champagne, underframe, stripe): the ones that should
+  /** PBR materials of the pooled trains (body, glass, doors, upholstery, trim, underframe, stripe): the ones that should
    *  receive the deep env map. Controller: add these to metro.userData.deepMaterials and set their envMap. */
   pbrMaterials: THREE.MeshStandardMaterial[];
   /** Every material used (also the unlit MeshBasic lights/card, which ignore envMap). For disposal only. */
@@ -46,7 +47,10 @@ export function tunnelVisibilityFactor(s: number, portalIn: number, portalOut: n
   return t * t * (3 - 2 * t);
 }
 
-export function createTrainsView(materials: MetroMaterials | null, deps: TrainsViewDeps = {}): TrainsView {
+/** Lines the pool slots start on: the first three show one design each, so the warm-up uploads every design's geometry before the first train. */
+const SLOT_START: readonly LineId[] = ['meridian', 'vesper', 'halcyon', 'vesper'];
+
+export function createTrainsView(deps: TrainsViewDeps = {}): TrainsView {
   const trackOf = deps.trackOf ?? defaultTrackOf;
   const object = new THREE.Group();
   object.name = 'metroTrains';
@@ -55,11 +59,10 @@ export function createTrainsView(materials: MetroMaterials | null, deps: TrainsV
   const near: boolean[] = [];
   for (let i = 0; i < POOL_SIZE; i++) {
     // Each pool slot gets its own cloned material instances (same program cache key, independent uTunnel uniforms).
-    const slotShared = createSharedMaterials(materials?.deep.champagne);
-    const rig = createTrainRig(slotShared, 'vesper');
+    const rig = createTrainRig(createSharedMaterials(deps.oak ?? null), SLOT_START[i]!);
     rig.group.visible = false;
-    // Warm slot 0 (both near interior and far LOD card) inside DepthLook.precompile() so first train spawn has 0 PSO stall.
-    if (i === 0) {
+    // Warm slots 0-2 (near interior and far LOD card) inside DepthLook.precompile() so the first spawn has no shader or upload stall.
+    if (i < 3) {
       rig.group.userData.warmupVisible = true;
       rig.card.userData.warmupVisible = true;
     }
@@ -69,7 +72,7 @@ export function createTrainsView(materials: MetroMaterials | null, deps: TrainsV
   const allMaterials = Array.from(new Set(rigs.flatMap((r) => r.materials)));
   const pbrMaterials = allMaterials.filter((m): m is THREE.MeshStandardMaterial => (m as THREE.MeshStandardMaterial).isMeshStandardMaterial === true);
   const seen: boolean[] = [false, false, false, false];
-  const slotLine: Array<LineId | ''> = ['', '', '', ''];
+  const slotLine: LineId[] = [...SLOT_START];
   const v = new THREE.Vector3();
 
   function update(trains: readonly TrainState[], cameraPos: THREE.Vector3): void {

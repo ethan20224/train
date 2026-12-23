@@ -168,6 +168,8 @@ export interface TracksideInput {
   sMax: number;
   steel: Sink;
   matte: Sink;
+  /** s ranges where the slab is cut open between the plinths: no drain grating there. */
+  open?: ReadonlyArray<readonly [number, number]>;
 }
 
 /** Clamp a closed s interval to [lo, hi]; null when shorter than minLen. */
@@ -175,6 +177,19 @@ const clip = (s0: number, s1: number, lo: number, hi: number, minLen = 0.3): [nu
   const a = Math.max(s0, lo), b = Math.min(s1, hi);
   return b - a >= minLen ? [a, b] : null;
 };
+
+/** What is left of [s0, s1] outside the sorted, disjoint `open` ranges. */
+export function solidSpans(s0: number, s1: number, open: ReadonlyArray<readonly [number, number]> = []): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  let from = s0;
+  for (const [a, b] of open) {
+    if (b <= from || a >= s1) continue;
+    if (a > from) out.push([from, a]);
+    from = b;
+  }
+  if (from < s1) out.push([from, s1]);
+  return out;
+}
 
 /** Builds all trackside equipment of one track into the steel / matte sinks. */
 export function buildTrackside(inp: TracksideInput): void {
@@ -295,12 +310,13 @@ export function buildTrackside(inp: TracksideInput): void {
       const seg = clip(k * L - L / 2 + 0.01, k * L + L / 2 - 0.01, sMin, sMax, 0.5);
       if (!seg) continue;
       if (balises.some((b) => b + 0.4 > seg[0] && b - 0.4 < seg[1])) continue; // balise sits here
-      const [s0, s1] = seg;
-      steel.box(-hw, -hw + 0.014, y0, y1, s0, s1, C.stainless, false);
-      steel.box(hw - 0.014, hw, y0, y1, s0, s1, C.stainless, false);
-      steel.box(-hw, hw, y0, y1, s0, s0 + 0.03, C.stainless, false);
-      steel.box(-hw, hw, y0, y1, s1 - 0.03, s1, C.stainless, false);
-      for (let i = -2; i <= 2; i++) steel.box(i * 0.052 - 0.007, i * 0.052 + 0.007, y0 + 0.002, y1 - 0.002, s0 + 0.03, s1 - 0.03, C.stainlessDk, false);
+      for (const [s0, s1] of solidSpans(seg[0], seg[1], inp.open)) {
+        steel.box(-hw, -hw + 0.014, y0, y1, s0, s1, C.stainless, false);
+        steel.box(hw - 0.014, hw, y0, y1, s0, s1, C.stainless, false);
+        steel.box(-hw, hw, y0, y1, s0, s0 + 0.03, C.stainless, false);
+        steel.box(-hw, hw, y0, y1, s1 - 0.03, s1, C.stainless, false);
+        for (let i = -2; i <= 2; i++) steel.box(i * 0.052 - 0.007, i * 0.052 + 0.007, y0 + 0.002, y1 - 0.002, s0 + 0.03, s1 - 0.03, C.stainlessDk, false);
+      }
     }
   }
 

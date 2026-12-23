@@ -231,6 +231,9 @@ const float HALL_T[${C.lineT.length}] = float[${C.lineT.length}](${C.lineT.map(f
   mat.customProgramCacheKey = () => `${key()}|ceilingLines${wash}|${gloss}`;
 }
 
+/** Bronze floor lines (linear, times the steel material's own tint). */
+const BRONZE_LINE_RGB: [number, number, number] = [0.62, 0.34, 0.14];
+
 export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts: HalcyonBuildOpts = {}): HalcyonBuild {
   const group = new THREE.Group();
   group.name = 'metroHalcyonHall';
@@ -671,7 +674,13 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
     const oxCh1 = toWorldPoly(-hl + 0.35, hl - 0.35, +inlayT - inlayHalf, +inlayT + inlayHalf);
     const sIn = hl - 0.35, tIn = inlayT - inlayHalf, bw = 0.3;
     const inner = toWorldPoly(-sIn, sIn, -tIn, tIn), field = toWorldPoly(-sIn + bw, sIn - bw, -tIn + bw, tIn - bw);
-    paleBag.add(flatPolyXZ(inner, [field], Y_TOP, true));
+    // two thin bronze lines set flush in the border: one against the dark field, one 70 mm out
+    const ringAt = (d: number): Array<[number, number]> => toWorldPoly(-sIn + bw - d, sIn - bw + d, -tIn + bw - d, tIn - bw + d);
+    const w = 0.012, out = 0.07;
+    addSteel(flatPolyXZ(ringAt(w), [field], Y_TOP, true), BRONZE_LINE_RGB);
+    paleBag.add(flatPolyXZ(ringAt(out), [ringAt(w)], Y_TOP, true));
+    addSteel(flatPolyXZ(ringAt(out + w), [ringAt(out)], Y_TOP, true), BRONZE_LINE_RGB);
+    paleBag.add(flatPolyXZ(inner, [ringAt(out + w)], Y_TOP, true));
     darkBag.add(flatPolyXZ(field, liftHolesWorld, Y_TOP, true));
     // dark margin outside the inlays, under the screen doors to the platform edge
     darkBag.add(flatPolyXZ(islandOuter, [toWorldPoly(-sIn, sIn, -tIn - 2 * inlayHalf, tIn + 2 * inlayHalf)], Y_TOP, true));

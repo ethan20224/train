@@ -8,7 +8,7 @@ import { trackOf } from '../../metro/tracks';
 import { formatTransomText } from '../../metro/choreography';
 import { LINE_COLORS } from '../../metro/trainModel';
 import { GeoBag, boxMM, sweep, v3, type Frame, type P2 } from '../concourse/geo';
-import type { MetroMaterials } from './materials';
+import { GARDEN_TILE, type MetroMaterials } from './materials';
 import { LIFT_DETAIL, cradleGeos, dockingRingGeo, gangwaySillGeo, slotLiners, wellBalustrade, wellHole } from './megaLift';
 import { outlineFrames } from './machine';
 import { createPsdBank, type PsdController } from './psd';
@@ -18,7 +18,7 @@ import { buildSlabTracks } from './track';
  * The Crossing floor at -70 m (spec §2.6, §4; Phase 3 task P3-4).
  *
  * Builds:
- *  - 116 m × 20 m pale limestone floor (x ±58, z 64..84, y -70) with dark stone bands along both platform edges and round the
+ *  - 116 m × 20 m warm limestone floor in 1.8 m honed slabs (x ±58, z 64..84, y -70) with dark stone bands along both platform edges and round the
  *    glass floor (zero coplanar overlap, zero brass in cavern — Ruling 27) and flush satin enamel wayfinding inlays (jade along
  *    both Vesper PSDs, ink-blue from F5 foot, oxblood to F6 opening & glass panel — non-emissive per Ruling 8).
  *  - Full-height Vesper PSD bank (champagne mullions, jade accents) over x ±45 plus fixed full-height glass screens
@@ -51,6 +51,8 @@ export interface CrossingBuild {
   /** Screen door controllers indexed [track0 (eastbound), track1 (westbound)], driven by Phase 4. */
   psdRows: [PsdController, PsdController];
   deepMaterials: THREE.Material[];
+  /** Floor materials lying under the Meridian bridge: they take the flicker of a crossing train (bridgeLight.ts). */
+  flickerMaterials: THREE.MeshStandardMaterial[];
 }
 
 interface Rect2 { x0: number; z0: number; x1: number; z1: number }
@@ -182,7 +184,7 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
   const yUnder = yTop - VESPER.slabThickness; // -71.5
   const yBase = CAVERN.baseFloorY; // -72.5
 
-  const paleBag = new GeoBag(lib, 'metroStonePale');
+  const paleBag = new GeoBag(lib, 'metroStonePale', GARDEN_TILE);
   const darkBag = new GeoBag(lib, 'metroStoneDark');
   const stainlessBag = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless);
   const inlayParts: THREE.BufferGeometry[] = [];
@@ -574,7 +576,7 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
     group.add(m);
   };
 
-  addM(paleBag.merge(), kit.deepStone.pale, 'crossingFloor');
+  addM(paleBag.merge(), kit.deepStone.garden, 'crossingFloor');
   addM(darkBag.merge(), kit.deepStone.dark, 'crossingFloorBands');
   addM(stainlessBag.merge(), stainlessMat, 'crossingStainless');
   if (inlayParts.length > 0) {
@@ -589,5 +591,6 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
     group,
     psdRows: [psdBank.rows[0]!, psdBank.rows[1]!],
     deepMaterials: [stainlessMat, inlayMat, slabBodyMat, glassPanelMat, ...psdBank.deepMaterials, ...tracks.deepMaterials],
+    flickerMaterials: [kit.deepStone.garden, kit.deepStone.dark, inlayMat, glassPanelMat],
   };
 }

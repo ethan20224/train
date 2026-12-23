@@ -137,12 +137,12 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
 
   // ---- materials ---------------------------------------------------------------------------------------------------------------
   const paint = voidMaterial(lib, 'metroWhitePaint', { voidLight: true, tag: 'arch', thrEnv: true });
-  const stonePale = voidMaterial(lib, 'metroStonePale', { voidLight: true, tag: 'arch', thrEnv: true });
+  const marble = voidMaterial(lib, 'metroMarbleWhite', { voidLight: true, tag: 'arch', thrEnv: true });
   const stoneDark = voidMaterial(lib, 'metroStoneDark', { voidLight: true, tag: 'arch', thrEnv: true });
   const oak = voidMaterial(lib, 'metroOakPale', { voidLight: true, tag: 'arch', thrEnv: true });
   const ambient = (m: THREE.MeshStandardMaterial): void => installCapturedBandAmbient(m, { cx: CX, cz: CZ, radius: R_WALL, holeR: THRESHOLD.rInner }, THRESHOLD_LOOK.fill);
-  for (const m of [paint, stonePale, stoneDark, oak]) ambient(m);
-  for (const m of [paint, stonePale, stoneDark]) installBayLight(m); // the funicular bay, outside the drum, has its own glowing vault
+  for (const m of [paint, marble, stoneDark, oak]) ambient(m);
+  for (const m of [paint, marble, stoneDark]) installBayLight(m); // the funicular bay, outside the drum, has its own glowing vault
   // the opal panels are emitters: the GLB's vertex colour grades the glow from the foot (dim) to the top (full)
   const opal = voidMaterial(lib, 'metroOpal', { tag: 'arch' });
   opal.vertexColors = true;
@@ -242,7 +242,7 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
   );
 
   // ---- floor -------------------------------------------------------------------------------------------------------------------
-  const tilePale = lib.tileSize('metroStonePale'), tileDark = lib.tileSize('metroStoneDark');
+  const tilePale = lib.tileSize('metroMarbleWhite'), tileDark = lib.tileSize('metroStoneDark');
   const rH = THRESHOLD.rInner;
   const zChord = LANDINGS.thresholdBridge.zMin;
   const phiC = Math.asin((zChord - CZ) / rH);
@@ -298,13 +298,13 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
     stoneGeos.push(arcWall(R_WALL, Y0, yPortalTop, funPortalHalfAng, TAU - funPortalHalfAng, false));
   }
   buildFunicularBay({ lib, paint: paintGeos, pale: paleGeos, dark: darkGeos, opal: opalGeos, tilePale, tileDark });
-  // draw calls: pale stone (floor + bench stone), dark stone (wall, drum, skirting, floor bands, bench foot), paint ribs, opal wall, oak
+  // draw calls: white marble (floor + bench stone), dark stone (wall, drum, skirting, floor bands, bench foot), paint ribs, opal wall, oak
   const merged = (g: THREE.BufferGeometry[]): THREE.BufferGeometry[] => {
     const m = mergeGeometries(g.map(uniformAttrs), false);
     if (!m) throw new Error('threshold architecture: mergeGeometries failed');
     return [m];
   };
-  mk(merged(paleGeos), stonePale, 'thresholdPaleStone');
+  mk(merged(paleGeos), marble, 'thresholdPaleStone');
   mk(merged([...stoneGeos, ...darkGeos]), stoneDark, 'thresholdDarkStone');
   const ribCull = cullMergedParts(mk(merged(paintGeos), paint, 'thresholdRibs'), paintGeos);
   mk(opalGeos.length === 1 ? opalGeos : [mergeGeometries(opalGeos, false)!], opal, 'thresholdPanels');
