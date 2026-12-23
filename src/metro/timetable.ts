@@ -33,12 +33,28 @@ export interface TrainState {
 }
 export type MetroEventType = 'approaching' | 'arrived' | 'doorsOpen' | 'doorsClosed' | 'departing' | 'gone';
 export interface MetroEvent { readonly type: MetroEventType; readonly train: TrainState; /** sim time of the event (s) */ readonly t: number; /** approaching only */ readonly eta?: number }
+export interface DrillTimetableState {
+  readonly on: boolean;
+  /** Id of the last train held on each line (it may still be running in), else null. */
+  readonly parked: Record<LineId, number | null>;
+  /**
+   * No train body straddles a portal mouth. During a drill it also guarantees none will again: every line's last train
+   * stands parked and every other train is past its exit mouth.
+   */
+  readonly mouthsClear: boolean;
+}
 export interface Timetable {
   subscribe(fn: (e: MetroEvent) => void): () => void;
   trains(): readonly TrainState[];
   update(dt: number): void;
   /** Call once when DepthLook.airlock.zone first becomes 'deep'. */
   enteredDeep(): void;
+  /**
+   * Shelter drill (spec 7.10). On: normal spawning stops and one last train per line runs in, opens its doors and holds.
+   * Off: held trains close their doors and depart; normal spawning resumes.
+   */
+  setDrill(on: boolean): void;
+  drillState(): DrillTimetableState;
   readonly time: number;
   /** Independent copy (same state, same PRNG position); advancing it never touches this timetable. */
   fork(): Timetable;
@@ -52,7 +68,7 @@ export interface Timetable {
 /** Lookahead tuning: fork step (s), how far ahead to look (s), how often the forecast is recomputed (simulated s). */
 export const FORECAST = { step: 0.5, horizon: 420, refresh: 4 } as const;
 
-interface TimetableSnapshot { rnd: number; live: unknown[]; nextSpawn: number[]; time: number; nextId: number }
+interface TimetableSnapshot { rnd: number; live: unknown[]; nextSpawn: number[]; time: number; nextId: number; drillOn: boolean; parked: Record<LineId, number | null> }
 
 // ---- jerk-limited brake profile: v0 -> 0, peak decel a, jerk j (closed-form, three segments) ----
 const { cruise: V0, decel: A, jerk: J } = TIMING;
@@ -88,8 +104,11 @@ function prng(seed: number): Prng {
   return f;
 }
 const smooth = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
+/** Inverse of smooth() on [0, 1]: the linear door progress behind a doors01 value. */
+const unsmooth = (y: number) => (y <= 0 ? 0 : y >= 1 ? 1 : 0.5 - Math.sin(Math.asin(1 - 2 * y) / 3));
+const LINES: readonly LineId[] = ['meridian', 'vesper', 'halcyon'];
 
-interface Train { id: number; trackIdx: number; tr: MetroTrack; phase: MetroPhase; s: number; v: number; doors01: number; mode: 'cruise' | 'brake'; tB: number; tS: number; dwell: number; openFired: boolean; closedFired: boolean; tD: number }
+interface Train { id: number; trackIdx: number; tr: MetroTrack; phase: MetroPhase; s: number; v: number; doors01: number; mode: 'cruise' | 'brake'; tB: number; tS: number; dwell: number; openFired: boolean; closedFired: boolean; tD: number; /** drill: last train, holds with doors open */ held?: boolean; /** drill: linear door progress 0..1 while held */ hp?: number }
 
 const L = METRO_TRAIN.length;
 
@@ -102,12 +121,15 @@ export function createTimetable(opts: { seed?: number; restore?: TimetableSnapsh
   let time = 0, nextId = 1;
   const trackIndex = (line: LineId, track: 0 | 1): number => TRACKS.findIndex((t) => t.line === line && t.track === track);
   const nextSpawn = TRACKS.map(() => between(2, TIMING.headwayMin));
+  let drillOn = false;
+  const parked: Record<LineId, number | null> = { meridian: null, vesper: null, halcyon: null };
   if (opts.restore) {
     const r = opts.restore;
     rnd.set(r.rnd);
     for (const t of r.live as Train[]) live.push({ ...t });
     r.nextSpawn.forEach((v, i) => { nextSpawn[i] = v; });
     time = r.time; nextId = r.nextId;
+    drillOn = r.drillOn; Object.assign(parked, r.parked);
   }
 
   const state = (t: Train): TrainState => ({
@@ -133,6 +155,34 @@ export function createTimetable(opts: { seed?: number; restore?: TimetableSnapsh
     emit('approaching', t, time, true);
   };
 
+  const hold = (t: Train): void => {
+    t.held = true; t.hp = unsmooth(t.doors01); parked[t.tr.line] = t.id;
+  };
+  /** Keep or spawn the last train of every line that has none yet (a line blocked by the cap retries next tick). */
+  const assignLastTrains = (): void => {
+    for (const line of LINES) {
+      if (parked[line] !== null) continue;
+      // standing trains first (widest doors), then the approaching one that arrives soonest
+      const here = live.filter((t) => t.tr.line === line && (t.phase === 'stopped' || t.phase === 'approaching'))
+        .sort((a, b) => (a.phase === b.phase ? (a.phase === 'stopped' ? b.doors01 - a.doors01 : state(a).eta - state(b).eta) : a.phase === 'stopped' ? -1 : 1));
+      if (here[0]) { hold(here[0]); continue; }
+      const leaving = (i: number): number => (live.some((t) => t.trackIdx === i) ? 1 : 0);
+      const idx = TRACKS.map((_, i) => i).filter((i) => TRACKS[i]!.line === line && canSpawn(i))
+        .sort((a, b) => leaving(a) - leaving(b) || nextSpawn[a]! - nextSpawn[b]!)[0];
+      if (idx === undefined) continue;
+      spawn(idx);
+      hold(live[live.length - 1]!);
+    }
+  };
+  /** Let a held train go: doors close from wherever they are, on the normal closing ramp. */
+  const release = (t: Train): void => {
+    t.held = false;
+    if (t.phase !== 'stopped' || !t.openFired || (t.closedFired && t.hp === 0)) return;
+    const closeStart = t.dwell - TIMING.doorsClosedBeforeDeparture - TIMING.doorAnim;
+    t.tS = closeStart + (1 - t.hp!) * TIMING.doorAnim;
+    t.closedFired = false;
+  };
+
   /** Advance one train by dt; `base` is the sim time at the start of this step. Returns false when it despawns. */
   const step = (t: Train, dt: number, base: number): boolean => {
     let rem = dt;
@@ -148,6 +198,15 @@ export function createTimetable(opts: { seed?: number; restore?: TimetableSnapsh
           if (rem < left) { t.tB += rem; const b = brake(t.tB); t.s = -BRAKE_DIST + b.s; t.v = b.v; rem = 0; break; }
           rem -= left; t.s = 0; t.v = 0; t.phase = 'stopped'; t.tS = 0; emit('arrived', t, now + left);
         }
+      } else if (t.phase === 'stopped' && t.held) {
+        // drill: open (or reopen) and stay; never departs while held
+        t.tS += rem;
+        const opening = Math.min(rem, t.tS - TIMING.doorOpenDelay);
+        rem = 0;
+        if (opening < 0) break;
+        if (!t.openFired || t.closedFired) { t.openFired = true; t.closedFired = false; emit('doorsOpen', t, base + dt - opening); }
+        t.hp = Math.min(1, t.hp! + opening / TIMING.doorAnim);
+        t.doors01 = smooth(t.hp);
       } else if (t.phase === 'stopped') {
         const openAt = TIMING.doorOpenDelay, closeEnd = t.dwell - TIMING.doorsClosedBeforeDeparture, closeStart = closeEnd - TIMING.doorAnim;
         const next = t.tS < openAt ? openAt : !t.closedFired && t.tS < closeEnd ? closeEnd : t.dwell;
@@ -173,7 +232,7 @@ export function createTimetable(opts: { seed?: number; restore?: TimetableSnapsh
 
   const fork = (): Timetable => createTimetable({
     seed: opts.seed,
-    restore: { rnd: rnd.get(), live: live.map((t) => ({ ...t })), nextSpawn: [...nextSpawn], time, nextId },
+    restore: { rnd: rnd.get(), live: live.map((t) => ({ ...t })), nextSpawn: [...nextSpawn], time, nextId, drillOn, parked: { ...parked } },
   });
   let forecast: { at: number; arrivals: Array<number | null> } = { at: -1e9, arrivals: TRACKS.map(() => null) };
   const refreshForecast = (): void => {
@@ -199,9 +258,31 @@ export function createTimetable(opts: { seed?: number; restore?: TimetableSnapsh
         if (t.phase === 'approaching') { const e = state(t).eta; if (eta === null || e < eta) eta = e; }
       }
       if (eta !== null) return eta;
+      if (drillOn) return null; // nothing else is coming until the drill ends
       if (time - forecast.at >= FORECAST.refresh) refreshForecast();
       const a = forecast.arrivals[idx];
       return a === null || a === undefined ? null : Math.max(0, a - time);
+    },
+    setDrill(on) {
+      if (on === drillOn) return;
+      drillOn = on;
+      forecast = { at: -1e9, arrivals: TRACKS.map(() => null) };
+      if (on) assignLastTrains();
+      else {
+        for (const t of live) if (t.held) release(t);
+        for (const line of LINES) parked[line] = null;
+        // spawns that fell due during the drill restart staggered, as at boot, instead of all at once
+        nextSpawn.forEach((due, i) => { if (due <= time) nextSpawn[i] = time + between(2, TIMING.headwayMin); });
+      }
+      snapshot = live.map(state);
+    },
+    drillState() {
+      const straddles = (t: Train): boolean => [-t.tr.portalIn, t.tr.portalOut].some((m) => Math.abs(t.s - m) < L / 2);
+      const mouthsClear = drillOn
+        ? LINES.every((line) => parked[line] !== null)
+          && live.every((t) => (t.held ? t.phase === 'stopped' : t.phase === 'departing' && t.s - L / 2 >= t.tr.portalOut))
+        : !live.some(straddles);
+      return { on: drillOn, parked: { ...parked }, mouthsClear };
     },
     subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     trains: () => snapshot,
@@ -211,6 +292,7 @@ export function createTimetable(opts: { seed?: number; restore?: TimetableSnapsh
       const base = time;
       for (let i = live.length - 1; i >= 0; i--) if (!step(live[i]!, dt, base)) live.splice(i, 1);
       time = base + dt;
+      if (drillOn) { assignLastTrains(); snapshot = live.map(state); return; }
       // spawn the most overdue tracks first; deferred spawns keep their due time and retry next tick
       const due = TRACKS.map((_, i) => i).filter((i) => nextSpawn[i]! <= time).sort((a, b) => nextSpawn[a]! - nextSpawn[b]!);
       for (const i of due) if (canSpawn(i)) spawn(i);
@@ -223,7 +305,7 @@ export function createTimetable(opts: { seed?: number; restore?: TimetableSnapsh
      * (TIMING.firstArrivalMax), not the spec's ~10 s, unless a train was already approaching.
      */
     enteredDeep() {
-      if (live.some((t) => t.phase === 'approaching')) return;
+      if (drillOn || live.some((t) => t.phase === 'approaching')) return;
       const order = TRACKS.map((_, i) => i).sort((a, b) => nextSpawn[a]! - nextSpawn[b]!);
       for (const i of order) if (canSpawn(i)) { spawn(i); break; }
       snapshot = live.map(state);

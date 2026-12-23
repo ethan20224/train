@@ -33,7 +33,8 @@
     "metro-rootwall-test": "tsx scripts/metro-rootwall-test.ts",
     "day-night-test": "tsx scripts/day-night-test.ts",
     "sky-hint-test": "tsx scripts/sky-hint-test.ts",
-    "metro-test": "npm run metro-layout-test && npm run nav-regions-test && npm run nav-metro-test && npm run metro-runtime-test && npm run zones-test && npm run escalator-phase-test && npm run metro-train-test && npm run metro-trainmodel-test && npm run metro-choreography-test && npm run metro-map-test && npm run metro-forest-test && npm run metro-rootwall-test && npm run day-night-test && npm run sky-hint-test && npm run threshold-layout-test && npm run fare-gates-test && npm run threshold-light-test && npm run megalift-layout-test && npm run megalift-visual-test && npm run funicular-lifts-test"
+    "drill-test": "tsx scripts/drill-test.ts",
+    "metro-test": "npm run metro-layout-test && npm run nav-regions-test && npm run nav-metro-test && npm run metro-runtime-test && npm run zones-test && npm run escalator-phase-test && npm run metro-train-test && npm run metro-trainmodel-test && npm run metro-choreography-test && npm run metro-map-test && npm run metro-forest-test && npm run metro-rootwall-test && npm run day-night-test && npm run sky-hint-test && npm run threshold-layout-test && npm run fare-gates-test && npm run threshold-light-test && npm run megalift-layout-test && npm run megalift-visual-test && npm run funicular-lifts-test && npm run drill-test"
   },
   "dependencies": {
     "n8ao": "2.0.1",
