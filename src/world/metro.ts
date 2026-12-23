@@ -23,6 +23,7 @@ import { buildBuriedSky } from './metro/sky';
 import { buildMeridianBridge } from './metro/meridian';
 import { buildCrossing } from './metro/crossing';
 import { buildHalcyonHall } from './metro/halcyon';
+import { buildBaths } from './metro/baths';
 import { buildPortals } from './metro/portals';
 import { buildWaterWall } from './metro/waterWall';
 import { buildRootWall } from './metro/rootWall';
@@ -94,6 +95,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   const meridian = buildMeridianBridge(ctx.materials, kit, oak);
   const crossing = buildCrossing(ctx.materials, kit, ctx.renderer);
   const halcyon = buildHalcyonHall(ctx.materials, kit, { omitPortalLiners: true, renderer: ctx.renderer });
+  const baths = buildBaths(ctx.renderer);
   const portals = buildPortals(ctx.materials, kit);
   const waterWall = buildWaterWall(ctx.materials, kit);
   const liftsView = buildLiftsView(ctx.materials, kit, ctx.renderer);
@@ -114,7 +116,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   voidGroup.add(liftsView.voidGroup, funicularView.voidGroup);
   deepGroup.add(
     shell.group, sky.group, meridian.group, crossing.group, halcyon.group, portals.group,
-    waterWall.group, liftsView.deepGroup, funicularView.deepGroup, trainsView.object, droplets.group, mapWall.group, forest.group, stream.group, walks.group, rootWall.group, infoScreens.group, platformKit.group, shelter.deep,
+    waterWall.group, liftsView.deepGroup, funicularView.deepGroup, trainsView.object, droplets.group, mapWall.group, forest.group, stream.group, walks.group, rootWall.group, infoScreens.group, platformKit.group, shelter.deep, baths.group,
   );
   mergeStaticMeshes(deepGroup, [
     'meridianPsdFittings', 'vesperPsdFittings', 'halcyonPsdFittings', 'infoScreenHardware', 'platformKit_steel',
@@ -229,6 +231,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     forest.update(realClock);
     updateSensingHalo(dt, feet);
     shelter.frame(dt, ctx.camera.position);
+    baths.update(dt, ctx.camera, timetable.trains());
   });
 
   // what lies under the bridge catches the flicker of a crossing train (exactly zero without one)
@@ -273,8 +276,12 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   root.userData.setGhostLink = (on: boolean): void => shelterState.setGhostLink(on);
   root.userData.getGhostState = () => ghost.snapshot();
   root.userData.getMapState = () => mapWall.snapshot();
+  /** Shelter drill input (step 7): 0 = normal, 1 = the Baths are the shelter's water reserve and heat. */
+  root.userData.setBathsReserve = (v: number, snap = false): void => baths.setReserve(v, snap);
+  root.userData.getBathsState = () => baths.snapshot();
   root.userData.stageTrainsForPreset = (preset: PresetName): void => {
     stagedDiscY = STAGED_DISC_Y[preset] ?? null;
+    if (preset === 'bathsreserve') baths.setReserve(1, true);
     ghost.stage(preset);
     const drillStill = STAGED_SHELTER[preset];
     if (drillStill) {

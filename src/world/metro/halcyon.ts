@@ -9,6 +9,7 @@ import { formatTransomText } from '../../metro/choreography';
 import { LINE_COLORS } from '../../metro/trainModel';
 import { GeoBag, boxMM, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { vertexGlow } from './glow';
+import { BATHS_WALL_OPENINGS } from './baths/plan';
 import { buildHalcyonAds, halcyonNwBaySpan } from './halcyonAds';
 import { buildHalcyonArt } from './halcyonArt';
 import { installSensingHalo } from './halo';
@@ -332,11 +333,13 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
     const tBack = side * (W_HALL + panelT + 0.01);
     const inN = v3(-side * VX, 0, -side * VZ);
     const openCuts: Array<[number, number, number, number]> = side > 0
-      ? [[f6OpenSMin, f6OpenSMax, f6OpenYBot, Y_CEIL]]
+      ? [[f6OpenSMin, f6OpenSMax, f6OpenYBot, Y_CEIL], ...BATHS_WALL_OPENINGS.map((o): [number, number, number, number] => [...o])]
       : [];
 
-    // Continuous dark shadow-gap backing behind panels (cut cleanly around F6 opening on NW wall)
-    for (const [ya, yb] of [[Y_INVERT, f6OpenYBot], [f6OpenYBot, Y_CEIL]] as const) {
+    // Continuous dark shadow-gap backing behind panels (cut cleanly around the F6 and Baths openings on the NW wall)
+    const yBands = [...new Set([Y_INVERT, f6OpenYBot, Y_CEIL, ...openCuts.flatMap(([, , a, b]) => [a, b])])].sort((a, b) => a - b);
+    for (let k = 0; k + 1 < yBands.length; k++) {
+      const ya = yBands[k]!, yb = yBands[k + 1]!;
       const cuts = openCuts.filter(([, , oy0, oy1]) => yb > oy0 + 1e-4 && ya < oy1 - 1e-4).map(([a, b]) => [a, b] as const);
       for (const [sa, sb] of subtract1D(-L_HALL, L_HALL, cuts)) {
         addShell(quadGeo(toWorld(sa, ya, tBack), toWorld(sb, ya, tBack), toWorld(sb, yb, tBack), toWorld(sa, yb, tBack), inN), DARK_BACK_RGB);
@@ -372,6 +375,12 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
           addShell(stBox(sA, sB, yA, panelYB, t0, t1));
         }
       }
+    }
+
+    // Baths entry (the opening starts inside a course): the stone below its bridge
+    if (side > 0) {
+      const [es0, es1, ey0] = BATHS_WALL_OPENINGS[1]!;
+      addShell(stBox(es0 - 0.03 + gap / 2, es1 + 0.03 - gap / 2, slot1Y + slotH / 2 + gap / 2, ey0 - gap / 2, tFace, tFace + panelT));
     }
 
     // Two continuous horizontal cool 4000 K light slots at 2.4 m and 6.0 m above platform (18 mm shallow recess)
