@@ -9,6 +9,7 @@ import { openBook } from '../rooms/command';
 import { stencil, type Draw, type Kit, type P3 } from '../rooms/kit';
 import { chair, dial } from '../rooms/props';
 import { COLD, GLOWS, HOME, METAL, NEUTRAL, STEEL, WOOD, WOODS, board, glow, hall, hang, side, slab, tube, wallLamp } from './kit';
+import { DX, SEAT } from './vaultShape';
 import { PLINTHS, RACKS, RECORDS, SEEDS, TABLE, VD, WR } from './plan';
 
 /**
@@ -62,10 +63,9 @@ const charter: Draw = (g, w, h) => {
 };
 
 // ---- the door's moving parts: each about the hinge's axis or the leaf's own middle -------------------------------------------------------------
-/** The leaf, shut, seen from its hinge: +z through the wall toward the vault, -x to the opening's middle. Its middle is (-DX, 0, 0). */
-export const DX = D.hinge[1] - D.z;
+/** The leaf, shut, in the frame of its hinge: +z through the wall toward the vault, +x to the opening's middle, which is (DX, 0). SEAT: how far into the wall it closes. */
 export function leaf(k: Kit): void {
-  k.at(-DX, 0, 0, 0, () => {
+  k.at(DX, 0, SEAT, 0, () => {
     // stepped plug: three rings, each a little smaller, toward the vault; the face looks to the foyer (-z)
     const disc = (r: number, z0: number, z1: number, s: Surf): void => k.add(turn([[0, z0], [r - 0.02, z0], [r, z0 + 0.02], [r, z1 - 0.02], [r - 0.02, z1], [0, z1]], 72).rotateX(Math.PI / 2), s);
     disc(D.leafR, -0.2, 0.12, LEAF); disc(1.87, 0.1, 0.42, LEAF); disc(D.r - 0.03, 0.4, 0.62, CAST);
@@ -80,7 +80,7 @@ export function leaf(k: Kit): void {
     k.at(0, 0, 0.62, 0, () => { k.add(plate(circle(0, 0, 1.45, 60), 0.05, 0.01, [circle(0, 0, 1.33, 60)]), METAL); for (let i = 0; i < 24; i++) { const a = (i * Math.PI) / 12; k.add(rod([0.5 * Math.cos(a), 0.5 * Math.sin(a), 0.05], [1.62 * Math.cos(a), 1.62 * Math.sin(a), 0.05], 0.034, 10), BOLT); } k.add(plate(circle(0, 0, 0.56, 48), 0.09, 0.012), CAST); for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; k.add(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 26).rotateX(Math.PI / 2), METAL, 0.82 * Math.cos(a), 0.82 * Math.sin(a), 0.07); k.add(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 14).rotateX(Math.PI / 2), BOLT, 0.82 * Math.cos(a), 0.82 * Math.sin(a), 0.08); } });
   });
   // the arm that carries it: a crane hinge, two straps meeting on the boss
-  k.at(0, 0, -0.34, 0, () => { for (const y of [-0.95, 0.95]) { k.add(plate([[0.24, y - 0.2], [0.24, y + 0.2], [-DX * 0.62, y * 0.5 + 0.12], [-DX * 0.62, y * 0.5 - 0.12]], 0.16, 0.02), CAST, 0, 0, -0.02); k.add(turn([[0, -0.2], [0.23, -0.2], [0.23, 0.2], [0, 0.2]], 26), CAST, 0, y, 0.34); k.box(-0.02, y - 0.19, 0, 0.23, y + 0.19, 0.34, CAST, 0.02); } });
+  for (const y of [-0.95, 0.95]) { k.add(plate([[-0.24, y - 0.2], [-0.24, y + 0.2], [DX * 0.62, y * 0.5 + 0.12], [DX * 0.62, y * 0.5 - 0.12]], 0.16, 0.02), CAST, 0, 0, -0.07); k.add(turn([[0, -0.2], [0.23, -0.2], [0.23, 0.2], [0, 0.2]], 26), CAST, 0, y, 0); }
 }
 /** The big wheel on its boss, about its own axis (z). */
 export function wheel(k: Kit): void {
