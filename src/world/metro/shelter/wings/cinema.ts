@@ -46,7 +46,7 @@ export function lobby(k: Kit): void {
 export function auditorium(k: Kit): void {
   k.mood = HOME ? { ambient: [2.1, 1.75, 1.35], haze: [0.006, 0.0055, 0.005, 0.01], env: 0.6 } : { ambient: [1.7, 1.4, 1.08], haze: [0.006, 0.0055, 0.005, 0.014], env: 0.35 };
   const low = Y + FRONT_Y, H = M.h, wall: Surf = HOME ? { ...G.plasterGreen, c: [0.07, 0.115, 0.078] } : tint(S.concrete, 0.7), dado: Surf = HOME ? G.darkPanel : { ...S.glossOchre, c: [0.12, 0.022, 0.018] }, carpet: Surf = HOME ? { c: [0.16, 0.04, 0.022], r: 0.97, m: 0, p: PAT.cloth } : { ...S.lino, c: [0.1, 0.035, 0.022] };
-  hall(k, 'cinema', { wall, floor: null, ceil: HOME ? { ...G.ceiling, c: [0.12, 0.11, 0.095] } : tint(S.concrete, 0.55), beams: 'x', pitch: 3.4, beamDepth: 0.3 }, { s: [{ u: -K.port[0], w: 2.5, h: 4.62, sill: 3.62, kind: 'none', depth: 0 }] });
+  hall(k, 'cinema', { wall, floor: null, ceil: HOME ? { ...G.plaster, c: [0.1, 0.088, 0.072] } : { ...S.stone, c: [0.12, 0.112, 0.1], r: 0.9 }, beams: 'x', pitch: 3.4, beamDepth: 0.3 }, { s: [{ u: -K.port[0], w: 2.5, h: 4.62, sill: 3.62, kind: 'none', depth: 0 }] });
   // side walls go on down with the rake, panelled along the slope; pilasters with half shells of light between them
   for (const s of ['w', 'e'] as const) side(k, M, s, (sg) => {
     const [a, b] = [Math.min(sg * M.z0, sg * M.z1), Math.max(sg * M.z0, sg * M.z1)]; k.face([a, FRONT_Y, 0], [b, FRONT_Y, 0], [b, 0, 0], [a, 0, 0], wall, a, FRONT_Y);

@@ -148,7 +148,7 @@ const WING_PRESETS = {
   wingvaultseeds: view([114.3, WV, 43.6], [114.3, SQ.y + 1.6, 51], 74, 'The seed bank: steel drawers in cold blue light.'),
   wingvaulttable: view([123.9, WV, 43.7], [117.6, SQ.y + 1.3, 41.6], 74, 'The reading table under its green lamps, records behind.'),
   wingcinema: view([90.75, SQ.y - 0.25 + EYE, 32.2], [90.7, SQ.y + 1.1, 18], 80, 'The picture house from the middle aisle, a film running.'),
-  wingbeam: view([87.7, SQ.y - 1.4 + EYE, 21.9], [91.5, SQ.y + 2.7, 35], 78, 'From beside the stage, looking back: the beam from the booth with the dust in it.'),
+  wingbeam: view([86.6, SQ.y - 1.4 + EYE, 21.0], [90.4, SQ.y + 2.35, 31], 80, 'From beside the stage, looking back: the beam from the booth with the dust in it.'),
   winglobby: view([95.2, WE, 38.9], [87.2, SQ.y + 1.15, 37.6], 78, 'The picture house\u2019s lobby.'),
   winglibrary: view([77.6, WE, 39.0], [76.4, SQ.y + 2.7, 26], 86, 'The library from its door: two storeys, the stairs either side, the fire.'),
   winggallery: view([82.95, SQ.y + WINGS.library.y + EYE, 38.6], [73.0, SQ.y + 2.7, 27.5], 82, 'On the library\u2019s gallery: shelves, a ladder on its rail, the tables below.'),

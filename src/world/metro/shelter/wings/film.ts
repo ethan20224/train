@@ -84,7 +84,7 @@ export function buildFilm(): Film {
         float s = (b - a) / 14.0, j = fH(gl_FragCoord.xy + fract(uT) * 61.0), l = 0.0;
         for (int i = 0; i < 14; i++) { float u = a + (float(i) + j) * s, t = to + td * u; vec2 h = ho + hd * u, q = (co + cd * u) / h; vec3 p = o + d * u; float haze = 0.62 + 0.7 * fN(p.xy * 1.3 + vec2(uT * 0.06, p.z * 0.9 - uT * 0.04)); vec2 e = smoothstep(vec2(1.0), vec2(0.93), abs(q)); l += film(q * vec2(-0.5, 0.5) + 0.5) * haze * e.x * e.y / (0.1 + t * t * 1.5 + 0.3 * t); }
         float fwd = 0.55 + 0.75 * pow(max(0.0, dot(d, normalize(A - vec3(SC, ${f(S.z)})))), 2.0); // dust throws light forward: brightest looking back at the port
-        gl_FragColor = vec4(vec3(1.0, 0.95, 0.85) * l * s * 0.03 * fwd, 1.0);
+        gl_FragColor = vec4(vec3(1.0, 0.95, 0.85) * l * s * 0.046 * fwd, 1.0);
       }`,
   })); beam.name = 'cinemaBeam'; beam.renderOrder = 12;
 
@@ -93,7 +93,7 @@ export function buildFilm(): Film {
   cones.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cones.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); cones.setAttribute('aV', new THREE.Float32BufferAttribute(v, 1));
   const lamps = new THREE.Mesh(cones, new THREE.ShaderMaterial({ name: 'sidingBeam', transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, uniforms,
     vertexShader: 'attribute float aV; varying float vV; varying vec3 vN, vE; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vV = aV; vN = normal; vE = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: 'uniform float uWake; varying float vV; varying vec3 vN, vE; void main() { float d = length(vE), n = abs(dot(normalize(vN), vE / d)); gl_FragColor = vec4(vec3(1.0, 0.86, 0.62) * uWake * n * n * pow(1.0 - vV, 2.2) * 0.34 * smoothstep(0.3, 2.0, d), 1.0); }',
+    fragmentShader: 'uniform float uWake; varying float vV; varying vec3 vN, vE; void main() { float d = length(vE), n = abs(dot(normalize(vN), vE / d)); gl_FragColor = vec4(vec3(1.0, 0.86, 0.62) * uWake * n * n * pow(1.0 - vV, 2.2) * 0.6 * smoothstep(0.3, 2.0, d), 1.0); }',
   })); lamps.name = 'sidingBeam'; lamps.renderOrder = 12;
 
   return {

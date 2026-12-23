@@ -21,16 +21,16 @@ const CHEV = (g: CanvasRenderingContext2D, w: number, h: number): void => { g.fi
 
 /** The platform's lamps, then those that only burn in a drill (`sky`): inside the cars, and ahead of them. Hall and train are lit by the same list. */
 export const SIDING_LAMPS: readonly Lamp[] = [
-  ...([H.z0 + 7, PZ, H.z1 - 7] as const).map((z, i): Lamp => ({ a: [2.9, Y + 3.7, z], color: GLOWS, power: [15, 20, 13][i]!, reach: 10, cut: 0.1 })),
-  { a: [-5.6, Y + 2.6, PZ - 10], b: [-5.6, Y + 2.6, PZ + 10], color: [1, 0.55, 0.22], power: 2.4, reach: 5 }, { a: [X, Y + 2.2, SD.noseZ - 26], color: [1, 0.3, 0.1], power: 2.2, reach: 7 },
-  { a: [X, Y + 2.02, SD.noseZ + 1.0], b: [X, Y + 2.02, TAIL - 1.0], color: [1, 0.86, 0.62], power: 5.5, reach: 5.6, sky: true }, { a: [X, Y + 0.6, SD.noseZ - 3.0], b: [X, Y + 0.4, SD.noseZ - 17], color: [1, 0.86, 0.62], power: 30, reach: 9, sky: true },
+  ...([H.z0 + 7, PZ, H.z1 - 7] as const).map((z, i): Lamp => ({ a: [2.9, Y + 3.7, z], color: GLOWS, power: [27, 36, 25][i]!, reach: 11, cut: 0.06 })),
+  { a: [-5.6, Y + 2.6, PZ - 10], b: [-5.6, Y + 2.6, PZ + 10], color: [1, 0.55, 0.22], power: 4.5, reach: 6 }, { a: [X, Y + 2.2, SD.noseZ - 26], color: [1, 0.3, 0.1], power: 2.2, reach: 7 },
+  { a: [X, Y + 2.02, SD.noseZ + 1.0], b: [X, Y + 2.02, TAIL - 1.0], color: [1, 0.86, 0.62], power: 17, reach: 6.4, sky: true }, { a: [X, Y + 0.6, SD.noseZ - 3.0], b: [X, Y + 0.4, SD.noseZ - 17], color: [1, 0.86, 0.62], power: 60, reach: 10, sky: true },
 ];
 
 // ---- the way in ----------------------------------------------------------------------------------------------------------------------------
 export function passage(k: Kit): void {
   k.mood = { ambient: HOME ? [1.4, 1.05, 0.66] : [1.05, 0.76, 0.46], haze: [0.018, 0.013, 0.007, 0.012] };
-  // walls stop short of the shaft: the tower's own bay lines the last of it
-  const x1 = P.x1 + 0.42, q = (a: readonly [number, number, number], b: readonly [number, number, number], c: readonly [number, number, number], d: readonly [number, number, number], s: Surf, u = 0): void => k.face(a, b, c, d, s, u, 0), y1 = Y + P.h, wall: Surf = HOME ? G.plaster : S.concrete;
+  // walls stop at the shaft's: the tower's own bay lines the last of it
+  const x1 = P.x1, q = (a: readonly [number, number, number], b: readonly [number, number, number], c: readonly [number, number, number], d: readonly [number, number, number], s: Surf, u = 0): void => k.face(a, b, c, d, s, u, 0), y1 = Y + P.h, wall: Surf = HOME ? G.plaster : S.concrete;
   const mid = 1.3; for (const [z, s] of [[P.z0, 1], [P.z1, -1]] as const) { const a = s > 0 ? P.x0 - 0.62 : x1, b = s > 0 ? x1 : P.x0 - 0.62; q([a, Y, z], [b, Y, z], [b, Y + mid, z], [a, Y + mid, z], DADO, a); k.face([a, Y + mid, z], [b, Y + mid, z], [b, y1, z], [a, y1, z], wall, a, mid); }
   q([P.x0 - 0.62, y1, P.z0], [x1, y1, P.z0], [x1, y1, P.z1], [P.x0 - 0.62, y1, P.z1], HOME ? G.ceiling : tint(S.concrete, 0.85)); q([P.x0 - 0.62, Y, P.z1], [x1, Y, P.z1], [x1, Y, P.z0], [P.x0 - 0.62, Y, P.z0], S.screed);
   // the frame the doors run in: a deep steel portal, rubber lips, a track let into the floor
@@ -52,7 +52,7 @@ export function blastLeaf(k: Kit, s: -1 | 1): void {
 // ---- the platform and the tunnel -----------------------------------------------------------------------------------------------------------
 const bore = (g = 0): P2[] => { const w = 1.95 - g, p: P2[] = [[-w, -SD.bed]]; p.push([-w, 1.5]); for (let i = 1; i < 14; i++) { const a = Math.PI - (Math.PI * i) / 14; p.push([w * Math.cos(a), 1.5 + (1.75 - g) * Math.sin(a)]); } return [...p, [w, 1.5], [w, -SD.bed]]; };
 export function siding(k: Kit): void {
-  k.mood = { ambient: HOME ? [1.25, 0.92, 0.58] : [0.82, 0.58, 0.36], haze: [0.01, 0.0075, 0.0045, 0.019], env: 0.8 };
+  k.mood = { ambient: HOME ? [1.9, 1.42, 0.92] : [1.35, 0.97, 0.62], haze: [0.01, 0.0075, 0.0045, 0.019], env: 0.8 };
   const L = H.x0 + 2.55, conc = S.concrete; // far edge of the trench, and the ledge beyond it
   hall(k, 'siding', { wall: WALL, dado: [1.3, DADO], floor: null, ceil: HOME ? { ...G.plaster, c: [0.4, 0.345, 0.26] } : tint(conc, 0.85), vault: ['z', 2.9], pitch: 3.6, beamDepth: 0.2, rib: HOME ? { c: [0.03, 0.08, 0.048], r: 0.4, m: 0.1, p: PAT.paint } : tint(conc, 1.05) }, { n: [{ u: X, w: 3.9, h: 2.9, sill: 0, kind: 'none', depth: 0 }] });
   const fl = (x0: number, x1: number, y: number, s: Surf, z0: number = H.z0, z1: number = H.z1): void => k.face([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], s, x0, z0);
@@ -126,7 +126,7 @@ function car(k: Kit, no: number, nose: -1 | 0 | 1): void {
   k.box(-1.2, -0.42, a, 1.2, -0.22, b, UNDER, 0.01); for (const z of [-3.1, 3.1]) { k.box(-0.95, -0.72, z - 1.1, 0.95, -0.5, z + 1.1, UNDER, 0.03); for (const e of [-0.72, 0.72]) for (const s of [-1, 1]) { k.many('wheel', (g) => { g.add(turn([[0.38, -0.05], [0.4, -0.045], [0.4, -0.02], [0.36, -0.01], [0.355, 0.05], [0.3, 0.055], [0.1, 0.03], [0, 0.05]], 28).rotateZ(-Math.PI / 2), { c: [0.2, 0.18, 0.16], r: 0.4, m: 0.85 }); }, s * 0.75, -SD.rail + 0.36, z + e, 0, [1, 1, 1], 0, s > 0 ? 0 : Math.PI); k.box(s * 0.98 - 0.08, -0.82, z + e - 0.13, s * 0.98 + 0.08, -0.56, z + e + 0.13, UNDER, 0.02); } } for (const [z, l] of [[0, 1.6]] as const) for (const s of [-1, 1]) k.box(s * 0.78 - 0.36, -0.86, z - l / 2, s * 0.78 + 0.36, -0.42, z + l / 2, UNDER, 0.03);
 }
 export function train(k: Kit): void {
-  k.mood = { ambient: HOME ? [1.25, 0.92, 0.58] : [0.82, 0.58, 0.36], haze: [0.01, 0.0075, 0.0045, 0.019], env: 1.15 };
+  k.mood = { ambient: HOME ? [1.9, 1.42, 0.92] : [1.35, 0.97, 0.62], haze: [0.01, 0.0075, 0.0045, 0.019], env: 1.15 };
   for (let i = 0; i < SD.cars; i++) k.at(X, Y, SD.noseZ + SD.car / 2 + i * (SD.car + SD.gap), 0, () => car(k, i + 1, i === 0 ? -1 : i === SD.cars - 1 ? 1 : 0));
   k.lamps.length = 0; k.lamps.push(...SIDING_LAMPS);
 }

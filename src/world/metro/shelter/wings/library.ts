@@ -65,7 +65,7 @@ const atlas: Draw = (g, w, h) => { const r = rng(17); g.fillStyle = '#c9b98d'; g
 
 export function library(k: Kit): void {
   k.mood = HOME ? { ambient: [2.0, 1.46, 0.94], haze: [0.026, 0.018, 0.01, 0.007] } : { ambient: [1.25, 0.88, 0.56], haze: [0.022, 0.016, 0.009, 0.012] };
-  const cx = (R.x0 + R.x1) / 2, H = R.h, ceil: Surf = HOME ? { ...G.creamBead, r: 0.75, c: [0.5, 0.43, 0.32] } : tint(S.concrete, 0.8);
+  const cx = (R.x0 + R.x1) / 2, H = R.h, ceil: Surf = HOME ? { ...G.plaster, c: [0.52, 0.45, 0.34] } : tint(S.concrete, 0.8);
   hall(k, 'library', { wall: HOME ? G.plasterGreen : S.concrete, floor: HOME ? G.herring : S.screed, ceil, trim: HOME ? G.oakS : WOODS });
   // ---- the shelves: below on three sides, above on all four
   const low = U - 0.32, high = H - U - 0.24; shelves(k, 'w', R.z0 + 0.02, R.z1 - 0.5, 0, low, 1); shelves(k, 'e', R.z0 + 0.02, R.z1 - 0.5, 0, low, 5); shelves(k, 'n', R.x0 + SH, HEARTH[0], 0, low, 9); shelves(k, 'n', HEARTH[1], R.x1 - SH, 0, low, 12);
