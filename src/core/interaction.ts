@@ -6,6 +6,7 @@ import {
   type LiftSnapshot, type LiftStop,
 } from '../metro/lifts';
 import { LEVER_AT, SHELTER_TIMING, shelter } from '../world/metro/shelter/control';
+import { stopLabel, towerLift } from '../world/metro/shelter/tower/lift';
 import { DOOR_TIMING, EMBLEM_AT, shelterDoor } from '../world/metro/ghostStation/doorState';
 import type { AudioEngine } from './types';
 import { ticketRequired } from '../player/navigation';
@@ -27,7 +28,9 @@ export type Target =
   | { kind: 'switch' }
   | { kind: 'liftCall'; lift: number; stop: LiftStop }
   | { kind: 'liftFloor'; lift: number; stop: LiftStop; current: boolean }
-  | { kind: 'shelterDoor' };
+  | { kind: 'shelterDoor' }
+  | { kind: 'towerCall'; stop: number }
+  | { kind: 'towerFloor'; stop: number; current: boolean };
 
 interface V3 {
   x: number;
@@ -105,6 +108,11 @@ export function findTarget(
     }
   }
   if (bestCall) return { kind: 'liftCall', lift: bestCall.lift, stop: bestCall.stop };
+
+  // the dorm tower's lift: buttons inside the cabin, call buttons on the landings
+  const tower = towerLift.aim(feet, eye, fwd);
+  if (tower === 'riding') return null;
+  if (tower) return tower.kind === 'call' ? { kind: 'towerCall', stop: tower.stop } : { kind: 'towerFloor', stop: tower.stop, current: tower.current };
 
   // the shelter lever in the command gallery
   if (shelterLever.ready && shelterLever.leverDistance(feet) < SHELTER_TIMING.reach && viewDot(eye, fwd, LEVER_AT.x, LEVER_AT.y, LEVER_AT.z) > 0.82) return { kind: 'switch' };
@@ -199,6 +207,12 @@ export class Interaction {
       case 'shelterDoor':
         ui.setPrompt('Press the stone', true);
         break;
+      case 'towerCall':
+        ui.setPrompt('Call lift', true);
+        break;
+      case 'towerFloor':
+        ui.setPrompt(stopLabel(this.target.stop), !this.target.current);
+        break;
     }
   }
 
@@ -230,6 +244,8 @@ export class Interaction {
       if (t.current) return null;
       return lifts.sendTo(t.lift, t.stop) ? 'liftFloor' : null;
     }
+    if (t.kind === 'towerCall') return towerLift.call(t.stop) ? 'towerCall' : null;
+    if (t.kind === 'towerFloor') return !t.current && towerLift.sendTo(t.stop) ? 'towerFloor' : null;
     if (t.kind === 'switch') return shelter.toggle() ? 'switch' : null;
     if (t.kind === 'shelterDoor') return shelterDoor.press() ? 'shelterDoor' : null;
     return null; // the gate hint is information only

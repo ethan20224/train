@@ -4,7 +4,7 @@ import { propMaterial, tileMaterial } from './tile';
 import { packedAttribute, storedSize, vertexKind } from './unpack';
 
 /** The station's materials. Made (and compiled, with a stand-in triangle each) while the world loads: about a dozen small programs. */
-export type GhostMaterialName = 'black' | 'vault' | 'wall' | 'floor' | 'props' | 'carOuter' | 'carInner' | 'carGlass' | 'prints' | 'carPrints' | 'flags' | 'passageWall' | 'passageFloor' | 'passageProps' | 'passagePrints';
+export type GhostMaterialName = 'black' | 'vault' | 'wall' | 'floor' | 'props' | 'carOuter' | 'carInner' | 'carGlass' | 'prints' | 'carPrints' | 'flags' | 'passageWall' | 'passageFloor' | 'passageProps' | 'passagePrints' | 'history';
 export type GhostMaterials = Record<GhostMaterialName, THREE.Material>;
 
 export function createGhostMaterials(renderer: THREE.WebGLRenderer): GhostMaterials {
@@ -22,7 +22,7 @@ export function createGhostMaterials(renderer: THREE.WebGLRenderer): GhostMateri
     vault: tileMaterial('vault', 'hall', env), wall: tileMaterial('wall', 'hall', env), floor: tileMaterial('platform', 'hall', env),
     props, carOuter: propMaterial('hall', env, true), carInner: propMaterial('car', env),
     carGlass: gaslit(new THREE.MeshStandardMaterial({ name: 'ghostCarGlass', color: 0x2a2018, roughness: 0.07, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, envMap: env, envMapIntensity: 2.2 }), { rig: 'hall', car: true, key: 'glass' }),
-    prints: print('hall'), carPrints: print('car'), flags, passagePrints: print('passage'),
+    prints: print('hall'), history: print('hall'), carPrints: print('car'), flags, passagePrints: print('passage'),
     passageWall: tileMaterial('wall', 'passage', env), passageFloor: tileMaterial('floor', 'passage', env), passageProps: propMaterial('passage', env),
   };
 }

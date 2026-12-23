@@ -9,15 +9,25 @@ import { stripDirectionalBlock, stripBlock } from '../../../lighting/sunMask';
 /** `cut`: a shaded lamp only shines down, inside this cosine from the vertical (0 or absent = bare bulb). */
 export interface Lamp { a: readonly [number, number, number]; b?: readonly [number, number, number]; color: readonly [number, number, number]; power: number; reach: number; cut?: number; /** daylight of a light-box window: colour and strength follow the station's day and night (refuge.ts) */ sky?: boolean }
 /** Patterns and lamps on top of the shared material, for one version of the refuge (lodge/patterns.ts). `glsl` defines `vec3 shMore(int id, vec2 uv, vec3 c)`; `shGlow` is light the surface gives off. */
-export interface RigMore { key: string; lamps: number; glsl: string; uniforms: Readonly<Record<string, THREE.IUniform>> }
+export interface RigMore {
+  key: string; lamps: number; glsl: string; uniforms: Readonly<Record<string, THREE.IUniform>>;
+  /** For places lit by more than a list of lamps (tower/light.ts): GLSL run after the lamps with `RE_Direct` at hand, the bounce light that goes with it, and the pattern's uv. */
+  light?: string; ambient?: string; uv?: string;
+  /** Reflections of the surroundings, in place of the usual look-up. */
+  maps?: string;
+}
 export interface Rig {
   material: THREE.MeshStandardMaterial;
   /** The same light on printed or painted lettering (`map` in the part's own uv, transparent where unpainted). */
   print(map: THREE.Texture): THREE.MeshStandardMaterial;
   /** Scale lamp `i` (0 = out), optionally retint it. */
   set(i: number, k: number, color?: readonly [number, number, number]): void;
+  /** Move lamp `i` (a cabin's). */
+  place(i: number, x: number, y: number, z: number): void;
   /** Bounce light of the room. */
   ambient(r: number, g: number, b: number): void;
+  /** Air of the room. */
+  haze(r: number, g: number, b: number, density: number): void;
 }
 const MAX = 8;
 export const OIL = [1, 0.6, 0.27] as const, WARM = [1, 0.79, 0.55] as const, AMBER = [1, 0.5, 0.16] as const;
@@ -44,12 +54,12 @@ const loop = (n: number): string => /* glsl */ `IncidentLight directLight;
 
 /** Marker lines other passes look for (lighting/lightSkip.ts strips the local light blocks of materials no hall lamp can reach). */
 const STUBS = ['#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', '#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )'] as const;
-function lightsBegin(n: number): string {
+function lightsBegin(n: number, more?: RigMore): string {
   let c = stripDirectionalBlock(THREE.ShaderChunk.lights_fragment_begin);
   for (const m of [...STUBS, '#if ( NUM_HEMI_LIGHTS > 0 )', '#if defined( USE_LIGHT_PROBES )']) c = stripBlock(c, m);
   const amb = 'vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );';
   if (!c.includes('IncidentLight directLight;') || !c.includes(amb)) throw new Error('shelter/light: lights_fragment_begin changed');
-  return `${c.replace('IncidentLight directLight;', loop(n)).replace(amb, 'vec3 irradiance = uShAmb * (0.12 + shNear) * (0.8 + 0.2 * (vec4(geometryNormal, 0.0) * viewMatrix).y);')}\n${STUBS.map((m) => `${m}\n#endif`).join('\n')}\n`;
+  return `${c.replace('IncidentLight directLight;', () => `${loop(n)}\n${more?.light ?? ''}`).replace(amb, () => `vec3 irradiance = ${more?.ambient ?? 'uShAmb * (0.12 + shNear) * (0.8 + 0.2 * (vec4(geometryNormal, 0.0) * viewMatrix).y)'};`)}\n${STUBS.map((m) => `${m}\n#endif`).join('\n')}\n`;
 }
 
 const pars = (n: number, more = ''): string => /* glsl */ `
@@ -152,7 +162,7 @@ export function createRig(name: string, lamps: readonly Lamp[], o: { env: THREE.
 #endif
 vShPos = (modelMatrix * shW).xyz; vSurf = aSurf; vShUv = uv;`);
     let f = put(s.fragmentShader, '#include <common>', `${pars(max, o.more && `vec3 shGlow = vec3(0.0);\n${o.more.glsl}\n`)}\nuniform vec4 uShHaze;`);
-    f = put(f, '#include <color_fragment>', 'diffuseColor.rgb = shPattern(int(vSurf.z + 0.5), vShUv, diffuseColor.rgb);');
+    f = put(f, '#include <color_fragment>', `diffuseColor.rgb = shPattern(int(vSurf.z + 0.5), ${o.more?.uv ?? 'vShUv'}, diffuseColor.rgb);`);
     f = put(f, '#include <roughnessmap_fragment>', 'roughnessFactor = clamp(vSurf.x + shRough, 0.06, 1.0);');
     f = put(f, '#include <metalnessmap_fragment>', 'metalnessFactor = vSurf.y;');
     f = put(f, '#include <normal_fragment_maps>', `if (vSurf.z > 0.5) {
@@ -162,8 +172,8 @@ vShPos = (modelMatrix * shW).xyz; vSurf = aSurf; vShUv = uv;`);
   if (dot(b, b) > 1e-20) normal = normalize(b);
 }`);
     f = put(f, '#include <emissivemap_fragment>', o.more ? 'totalEmissiveRadiance += vColor.rgb * vSurf.w + shGlow;' : 'totalEmissiveRadiance += vColor.rgb * vSurf.w;');
-    f = put(f, '#include <lights_fragment_begin>', lightsBegin(max), true);
-    f = put(f, '#include <lights_fragment_maps>', '#if defined( USE_ENVMAP )\n  iblIrradiance = vec3(0.0); radiance *= 0.1 + shNear;\n#endif');
+    f = put(f, '#include <lights_fragment_begin>', lightsBegin(max, o.more), true);
+    f = put(f, '#include <lights_fragment_maps>', o.more?.maps ?? '#include <lights_fragment_maps>\n#if defined( USE_ENVMAP )\n  iblIrradiance = vec3(0.0); radiance *= 0.1 + shNear;\n#endif', true);
     f = put(f, '#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, uShHaze.rgb, 1.0 - exp(-length(vViewPosition) * uShHaze.w));\n#include <opaque_fragment>', true);
     s.fragmentShader = f;
   };
@@ -174,7 +184,9 @@ vShPos = (modelMatrix * shW).xyz; vSurf = aSurf; vShUv = uv;`);
     material: make({}),
     print: (map) => make({ map, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
     set: (i, k, color) => { A[i]!.w = lamps[i]!.power * k; if (color) C[i]!.set(...color, lamps[i]!.cut ?? 0); },
+    place: (i, x, y, z) => { A[i]!.set(x, y, z, A[i]!.w); B[i]!.set(x, y, z, B[i]!.w); },
     ambient: (r, g, b) => { uniforms.uShAmb.value.set(r, g, b); },
+    haze: (r, g, b, d) => { uniforms.uShHaze.value.set(r, g, b, d); },
   };
 }
 

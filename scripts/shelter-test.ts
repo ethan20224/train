@@ -43,8 +43,8 @@ const deckAt = (): Vector3 => at(Q.doorX, deck.z, deck.y);
 const inside: readonly [number, number] = [Q.doorX, 50.6];
 /** From the gallery's back door down the Deep Way to the main street. */
 const DEEP: ReadonlyArray<readonly [number, number, number]> = [[-4.3, 134.3, G.y], [-4.3, 141, G.y], [66.4, 141, -56], [66.4, 42.4, Q.y], [61, 42.4, Q.y]];
-/** East along the main street of the Restored refuge: round the fountain and the tree. */
-const past: ReadonlyArray<readonly [number, number]> = [[36.6, 43.0], [38.2, 43.75], [45.3, 43.75], [46.2, 43.0]];
+/** East along the main street of the Restored refuge: past the head of the tower's stairs, round the fountain and the tree. */
+const past: ReadonlyArray<readonly [number, number]> = [[36.6, 42.3], [38.2, 43.75], [45.3, 43.75], [46.2, 43.0]];
 
 test('blast doors: every mouth open at 0, shut at 1, monotone, one after another with Meridian first', () => {
   for (let b = 0; b < PORTALS.length; b++) {

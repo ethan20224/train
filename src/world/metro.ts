@@ -43,6 +43,8 @@ import { makeOakTexture } from './metro/walkKit';
 import { buildWalks } from './metro/walks';
 import { buildShelter } from './metro/shelter';
 import { shelter as shelterState } from './metro/shelter/control';
+import { towerLift } from './metro/shelter/tower/lift';
+import { CX as TOWER_X, CZ as TOWER_Z, floorY as towerFloor } from './metro/shelter/tower/plan';
 import type { DrillPhase } from '../metro/drill';
 import { cullStaticMesh, type InstanceCuller } from './metro/instanceCull';
 import { mergeStaticMeshes } from './metro/mergeStatic';
@@ -219,7 +221,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   deepGroup.add(newels.deepGroup);
 
   // Real-time visuals: they follow the runtime every displayed frame, also at ?timescale=0 (the module update below only runs with simulation time).
-  let realClock = 0, cavernOff = false;
+  const towerDoorAt = new THREE.Vector3();
+  let realClock = 0, cavernOff = false, towerDoor = false;
   onMetroFrame((dt, feet) => {
     realClock += dt;
     setPsdClock(realClock);
@@ -243,6 +246,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     forest.update(realClock);
     updateSensingHalo(dt, feet);
     shelter.frame(dt, ctx.camera);
+    // the doors of the dorm tower's lift are heard, by whoever is in the refuge or the tower
+    if (towerLift.door01 > 0 !== towerDoor) { towerDoor = !towerDoor; if (shelter.refuge.place) ctx.audio.gate(towerDoorAt.set(TOWER_X, towerLift.y + 1.2, TOWER_Z), towerDoor); }
     // shut in by rock, nothing of the cavern or the shaft can be seen: they are not drawn (the cavern's shadows are asked for again on the way out)
     if (shelter.refuge.enclosed && deepGroup.visible) { deepGroup.visible = voidGroup.visible = false; cavernOff = true; }
     else if (cavernOff && !shelter.refuge.enclosed) { cavernOff = false; voidGroup.visible = true; if (ctx.camera.position.y < ZONES.switchY) { deepGroup.visible = true; ctx.renderer.shadowMap.needsUpdate = true; } }
@@ -300,6 +305,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     stagedDiscY = STAGED_DISC_Y[preset] ?? null;
     stagedPreset = preset;
     if (preset === 'bathsreserve') baths.setReserve(1, true);
+    if (preset === 'towercabin') towerLift.stage(towerFloor(7) + 0.5, null);
     ghost.stage(preset);
     const drillStill = STAGED_SHELTER[preset];
     if (drillStill) {

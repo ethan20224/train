@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { METRO_NETWORK } from '../../../../metro/network';
 import { S, block, plate, rect, rod, tint, turn, type Surf } from '../bag';
-import { FURN, ROOMS, ROUND } from '../plan';
+import { FURN, ROOMS, ROUND, VILLAGE } from '../plan';
+import { falloutBoard } from '../backstory';
 import { drawEmblem, text, wear } from '../print';
 import { framed, refugePlan, stand } from './entrance';
 import { F, INK, RUG_GREEN, sheetOfPaper, type Draw, type Kit } from './kit';
@@ -137,6 +138,7 @@ export function command(k: Kit): void {
     k.stencil('WHAT THE PERISCOPE SEES', 2.4, 0.15, sg * 35.2, 2.98, 0.004, 0, '#cbbb93');
   });
   stand(k, P.roster, 'n', (w, d) => { k.shade(-w / 2, w / 2, 0, d); for (let i = 0; i < 6; i++) locker(k, -w / 2 + 0.22 + i * 0.43, i === 3 ? S.olive : S.greyPaint, 1.8, 0.42, 0.45, ['A. BERG', 'OSEI', 'MARSH', 'KEYS', 'I. FAN', 'OTTO'][i]); folded(k, 0.4, 1.8, 0.24, 0.4, 0.34, 2, wool(1)); });
+  if (!VILLAGE) onWall(k, 'command', 'n', (sg) => k.at(sg * 29.62, 1.72, 0, 0, () => falloutBoard(k)));
   onWall(k, 'command', 'n', (sg) => { [[31.0, 21, 10, 'DEEP'], [31.72, 21, 10, 'SURFACE'], [32.44, 14, 10, 'ELSEWHERE']].forEach(([x, h, m, n]) => clock(k, sg * (x as number), 2.75, 0.27, h as number, m as number, n as string)); });
   stand(k, P.east, 'e', (w, d) => { const ys = rack(k, w, d, 2.1, 5, S.walnut, 0.14, S.walnut); for (const [i, y] of ys.entries()) for (let j = 0; j < 9; j++) if ((i * 7 + j) % 5) k.many('chart', (b) => { b.add(rod([0, 0, 0.01], [0, 0, d - 0.03], 0.036, 12), S.paper); b.add(rod([0, 0, d - 0.032], [0, 0, d - 0.028], 0.015, 10), { c: [0.05, 0.04, 0.03], r: 1, m: 0 }); }, -w / 2 + 0.2 + j * 0.3, y + 0.04, 0, 0, [1, 0.96 - 0.05 * (j % 3), 0.9 - 0.08 * (j % 3)]); });
   onWall(k, 'command', 'e', (sg) => { k.at(sg * 34.0, 0, 0.02, 0, () => leaf(k, 1.44, 2.16, false)); if (!k.own.has('plan')) k.at(sg * 29.6, 0, 0, 0, () => { framed(k, 1.5, 2.0, 250, refugePlan('command'), 0, 1.75); }); });

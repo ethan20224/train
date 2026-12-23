@@ -4,6 +4,7 @@ import type { P2 } from '../../concourse/geo';
 import { PropBag, SURF, T, block, pipe, rod, slab, soft, tint, turn, type Surf } from './bag';
 import { flagPoles } from './flags';
 import { BUNK, EAST_X, FURNITURE, PASSAGE_LINE, WEST_X } from './plan';
+import { BOARDS } from './historyBoards';
 import type { PrintBag } from './printBag';
 
 /** The shelter as it was left one morning in January 1941: beds made, cups out, coats still on their hooks. */
@@ -212,6 +213,8 @@ export function dressPlatform(b: PropBag, p: PrintBag): void {
     const w = spot('sandbags');
     for (let r = 0; r < 6; r++) for (let q = 0; q < 4 - (r > 3 ? 1 : 0); q++) for (let e = 0; e < 2; e++) { const x = w.x0 + 0.26 + q * 0.42 + (r % 2) * 0.18; if (x > w.x1 - 0.1) continue; b.add(soft(0.47, 0.17, 0.34, 0.011, r * 7 + q * 3 + e, [9, 3, 7], 0.5), tint(SURF.hessian, 0.8 + 0.35 * Math.abs(Math.sin(r * 3 + q * 5 + e))), T(x, Y + 0.08 + r * 0.145, w.z0 + 0.22 + e * 0.36, 0.06 * Math.sin(r * 5 + q * 9), 0, 0.03 * Math.sin(q + r))); }
   }
+  // ---- how the shelter came to be: three boards on the way to the tunnel --------------------------
+  for (const z of BOARDS.z) board(b, BOARDS.y, z, BOARDS.w, BOARDS.h, 0.075, SURF.varnish);
   // ---- names on the walls, and the sealed way -----------------------------------------------------
   for (const [z, w] of [[121.6, 3.2], [139.6, 3.2]] as const) tablet(b, p, T(WEST_X + 0.02, Y + 1.72, z, Math.PI / 2), w);
   tablet(b, p, onEast(2.02, 124.55, 0.02), 2.3);
