@@ -1,13 +1,15 @@
 // Meridian Deep metro train model: geometry sets + materials + rig (pure three.js, no DOM, no scene wiring).
 // Local frame of one train: +X = travel direction (front), +Y up (rail head at y = 0), Z lateral; origin = train centre,
 // so door k sits at x = doorOffsets()[k] (the same offsets the platform screen doors use).
-// Three driverless designs, one per line (trainDesigns.ts), on one envelope and one set of door positions. A rig can show any of them: it
-// swaps shared per-line geometry and sets plain material values, so changing line never makes a material or compiles a shader.
+// Four driverless designs (trainDesigns.ts), one per line and a second one on Vesper, on one envelope and one set of door positions. A rig
+// can show any of them: it swaps shared per-design geometry and sets plain material values, so it never makes a material or compiles a shader.
 // Draw calls per train: <= 10 (9 near, 8 far).
 import * as THREE from 'three';
-import { WARM, buildDesign } from './trainDesigns';
+import { WARM, buildDesign, lineOf, type DesignId } from './trainDesigns';
 import { applyInteriorLight, createInteriorMaterial, type InteriorLight } from './trainInteriorMaterial';
 import { doorOffsets, type LineId } from './tracks';
+
+export type { DesignId };
 
 /** Line accent colours, LINEAR RGB (use with Color.setRGB / THREE.Color(r,g,b)). Ink blue, jade, oxblood. */
 export const LINE_COLORS: Record<LineId, readonly [number, number, number]> = {
@@ -26,12 +28,12 @@ export interface TrainGeometry {
   doorOffsets: number[];
 }
 
-const cache = new Map<LineId, TrainGeometry>();
-/** The line's geometry, built once and shared by every rig that shows it. */
-export function getTrainGeometry(line: LineId): TrainGeometry {
-  const hit = cache.get(line);
+const cache = new Map<DesignId, TrainGeometry>();
+/** The design's geometry, built once and shared by every rig that shows it. */
+export function getTrainGeometry(design: DesignId): TrainGeometry {
+  const hit = cache.get(design);
   if (hit) return hit;
-  const parts = buildDesign(line);
+  const parts = buildDesign(design);
   const dg = parts.doorGlass.build();
   // measure door centres from the door-glass leaf geometry (closed state, one side): cluster vertices by x
   const p = dg.getAttribute('position'), xs: number[] = [];
@@ -48,7 +50,7 @@ export function getTrainGeometry(line: LineId): TrainGeometry {
     stripe: parts.stripe.build(), underframe: parts.underframe.build(), upholstery: parts.upholstery.build(), trim: parts.trim.build(), card: parts.card.build(),
     doorCentres, doorOffsets: doorOffsets(),
   };
-  cache.set(line, geo);
+  cache.set(design, geo);
   return geo;
 }
 
@@ -59,7 +61,7 @@ export interface TrainSharedMaterials {
   underframe: THREE.MeshStandardMaterial;
   /** Seats, poles, floors, linings and signs (trainInteriorMaterial.ts). */
   upholstery: THREE.MeshStandardMaterial;
-  /** Interior trim: silver on Meridian, oak on Vesper, bronze on Halcyon. */
+  /** Interior trim: silver on Meridian, oak on Vesper, bronze on Halcyon, champagne on the classic. */
   trim: THREE.MeshStandardMaterial;
   card: THREE.MeshBasicMaterial;
 }
@@ -136,7 +138,7 @@ export function applyTunnelDarkness(mat: THREE.Material, tu: TunnelUniforms): vo
   mat.customProgramCacheKey = () => `${prevKey()}|metroTunnelDark`;
 }
 
-/** Finish of one line: plain values only, so a rig can change line without a new shader program. Colours linear; satin paint, never a mirror. */
+/** Finish of one design: plain values only, so a rig can change design without a new shader program. Colours linear; satin paint, never a mirror. */
 interface Finish {
   body: { metalness: number; roughness: number; env: number };
   glass: { color: RGB; opacity: number; env: number };
@@ -147,7 +149,7 @@ interface Finish {
   card: RGB;
 }
 type RGB = readonly [number, number, number];
-const FINISH: Record<LineId, Finish> = {
+const FINISH: Record<DesignId, Finish> = {
   meridian: {
     body: { metalness: 0.06, roughness: 0.34, env: 0.95 }, glass: { color: [0.04, 0.062, 0.072], opacity: 0.42, env: 1.6 }, underframe: [0.2, 0.2, 0.2],
     interior: { line: [0.37, 3.84], color: [1, 0.86, 0.68], gain: 0.42, bounce: 0.16, glint: 1.5 }, trim: { color: [0.6, 0.58, 0.54], metalness: 1, roughness: 0.34, glow: 0.02, oak: false }, stripe: 0.85, card: WARM(0.42),
@@ -159,6 +161,11 @@ const FINISH: Record<LineId, Finish> = {
   halcyon: {
     body: { metalness: 0.62, roughness: 0.36, env: 1.25 }, glass: { color: [0.02, 0.009, 0.005], opacity: 0.4, env: 0.5 }, underframe: [0.014, 0.013, 0.013],
     interior: { line: [1.0, 3.04], color: [1, 0.56, 0.24], gain: 0.6, bounce: 0.3, glint: 1.4 }, trim: { color: [0.44, 0.24, 0.1], metalness: 1, roughness: 0.38, glow: 0.03, oak: false }, stripe: 1.1, card: [0.3, 0.13, 0.045],
+  },
+  // satin aluminium: rough enough that the cavern blurs into a soft sheen instead of a legible mirror image
+  vesperClassic: {
+    body: { metalness: 1, roughness: 0.34, env: 1.0 }, glass: { color: [0.006, 0.013, 0.011], opacity: 0.24, env: 0.9 }, underframe: [0.02, 0.022, 0.026],
+    interior: { line: [0.62, 3.29], color: [1, 0.82, 0.62], gain: 0.46, bounce: 0.18, glint: 1.5 }, trim: { color: [0.58, 0.52, 0.42], metalness: 1, roughness: 0.3, glow: 0.03, oak: false }, stripe: 0.75, card: WARM(0.5),
   },
 };
 
@@ -186,7 +193,7 @@ export function createSharedMaterials(oak: THREE.Texture | null = null, signs: T
 export const DOOR_SLIDE_GLSL = 'transformed.x += aSlide * (position.z > 0.0 ? uOpen.x : uOpen.y);';
 
 /** Per-train materials (leaf slide uniform, line stripe colour). The door materials are the body and glass finishes patched to slide. */
-export function createPerTrainMaterials(shared: TrainSharedMaterials, line: LineId): TrainPerTrainMaterials {
+export function createPerTrainMaterials(shared: TrainSharedMaterials, design: DesignId): TrainPerTrainMaterials {
   const doorUniform = { value: new THREE.Vector2() };
   const patch = (m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial => {
     m.onBeforeCompile = (sh) => {
@@ -202,13 +209,15 @@ export function createPerTrainMaterials(shared: TrainSharedMaterials, line: Line
   const doorGlass = patch(shared.glass.clone());
   const stripe = new THREE.MeshStandardMaterial({ name: 'metroTrainStripe', metalness: 0.1, roughness: 0.45 });
   const t: TrainPerTrainMaterials = { doorFrame, doorGlass, stripe, doorUniform };
-  applyFinish(shared, t, line);
+  applyFinish(shared, t, design);
   return t;
 }
 
-/** Sets every material value of `line`. The day-night look scales `envMapIntensity` from `userData.baseEnvIntensity`, so the base moves with it. */
-export function applyFinish(shared: TrainSharedMaterials, per: TrainPerTrainMaterials, line: LineId): void {
-  const F = FINISH[line], c = LINE_COLORS[line];
+/** Number of each design's look in the interior material (uInStyle). */
+const STYLE = { meridian: 0, vesper: 1, halcyon: 2, vesperClassic: 3 } as const satisfies Record<DesignId, number>;
+/** Sets every material value of `design`. The day-night look scales `envMapIntensity` from `userData.baseEnvIntensity`, so the base moves with it. */
+export function applyFinish(shared: TrainSharedMaterials, per: TrainPerTrainMaterials, design: DesignId): void {
+  const F = FINISH[design], c = LINE_COLORS[lineOf(design)];
   const env = (m: THREE.MeshStandardMaterial, v: number): void => {
     const base = m.userData.baseEnvIntensity as number | undefined;
     m.envMapIntensity = base === undefined ? v : (m.envMapIntensity / base) * v;
@@ -217,7 +226,7 @@ export function applyFinish(shared: TrainSharedMaterials, per: TrainPerTrainMate
   for (const m of [shared.body, per.doorFrame]) { m.metalness = F.body.metalness; m.roughness = F.body.roughness; env(m, F.body.env); }
   for (const m of [shared.glass, per.doorGlass]) { m.color.setRGB(...F.glass.color); m.opacity = F.glass.opacity; env(m, F.glass.env); }
   shared.underframe.color.setRGB(...F.underframe);
-  applyInteriorLight(shared.upholstery, F.interior, line === 'meridian' ? 0 : line === 'vesper' ? 1 : 2);
+  applyInteriorLight(shared.upholstery, F.interior, STYLE[design]);
   const t = shared.trim;
   t.color.setRGB(...F.trim.color); t.metalness = F.trim.metalness; t.roughness = F.trim.roughness; t.emissiveIntensity = F.trim.glow;
   t.map = F.trim.oak ? ((t.userData.oak as THREE.Texture | null) ?? plainMap()) : plainMap();
@@ -233,8 +242,8 @@ export interface TrainRig {
   group: THREE.Group;
   /** All materials of this rig (shared + per-train), for registering with the deep env map. */
   materials: THREE.Material[];
-  /** Shows another line's design: its geometry and finish. */
-  setLine(line: LineId): void;
+  /** Shows another design: its geometry and finish. */
+  setDesign(design: DesignId): void;
   /** Opens the doors of one side of the train (+1 = right of travel, local +z); the other side is shut. */
   setDoors(open01: number, side: 1 | -1): void;
   /** Current door state (right, left), for tests. */
@@ -249,9 +258,9 @@ export interface TrainRig {
   readonly card: THREE.Mesh;
 }
 
-export function createTrainRig(shared: TrainSharedMaterials, line: LineId): TrainRig {
-  const geo = getTrainGeometry(line);
-  const per = createPerTrainMaterials(shared, line);
+export function createTrainRig(shared: TrainSharedMaterials, design: DesignId): TrainRig {
+  const geo = getTrainGeometry(design);
+  const per = createPerTrainMaterials(shared, design);
   const tu: TunnelUniforms = { uTunnel: { value: 1 }, uTrackRange: { value: new THREE.Vector3(0, 1e6, 1e6) } };
   const materials: THREE.Material[] = [
     shared.body, shared.glass, shared.lights, shared.underframe, shared.upholstery, shared.trim, shared.card,
@@ -280,10 +289,10 @@ export function createTrainRig(shared: TrainSharedMaterials, line: LineId): Trai
   return {
     group, materials, interior, card,
     tunnelUniform: tu.uTunnel,
-    setLine: (l) => {
-      const next = getTrainGeometry(l);
+    setDesign: (d) => {
+      const next = getTrainGeometry(d);
       for (const [part, mesh] of meshes) mesh.geometry = next[part];
-      applyFinish(shared, per, l);
+      applyFinish(shared, per, d);
     },
     doorUniform: per.doorUniform,
     setDoors: (v, side) => { per.doorUniform.value.set(side > 0 ? v : 0, side > 0 ? 0 : v); },

@@ -1,4 +1,4 @@
-// The one material of everything soft, bent, laid or printed inside a metro train. Same program for all three designs: a line only changes
+// The one material of everything soft, bent, laid or printed inside a metro train. Same program for all four designs: a design only changes
 // uniform values. Surface patterns come from metre-scaled uv; the saloon's own light lines are evaluated analytically (no three.js lights).
 import * as THREE from 'three';
 
@@ -50,7 +50,7 @@ vec3 inSurface(int k, vec2 p, vec3 c) {
     c *= mix(1.0, 0.74 + 0.4 * tw * (0.6 + 0.4 * cross2), near);
     if (k == 2 && abs(p.x) < vInS.y && p.y > vInS.z && p.y < vInS.w) c *= 1.0 - 0.42 * pow(inFlute(p), 9.0);
     float cord = smoothstep(0.0058 + px, 0.0046, d);
-    c = mix(c * (1.0 - 0.4 * exp(-inSq((d - 0.0085) / 0.004))), c * (uInStyle < 0.5 ? 1.7 : 0.55), cord);
+    c = mix(c * (1.0 - 0.4 * exp(-inSq((d - 0.0085) / 0.004))), c * (uInStyle < 0.5 ? 1.7 : uInStyle > 2.5 ? 3.2 : 0.55), cord);
     inRough = 0.94; inSheen = 1.0;
   } else if (k == 3 || k == 4) { // leather: grain, soft creases, saddle stitch beside the piping
     float near = smoothstep(0.0024, 0.0006, px), d = inSeam(p), g = px < 0.0024 ? inNoise(p * 620.0) * 0.6 + inNoise(p * 1250.0) * 0.4 : 0.5;
@@ -62,7 +62,7 @@ vec3 inSurface(int k, vec2 p, vec3 c) {
     float st = smoothstep(0.0013, 0.0006, abs(d - 0.0165)) * step(0.32, fract(along / 0.0085)) * near;
     c = mix(c, vec3(0.36, 0.2, 0.09), 0.8 * st);
     inRough = 0.4 + 0.2 * wear + 0.12 * (g - 0.5) * near;
-  } else if (k == 5) { // poured terrazzo: chips in a pale ground, a lighter lane between two blue inlays
+  } else if (k == 5) { // poured terrazzo: chips in a pale ground, a lighter lane between two inlays in the line's colour
     vec2 q = vInP.xz; float z = abs(q.y), n = inFbm(q * 2.0);
     c *= 0.92 + 0.12 * n;
     for (int i = px < 0.009 ? 0 : 2; i < 2; i++) {
@@ -70,10 +70,10 @@ vec3 inSurface(int k, vec2 p, vec3 c) {
       vec2 o = (vec2(inHash(id + 3.1), inHash(id + 8.7)) - 0.5) * 0.5; f = mat2(cos(a), -sin(a), sin(a), cos(a)) * (f - o);
       float chip = 1.0 - smoothstep(0.17, 0.17 + max(0.05, px / s), max(abs(f.x) * (0.7 + r), abs(f.y) + 0.35 * f.x));
       vec3 t = r < 0.35 ? c * 0.52 : r < 0.6 ? c * 1.35 : r < 0.75 ? vec3(0.17, 0.2, 0.25) : c * vec3(0.9, 0.74, 0.6);
-      c = mix(c, t, chip * 0.42 * smoothstep(s * 1.2, s * 0.3, px));
+      c = mix(c, t, chip * 0.42 * smoothstep(s * 1.2, s * 0.3, px) * (uInStyle > 2.5 ? smoothstep(0.009, 0.004, px) : 1.0));
     }
     c *= mix(0.8, 1.08, smoothstep(0.352, 0.348, z));
-    c = mix(c, vec3(0.03, 0.09, 0.3), smoothstep(0.007 + px, 0.006, abs(z - 0.36)));
+    c = mix(c, uInStyle > 2.5 ? vec3(0.0, 0.13, 0.062) : vec3(0.03, 0.09, 0.3), smoothstep(0.007 + px, 0.006, abs(z - 0.36)));
     c *= 1.0 - 0.35 * smoothstep(0.0025 + px, 0.0015, abs(fract(q.x / 1.6) - 0.5) * 1.6);
     inRough = 0.24 + 0.14 * n;
   } else if (k == 6) { // runner: woven pile with a figured border and a narrow gold line
@@ -165,7 +165,7 @@ export function createInteriorMaterial(signs: THREE.Texture): THREE.MeshStandard
   return m;
 }
 
-export function applyInteriorLight(m: THREE.MeshStandardMaterial, l: InteriorLight, style: 0 | 1 | 2): void {
+export function applyInteriorLight(m: THREE.MeshStandardMaterial, l: InteriorLight, style: 0 | 1 | 2 | 3): void {
   const u = m.userData.interior as InteriorUniforms;
   u.uInLine.value.set(l.line[0], l.line[1], l.gain, l.bounce); u.uInCol.value.setRGB(...l.color); u.uInGlint.value = l.glint; u.uInStyle.value = style;
 }

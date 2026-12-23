@@ -4,25 +4,26 @@ import * as THREE from 'three';
 import { doorOffsets, TRACKS, trackOf, type MetroTrack } from '../src/metro/tracks';
 import { createDrill } from '../src/metro/drill';
 import { SIGN_ATLAS, SIGN_RECTS } from '../src/metro/trainInterior';
-import { createSharedMaterials, createTrainRig, DOOR_SLIDE_GLSL, getTrainGeometry, LINE_COLORS } from '../src/metro/trainModel';
-import { createTrainsView, POOL_SIZE, TUNNEL_DARK_DIST, tunnelVisibilityFactor } from '../src/world/metro/trainsView';
+import { createSharedMaterials, createTrainRig, DOOR_SLIDE_GLSL, getTrainGeometry, LINE_COLORS, type DesignId } from '../src/metro/trainModel';
+import { createTrainsView, POOL_SIZE, TUNNEL_DARK_DIST, tunnelVisibilityFactor, VESPER_ROTATION } from '../src/world/metro/trainsView';
 import { HALCYON, MERIDIAN, METRO_TRAIN, PSD, TRACK_DETAIL, VESPER } from '../src/layoutMetro';
 import { createTimetable, type TrainState } from '../src/metro/timetable';
 
 let passed = 0;
 const test = (name: string, fn: () => void): void => { fn(); passed++; console.log(`ok   ${name}`); };
 const LINES = ['meridian', 'vesper', 'halcyon'] as const;
-const parts = (line: (typeof LINES)[number]): Array<[string, THREE.BufferGeometry]> => Object.entries(getTrainGeometry(line)).filter((e): e is [string, THREE.BufferGeometry] => e[1] instanceof THREE.BufferGeometry);
+const DESIGNS = [...LINES, 'vesperClassic'] as const satisfies readonly DesignId[];
+const parts = (line: DesignId): Array<[string, THREE.BufferGeometry]> => Object.entries(getTrainGeometry(line)).filter((e): e is [string, THREE.BufferGeometry] => e[1] instanceof THREE.BufferGeometry);
 const tris = (g: THREE.BufferGeometry): number => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
 
-for (const line of LINES) test(`${line}: door centres of the geometry match doorOffsets() within 1 cm`, () => {
+for (const line of DESIGNS) test(`${line}: door centres of the geometry match doorOffsets() within 1 cm`, () => {
   const geo = getTrainGeometry(line), want = doorOffsets();
   assert.deepEqual(geo.doorOffsets, want);                       // built from the shared function
   assert.equal(geo.doorCentres.length, want.length);               // measured from the leaf geometry
   want.forEach((w, i) => assert.ok(Math.abs(geo.doorCentres[i]! - w) < 0.01, `door ${i}: ${geo.doorCentres[i]} vs ${w}`));
 });
 
-for (const line of LINES) test(`${line}: doors open symmetrically (leaf slide attribute is balanced) and outward faces agree with normals`, () => {
+for (const line of DESIGNS) test(`${line}: doors open symmetrically (leaf slide attribute is balanced) and outward faces agree with normals`, () => {
   const geo = getTrainGeometry(line);
   const a = geo.doorGlass.getAttribute('aSlide');
   let neg = 0, pos = 0;
@@ -43,19 +44,20 @@ for (const line of LINES) test(`${line}: doors open symmetrically (leaf slide at
   }
 });
 
-for (const line of LINES) test(`${line}: <= 10 draw calls and <= 60k triangles per train (near and far LOD)`, () => {
+for (const line of DESIGNS) test(`${line}: 9 draw calls near, 8 far, and <= 60k triangles per train`, () => {
   const rig = createTrainRig(createSharedMaterials(), line);
   for (const near of [true, false]) {
     rig.setInteriorDetail(near);
     const used = new Set<THREE.Material>(); let calls = 0, t = 0;
     rig.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.visible) { calls++; used.add(m.material as THREE.Material); t += tris(m.geometry); } });
     console.log(`     ${near ? 'near' : 'far '}: ${calls} calls, ${used.size} materials, ${t} tris`);
-    assert.ok(calls <= 10 && used.size <= 10);
+    assert.equal(calls, near ? 9 : 8);
+    assert.equal(used.size, calls);
     assert.ok(t <= 60000);
   }
 });
 
-for (const line of LINES) test(`${line}: stays inside the shared envelope (length + 0.3 m of nose at each end, width, height, screen-door clearance)`, () => {
+for (const line of DESIGNS) test(`${line}: stays inside the shared envelope (length + 0.3 m of nose at each end, width, height, screen-door clearance)`, () => {
   const box = new THREE.Box3(), b = new THREE.Box3();
   for (const [, g] of parts(line)) { g.computeBoundingBox(); box.union(b.copy(g.boundingBox!)); }
   assert.ok(box.max.x <= METRO_TRAIN.length / 2 + 0.32 && box.min.x >= -METRO_TRAIN.length / 2 - 0.32, `length ${box.min.x}..${box.max.x}`);
@@ -70,7 +72,7 @@ for (const line of LINES) test(`${line}: stays inside the shared envelope (lengt
   }
 });
 
-for (const line of LINES) test(`${line}: every doorway is clear of fixed body and glass (leaves only)`, () => {
+for (const line of DESIGNS) test(`${line}: every doorway is clear of fixed body and glass (leaves only)`, () => {
   const geo = getTrainGeometry(line), half = METRO_TRAIN.doorHalf - 0.02;
   for (const g of [geo.body, geo.glass, geo.stripe]) {
     const p = g.getAttribute('position'), ix = g.index!;
@@ -82,22 +84,79 @@ for (const line of LINES) test(`${line}: every doorway is clear of fixed body an
   }
 });
 
-test('a rig changes line by swapping geometry and values: same meshes, same materials, same shader keys, and the three designs differ', () => {
+test('a rig changes design by swapping geometry and values: same meshes, same materials, same shader keys, and the four designs differ', () => {
   const rig = createTrainRig(createSharedMaterials(), 'meridian');
   const meshes = rig.group.children.slice() as THREE.Mesh[], mats = meshes.map((m) => m.material as THREE.MeshStandardMaterial);
   const look = (): string[] => meshes.map((m) => `${m.geometry.uuid}`);
   const program = (): string[] => mats.map((m) => [m.customProgramCacheKey(), m.vertexColors, m.transparent, !!m.map].join('|'));
   const g0 = look(), p0 = program(), seen = new Set([g0.join()]);
-  for (const l of ['vesper', 'halcyon'] as const) {
-    rig.setLine(l);
+  for (const l of ['vesper', 'vesperClassic', 'halcyon'] as const) {
+    rig.setDesign(l);
     assert.deepEqual(rig.group.children, meshes); assert.deepEqual(meshes.map((m) => m.material), mats);
     assert.deepEqual(program(), p0, `${l}: no material may need another program`);
     look().forEach((g, i) => assert.notEqual(g, g0[i], `${l}: ${meshes[i]!.name || i} has its own geometry`));
     seen.add(look().join());
   }
-  assert.equal(seen.size, 3);
-  rig.setLine('meridian');
-  assert.deepEqual(look(), g0, 'geometry is cached per line');
+  assert.equal(seen.size, 4);
+  rig.setDesign('meridian');
+  assert.deepEqual(look(), g0, 'geometry is cached per design');
+});
+
+test('vesperClassic: satin aluminium, domed ends whose glass follows the dome, the jade stripe of the line', () => {
+  const rig = createTrainRig(createSharedMaterials(), 'vesperClassic'), mat = (part: string): THREE.MeshStandardMaterial => rig.materials.find((m) => m.name === part) as THREE.MeshStandardMaterial;
+  assert.equal(mat('metroTrainBody').metalness, 1); assert.ok(mat('metroTrainBody').roughness > 0.25, 'satin, not a mirror');
+  const [r, g, b] = LINE_COLORS.vesper, stripe = mat('metroTrainStripe').color;
+  assert.ok(Math.abs(stripe.g / g - 0.75) < 1e-6 && Math.abs(stripe.b / b - 0.75) < 1e-6 && stripe.r === r);
+  // the pane bulges: its middle stands well ahead of its sides, at both ends, and it is as tall as the original
+  const p = getTrainGeometry('vesperClassic').glass.getAttribute('position');
+  for (const end of [1, -1]) {
+    let mid = 0, side = 99, lo = 9, hi = 0;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i) * end, y = p.getY(i), z = Math.abs(p.getZ(i));
+      if (x < 40) continue;
+      lo = Math.min(lo, y); hi = Math.max(hi, y);
+      if (z < 0.1) mid = Math.max(mid, x); if (z > 1.2) side = Math.min(side, x);
+    }
+    assert.ok(mid - side > 0.3, `domed by ${mid - side}`);
+    assert.ok(lo < 1.05 && hi > 3.6, `glass from ${lo} to ${hi}`);
+  }
+});
+
+test('Vesper alternates the original train and the garden train on each track; the other lines keep theirs', () => {
+  assert.deepEqual(VESPER_ROTATION, ['vesperClassic', 'vesper']);
+  const day = (seed: number): Map<string, string[]> => {
+    const view = createTrainsView(), tt = createTimetable({ seed }), cam = new THREE.Vector3(0, -65, 74), seen = new Map<number, DesignId>(), runs = new Map<string, string[]>();
+    for (let i = 0; i < 24000; i++) {
+      tt.update(0.1);
+      const ts = tt.trains();
+      view.update(ts, cam);
+      for (const t of ts) {
+        const tr = trackOf(t.line, t.track), slot = view.object.children.findIndex((c) => c.visible && Math.hypot(c.position.x - tr.origin[0] - tr.dir[0] * t.s, c.position.z - tr.origin[1] - tr.dir[1] * t.s) < 1e-6 && Math.abs(c.position.y - tr.railY) < 1e-6);
+        const design = view.designs[slot]!, body = (view.object.children[slot]!.children[0] as THREE.Mesh).geometry;
+        assert.equal(body, getTrainGeometry(design).body, 'the slot shows the design it reports');
+        if (seen.has(t.id)) { assert.equal(design, seen.get(t.id), 'a train keeps its design from tunnel to tunnel'); continue; }
+        seen.set(t.id, design);
+        const key = `${t.line}${t.track}`; runs.set(key, [...(runs.get(key) ?? []), design]);
+      }
+    }
+    return runs;
+  };
+  for (const seed of [7, 42]) {
+    const runs = day(seed);
+    for (const track of [0, 1]) {
+      const v = runs.get(`vesper${track}`)!;
+      assert.ok(v.length > 12, `${v.length} trains`);
+      v.forEach((d, i) => assert.equal(d, i % 2 ? 'vesper' : 'vesperClassic', `track ${track}, train ${i}`));
+      for (const l of ['meridian', 'halcyon']) assert.ok(runs.get(`${l}${track}`)!.every((d) => d === l));
+    }
+    assert.deepEqual(day(seed), runs, 'the same timetable gives the same trains');
+  }
+});
+
+test('warm-up: the pool starts with every design on show, so none is built or uploaded during service', () => {
+  const view = createTrainsView();
+  assert.deepEqual([...view.designs].sort(), [...DESIGNS].sort());
+  for (const g of view.object.children) assert.equal(g.userData.warmupVisible, true);
 });
 
 // ---- doors open on the platform side only ----
@@ -109,8 +168,8 @@ const PLATFORM: Record<(typeof LINES)[number], readonly [number, number]> = {
 };
 type Rig = ReturnType<typeof createTrainRig>;
 /** World displacement of every door-leaf vertex of a placed train, by the vertex shader's own rule. */
-function leafShift(group: THREE.Object3D, track: MetroTrack, open: THREE.Vector2): { platform: number; off: number; doors: Set<number> } {
-  const centre = PLATFORM[track.line], toward = new THREE.Vector3(centre[0] - track.origin[0], 0, centre[1] - track.origin[1]).normalize(), geo = getTrainGeometry(track.line), out = { platform: 0, off: 0, doors: new Set<number>() };
+function leafShift(group: THREE.Object3D, track: MetroTrack, design: DesignId, open: THREE.Vector2): { platform: number; off: number; doors: Set<number> } {
+  const centre = PLATFORM[track.line], toward = new THREE.Vector3(centre[0] - track.origin[0], 0, centre[1] - track.origin[1]).normalize(), geo = getTrainGeometry(design), out = { platform: 0, off: 0, doors: new Set<number>() };
   group.updateMatrixWorld(true);
   for (const g of [geo.doorFrame, geo.doorGlass]) {
     const p = g.getAttribute('position'), a = g.getAttribute('aSlide'), v = new THREE.Vector3();
@@ -137,13 +196,15 @@ test('door shader: both door materials slide a leaf by the open amount of its ow
   }
 });
 
-for (const track of TRACKS) test(`${track.line} track ${track.track}: only the platform-side doors move, all twelve of them`, () => {
-  const rigs: Rig[] = [], view = createTrainsView({ onRig: (r) => rigs.push(r) });
-  const at = (doors01: number): TrainState => ({ id: 1, line: track.line, track: track.track, s: 0, v: 0, phase: 'stopped', doors01, eta: 0 });
+for (const track of TRACKS) for (const design of track.line === 'vesper' ? VESPER_ROTATION : [track.line]) test(`${design} on ${track.line} track ${track.track}: only the platform-side doors move, all twelve of them`, () => {
+  const rigs: Rig[] = [], view = createTrainsView({ onRig: (r) => rigs.push(r) }), id = design === 'vesper' ? 2 : 1;
+  const at = (doors01: number, id: number): TrainState => ({ id, line: track.line, track: track.track, s: 0, v: 0, phase: 'stopped', doors01, eta: 0 });
   const cam = new THREE.Vector3(track.origin[0], track.railY + 3, track.origin[1]);
+  for (let i = 1; i < id; i++) view.update([at(0, i)], cam); // the trains before it
   for (const k of [0, 0.4, 1]) {
-    view.update([at(k)], cam);
-    const rig = rigs.find((r) => r.group.visible)!, m = leafShift(rig.group, track, rig.doorUniform.value);
+    view.update([at(k, id)], cam);
+    assert.equal(view.designs[rigs.findIndex((r) => r.group.visible)], design);
+    const rig = rigs.find((r) => r.group.visible)!, m = leafShift(rig.group, track, design, rig.doorUniform.value);
     assert.equal(m.off, 0, 'the far side stays shut');
     assert.ok(Math.abs(m.platform - 0.7 * k) < 1e-6, `platform side slides ${m.platform}`);
     assert.equal(m.doors.size, k > 0 ? doorOffsets().length : 0);

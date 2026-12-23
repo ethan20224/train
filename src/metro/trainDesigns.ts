@@ -1,7 +1,8 @@
-// The three train designs (spec §7.6), all on the METRO_TRAIN envelope and the same door positions. Pure geometry, no scene wiring.
+// The four train designs (spec §7.6), all on the METRO_TRAIN envelope and the same door positions. Pure geometry, no scene wiring.
 //  - Meridian, the view train: pearl white, a long raked nose, glass from the sill up over the roof to a slim spine, seats facing out.
 //  - Vesper, the garden train: barrel body in cream over sage, one oval front pane, rounded picture windows, timber walls and slatted vault.
 //  - Halcyon, the deep night express: slab-sided near-black oxblood with a clerestory, split screen, bronze flutes, lamps and leather.
+//  - Vesper classic, the original train of the Deep: satin aluminium, one domed glass front in a thin line of light, window band, jade stripe.
 // Frame: +X = travel, +Y up from the rail head, Z lateral, origin at the train centre. Both ends are the same nose; only the lamps differ.
 import { METRO_TRAIN } from '../layoutMetro';
 import { doorOffsets, type LineId } from './tracks';
@@ -23,6 +24,10 @@ const SLIDE = 0.7;                                 // leaf travel when fully ope
 const WALL = 0.1;
 const SIDES: readonly Side[] = [1, -1];
 
+/** What a rig can show: each line's own train, and the original one that takes turns with the garden train on Vesper. */
+export type DesignId = LineId | 'vesperClassic';
+export const lineOf = (design: DesignId): LineId => (design === 'vesperClassic' ? 'vesper' : design);
+
 export interface TrainParts {
   body: Builder; glass: Builder; doorFrame: Builder; doorGlass: Builder; lights: Builder; stripe: Builder;
   underframe: Builder; /** Seats, poles, floors, linings and signs. */ upholstery: InteriorBuilder; trim: Builder; card: Builder;
@@ -36,8 +41,10 @@ const BLACK: RGB = [0.006, 0.006, 0.007];
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 const superRoof = (zb: number, n: number) => (y: number): number => (y >= Y_TOP ? 0 : zb * Math.pow(1 - Math.pow((y - Y_BELT) / (Y_TOP - Y_BELT), n), 1 / n));
 
+/** Super-ellipse exponent of the classic roof: a little squarer than the others. */
+const CLASSIC_ROOF = 2.4;
 // ---- body sections: outer half-width at height y ------------------------------------------------------------------------------
-const SECTION: Record<LineId, (y: number) => number> = {
+const SECTION: Record<DesignId, (y: number) => number> = {
   meridian: (y) => {
     if (y < Y_SILL) { const t = clamp01((Y_SILL - y) / 0.6); return HW - 0.2 * t * t; }
     if (y <= Y_BELT) return HW - (0.07 * (y - Y_SILL)) / (Y_BELT - Y_SILL);
@@ -53,23 +60,28 @@ const SECTION: Record<LineId, (y: number) => number> = {
     if (y <= 3.9) return 0.66 - 0.1 * (y - 3.6);
     return y >= Y_TOP ? 0 : 0.63 * Math.sqrt(1 - ((y - 3.9) / 0.1) ** 2);
   },
+  vesperClassic: (y) => {
+    if (y < Y_SILL) { const t = clamp01((Y_SILL - y) / 0.55); return HW - 0.16 * t * t; }
+    if (y <= Y_BELT) return HW - (0.07 * (y - Y_SILL)) / (Y_BELT - Y_SILL);
+    return superRoof(HW - 0.07, CLASSIC_ROOF)(y);
+  },
 };
-export const halfWidthAt = (line: LineId, y: number): number => SECTION[line](y);
+export const halfWidthAt = (line: DesignId, y: number): number => SECTION[line](y);
 
 /** Right half of the roof from the springing to the crown, as (z, y). */
-function roofHalf(line: LineId): P2[] {
+function roofHalf(line: DesignId): P2[] {
   const hw = SECTION[line];
   if (line === 'halcyon') {
     const shoulder = [0, 0.35, 0.6, 0.78, 0.9, 0.97, 1].map((s): P2 => [hw(Y_BELT + 0.4999 * s), Y_BELT + 0.4999 * s]);
     return [...shoulder, [0.66, 3.6], [0.63, 3.9], [0.55, 3.95], [0.38, 3.98], [0, Y_TOP]];
   }
-  const n = line === 'vesper' ? 2.0 : 2.2, zb = hw(Y_BELT), out: P2[] = [];
+  const n = line === 'vesper' ? 2.0 : line === 'vesperClassic' ? CLASSIC_ROOF : 2.2, zb = hw(Y_BELT), out: P2[] = [];
   for (let i = 0; i <= 14; i++) { const t = (i / 14) * (Math.PI / 2); out.push([zb * Math.pow(Math.cos(t), 2 / n), Y_BELT + (Y_TOP - Y_BELT) * Math.pow(Math.sin(t), 2 / n)]); }
   return out;
 }
 const mirror = (half: readonly P2[]): P2[] => [...half, ...half.slice(0, -1).reverse().map(([z, y]): P2 => [-z, y])];
 const inset = (pts: readonly P2[], d: number): P2[] => pts.map(([z, y]) => [z - Math.sign(z) * d, y - d * 0.6]);
-const lower = (line: LineId, y0: number, side: Side, n = 6): P2[] => Array.from({ length: n + 1 }, (_, i) => { const y = y0 + ((Y_SILL - y0) * i) / n; return [side * SECTION[line](y), y]; });
+const lower = (line: DesignId, y0: number, side: Side, n = 6): P2[] => Array.from({ length: n + 1 }, (_, i) => { const y = y0 + ((Y_SILL - y0) * i) / n; return [side * SECTION[line](y), y]; });
 
 // ---- noses ----------------------------------------------------------------------------------------------------------------------
 type Fill = 'body' | 'low' | 'mask' | 'glass' | 'bronze' | 'open';
@@ -87,7 +99,7 @@ interface Nose {
   oval?: { y: number; h: number; a: number; glass: number };
 }
 const QUARTER = Math.PI / 2;
-const NOSE: Record<LineId, Nose> = {
+const NOSE: Record<DesignId, Nose> = {
   meridian: {
     y0: 0.42,
     edge: (y) => (y <= Y_BELT ? 38.95 : 38.95 - 3.95 * Math.pow((y - Y_BELT) / 0.9, 1.5)),
@@ -130,9 +142,17 @@ const NOSE: Record<LineId, Nose> = {
       { y0: 2.94, y1: Y_BELT, ny: 1, fills: ['body'] }, { y0: Y_BELT, y1: 3.599, ny: 5, fills: ['body'] }, { y0: 3.601, y1: 3.9, ny: 1, fills: ['body'] }, { y0: 3.9, y1: 3.999, ny: 3, fills: ['body'] },
     ],
   },
+  // one smooth dome with blunt shoulders; classicNose() lays it out round its glass
+  vesperClassic: {
+    y0: 0.55,
+    edge: (y) => (y <= Y_BELT ? 39.9 : 39.9 - 0.95 * Math.pow((y - Y_BELT) / 0.9, 1.7)),
+    profile: (y) => NOSE.vesperClassic.edge(y) + (TIP - 39.9) * Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(y - 1.9) / 2.101, 3.2))),
+    e: 0.66,
+    rows: [],
+  },
 };
 type NoseFn = (a: number, y: number) => V3;
-const noseFn = (line: LineId, end: Side): NoseFn => {
+const noseFn = (line: DesignId, end: Side): NoseFn => {
   const n = NOSE[line], hw = SECTION[line];
   return (a, y0) => {
     const y = Math.min(y0, Y_TOP - 1e-4), x0 = n.edge(y), c = Math.max(0, Math.cos(a));
@@ -142,7 +162,7 @@ const noseFn = (line: LineId, end: Side): NoseFn => {
 const noseOut = (end: Side) => (p: V3): V3 => [end, (p[1] - 2) * 0.3, p[2]];
 
 /** Outward normal of the nose surface at (a, y). */
-const noseNormal = (line: LineId, end: Side): NoseFn => {
+const noseNormal = (line: DesignId, end: Side): NoseFn => {
   const fn = noseFn(line, end), out = noseOut(end), e = 2e-3;
   return (a, y) => {
     const o = out(fn(a, y)), g = cross(sub(fn(a + e, y), fn(a - e, y)), sub(fn(a, y + e), fn(a, y - e)));
@@ -152,7 +172,7 @@ const noseNormal = (line: LineId, end: Side): NoseFn => {
 };
 
 interface Paint { body: RGB; low: RGB; bronze: RGB }
-function buildNose(p: TrainParts, line: LineId, paint: Paint): void {
+function buildNose(p: TrainParts, line: DesignId, paint: Paint): void {
   for (const end of SIDES) {
     const fn = noseFn(line, end), nrm = noseNormal(line, end), out = noseOut(end), n = NOSE[line];
     for (const r of n.rows) {
@@ -178,7 +198,7 @@ function buildNose(p: TrainParts, line: LineId, paint: Paint): void {
   }
 }
 /** The front car's roof runs on to the curved edge where the nose takes over. `to` = the builder for a height (roof glass or paint). */
-function roofToNose(line: LineId, xRoof: number, ys: readonly number[], add: (end: Side, side: Side, fn: (t: number, y: number) => V3, y0: number, y1: number) => void): void {
+function roofToNose(line: DesignId, xRoof: number, ys: readonly number[], add: (end: Side, side: Side, fn: (t: number, y: number) => V3, y0: number, y1: number) => void): void {
   const n = NOSE[line], hw = SECTION[line];
   for (const end of SIDES) for (const side of SIDES) for (let i = 0; i + 1 < ys.length; i++) {
     add(end, side, (t, y0) => { const y = Math.min(y0, Y_TOP - 1e-4); return [end * (xRoof + (n.edge(y) - xRoof) * t), y, side * hw(y)]; }, ys[i]!, ys[i + 1]!);
@@ -186,9 +206,9 @@ function roofToNose(line: LineId, xRoof: number, ys: readonly number[], add: (en
 }
 const roofOut = (p: V3): V3 => [0, 1, p[2]];
 
-const lampStrip = (p: TrainParts, line: LineId, end: Side, a0: number, a1: number, y0: number, y1: number, front: RGB, rear: RGB, nu = 6): void =>
+const lampStrip = (p: TrainParts, line: DesignId, end: Side, a0: number, a1: number, y0: number, y1: number, front: RGB, rear: RGB, nu = 6): void =>
   p.lights.surf(noseFn(line, end), a0, a1, y0, y1, nu, 1, noseOut(end), end > 0 ? front : rear, 0.01);
-function lampRound(p: TrainParts, line: LineId, end: Side, a0: number, y0: number, r: number, front: RGB, rear: RGB): void {
+function lampRound(p: TrainParts, line: DesignId, end: Side, a0: number, y0: number, r: number, front: RGB, rear: RGB): void {
   const fn = noseFn(line, end), wide = SECTION[line](y0) * Math.cos(a0) + 0.35 * Math.sin(Math.abs(a0));
   const disc = (u: number, t: number): V3 => fn(a0 + (u * r * Math.cos(t)) / wide, y0 + u * r * Math.sin(t));
   p.lights.surf(disc, 0.02, 0.72, 0, Math.PI * 2, 1, 14, noseOut(end), end > 0 ? front : rear, 0.012);
@@ -197,7 +217,7 @@ function lampRound(p: TrainParts, line: LineId, end: Side, a0: number, y0: numbe
 
 // ---- shared running gear, doors, gangways -----------------------------------------------------------------------------------------
 interface Car { c: number; x0: number; x1: number; /** Extent of the straight sides (the end cars stop at the nose). */ s0: number; s1: number; doors: number[] }
-function cars(line: LineId): Car[] {
+function cars(line: DesignId): Car[] {
   const { cars: n, carLength, gap, doorsPerSidePerCar: nd } = METRO_TRAIN, d = doorOffsets(), e = NOSE[line].edge(Y_SILL);
   return Array.from({ length: n }, (_, c) => {
     const x0 = -L_HALF + c * (carLength + gap), x1 = x0 + carLength;
@@ -235,7 +255,7 @@ function runningGear(p: TrainParts, k: Car, o: { fairing: number; lamps: RGB; /*
     for (const wx of [bx - 0.45, bx + 0.45]) p.lights.quad([[wx - 0.05, 0.276, -0.26], [wx + 0.05, 0.276, -0.26], [wx + 0.05, 0.276, 0.26], [wx - 0.05, 0.276, 0.26]], [0, -1, 0], o.lamps);
   }
 }
-function gangway(p: TrainParts, line: LineId, k: Car, half: number): void {
+function gangway(p: TrainParts, line: DesignId, k: Car, half: number): void {
   if (k.c === METRO_TRAIN.cars - 1) return;
   const a = k.x1, b = k.x1 + METRO_TRAIN.gap, hw = SECTION[line], roof = roofHalf(line);
   p.underframe.extrude(mirror(roof).map(([z, y]): P2 => [z - Math.sign(z) * 0.04, y - 0.03]), a, b);
@@ -244,7 +264,7 @@ function gangway(p: TrainParts, line: LineId, k: Car, half: number): void {
     p.underframe.extrude([1.1, 1.6, 2.1, 2.6, 3.1].map((y): P2 => [s * (hw(y) - 0.04), y]), a, b, s === -1);
   }
   // inside: a dark hide portal between the cars
-  const top = line === 'halcyon' ? 3.0 : line === 'vesper' ? 3.46 : 3.6, N = 12, arch = Array.from({ length: N + 1 }, (_, i): P2 => { const t = Math.PI * (i / N), e = 2 / 5; return [half * Math.sign(Math.cos(t)) * Math.abs(Math.cos(t)) ** e, 2.4 + (top - 2.4) * Math.sin(t) ** e]; });
+  const top = line === 'halcyon' ? 3.0 : line === 'vesper' ? 3.46 : line === 'vesperClassic' ? 3.27 : 3.6, N = 12, arch = Array.from({ length: N + 1 }, (_, i): P2 => { const t = Math.PI * (i / N), e = 2 / 5; return [half * Math.sign(Math.cos(t)) * Math.abs(Math.cos(t)) ** e, 2.4 + (top - 2.4) * Math.sin(t) ** e]; });
   p.upholstery.use({ k: KIND.shell, c: [0.028, 0.026, 0.025] }).extrude([[half, Y_SILL], ...arch, [-half, Y_SILL]], a - 0.03, b + 0.03, true);
 }
 /** Two sliding leaves per doorway: a frame round a pane from `g0` to `g1`, solid below it. */
@@ -292,7 +312,7 @@ const floor = (p: TrainParts, xEnd: number, z0: number, z1: number, y: number, c
   p.lights.quad([[-xEnd, y, z0], [xEnd, y, z0], [xEnd, y, z1], [-xEnd, y, z1]], [0, 1, 0], c);
 
 /** The rounded ends of the saloon floor, as quads. */
-function noseDeck(line: LineId, half: number, y: number, add: (a: V3, b: V3, c: V3, d: V3) => void): void {
+function noseDeck(line: DesignId, half: number, y: number, add: (a: V3, b: V3, c: V3, d: V3) => void): void {
   const x0 = NOSE[line].edge(Y_SILL), N = 14;
   for (const end of SIDES) {
     const fn = noseFn(line, end), at = (i: number): V3 => { const a = -QUARTER + (Math.PI * i) / N, q = fn(a, Y_SILL), k = half / SECTION[line](Y_SILL); return [end * Math.max(x0, Math.abs(q[0]) - 0.12), y, q[2] * k]; };
@@ -300,7 +320,7 @@ function noseDeck(line: LineId, half: number, y: number, add: (a: V3, b: V3, c: 
   }
 }
 /** The saloon floor from the straight sides into both rounded noses. */
-function noseFloor(p: TrainParts, line: LineId, half: number, c: RGB): void {
+function noseFloor(p: TrainParts, line: DesignId, half: number, c: RGB): void {
   floor(p, NOSE[line].edge(Y_SILL), -half, half, Y_SILL, c);
   noseDeck(line, half, Y_SILL, (a, b, q, d) => p.lights.quad([a, b, q, d], [0, 1, 0], c));
 }
@@ -343,7 +363,7 @@ function blade(u: InteriorBuilder, line: LineId, x: number, y: number, top: numb
   u.use(metal); for (const z of [-w * 0.36, w * 0.36]) u.tube([[x, y + h / 2, z], [x, top, z]], 0.007, 0, 5);
 }
 /** Floor of the saloon in the interior material, just over the plain one that stays when the interior is dropped. */
-function saloonFloor(u: InteriorBuilder, line: LineId, half: number, lay: Finish, runner?: { half: number; f: Finish }): void {
+function saloonFloor(u: InteriorBuilder, line: DesignId, half: number, lay: Finish, runner?: { half: number; f: Finish }): void {
   const xe = NOSE[line].edge(Y_SILL), y = Y_SILL + 0.005;
   u.use(lay); noseDeck(line, half, y, (a, b, c, d) => u.quad([a, b, c, d], [0, 1, 0]));
   for (let i = 0; i < 4; i++) {
@@ -480,10 +500,10 @@ const VES = {
   wool: { k: KIND.wool, c: [0.022, 0.082, 0.04] }, back: { k: KIND.woolFluted, c: [0.022, 0.082, 0.04] }, brass: { k: KIND.metal, c: [0.72, 0.48, 0.2] }, grip: { k: KIND.leather, c: [0.17, 0.08, 0.032] },
   floor: { k: KIND.parquet, c: [0.135, 0.076, 0.037] }, runner: { k: KIND.runner, c: [0.011, 0.033, 0.018] }, cream: { k: KIND.shell, c: [0.6, 0.52, 0.38] },
 } as const satisfies Record<string, Finish>;
-/** Leather loop with a turned brass bar, hanging from the ceiling rail. */
-function strap(u: InteriorBuilder, x: number, y: number, z: number): void {
-  u.use(VES.grip); u.box(x - 0.014, x + 0.014, y - 0.2, y + 0.016, z - 0.018, z + 0.018);
-  u.use(VES.brass); u.tube([[x, y - 0.19, z], [x - 0.062, y - 0.29, z], [x + 0.062, y - 0.29, z], [x, y - 0.19, z]], 0.0075, 0.03, 4, 2);
+/** Leather loop with a turned bar, hanging from the ceiling rail. */
+function strap(u: InteriorBuilder, x: number, y: number, z: number, grip: Finish = VES.grip, metal: Finish = VES.brass): void {
+  u.use(grip); u.box(x - 0.014, x + 0.014, y - 0.2, y + 0.016, z - 0.018, z + 0.018);
+  u.use(metal); u.tube([[x, y - 0.19, z], [x - 0.062, y - 0.29, z], [x + 0.062, y - 0.29, z], [x, y - 0.19, z]], 0.0075, 0.03, 4, 2);
 }
 function vesper(p: TrainParts): void {
   const line: LineId = 'vesper', CREAM: RGB = [0.72, 0.64, 0.49], SAGE: RGB = [0.105, 0.2, 0.128], TIN: RGB = [0.45, 0.38, 0.27];
@@ -723,25 +743,181 @@ function wallLamp(p: TrainParts, x: number, y: number, s: Side, z: number): void
 const ribbonOut = (b: Builder, x0: number, x1: number, s: Side, z: number, y0: number, y1: number, c: RGB): void =>
   b.quad([[x0, y0, s * z], [x1, y0, s * z], [x1, y1, s * z], [x0, y1, s * z]], [0, 0, s], c);
 /** Half-round bar lying across the nose at height y. */
-function flute(b: Builder, line: LineId, end: Side, a0: number, a1: number, y: number, h: number, depth: number, c: RGB): void {
+function flute(b: Builder, line: DesignId, end: Side, a0: number, a1: number, y: number, h: number, depth: number, c: RGB): void {
   const fn = noseFn(line, end), full = noseNormal(line, end), flat = (a: number): V3 => { const n = full(a, y); return norm([n[0], 0, n[2]]); };
   b.surf((a, t) => { const p = fn(a, y), n = flat(a), r = depth * Math.sin(t); return [p[0] + n[0] * r, y - (h / 2) * Math.cos(t), p[2] + n[2] * r]; }, a0, a1, 0, Math.PI, 10, 3, noseOut(end), c, 0, false,
     (a, t) => { const n = flat(a); return norm([(n[0] * Math.sin(t) * h) / 2, -Math.cos(t) * depth, (n[2] * Math.sin(t) * h) / 2]); });
 }
 
+// ================================================================================================================================
+// VESPER CLASSIC: the original train of the Deep
+// ================================================================================================================================
+const CLA = {
+  wool: { k: KIND.wool, c: [0.03, 0.036, 0.047] }, back: { k: KIND.woolFluted, c: [0.03, 0.036, 0.047] }, shell: { k: KIND.shell, c: [0.5, 0.485, 0.45] }, champagne: { k: KIND.metal, c: [0.58, 0.5, 0.385] },
+  hull: { k: KIND.shell, c: [0.042, 0.046, 0.054] }, steel: { k: KIND.metal, c: [0.62, 0.62, 0.61] }, grip: { k: KIND.leather, c: [0.035, 0.036, 0.04] }, floor: { k: KIND.terrazzo, c: [0.07, 0.069, 0.067] }, dark: { k: KIND.shell, c: [0.02, 0.021, 0.024] },
+} as const satisfies Record<string, Finish>;
+/** The front glass: a rounded rectangle on the nose surface, `a` half its width (rad), `r` its corners (rad across, metres up). */
+const CLA_GLASS = { a: 1.2, y0: 1.0, y1: 3.7, r: 0.36 } as const;
+/** Height along the nose measured round the roof's curve, so even steps stay even up to the crown. */
+const arcOf = (y: number): number => (y <= Y_BELT ? y : Y_BELT + 1.5 * (Math.asin(Math.min(1, Math.pow((y - Y_BELT) / (Y_TOP - Y_BELT), CLASSIC_ROOF / 2))) / QUARTER));
+const arcY = (v: number): number => (v <= Y_BELT ? v : Y_BELT + (Y_TOP - Y_BELT) * Math.pow(Math.sin(Math.min(1, (v - Y_BELT) / 1.5) * QUARTER), 2 / CLASSIC_ROOF));
+
+/** Both ends: one shell from the car's edge to the glass, a black rebate, a hairline of light round it, the pane and its black border. */
+function classicNose(p: TrainParts, paint: RGB, roofYs: readonly number[]): void {
+  const line: DesignId = 'vesperClassic', G = CLA_GLASS, u = p.upholstery, yMid = (G.y0 + G.y1) / 2;
+  // the shell's edge from the middle of the chin up the right side to the crown, meeting the car side and the roof point for point
+  const even = (a: number, b: number, n: number): number[] => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / n);
+  const rim: P2[] = [...even(0, QUARTER, 9).map((a): P2 => [a, NOSE[line].y0]), ...[...even(NOSE[line].y0, Y_SILL, 6), ...even(Y_SILL, Y_BELT, 12), ...roofYs].map((y): P2 => [QUARTER, y])];
+  const half = rim.length - 1, N = half * 2;
+  /** The glass outline grown by `d`, walked from the chin (t = 0) to the top (t = 1): the chin takes the rim's first nine steps. */
+  const outlineAt = (d: number, t: number): P2 => {
+    const A = G.a + d, y0 = G.y0 - d, y1 = G.y1 + d, r = G.r + d, q = (Math.PI / 4) * r, chin = 9 / half;
+    const legs = [A - r + q, q + (y1 - y0 - 2 * r) + 2 * q + A - r];
+    let w = t < chin ? (t / chin) * legs[0]! : legs[0]! + ((t - chin) / (1 - chin)) * legs[1]!;
+    if (w < A - r) return [w, y0];
+    w -= A - r;
+    if (w < 2 * q) return [A - r + r * Math.sin(w / r), y0 + r - r * Math.cos(w / r)];
+    w -= 2 * q;
+    if (w < y1 - y0 - 2 * r) return [A, y0 + r + w];
+    w -= y1 - y0 - 2 * r;
+    if (w < 2 * q) return [A - r + r * Math.cos(w / r), y1 - r + r * Math.sin(w / r)];
+    return [Math.max(0, A - r - (w - 2 * q)), y1];
+  };
+  /** Whole loop: t from 0 to 2, up the right side and down the left. */
+  const loop = (d: number, t: number): P2 => { const s = t < 0 ? -t : t, [a, y] = outlineAt(d, s <= 1 ? s : 2 - s); return [s === t && s <= 1 ? a : -a, y]; };
+  const rimAt = (t: number): P2 => { const s = t <= 1 ? t : 2 - t, i = Math.min(half - 1, Math.floor(s * half + 1e-6)), k = s * half - i, A = rim[i]!, B = rim[i + 1]!; return [(t <= 1 ? 1 : -1) * (A[0] + (B[0] - A[0]) * k), arcY(arcOf(A[1]) + (arcOf(B[1]) - arcOf(A[1])) * k)]; };
+  for (const end of SIDES) {
+    const fn = noseFn(line, end), nrm = noseNormal(line, end), out = noseOut(end);
+    type On = (r: number, t: number) => P2;
+    const lay = (b: Builder, on: On, r0: number, r1: number, nr: number, c: RGB | undefined, off: number, back = false): void =>
+      b.surf((r, t) => fn(...on(r, t)), r0, r1, 0, 2, nr, N, out, c, off, back, (r, t) => nrm(...on(r, t)));
+    const shell: On = (r, t) => { const A = loop(0.026, t), B = rimAt(t); return [A[0] + (B[0] - A[0]) * r, arcY(arcOf(A[1]) + (arcOf(B[1]) - arcOf(A[1])) * r)]; };
+    const band = (d0: number, d1: number): On => (r, t) => loop(d0 + (d1 - d0) * r, t);
+    const pane: On = (r, t) => { const [a, y] = loop(0, t); return [a * r, yMid + (y - yMid) * r]; };
+    lay(p.body, shell, 0, 1, 7, paint, 0);
+    lay(p.lights, band(0.006, 0.026), 0, 1, 1, end > 0 ? [1.5, 1.5, 1.42] : [0.95, 0.95, 0.9], 0.001);
+    lay(p.body, band(0, 0.006), 0, 1, 1, BLACK, 0);
+    // rebate, then the pane 16 mm in and its black border behind it
+    p.body.surf((d, t) => { const [a, y] = loop(0, t), q = fn(a, y), m = nrm(a, y); return [q[0] - m[0] * d, q[1] - m[1] * d, q[2] - m[2] * d]; }, 0, 0.05, 0, 2, 1, N, (q) => [0, yMid - q[1], -q[2]], BLACK);
+    lay(p.glass, pane, 0.02, 1, 4, undefined, -0.016); lay(p.glass, pane, 0.02, 1, 4, undefined, -0.032, true);
+    lay(p.body, band(-0.085, 0), 0, 1, 1, BLACK, -0.045);
+    // inside: charcoal lining round the glass, a rail to lean on
+    lay(u.use(CLA.hull), (r, t) => shell(r, t), 0, 1, 2, undefined, -0.07, true);
+    lay(u.use(CLA.dark), band(-0.085, 0), 0, 1, 1, undefined, -0.05, true);
+    const rail: V3[] = Array.from({ length: 9 }, (_, i) => { const a = -1.12 + (2.24 * i) / 8, q = fn(a, 2.02), m = nrm(a, 2.02); return [q[0] - m[0] * 0.17, 2.02, q[2] - m[2] * 0.17]; });
+    u.use(CLA.steel).tube(rail, 0.019, 0.05, 7, 1);
+    for (const i of [1, 4, 7]) { const q = rail[i]!; u.tube([[q[0], Y_SILL, q[2]], [q[0], 2.02, q[2]]], 0.013, 0, 6); }
+    // the line's stripe runs on round the shoulder to the light, a slim lamp set low in the skirt on each side
+    for (const s of SIDES) {
+      p.stripe.surf(fn, s > 0 ? 1.225 : -QUARTER, s > 0 ? QUARTER : -1.225, 1.175, 1.235, 5, 1, out, undefined, 0.008);
+      const a0 = s > 0 ? 0.3 : -0.62;
+      p.body.surf(fn, a0 - 0.02, a0 + 0.34, 0.676, 0.744, 6, 1, out, BLACK, 0.004);
+      lampStrip(p, line, end, a0, a0 + 0.32, 0.692, 0.728, [3.4, 3.4, 3.15], [1.5, 0.03, 0.02], 6);
+    }
+  }
+}
+/** Bench along the window, carried off the wall: piped charcoal wool on a champagne rail, light under it, an open screen at each end. */
+function classicBench(p: TrainParts, a: number, b: number, s: Side): void {
+  const Z = (d: number): number => s * (1.31 - d), y = Y_SILL, n = Math.max(2, Math.round((b - a) / 0.58)), w = (b - a) / n, u = p.upholstery;
+  // pan, and a charcoal back that reads as part of the dark window band from the platform; a champagne nosing under the front edge
+  u.use(CLA.shell).extrude([[Z(0.0), y + 0.27], [Z(0.2), y + 0.3], [Z(0.47), y + 0.352], [Z(0.52), y + 0.372]], a, b, s > 0);
+  u.use(CLA.hull).extrude([[Z(0.0), y + 0.275], [Z(0.085), y + 0.3], [Z(0.055), y + 0.62], [Z(0.02), y + 0.955], [Z(0.03), y + 0.985], [Z(0.07), y + 0.985]], a, b, s < 0);
+  u.extrude([[Z(0.53), y + 0.386], [Z(0.13), y + 0.386], [Z(0.075), y + 0.95]], a, b, s > 0); // seen between the cushions
+  u.use(CLA.champagne).extrude([[Z(0.44), y + 0.34], [Z(0.53), y + 0.345], [Z(0.552), y + 0.362], [Z(0.552), y + 0.382], [Z(0.53), y + 0.392]], a, b, s > 0);
+  for (const x of [a + 0.35, b - 0.35]) u.solid([[Z(0), y + 0.1], [Z(0.03), y + 0.09], [Z(0.45), y + 0.32], [Z(0.45), y + 0.345], [Z(0), y + 0.3]], x - 0.012, x + 0.012);
+  p.lights.quad([[a, y + 0.02, s * 1.335], [b, y + 0.02, s * 1.335], [b, y + 0.27, s * 1.33], [a, y + 0.27, s * 1.33]], [0, 0, -s], [WARM(0.16), WARM(0.16), WARM(0.95), WARM(0.95)]);
+  for (let i = 0; i < n; i++) {
+    const x0 = a + i * w + 0.004, x1 = x0 + w - 0.008, caps = [i === 0, i === n - 1] as const;
+    u.use(CLA.wool).pad({ axis: 'x', w0: x0, w1: x1, r: 0.03, inside: [Z(0.3), y + 0.42], lines: [1.2, 4.5], outline: [[Z(0.11), y + 0.482], [Z(0.28), y + 0.488], [Z(0.44), y + 0.498], [Z(0.52), y + 0.485], [Z(0.552), y + 0.44], [Z(0.53), y + 0.392]], caps });
+    // raked back in two cushions, a low bolster and a fluted upper one
+    u.pad({ axis: 'x', w0: x0, w1: x1, r: 0.028, inside: [Z(0.05), y + 0.58], lines: [0.6, 3.4], outline: [[Z(0.17), y + 0.48], [Z(0.212), y + 0.52], [Z(0.21), y + 0.61], [Z(0.186), y + 0.66], [Z(0.12), y + 0.672]], caps });
+    u.use(CLA.back).pad({ axis: 'x', w0: x0, w1: x1, r: 0.03, inside: [Z(0.03), y + 0.8], lines: [0.6, 3.6], outline: [[Z(0.12), y + 0.678], [Z(0.18), y + 0.7], [Z(0.172), y + 0.82], [Z(0.142), y + 0.93], [Z(0.11), y + 0.978], [Z(0.06), y + 0.985]], caps });
+  }
+  for (const [x, e] of [[a - 0.03, -1], [b + 0.03, 1]] as const) {
+    // bent frame from the floor over to the wall, a sheet of glass in its upper half
+    const zf = Z(0.56), top = 2.3, r = 0.16;
+    u.use(CLA.champagne).tube([[x, y, zf], [x, top, zf], [x, top, s * 1.31]], 0.015, r, 6, 3);
+    u.tube([[x, y + 0.5, zf], [x, y + 0.5, Z(0.0)]], 0.009, 0, 5);
+    const edge: P2[] = [[Z(0.0), y + 0.51], [zf - s * -0.012, y + 0.51], ...[0, 0.5, 1].map((t): P2 => [zf + s * (0.012 + r * (1 - Math.cos((t * Math.PI) / 2))), top - r + (r - 0.012) * Math.sin((t * Math.PI) / 2)]), [Z(0.0), top - 0.012]];
+    p.glass.solid(edge, x - 0.004, x + 0.004);
+    u.use(CLA.shell).solid([[Z(0.0), y + 0.27], [zf + s * 0.012, y + 0.36], [zf + s * 0.012, y + 0.49], [Z(0.0), y + 0.49]], x - 0.008 * e, x + 0.008 * e);
+  }
+}
+function vesperClassic(p: TrainParts): void {
+  const design: DesignId = 'vesperClassic', line: LineId = lineOf(design), ALU: RGB = [0.66, 0.68, 0.7];
+  const roof = roofHalf(design), xRoof = NOSE[design].edge(Y_TOP - 1e-6), u = p.upholstery, roofYs = roof.map(([, y]) => Math.min(y, 3.9995));
+  // ceiling: a shallow vault; brightness beside the two lamp lines baked in, as on the Meridian
+  const vault: ReadonlyArray<readonly [number, number, number]> = [[-1.29, 3.085, 0.13], [-1.24, 3.15, 0.2], [-1.12, 3.215, 0.3], [-0.92, 3.262, 0.46], [-0.74, 3.29, 0.78], [-0.62, 3.302, 0.95], [-0.5, 3.313, 0.74], [-0.3, 3.326, 0.44], [-0.14, 3.332, 0.36], [0, 3.334, 0.345]];
+  const arch = [...vault, ...vault.slice(0, -1).reverse().map(([z, y, k]) => [-z, y, k] as const)], xIn = 39.35;
+  for (const k of cars(design)) {
+    const first = k.c === 0, last = k.c === METRO_TRAIN.cars - 1, r0 = first ? -xRoof : k.x0, r1 = last ? xRoof : k.x1;
+    p.body.extrude(mirror(roof), r0, r1, false, ALU);
+    for (const s of SIDES) {
+      p.body.extrude(lower(design, 0.55, s), k.s0, k.s1, s === -1, ALU);
+      for (const [a, b] of bays(k, DOOR_HALF)) {
+        const pa = a === k.s0 ? (first ? 0.3 : 0.12) : POCKET, pb = b === k.s1 ? (last ? 0.3 : 0.12) : POCKET;
+        const w: Pane = { x0: a + pa, x1: b - pb, y0: 1.34, y1: 3.0, r: 0.11, v: 1 };
+        p.body.windowPanel({ x0: a, x1: b, y0: Y_SILL, y1: Y_BELT }, w, s, WALL, ALU, u.use(CLA.shell), [0.003, 0.014]);
+        p.body.windowRing(w, s, 0.03, 0.003, BLACK);
+        u.use(CLA.champagne).windowCasing(w, s, WALL, 0.03, 0.014);
+        p.glass.slab(w.x0 - 0.02, w.x1 + 0.02, w.y0 - 0.02, w.y1 + 0.02, s, -0.012, 0.014);
+        p.stripe.slab(a, b, Y_SILL + 0.075, Y_SILL + 0.135, s, 0.008, 0.008);
+        // jambs: the slot a leaf slides into stays open between two closed edges
+        for (const [x, x1] of [[a, a + 0.02], [b - 0.02, b]] as const) if (x > k.s0 && x1 < k.s1) { p.body.slab(x, x1, Y_SILL, Y_BELT, s, -0.001, 0.034, ALU); p.body.slab(x, x1, Y_SILL, Y_BELT, s, -0.084, 0.015, ALU); }
+        if (w.x1 - w.x0 > 1) classicBench(p, w.x0 + (pa < POCKET ? 0.1 : 0), w.x1 - (pb < POCKET ? 0.1 : 0), s);
+        for (const [x0, x1] of [[a, a + pa], [b - pb, b]] as const) {
+          if (x1 - x0 < 0.6) continue;
+          const m = (x0 + x1) / 2;
+          if ((x0 === a) === s > 0) wallMap(u, line, m, 2.3, s, SECTION[design](2.6) - WALL - 0.006, 0.42, CLA.champagne); else u.sign([m, 2.45, s * (SECTION[design](2.5) - WALL - 0.006)], alongWall(s), UP, 0.46, SIGN_RECTS.notice[line]);
+        }
+      }
+      for (const d of k.doors) {
+        doorLeaves(p, d, s, { g0: Y_SILL + 0.12, g1: Y_BELT - 0.08, stile: 0.045, frame: ALU, panel: ALU, ny: 1, metal: [0.42, 0.43, 0.44] });
+        doorHeader(u, line, d, s, 1.272, CLA.shell); doorDisplay(p, d, s, 1.269, [0.2, 0.62, 0.42]); tread(u, d, s, [0.5, 0.45, 0.36]);
+        for (const e of SIDES) grabPole(u, d + e * 0.93, s * 0.95, 3.02, [d + e * 0.93, 3.284, s * 0.78], 0.017, CLA.steel, undefined, 3);
+        u.tube([[d, Y_SILL, s * 0.44], [d, 3.32, s * 0.44]], 0.017, 0, 7); u.lathe(d, s * 0.44, [[0.041, Y_SILL + 0.006], [0.017, Y_SILL + 0.03]], 8); u.lathe(d, s * 0.44, [[0.017, 3.285], [0.036, 3.312]], 8);
+      }
+      // hanging rail between the doorways, with loops
+      k.doors.slice(0, -1).forEach((d, i) => {
+        const a = d + 1.05, b = k.doors[i + 1]! - 1.05, z = s * 0.74, y = 3.03;
+        u.use(CLA.steel).tube([[a, 3.28, z], [a, y, z], [b, y, z], [b, 3.28, z]], 0.013, 0.09, 6, 3);
+        for (let j = 0; j < 4; j++) strap(u, a + 0.55 + (j * (b - a - 1.1)) / 3, y, z, CLA.grip, CLA.steel);
+      });
+      p.lights.quad([[first ? -xIn : k.x0, 3.09, s * 1.295], [last ? xIn : k.x1, 3.09, s * 1.295], [last ? xIn : k.x1, 3.1, s * 1.24], [first ? -xIn : k.x0, 3.1, s * 1.24]], [0, -1, 0], WARM(1.2));
+    }
+    const c0 = first ? -xIn : k.x0, c1 = last ? xIn : k.x1 + METRO_TRAIN.gap, C = (v: number): RGB => [v, v * 0.84, v * 0.66];
+    for (let i = 0; i + 1 < arch.length; i++) { const [z0, ya, ka] = arch[i]!, [z1, yb, kb] = arch[i + 1]!; p.lights.quad([[c0, ya, z0], [c1, ya, z0], [c1, yb, z1], [c0, yb, z1]], [0, -1, 0], [C(ka), C(ka), C(kb), C(kb)]); }
+    for (const s of SIDES) diffuser(p, c0 + 0.12, (last ? xIn : k.x1) - 0.12, 3.303, s * 0.62, 0.055, 0.026, WARM(3.2));
+    blade(u, line, (k.x0 + k.x1) / 2 + 1.6, 3.12, 3.32, 0.72, CLA.shell, CLA.steel);
+    runningGear(p, k, { fairing: 0.05, lamps: [2.6, 2.2, 1.7] });
+    gangway(p, design, k, 1.27);
+  }
+  // a hairline of light down the middle of the floor
+  p.lights.quad([[-xIn, Y_SILL + 0.011, -0.011], [xIn, Y_SILL + 0.011, -0.011], [xIn, Y_SILL + 0.011, 0.011], [-xIn, Y_SILL + 0.011, 0.011]], [0, 1, 0], WARM(0.9));
+  // behind the domes: a dark lining over the ceiling, closed by a champagne-edged bulkhead
+  for (const end of SIDES) {
+    for (let i = 0; i + 1 < arch.length; i++) { const [z0, ya] = arch[i]!, [z1, yb] = arch[i + 1]!, hi = (z: number): number => { let y = Y_TOP - 0.05; while (y > Y_BELT && SECTION[design](y) < Math.abs(z) + 0.05) y -= 0.02; return y; }; u.use(CLA.dark).quad([[end * xIn, ya, z0], [end * xIn, yb, z1], [end * xIn, hi(z1), z1], [end * xIn, hi(z0), z0]], [end, 0, 0]); }
+    u.use(CLA.champagne); for (let i = 0; i + 1 < arch.length; i++) { const [z0, ya] = arch[i]!, [z1, yb] = arch[i + 1]!, x = end * (xIn + 0.004); u.quad([[x, ya - 0.004, z0], [x, yb - 0.004, z1], [x, yb + 0.028, z1], [x, ya + 0.028, z0]], [end, 0, 0]); }
+  }
+  roofToNose(design, xRoof, roofYs, (_e, _s, fn, y0, y1) => { p.body.surf(fn, 0, 1, y0, y1, 4, 1, roofOut, ALU); p.lights.surf(fn, 0, 1, y0, y1, 2, 1, roofOut, [0.03, 0.022, 0.016], -0.05, true); });
+  classicNose(p, ALU, roofYs);
+  noseFloor(p, design, 1.35, [0.06, 0.057, 0.052]);
+  saloonFloor(u, design, 1.35, CLA.floor);
+}
+
 /** Two backing planes and a ceiling: the lit saloon seen through the windows from far away. */
-function farCard(p: TrainParts, line: LineId): void {
+function farCard(p: TrainParts, line: DesignId): void {
   const L = NOSE[line].edge(Y_SILL) - 0.1, z = 1.24;
   for (const s of SIDES) p.card.quad([[-L, Y_SILL + 0.05, s * z], [L, Y_SILL + 0.05, s * z], [L, 2.95, s * z], [-L, 2.95, s * z]], [0, 0, s]);
 }
 
-export function buildDesign(line: LineId): TrainParts {
+export function buildDesign(line: DesignId): TrainParts {
   const hw = SECTION[line], B = (o?: ConstructorParameters<typeof Builder>[1]): Builder => new Builder(hw, o);
   const p: TrainParts = {
     body: B({ color: true }), glass: B(), doorFrame: B({ color: true, slide: true }), doorGlass: B({ slide: true }), lights: B({ color: true }), stripe: B(),
     underframe: B(), upholstery: new InteriorBuilder(hw), trim: B({ uv: true }), card: B(),
   };
-  (line === 'meridian' ? meridian : line === 'vesper' ? vesper : halcyon)(p);
+  ({ meridian, vesper, halcyon, vesperClassic })[line](p);
   farCard(p, line);
   return p;
 }
