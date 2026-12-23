@@ -3,6 +3,7 @@ import { PORTALS, SHELTER } from '../../../layoutMetro';
 import type { Drill, DrillState } from '../../../metro/drill';
 import type { LineId } from '../../../metro/tracks';
 import type { Region } from '../../../player/regions';
+import { Seal, type Movers } from './seal/state';
 
 /**
  * Shelter runtime state (pure: no three.js, no DOM). The drill (src/metro/drill.ts) runs on simulation time; what a person can walk through
@@ -13,7 +14,7 @@ const Q = SHELTER.quarters, G = SHELTER.gallery, M = SHELTER.mouth, A = SHELTER.
 interface V3 { x: number; y: number; z: number }
 
 export const SHELTER_TIMING = { doorSec: 2.4, visorSec: 1.8, leverSec: 0.8, reach: 1.75, /** the door counts as passable from here */ passable: 0.92 } as const;
-const IDLE: DrillState = { phase: 'idle', t: 0, horn01: 0, amber01: 0, blastDoors01: 0, hiddenDoors01: 0, lockers01: 0, cots01: 0, bathsReserve01: 0 };
+const IDLE: DrillState = { phase: 'idle', t: 0, horn01: 0, amber01: 0, hallCap01: 0, skyIris01: 0, hatches01: 0, tunnelDoor01: 0, lamps01: 0, air01: 0, blastDoors01: 0, hiddenDoors01: 0, lockers01: 0, cots01: 0, bathsReserve01: 0 };
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 const approach = (v: number, to: number, step: number): number => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
 
@@ -43,6 +44,8 @@ export class Shelter {
   lever01 = 0;
   /** Last train of each line standing with its doors open (0 / 1), for the status board. */
   readonly parked: Record<LineId, number> = { meridian: 0, vesper: 0, halcyon: 0 };
+  /** The closures over and round the refuge and the hand-worked doors in them (seal/state.ts). */
+  readonly seal = new Seal();
   private linked = false;
   /** Fixed-camera stills of the gallery keep the visor up. */
   private staged = false;
@@ -54,6 +57,7 @@ export class Shelter {
       { xMin: Q.doorX - Q.doorHalf + C, xMax: Q.doorX + Q.doorHalf - C, zMin: Q.lobby.zMax - C - 0.05, zMax: Q.tongueTo + C, y: Q.y, strict: true, when: () => this.door01 >= SHELTER_TIMING.passable },
       // through the Ghost Station's iron door: opened by setGhostLink when the two are joined
       { xMin: M[0] - (SHELTER.mouthHalf - C), xMax: M[0] + (SHELTER.mouthHalf - C), zMin: M[2] - 3.45, zMax: M[2] + 0.5, y: M[1], when: () => this.linked },
+      ...this.seal.regions(),
     ];
   }
 
@@ -62,6 +66,9 @@ export class Shelter {
   get state(): DrillState { return this.s; }
   /** The lever is down: the station is sealed or on its way there. */
   get engaged(): boolean { const p = this.s.phase; return p === 'horn' || p === 'trainsIn' || p === 'sealing' || p === 'sealed'; }
+  get skyOpen(): boolean { return this.seal.skyOpen; }
+  /** The stone at the foot of the escape stair, 0 shut .. 1 open. */
+  get stair01(): number { return this.seal.stair01; }
   get ghostLink(): boolean { return this.linked; }
   /** Joins the tunnel to the Ghost Station: walkable through its iron door, and the tunnel's temporary end wall goes. */
   setGhostLink(on: boolean): void { this.linked = on; }
@@ -85,13 +92,17 @@ export class Shelter {
     this.door01 = approach(this.door01, !this.built ? 0 : this.atDoor(feet) ? 1 : this.s.hiddenDoors01, step(SHELTER_TIMING.doorSec));
     this.visor01 = approach(this.visor01, this.staged || this.s.phase !== 'idle' || this.inGallery(feet) ? 1 : 0, step(SHELTER_TIMING.visorSec));
     this.lever01 = approach(this.lever01, this.engaged ? 1 : 0, step(SHELTER_TIMING.leverSec));
+    this.seal.update(dt, feet, this.s);
   }
+  /** After `update`: calls the lifts, the funicular and the Sinking Floor down for a drill and keeps them there. */
+  holdMovers(m: Movers, feet: V3): void { this.seal.hold(m, feet, this.s); }
   /** Jump every follower to its target (fixed-camera stills). */
   settle(gallery: boolean): void {
     this.staged = gallery;
     this.door01 = this.s.hiddenDoors01;
     this.visor01 = gallery || this.s.phase !== 'idle' ? 1 : 0;
     this.lever01 = this.engaged ? 1 : 0;
+    this.seal.settle(this.s);
   }
   regions(): readonly Region[] { return this.dyn; }
   /** Close enough to the lever to work it. */

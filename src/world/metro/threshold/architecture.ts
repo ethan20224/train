@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../../core/types';
 import {
-  FUNICULAR, GATE_ARC, LANDINGS, LIFTS, LIFT_LOBBY, OCULUS, THRESHOLD, THRESHOLD_BENCHES, VOID, VOID_DETAIL,
+  FUNICULAR, GATE_ARC, LANDINGS, LIFTS, LIFT_LOBBY, OCULUS, SEAL, THRESHOLD, THRESHOLD_BENCHES, VOID, VOID_DETAIL,
   fareLines, funPortalHalfAng, liftShaftOutline, nameBayFrameAngles, thresholdRibAngles,
 } from '../../../layoutMetro';
 import { excludeDirectionalLight } from '../../../lighting/sunMask';
@@ -229,13 +229,17 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
     g.setIndex(side > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
     return lib.applyWorldUVs(g, lib.tileSize('metroStoneDark'));
   };
+  // the wall runs round from one side of the funicular's portal to the other, with one doorway in it: the escape stair's (shelter/seal/stairView.ts)
+  const DOOR = SEAL.stair.door, doorHalf = Math.asin((DOOR.half + 0.03) / R_PANEL), yDoor = Y0 + DOOR.height + 0.05;
+  const round = (f: (a0: number, a1: number) => THREE.BufferGeometry): THREE.BufferGeometry[] => [f(funPortalHalfAng, SEAL.stair.azimuth - doorHalf), f(SEAL.stair.azimuth + doorHalf, TAU - funPortalHalfAng)];
+  const over = [SEAL.stair.azimuth - doorHalf, SEAL.stair.azimuth + doorHalf] as const;
   opalGeos.push(
-    arcWall(R_PANEL, Y_SKIRT_TOP, yPortalTop, funPortalHalfAng, TAU - funPortalHalfAng, true),
+    ...round((a, b) => arcWall(R_PANEL, Y_SKIRT_TOP, yPortalTop, a, b, true)), arcWall(R_PANEL, yDoor, yPortalTop, ...over, true),
     arcWall(R_PANEL, yPortalTop, Y_PANEL_TOP, 0, TAU, true),
   );
   stoneGeos.push(
-    arcWall(R_PANEL, Y0, Y_SKIRT_TOP, funPortalHalfAng, TAU - funPortalHalfAng, false),
-    arcCap(Y_SKIRT_TOP, funPortalHalfAng, TAU - funPortalHalfAng, 1),
+    ...round((a, b) => arcWall(R_PANEL, Y0, Y_SKIRT_TOP, a, b, false)),
+    ...round((a, b) => arcCap(Y_SKIRT_TOP, a, b, 1)),
     arcCap(Y_PANEL_TOP, 0, TAU, -1),
     arcCap(yPortalTop, -funPortalHalfAng, funPortalHalfAng, -1),
     portalJamb(funPortalHalfAng, 1),
@@ -300,7 +304,7 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
   {
     const yTop = VOID.eras[2].yTop;
     stoneGeos.push(arcWall(R_WALL, yPortalTop, yTop, 0, TAU, false));
-    stoneGeos.push(arcWall(R_WALL, Y0, yPortalTop, funPortalHalfAng, TAU - funPortalHalfAng, false));
+    stoneGeos.push(...round((a, b) => arcWall(R_WALL, Y0, yPortalTop, a, b, false)), arcWall(R_WALL, yDoor, yPortalTop, ...over, false));
   }
   buildFunicularBay({ lib, paint: paintGeos, pale: paleGeos, dark: darkGeos, opal: opalGeos, tilePale, tileDark });
   // draw calls: white marble (floor + bench stone), dark stone (wall, drum, skirting, floor bands, bench foot), paint ribs, opal wall, oak

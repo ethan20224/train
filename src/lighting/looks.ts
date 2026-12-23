@@ -62,6 +62,8 @@ ${chunk.replace(lookup, `vec4 envMapColor = ${taps};`)}`;
  * and day / night blend: the existing sun, sky light, probe, fog, exposure and grade, no lights of its own.
  */
 export const shelterAmber = { value: 0 };
+/** The same drill, sky side: `dark` 0..1 as the iris shuts and the artificial day goes out, `lamps` 0..1 as the emergency lamps come on. */
+export const shelterSeal = { dark: 0, lamps: 0 };
 
 interface Look {
   fog: THREE.Color; fogDensity: number; background: THREE.Color; exposure: number; bloom: number; threshold: number;
@@ -243,6 +245,7 @@ export class DepthLook {
   private readonly amberGain = new THREE.Color(1.1, 0.96, 0.66);
   private gradeGain: THREE.Color | null = null;
   private amberEnv = 0;
+  private amberEnvNow = 1;
   private amberEnvGain = 1;
   /** Shelter amber: the day fades out of the buried sky and what stays is low and warm. Fades with depth (nothing in the hall), exactly nothing at 0. */
   private applyShelterAmber(): void {
@@ -253,23 +256,28 @@ export class DepthLook {
     this.gradeGain ??= g.u<THREE.Color>('uGain').value.clone();
     this.fill.color.lerp(this.amberFill, a);
     this.fill.groundColor.lerp(this.amberFill, a * 0.8);
-    this.fill.intensity *= mix(1, 1.7, a);
-    this.probe.intensity *= mix(1, 0.3, a); // the captured probe is noon sky blue
-    (scene.fog as THREE.FogExp2).color.lerp(this.amberFog, a);
+    const out = shelterSeal.dark * this.factor, lit = shelterSeal.lamps * this.factor;
+    this.fill.intensity *= mix(1, 1.7, a) * mix(1, mix(0.24, 0.66, lit), out);
+    this.probe.intensity *= mix(1, 0.3, a) * mix(1, 0.35, out); // the captured probe is noon sky blue
+    (scene.fog as THREE.FogExp2).color.lerp(this.amberFog, a).multiplyScalar(mix(1, mix(0.12, 0.4, lit), out));
     g.u<THREE.Color>('uHighlightTint').value.lerp(this.amberHigh, a);
     g.u<THREE.Color>('uShadowTint').value.lerp(this.amberLow, a);
     g.u<number>('uSplit').value = mix(g.u<number>('uSplit').value, 1, a);
     if (this.airlock.zone !== 'deep') return;
     this.sun.color.lerp(this.amberSun, a);
-    this.sun.intensity *= mix(1, 0.26, a);
+    this.sun.intensity *= mix(1, 0.26, a) * (1 - out);
     skyDynamic.uGolden.value = mix(skyDynamic.uGolden.value, 1, a);
     skyDynamic.uNight.value = Math.max(skyDynamic.uNight.value, 0.95 * a);
+    skyDynamic.uOff.value = out;
+    skyDynamic.uLamps.value = lit;
+    const env = mix(1, 0.42, a) * mix(1, mix(0.3, 0.75, lit), out);
     // applyDayNight rewrites these when the day moves on: scale them again then, and whenever the amber has moved
-    if (Math.abs(a - this.amberEnv) > 0.01 || a === 0 || this.envGain !== this.amberEnvGain) {
+    if (Math.abs(env - this.amberEnvNow) > 0.01 || a === 0 || this.envGain !== this.amberEnvGain) {
       this.amberEnv = a;
+      this.amberEnvNow = env;
       this.amberEnvGain = this.envGain;
       for (const m of (this.d.metroRoot.userData.deepMaterials ?? []) as THREE.MeshStandardMaterial[]) {
-        if (m.isMeshStandardMaterial) m.envMapIntensity = ((m.userData.baseEnvIntensity ??= m.envMapIntensity) as number) * this.envGain * mix(1, 0.42, a);
+        if (m.isMeshStandardMaterial) m.envMapIntensity = ((m.userData.baseEnvIntensity ??= m.envMapIntensity) as number) * this.envGain * env;
       }
     }
   }

@@ -142,12 +142,11 @@ export function refugeRegions(): Region[] {
   return out;
 }
 
-/** Always walkable once reached: the tunnels, the gallery and the refuge (the doors are dynamic regions in control.ts). */
+/** Always walkable once reached: the tunnels, the gallery and the refuge (the doors are dynamic regions in control.ts; the first length of the service way, where its blast door closes, is in seal/plan.ts). */
 export function shelterRegions(): Region[] {
   const out: Region[] = [];
   const h = W.half - C, L = W.landing - C;
   out.push({ xMin: M[0] - (SHELTER.mouthHalf - C), xMax: M[0] + (SHELTER.mouthHalf - C), zMin: M[2] + 0.4, zMax: M[2] + 1.0 + C + 0.05, y: M[1] });
-  out.push({ xMin: M[0] - h, xMax: M[0] + h, zMin: M[2] + 1.0 + C, zMax: W.nodes[0]![1] - L, y: M[1] });
   for (const l of LANDINGS_OLD) out.push({ xMin: l.x - L, xMax: l.x + L, zMin: l.z - L, zMax: l.z + L, y: l.y });
   for (const f of FLIGHTS_OLD) {
     const lo = Math.min(f.from, f.to) - C - 0.05, hi = Math.max(f.from, f.to) + C + 0.05;

@@ -305,6 +305,7 @@ export const LEAVES: readonly LeafRect[] = (() => {
   return [
     mk('visor', slot.xMin, slot.xMax, course(slot.course), course(slot.course + 1), CAVERN.nave.zMax, 1, W.north),
     mk('door', h.door.xMin, h.door.xMax, y0, y1, S, -1, W.transSE),
+    mk('stair', -h.stair.xMax, -h.stair.xMin, y0, y1, N, 1, W.transNW),
     ...h.lockers.flatMap((l, i) => [
       ...(l.south ? [mk(`locker${i}s`, l.xMin, l.xMax, y0, y1, S, -1, W.transSE)] : []),
       ...(l.north ? [mk(`locker${i}n`, -l.xMax, -l.xMin, y0, y1, N, 1, W.transNW)] : []),

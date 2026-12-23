@@ -40,13 +40,14 @@
     "shelter-test": "tsx scripts/shelter-test.ts && tsx scripts/shelter-classic-test.ts",
     "tower-test": "tsx scripts/tower-test.ts && tsx scripts/tower-classic-test.ts",
     "tower-sheet": "node scripts/tower-sheet.mjs",
+    "seal-test": "tsx scripts/seal-test.ts",
     "ghost-station-test": "tsx scripts/ghost-station-test.ts",
     "baths-test": "tsx scripts/baths-test.ts",
     "disc-glass-test": "tsx scripts/disc-glass-test.ts",
     "bunker-reno-sheet": "node scripts/bunker-reno-sheet.mjs",
     "baths-shots": "node scripts/baths-shots.mjs",
     "escalator-shots": "node scripts/escalator-shots.mjs",
-    "metro-test": "npm run metro-layout-test && npm run nav-regions-test && npm run ghost-station-test && npm run centrepieces-test && npm run nav-metro-test && npm run metro-runtime-test && npm run zones-test && npm run escalator-phase-test && npm run metro-train-test && npm run metro-trainmodel-test && npm run metro-choreography-test && npm run metro-map-test && npm run metro-forest-test && npm run metro-rootwall-test && npm run day-night-test && npm run sky-hint-test && npm run threshold-layout-test && npm run fare-gates-test && npm run threshold-light-test && npm run megalift-layout-test && npm run megalift-visual-test && npm run funicular-lifts-test && npm run drill-test && npm run shelter-test && npm run tower-test && npm run baths-test && npm run disc-glass-test && npm run cavern-shell-test"
+    "metro-test": "npm run metro-layout-test && npm run nav-regions-test && npm run ghost-station-test && npm run centrepieces-test && npm run nav-metro-test && npm run metro-runtime-test && npm run zones-test && npm run escalator-phase-test && npm run metro-train-test && npm run metro-trainmodel-test && npm run metro-choreography-test && npm run metro-map-test && npm run metro-forest-test && npm run metro-rootwall-test && npm run day-night-test && npm run sky-hint-test && npm run threshold-layout-test && npm run fare-gates-test && npm run threshold-light-test && npm run megalift-layout-test && npm run megalift-visual-test && npm run funicular-lifts-test && npm run drill-test && npm run shelter-test && npm run tower-test && npm run baths-test && npm run disc-glass-test && npm run cavern-shell-test && npm run seal-test"
   },
   "dependencies": {
     "n8ao": "2.0.1",

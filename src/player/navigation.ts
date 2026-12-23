@@ -354,11 +354,11 @@ function connectorsAt(p: Vector3): ReadonlySet<Region> {
     }
   }
   if (strict) {
-    // strict connectors are kept only for someone not also on ungated ground at the same level
+    // strict connectors are kept only for someone not also on other ground at the same level (ungated, or a connector that is open)
     let solid = false;
     for (const list of [REGIONS, dynamicAt(p.x, p.z)]) {
       for (const r of list) {
-        if (r.when || r.gate || !inRegion(r, p.x, p.z) || Math.abs(groundY(r, p.x, p.z) - p.y) > LEVEL_TOLERANCE) continue;
+        if ((r.when && !r.when()) || r.gate || !inRegion(r, p.x, p.z) || Math.abs(groundY(r, p.x, p.z) - p.y) > LEVEL_TOLERANCE) continue;
         solid = true;
         break;
       }

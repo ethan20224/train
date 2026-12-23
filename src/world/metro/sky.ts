@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import { hallVersion } from '../../core/hallVersion';
-import { CAVERN, CAVERN_SHELL, CROSS_OUTLINE, DEEP_SUN, FUNICULAR, LIFTS, OCULUS, SHELL, SKY, SKY_LOOK, liftShaftOutline } from '../../layoutMetro';
+import { CAVERN, CAVERN_SHELL, CROSS_OUTLINE, DEEP_SUN, FUNICULAR, LIFTS, OCULUS, SEAL, SHELL, SKY, SKY_LOOK, liftShaftOutline } from '../../layoutMetro';
 import { GeoBag, boxMM, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { outlineFrames } from './machine';
 import type { MetroMaterials } from './materials';
@@ -99,6 +99,10 @@ export const skyDynamic = {
   uGolden: { value: 0 },
   uNight: { value: 0 },
   uSunOcc: { value: 0 },
+  /** Shelter drill: 0 = the sky, 1 = switched off, only its dark panels left. */
+  uOff: { value: 0 },
+  /** The hanging work lamps, 0..1: they catch the panels from below. */
+  uLamps: { value: 0 },
   uMoonDir: { value: new THREE.Vector3(0, 1, 0) },
   uSunDir: { value: new THREE.Vector3(...DEEP_SUN.direction).normalize() },
 };
@@ -165,6 +169,8 @@ function createSkyMaterial(): THREE.ShaderMaterial {
       uniform float uGolden;
       uniform float uNight;
       uniform float uSunOcc;
+      uniform float uOff;
+      uniform float uLamps;
       uniform vec3 uMoonDir;
       varying vec3 vWorldPos;
 
@@ -239,6 +245,19 @@ function createSkyMaterial(): THREE.ShaderMaterial {
         col += sunTint * (uSunDiscGain * disc + corona + aureole) * sunVis * (1.0 - cover);
         col += nightAdd * uNight * (1.0 - cover);
         col = mix(col, cloudCol, cover);
+
+        // Switched off for a drill it is what it always was: a ceiling of light panels, 3 m square in dark frames, going out field by field
+        if (uOff > 0.0) {
+          vec2 pc = vWorldPos.xz / 3.0, pf = abs(fract(pc) - 0.5) * 3.0, pw = fwidth(vWorldPos.xz) + 1e-4;
+          float edge = 1.5 - max(pf.x, pf.y), frame = 1.0 - smoothstep(0.05, 0.05 + max(pw.x, pw.y), edge), id = hash12(floor(pc) + 7.0);
+          float ord = 0.62 * (1.0 - clamp(length((floor(pc) + 0.5) * 3.0 - vec2(${OCULUS.cx.toFixed(1)}, ${OCULUS.cz.toFixed(1)})) / 64.0, 0.0, 1.0)) + 0.13 * id; // from the walls in, the last round the closing iris
+          float gone = smoothstep(ord, ord + 0.25, uOff);
+          vec2 lc = (floor(vec2(vWorldPos.x, vWorldPos.z - ${SEAL.lamps.z0.toFixed(1)}) / ${SEAL.lamps.pitch.toFixed(1)}) + 0.5) * ${SEAL.lamps.pitch.toFixed(1)} + vec2(0.0, ${SEAL.lamps.z0.toFixed(1)}), lq = vWorldPos.xz - lc;
+          float spill = exp(-dot(lq, lq) / 34.0) * uLamps;
+          vec3 dead = vec3(0.011, 0.0095, 0.0085) * (0.75 + 0.5 * id) + vec3(0.075, 0.036, 0.012) * spill + vec3(0.022, 0.0105, 0.0035) * uLamps;
+          dead = mix(dead, dead * 0.25 + vec3(0.02, 0.01, 0.003) * spill, frame);
+          col = mix(col * (1.0 - 0.35 * frame * uOff), dead, gone);
+        }
 
         // Triangular dither against 8-bit banding after tone mapping
         float n = hash12(gl_FragCoord.xy) - hash12(gl_FragCoord.xy + vec2(17.13, 41.71));

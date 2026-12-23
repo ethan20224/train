@@ -18,6 +18,8 @@ export interface RigMore {
 }
 export interface Rig {
   material: THREE.MeshStandardMaterial;
+  /** Another material under the same lamps (for one with a hook of its own). */
+  clone(extra?: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial;
   /** The same light on printed or painted lettering (`map` in the part's own uv, transparent where unpainted). */
   print(map: THREE.Texture): THREE.MeshStandardMaterial;
   /** Scale lamp `i` (0 = out), optionally retint it. */
@@ -182,6 +184,7 @@ vShPos = (modelMatrix * shW).xyz; vSurf = aSurf; vShUv = uv;`);
   };
   return {
     material: make({}),
+    clone: (extra = {}) => make(extra),
     print: (map) => make({ map, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
     set: (i, k, color) => { A[i]!.w = lamps[i]!.power * k; if (color) C[i]!.set(...color, lamps[i]!.cut ?? 0); },
     place: (i, x, y, z) => { A[i]!.set(x, y, z, A[i]!.w); B[i]!.set(x, y, z, B[i]!.w); },

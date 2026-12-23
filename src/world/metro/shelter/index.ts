@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PORTALS, SHELTER } from '../../../layoutMetro';
-import { shelterAmber } from '../../../lighting/looks';
+import { shelterAmber, shelterSeal } from '../../../lighting/looks';
 import type { ShelterSound } from '../../../audio/shelterAudio';
 import { createDrill, type DrillPhase } from '../../../metro/drill';
 import type { Timetable } from '../../../metro/timetable';
@@ -13,6 +13,7 @@ import { buildHiddenWall } from './hiddenWall';
 import { roomEnvironment } from './light';
 import { RADIO, VILLAGE } from './plan';
 import { createRefuge, type Refuge } from './refuge';
+import { buildSeal, type SealView } from './seal';
 import { buildTunnel } from './tunnel';
 
 /**
@@ -25,6 +26,10 @@ export interface ShelterBuild {
   /** Tunnel, gallery and refuge: outside metroDeep, which is not drawn while the player is shut in by rock (`refuge.enclosed`). */
   old: THREE.Group;
   refuge: Refuge;
+  /** Closures, hand-worked doors and the escape stair (seal/): outside metroDeep and metroVoid, both sides see them. */
+  seal: SealView;
+  /** The camera is shut in by rock, in the refuge or in the escape stair: nothing of the cavern or the shaft can be seen. */
+  readonly enclosed: boolean;
   deepMaterials: THREE.Material[];
   /** One simulation step, after the timetable's. */
   step(dt: number): void;
@@ -36,13 +41,14 @@ export interface ShelterBuild {
   snapshot(): object;
 }
 
-export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials, shell: Pick<CavernShellBuild, 'hidden' | 'limestone'>, timetable: Timetable): ShelterBuild {
-  const drill = createDrill(timetable);
+export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials, shell: Pick<CavernShellBuild, 'hidden' | 'limestone'>, timetable: Timetable, skyPlug: () => THREE.Object3D | undefined = () => undefined): ShelterBuild {
+  const drill = createDrill(timetable, shelter.seal.clear);
   shelter.attach(drill);
   const envOld = roomEnvironment(renderer, 'old'), envNew = roomEnvironment(renderer, 'new');
   const blast = buildBlastDoors(shell.limestone);
   const wall = buildHiddenWall(shell.hidden, shell.limestone, blast.deepMaterials[0] as THREE.MeshStandardMaterial, envNew);
   const refuge = createRefuge(renderer, roomEnvironment(renderer, 'refuge'));
+  const seal = buildSeal(renderer, { old: envOld, bright: envNew }, skyPlug);
   const tunnel = buildTunnel(renderer, envOld), gallery = buildGallery(renderer, envOld);
   const deep = new THREE.Group(), old = new THREE.Group();
   deep.name = 'metroShelter'; old.name = 'metroShelterOld';
@@ -78,17 +84,20 @@ export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials,
   const show = (dt: number, camera: THREE.PerspectiveCamera): void => {
     const s = shelter.state;
     shelterAmber.value = s.amber01;
+    shelterSeal.dark = Math.min(1, Math.max(0, (s.skyIris01 - 0.3) / 0.65)); shelterSeal.lamps = s.lamps01;
     tintStrips(s.amber01);
     blast.update(s.blastDoors01);
-    wall.update(shelter.door01, shelter.visor01, s.lockers01, s.amber01, camera.position);
+    wall.update(shelter.door01, shelter.stair01, shelter.visor01, s.lockers01, s.amber01, camera.position);
     visibility(camera.position);
     refuge.update(dt, camera, renderer.getDrawingBufferSize(size).y);
+    seal.update(dt, camera, size.y);
     gallery.update(dt, clack);
     tunnel.update();
   };
 
   return {
-    deep, old, refuge,
+    deep, old, refuge, seal,
+    get enclosed() { return refuge.enclosed || seal.enclosed; },
     deepMaterials: [...blast.deepMaterials, ...wall.deepMaterials],
     step(dt) { drill.update(dt); shelter.sync(); syncParked(); },
     frame(dt, camera) {
@@ -107,16 +116,18 @@ export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials,
         radio = at && shelter.built ? near * near * (3 - 2 * near) * (at === 'spine' ? 1 : at === 'cross' ? 0.6 : 0.22) : 0;
       }
     },
-    sound: () => ({ ...(VILLAGE ? { radio: { at: RADIO, level: radio, tune } } : {}), horn01: shelter.state.horn01, blastMove, panelMove, fans01: shelter.state.lockers01, ...totals }),
+    sound: () => ({ ...(VILLAGE ? { radio: { at: RADIO, level: radio, tune } } : {}), horn01: shelter.state.horn01, blastMove, panelMove, fans01: Math.max(shelter.state.lockers01, 0.8 * shelter.state.air01), ...totals, ...seal.sound() }),
     stage(phase, inGallery) {
+      shelter.seal.force(true);
       if (phase !== 'idle') {
         shelter.toggle();
         for (let i = 0; i < 9000 && shelter.state.phase !== phase; i++) { timetable.update(0.05); this.step(0.05); }
       }
       shelter.settle(inGallery);
+      shelter.seal.force(false);
       wasEngaged = shelter.engaged; prev = shelter.state; prevDoor = shelter.door01;
       gallery.settle();
     },
-    snapshot: () => ({ ...shelter.state, door01: shelter.door01, visor01: shelter.visor01, lever01: shelter.lever01, parked: { ...shelter.parked }, flaps: gallery.board.flaps(), ghostLink: shelter.ghostLink, refuge: refuge.snapshot(), radio }),
+    snapshot: () => ({ ...shelter.state, door01: shelter.door01, visor01: shelter.visor01, lever01: shelter.lever01, parked: { ...shelter.parked }, flaps: gallery.board.flaps(), ghostLink: shelter.ghostLink, refuge: refuge.snapshot(), seal: seal.snapshot(), radio }),
   };
 }
