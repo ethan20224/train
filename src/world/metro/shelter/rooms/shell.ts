@@ -15,8 +15,10 @@ export interface Finish {
   beams?: 'x' | 'z'; pitch?: number; beamDepth?: number;
   /** Barrel vault with its axis along x or z, springing at this height. */
   vault?: readonly ['x' | 'z', number];
+  /** The builder makes the ceiling itself. */
+  open?: boolean;
 }
-type Side = 'n' | 's' | 'w' | 'e'; // z0, z1, x0, x1 walls
+export type Side = 'n' | 's' | 'w' | 'e'; // z0, z1, x0, x1 walls
 /** Frame of a wall: x along it, y up from the floor, +z into the room; and the sign of u against the world axis. */
 export function wallFrame(id: RoomId, side: Side): { m: THREE.Matrix4; sg: 1 | -1; u0: number; u1: number } {
   const r = ROOMS[id];
@@ -26,7 +28,9 @@ export function wallFrame(id: RoomId, side: Side): { m: THREE.Matrix4; sg: 1 | -
   return { m: T(r.x1, F, 0, -Math.PI / 2), sg: 1, u0: r.z0, u1: r.z1 };
 }
 export const sideOf = (id: RoomId, d: Door): Side => (d.axis === 'z' ? (d.a === id ? 's' : 'n') : d.a === id ? 'e' : 'w');
-export interface Hole { u: number; w: number; h: number; sill: number; kind: Door['kind']; depth: number }
+/** `none`: a plain gap in the wall, for something that brings its own lining. */
+export interface Hole { u: number; w: number; h: number; sill: number; kind: Door['kind'] | 'none'; depth: number }
+export type Openings = Partial<Record<Side, readonly Hole[]>>;
 
 /** Run `fn` in a wall's frame: x is the world coordinate along the wall times `sg`. */
 export function onWall(k: Kit, id: RoomId, side: Side, fn: (sg: 1 | -1) => void): void {
@@ -35,13 +39,14 @@ export function onWall(k: Kit, id: RoomId, side: Side, fn: (sg: 1 | -1) => void)
   k.at(x, F, z, ry, () => fn(w.sg));
 }
 
-export function shell(k: Kit, id: RoomId, o: Finish = {}, extra: Partial<Record<Side, readonly Hole[]>> = {}): void {
+export function shell(k: Kit, id: RoomId, o: Finish = {}, extra: Openings = {}): void {
+  if (k.dressing) [o, extra] = k.dressing(id, o, extra);
   const r = ROOMS[id], wall = o.wall ?? S.concrete, floor = o.floor ?? S.screed, ceil = o.ceil ?? tint(S.concrete, 0.9);
   const flat = (y: number, up: boolean, s: Surf): void => void k.bag.add(up
     ? face(v3(r.x0, y, r.z1), v3(r.x1, y, r.z1), v3(r.x1, y, r.z0), v3(r.x0, y, r.z0), r.x0, r.z0)
     : face(v3(r.x0, y, r.z0), v3(r.x1, y, r.z0), v3(r.x1, y, r.z1), v3(r.x0, y, r.z1), r.x0, r.z0), s, undefined, 'keep');
   flat(F, true, floor);
-  if (!o.vault) flat(F + r.h, false, ceil);
+  if (!o.vault && !o.open) flat(F + r.h, false, ceil);
   for (const side of ['n', 's', 'w', 'e'] as const) {
     const { m, sg, u0, u1 } = wallFrame(id, side), off = { n: 0.37, s: 11.9, w: 23.3, e: 35.7 }[side];
     const holes: Hole[] = [...DOORS.filter((d) => (d.a === id || d.b === id) && sideOf(id, d) === side).map((d): Hole => ({ u: sg * d.at, w: d.w, h: d.h, sill: d.sill, kind: d.kind, depth: (d.p1 - d.p0) / 2 })), ...(extra[side] ?? [])];
@@ -62,7 +67,7 @@ export function shell(k: Kit, id: RoomId, o: Finish = {}, extra: Partial<Record<
       for (let i = 1; i < 24; i++) { const a = (Math.PI * i) / 24; pts.push(new THREE.Vector2(c + hw * Math.cos(a), top + (r.h - top) * Math.sin(a))); }
       k.bag.add(new THREE.ShapeGeometry(new THREE.Shape(pts)), wall, m);
     }
-    for (const h of holes) reveal(k, m, h, wall);
+    for (const h of holes) if (h.kind !== 'none') reveal(k, m, h, wall);
   }
   if (o.vault) {
     const [axis, sp] = o.vault, x = axis === 'x', c = x ? (r.z0 + r.z1) / 2 : (r.x0 + r.x1) / 2, hw = x ? (r.z1 - r.z0) / 2 : (r.x1 - r.x0) / 2;
@@ -100,7 +105,7 @@ export function reveal(k: Kit, m: THREE.Matrix4, h: Hole, wall: Surf): void {
   }
   put(face(v3(a, 0.002, 0), v3(b, 0.002, 0), v3(b, 0.002, -d), v3(a, 0.002, -d), a, 0), tint(S.screed, 0.8));
   const blast = h.kind === 'blast', f = blast ? S.orange : h.kind === 'steel' ? S.greyPaint : null;
-  if (!f) { for (const x of [a, b]) add(cut(x - 0.03, 0, -0.03, x + 0.03, 1.25, 0.012, 0.006), S.galv); return; } // knocked corners get a steel angle
+  if (!f) { if (!k.dressing) for (const x of [a, b]) add(cut(x - 0.03, 0, -0.03, x + 0.03, 1.25, 0.012, 0.006), S.galv); return; } // knocked corners get a steel angle
   const t = blast ? 0.13 : 0.07, q = blast ? 0.045 : 0.025;
   for (const x of [a - t / 2 + 0.02, b + t / 2 - 0.02]) add(cut(x - t / 2, 0, -0.12, x + t / 2, top + t - 0.02, q, 0.01), f);
   add(cut(a + 0.02, top - 0.02, -0.12, b - 0.02, top + t - 0.02, q, 0.01), f);

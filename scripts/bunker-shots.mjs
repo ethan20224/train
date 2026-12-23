@@ -12,7 +12,7 @@ const SHEET = [
   ['sheltergarden', 'The garden: hydroponic farm'], ['shelterdeepway', 'The Deep Way, from the gallery to the refuge'], ['shelterdrill', 'Drill, sealed and amber: cots down on main street', true], ['shelterdoor', 'Drill, sealed and amber: the hidden door from the garden', true],
 ];
 const args = process.argv.slice(2), only = args.filter((a) => !a.startsWith('--')), opt = (n, d) => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d;
-const out = path.resolve('shots/bunker'), views = only.length ? only.map((v) => [v, v, args.includes('--drill')]) : SHEET;
+const out = path.resolve(opt('out', 'shots/bunker')), views = only.length ? only.map((v) => [v, v, args.includes('--drill')]) : SHEET;
 await fs.mkdir(out, { recursive: true });
 async function contactSheet(files) {
   const b = await launch(), sheet = await b.newPage({ viewport: { width: 1920, height: 100 } });
@@ -25,7 +25,7 @@ async function contactSheet(files) {
 }
 if (args.includes('--sheet-only')) { await contactSheet(SHEET.map(([n, l]) => [path.join(out, `${n}.png`), l])); process.exit(0); }
 const browser = await launch(), t0 = Date.now();
-const { page, errors } = await open(browser, `cam=shelterstreet&autostart=1&q=${opt('q', 'high')}&hall=${opt('hall', 'grand')}`, { w: 1440, h: 900, noHmr: true });
+const { page, errors } = await open(browser, `cam=shelterstreet&autostart=1&q=${opt('q', 'high')}&hall=${opt('hall', 'grand')}${opt('time') ? `&${opt('time')}=1` : ''}`, { w: 1440, h: 900, noHmr: true });
 console.log(`ready after ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 const files = []; let drill = false;
 for (const [view, label, wantDrill] of views) {

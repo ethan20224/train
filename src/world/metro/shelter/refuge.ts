@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import { SHELTER } from '../../../layoutMetro';
+import { dayNight } from '../../../metro/dayNight';
 import { buildAir, updateAir } from './air';
 import { shelter } from './control';
 import { createRig, type Rig } from './light';
-import { COTS, DOORS, FAN, ROOMS, type Door, type RoomId } from './plan';
+import { LODGE, skyLight, updateSky } from './lodge/patterns';
+import { COTS, DOORS, FAN, ROOMS, VILLAGE, type Door, type RoomId } from './plan';
 import type { PackedGeo, PackedPiece } from './rooms';
+
+/** The Restored station's refuge is the same plan as a home (lodge/); Classic keeps the concrete one (rooms/). */
+const builders = () => (VILLAGE ? import('./lodge') : import('./rooms'));
 
 /**
  * The refuge at runtime. Its rooms exist only while somebody is on the way there: a worker builds them, one piece a frame is put up behind shut
@@ -43,6 +48,8 @@ export interface Refuge {
   prepare(camera: THREE.PerspectiveCamera): Promise<void>;
   /** The camera is shut in by rock: nothing of the cavern can be seen. */
   readonly enclosed: boolean;
+  /** The room the camera is in, null outside. */
+  readonly place: string | null;
   snapshot(): { built: boolean; place: string | null; drawn: string[] };
 }
 
@@ -50,7 +57,8 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
   const group = new THREE.Group(), warm = new THREE.Group();
   group.name = 'shelterRefuge'; warm.name = 'shelterRefugeWarm';
   // stand-ins: plain, printed, repeated
-  const speck = createRig('shelterRefugeWarm', [], { env, ambient: [0, 0, 0] });
+  const more = VILLAGE ? { more: LODGE } : {};
+  const speck = createRig('shelterRefugeWarm', [], { ...more, env, ambient: [0, 0, 0] });
   const tri = (): THREE.BufferGeometry => { const g = new THREE.BufferGeometry(); for (const [n, s] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3], ['aSurf', 4]] as const) g.setAttribute(n, new THREE.Float32BufferAttribute(new Array(3 * s).fill(0), s)); return g; };
   const dot = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); dot.colorSpace = THREE.SRGBColorSpace; dot.needsUpdate = true;
   const one = new THREE.InstancedMesh(tri(), speck.material, 1); one.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -62,7 +70,7 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
   let unpack: ((p: PackedGeo) => THREE.BufferGeometry) | null = null;
 
   const install = (p: PackedPiece): Piece => {
-    const program = (speck.material.customProgramCacheKey as () => string)(), g = new THREE.Group(), rig = createRig(`shelterRefuge_${p.id}`, p.lamps, { env, envGain: 0.9, program, ambient: WARM_AMBIENT, haze: HAZE });
+    const program = (speck.material.customProgramCacheKey as () => string)(), g = new THREE.Group(), rig = createRig(`shelterRefuge_${p.id}`, p.lamps, { ...more, env, envGain: p.mood?.env ?? 0.9, program, ambient: p.mood?.ambient ?? WARM_AMBIENT, haze: p.mood?.haze ?? HAZE });
     const mesh = (geo: PackedGeo, m: THREE.Material, n: string): void => { const o = new THREE.Mesh(unpack!(geo), m); o.name = n; g.add(o); };
     mesh(p.room, rig.material, `shelterRoom_${p.id}`);
     if (p.print && p.sheet) {
@@ -83,35 +91,35 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     pieces.clear();
   };
   const here = async (mine: number, pause: boolean): Promise<void> => { // no worker: the same work, a piece at a time
-    const r = await import('./rooms');
+    const r = await builders();
     for (const id of r.PIECE_IDS) { if (mine !== ticket) return; queue.push(r.packPiece(r.buildPiece(id))); if (pause) await new Promise((go) => setTimeout(go, 30)); }
     arrived = true;
   };
   const load = async (now = false): Promise<void> => {
     state = 'loading'; const mine = ++ticket;
-    unpack ??= (await import('./rooms')).unpackGeo;
+    unpack ??= (await builders()).unpackGeo;
     if (mine !== ticket) return;
     if (now) return here(mine, false);
     try {
-      const w = (worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }));
+      const w = (worker = VILLAGE ? new Worker(new URL('./lodge/worker.ts', import.meta.url), { type: 'module' }) : new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'shelterClassic' }));
       w.onmessage = (e: MessageEvent<PackedPiece | 'done'>) => { if (mine !== ticket) return; if (e.data === 'done') { arrived = true; w.terminate(); worker = null; } else queue.push(e.data); };
       w.onerror = (e) => { console.warn('shelter: worker failed, building on the main thread', e.message); w.terminate(); worker = null; queue = []; if (mine === ticket) void here(mine, true); };
     } catch { void here(mine, true); }
   };
 
   // ---- what moves
-  let cots: { bed: THREE.InstancedMesh; stay: THREE.InstancedMesh } | null = null, rotor: THREE.Group | null = null, spin = 0, lastCots = -1, lastAmber = -1;
+  let cots: { bed: THREE.InstancedMesh; stay: THREE.InstancedMesh } | null = null, rotor: THREE.Group | null = null, spin = 0, lastCots = -1, lastAmber = -1, lastSky = -1;
   const places = Array.from({ length: COTS.n * COTS.tiers.length }, (_, i) => ({ x: COTS.x0 + (i >> 1) * COTS.pitch, y: F + COTS.tiers[i % 2]!, order: i / (COTS.n * 2) }));
   const finish = (): void => {
     const rig = pieces.get('spine')!.rig, take = (id: string): THREE.BufferGeometry => { const p = pieces.get(id)!; p.group.removeFromParent(); return (p.group.children[0] as THREE.Mesh).geometry; };
     const bed = new THREE.InstancedMesh(take('cot'), rig.material, places.length), stay = new THREE.InstancedMesh(take('stay'), rig.material, places.length * 2);
     for (const [m, n] of [[bed, 'shelterCots'], [stay, 'shelterCotStays']] as const) { m.name = n; m.frustumCulled = false; m.userData.noShadow = m.userData.noCapture = true; for (let i = 0; i < m.count; i++) m.setColorAt(i, new THREE.Color(1, 1, 1)); pieces.get('spine')!.group.add(m); }
-    cots = { bed, stay }; lastCots = lastAmber = -1;
+    cots = { bed, stay }; lastCots = lastAmber = lastSky = -1;
     rotor = pieces.get('rotor')!.group; rotor.matrixAutoUpdate = true; (rotor.children[0] as THREE.Mesh).material = pieces.get('plant')!.rig.material;
     rotor.position.set((FAN.x0 + FAN.x1) / 2, F + 1.32, FAN.z1 - 0.32); rotor.rotation.set(0, -Math.PI / 2, 0, 'YXZ'); pieces.get('plant')!.group.add(rotor);
     state = 'ready'; shelter.built = true;
   };
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), unit = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), va = new THREE.Vector3(), vd = new THREE.Vector3();
+  const tone: [number, number, number] = [1, 1, 1], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), unit = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), va = new THREE.Vector3(), vd = new THREE.Vector3();
   const pose = (): void => {
     const { cots01, amber01 } = shelter.state;
     if (cots && cots01 !== lastCots) {
@@ -123,9 +131,14 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
       });
       cots.bed.instanceMatrix.needsUpdate = cots.stay.instanceMatrix.needsUpdate = true;
     }
+    const day = dayNight.state.s;
+    if (VILLAGE && (day !== lastSky || amber01 !== lastAmber)) { // the windows' daylight
+      lastSky = day; const k = skyLight(tone);
+      for (const { rig, data } of pieces.values()) data.lamps.forEach((l, i) => { if (l.sky) rig.set(i, k, tone); });
+    }
     if (amber01 !== lastAmber) { // the station's grade already turns everything amber: the refuge's own lamps go up and a little whiter
       lastAmber = amber01;
-      for (const { rig, data } of pieces.values()) { data.lamps.forEach((l, i) => rig.set(i, 1 + 0.15 * amber01, [l.color[0], l.color[1] + (0.86 - l.color[1]) * 0.6 * amber01, l.color[2] + (0.68 - l.color[2]) * 0.6 * amber01])); rig.ambient(WARM_AMBIENT[0], WARM_AMBIENT[1] + 0.07 * amber01, WARM_AMBIENT[2] + 0.08 * amber01); }
+      for (const { rig, data } of pieces.values()) { const a = data.mood?.ambient ?? WARM_AMBIENT; data.lamps.forEach((l, i) => !l.sky && rig.set(i, 1 + 0.15 * amber01, [l.color[0], l.color[1] + (0.86 - l.color[1]) * 0.6 * amber01, l.color[2] + (0.68 - l.color[2]) * 0.6 * amber01])); rig.ambient(a[0], a[1] + 0.07 * amber01, a[2] + 0.08 * amber01); }
     }
     if (rotor) rotor.rotation.x = spin;
   };
@@ -164,20 +177,21 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
   return {
     group, warm,
     get enclosed() { return enclosed; },
+    get place() { return place; },
     update(dt, camera, viewHeight) {
       if (near(camera.position)) { alone = 0; if (state === 'none') void load(); } else if (state !== 'none' && (alone += dt) > KEEP) drop();
       if (shown) { shown.traverse((o) => { o.frustumCulled = true; }); shown = null; }
       const p = queue.shift();
       if (p) { const made = install(p); pieces.set(p.id, made); shown = made.group; shown.updateMatrixWorld(true); shown.traverse((o) => { o.frustumCulled = false; }); } // drawn once, unseen behind rock: its buffers are up before anyone looks
       else if (state === 'loading' && arrived) finish();
-      if (pieces.size) { visibility(camera); updateAir(dt, viewHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))); spin = (spin + dt * (2.2 + 7 * shelter.state.lockers01)) % (Math.PI * 2); pose(); }
+      if (pieces.size) { if (VILLAGE) updateSky(dt); visibility(camera); updateAir(dt, viewHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))); spin = (spin + dt * (2.2 + 7 * shelter.state.lockers01)) % (Math.PI * 2); pose(); }
       else { place = placeOf(camera.position); enclosed = false; }
     },
     async prepare(camera) {
       if (!near(camera.position)) return;
       await load(true);
       for (let p = queue.shift(); p; p = queue.shift()) pieces.set(p.id, install(p));
-      group.updateMatrixWorld(true); finish(); visibility(camera);
+      group.updateMatrixWorld(true); finish(); if (VILLAGE) updateSky(0); visibility(camera);
     },
     snapshot: () => ({ built: state === 'ready', place, drawn: [...pieces].filter(([, p]) => p.group.visible).map(([id]) => id) }),
   };

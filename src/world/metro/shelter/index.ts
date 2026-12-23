@@ -11,6 +11,7 @@ import { mouthClosed01, shelter } from './control';
 import { buildGallery } from './gallery';
 import { buildHiddenWall } from './hiddenWall';
 import { roomEnvironment } from './light';
+import { RADIO, VILLAGE } from './plan';
 import { createRefuge, type Refuge } from './refuge';
 import { buildTunnel } from './tunnel';
 
@@ -59,8 +60,9 @@ export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials,
     for (const { m, base } of strips) { const p = Math.max(base.r, base.g, base.b); m.color.setRGB(amberLine.r * p, amberLine.g * p, amberLine.b * p).lerp(base, 1 - a).multiplyScalar(1 - 0.25 * a); }
   };
 
+  const tune = async (): Promise<AudioBuffer> => (await import('./lodge/tune')).renderTune();
   const totals = { bolts: 0, flaps: 0, pulls: 0 };
-  let blastMove = 0, panelMove = 0, prev = shelter.state, wasEngaged = false, prevDoor = 0, shut = 0;
+  let blastMove = 0, panelMove = 0, prev = shelter.state, wasEngaged = false, prevDoor = 0, shut = 0, radio = 0;
   const clack = (): void => { totals.flaps++; };
   const syncParked = (): void => {
     const s = timetable.drillState(), ts = timetable.trains();
@@ -100,8 +102,12 @@ export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials,
       panelMove += ((s.lockers01 !== prev.lockers01 || shelter.door01 !== prevDoor ? 1 : 0) - panelMove) * k;
       prev = s; prevDoor = shelter.door01;
       show(dt, camera);
+      if (VILLAGE) { // the radio: heard on the street, faint through a door, gone beyond
+        const at = refuge.place, d = Math.hypot(camera.position.x - RADIO[0], camera.position.y - RADIO[1], camera.position.z - RADIO[2]), near = Math.min(1, Math.max(0, (20 - d) / 14));
+        radio = at && shelter.built ? near * near * (3 - 2 * near) * (at === 'spine' ? 1 : at === 'cross' ? 0.6 : 0.22) : 0;
+      }
     },
-    sound: () => ({ horn01: shelter.state.horn01, blastMove, panelMove, fans01: shelter.state.lockers01, ...totals }),
+    sound: () => ({ ...(VILLAGE ? { radio: { at: RADIO, level: radio, tune } } : {}), horn01: shelter.state.horn01, blastMove, panelMove, fans01: shelter.state.lockers01, ...totals }),
     stage(phase, inGallery) {
       if (phase !== 'idle') {
         shelter.toggle();
@@ -111,6 +117,6 @@ export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials,
       wasEngaged = shelter.engaged; prev = shelter.state; prevDoor = shelter.door01;
       gallery.settle();
     },
-    snapshot: () => ({ ...shelter.state, door01: shelter.door01, visor01: shelter.visor01, lever01: shelter.lever01, parked: { ...shelter.parked }, flaps: gallery.board.flaps(), ghostLink: shelter.ghostLink, refuge: refuge.snapshot() }),
+    snapshot: () => ({ ...shelter.state, door01: shelter.door01, visor01: shelter.visor01, lever01: shelter.lever01, parked: { ...shelter.parked }, flaps: gallery.board.flaps(), ghostLink: shelter.ghostLink, refuge: refuge.snapshot(), radio }),
   };
 }

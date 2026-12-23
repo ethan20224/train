@@ -17,6 +17,8 @@ export interface ShelterSound {
   readonly bolts: number;
   readonly flaps: number;
   readonly pulls: number;
+  /** A set playing somewhere (the Restored refuge's wall radio): where, how loud (0..1), and its looping programme, rendered when first heard. */
+  readonly radio?: { readonly at: readonly [number, number, number]; readonly level: number; readonly tune: () => Promise<AudioBuffer> };
 }
 const G = SHELTER.gallery, Q = SHELTER.quarters;
 
@@ -33,6 +35,7 @@ export class ShelterAudio {
   private readonly bolt: GainNode;
   private seen = { bolts: 0, flaps: 0, pulls: 0 };
   private primed = false;
+  private radio: GainNode | null = null;
 
   constructor(private readonly bus: MetroAudioBus) {
     const { ctx } = bus, t = ctx.currentTime;
@@ -82,6 +85,14 @@ export class ShelterAudio {
     s.start(t, Math.random() * 2, decay + 0.1);
   }
 
+  private openRadio(r: NonNullable<ShelterSound['radio']>): GainNode {
+    const { ctx, dry, send } = this.bus, g = ctx.createGain(), p = ctx.createPanner(), wet = ctx.createGain(); g.gain.value = 0; wet.gain.value = 0.12;
+    p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1.6; p.rolloffFactor = 1.5; p.positionX.value = r.at[0]; p.positionY.value = r.at[1]; p.positionZ.value = r.at[2];
+    g.connect(p); p.connect(dry); p.connect(wet).connect(send);
+    r.tune().then((buffer) => { const s = ctx.createBufferSource(); s.buffer = buffer; s.loop = true; s.connect(g); s.start(); }, (e: unknown) => console.warn('shelter radio: no tune', e));
+    return g;
+  }
+
   update(s: ShelterSound, depth01: number): void {
     const now = this.bus.ctx.currentTime, set = (p: AudioParam, v: number, tau: number): void => { p.setTargetAtTime(v, now, tau); };
     const deep = Math.min(1, depth01 * 2.2);
@@ -92,6 +103,7 @@ export class ShelterAudio {
     set(this.panel.gain, 0.8 * s.panelMove, 0.12);
     set(this.fan.gain, 0.34 * s.fans01 * s.fans01, 0.6);
     set(this.fanHum.frequency, 28 + 64 * s.fans01, 0.8);
+    if (s.radio && (this.radio || s.radio.level > 0)) set((this.radio ??= this.openRadio(s.radio)).gain, 0.55 * s.radio.level, 0.4);
     if (!this.primed) { this.seen = { bolts: s.bolts, flaps: s.flaps, pulls: s.pulls }; this.primed = true; return; }
     for (let i = this.seen.bolts; i < Math.min(s.bolts, this.seen.bolts + 3); i++) { this.strike(this.bolt, 0.5 * deep, 96, 1.1); this.strike(this.bolt, 0.16 * deep, 410, 0.5, 0.07); }
     for (let i = this.seen.flaps; i < s.flaps; i++) { this.strike(this.board, 0.5, 1900, 0.05); this.strike(this.board, 0.28, 760, 0.09, 0.018); }

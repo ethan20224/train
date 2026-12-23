@@ -3,7 +3,9 @@ import { SHELTER } from '../../../../layoutMetro';
 import { rng, type P2 } from '../../../concourse/geo';
 import { Bag, S, T, cut, face, pipe, plate, rod, solid, tint, turn, type Surf } from '../bag';
 import type { Lamp } from '../light';
+import type { RoomId } from '../plan';
 import { PrintSheet, SANS, quad, text, wear } from '../print';
+import type { Finish, Openings } from './shell';
 
 /**
  * Builds one room of the refuge: a merged mesh, a printed sheet (signs, drawings, rugs, contact shadows), repeated small things as instances,
@@ -13,16 +15,25 @@ export const F = SHELTER.quarters.y;
 export type P3 = readonly [number, number, number];
 export type Draw = (g: CanvasRenderingContext2D, w: number, h: number) => void;
 export const TUNGSTEN = [1, 0.63, 0.32] as const, DAY = [1, 0.83, 0.62] as const, GROW = [1, 0.8, 0.64] as const;
+export interface Mood { ambient: P3; haze: readonly [number, number, number, number]; /** reflections of the refuge's lamplit surroundings, 0.9 unless said */ env?: number }
 interface Inst { geo: Bag; mats: number[]; cols: number[] }
 
+/** What a variant of a room (lodge/) leaves out of the shared builder, because it brings its own. */
+export type Own = 'chairs' | 'trays' | 'rug' | 'plan' | 'desk lamps' | 'north wall' | 'south wall' | 'bed curtains';
+const NOTHING: ReadonlySet<Own> = new Set();
 export class Kit {
+  own: ReadonlySet<Own> = NOTHING;
+  /** Finishes and openings a variant puts in place of the ones `shell` is given. */
+  dressing?: (id: RoomId, o: Finish, extra: Openings) => readonly [Finish, Openings];
+  /** Bounce light and haze of the room where they differ from the refuge's own. */
+  mood?: Mood;
   readonly bag = new Bag();
   readonly sheet: PrintSheet;
   readonly lamps: Lamp[] = [];
   readonly insts = new Map<string, Inst>();
   readonly rnd: () => number;
-  private m = new THREE.Matrix4();
-  private readonly areas = new Map<string, readonly [number, number, number, number]>();
+  protected m = new THREE.Matrix4();
+  protected readonly areas = new Map<string, readonly [number, number, number, number]>();
   constructor(readonly name: string, sheetSize: number, seed: number) { this.sheet = new PrintSheet(sheetSize); this.rnd = rng(seed); }
 
   /** Run `fn` in the frame at (x, y, z) turned by `ry`. */
@@ -39,7 +50,7 @@ export class Kit {
   /** One of many: the part is built once per room. `k` scales its colour. */
   many(id: string, make: (b: Bag) => void, x: number, y: number, z: number, ry = 0, c: P3 = [1, 1, 1], rx = 0, rz = 0, scale: P3 = [1, 1, 1]): void {
     let e = this.insts.get(id);
-    if (!e) { e = { geo: new Bag(), mats: [], cols: [] }; make(e.geo); this.insts.set(id, e); }
+    if (!e) { e = { geo: new Bag(), mats: [], cols: [] }; if (this.bag.finish) e.geo.finish = this.bag.finish; make(e.geo); this.insts.set(id, e); }
     this.m.clone().multiply(T(x, y, z, ry, rx, rz)).scale(new THREE.Vector3(...scale)).toArray(e.mats, e.mats.length);
     e.cols.push(...c);
   }

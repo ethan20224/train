@@ -172,7 +172,7 @@ export function spine(k: Kit): void {
   stand(k, P.tubs, 'n', (w, d) => { for (const x of [-0.75, 0.1]) { k.turn([[0, 0], [0.2, 0], [0.235, 0.3], [0.245, 0.3], [0.245, 0.33], [0.215, 0.33], [0.2, 0.28]], S.timberV, x, 0, d / 2, 20); for (const y of [0.06, 0.25]) k.add(new THREE.TorusGeometry(0.212 + y * 0.09, 0.006, 5, 22).rotateX(Math.PI / 2), S.oldIron, x, y, d / 2); k.turn([[0.21, 0.28], [0, 0.29]], S.soil, x, 0, d / 2, 14); plant(k, x, 0.16, d / 2, x < 0 ? 1.35 : 1.05, x < 0 ? 0 : 1); k.shade(x - 0.2, x + 0.2, d / 2 - 0.2, d / 2 + 0.2); } void w; });
 }
 /** The painted wall: the station above, a garden, a train, a sun nobody has seen for weeks. */
-function mural(k: Kit): void {
+export function mural(k: Kit): void {
   k.print(6.4, 1.45, 150, (g, w, h) => {
     const dab = (c: string, x: number, y: number, rx: number, ry: number): void => { g.fillStyle = c; g.globalAlpha = 0.86; g.beginPath(); g.ellipse(x * w, y * h, rx * h, ry * h, 0, 0, 7); g.fill(); g.globalAlpha = 1; };
     g.fillStyle = 'rgba(122,164,178,0.62)'; g.fillRect(0, h * 0.04, w, h * 0.62); g.fillStyle = 'rgba(92,122,58,0.85)'; g.beginPath(); g.moveTo(0, h); for (let i = 0; i <= 20; i++) g.lineTo((w * i) / 20, h * (0.62 + 0.07 * Math.sin(i * 0.9))); g.lineTo(w, h); g.fill();
