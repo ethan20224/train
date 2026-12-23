@@ -14,6 +14,7 @@ import { buildEscalators, buildEscalatorNewels } from './metro/escalators';
 import { buildThresholdArchitecture } from './metro/threshold/architecture';
 import { buildOculus } from './metro/oculus';
 import { buildVoidShell } from './metro/void';
+import { createGhostStation } from './metro/ghostStation';
 import { buildDisc } from './metro/disc';
 import { buildMegaLift } from './metro/megaLift';
 import { buildThresholdFixtures } from './metro/gates';
@@ -81,7 +82,9 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   const assetsLoading = loadMetroAssets(ctx); // overlaps the synchronous builds below
   const kit = createMetroMaterials(ctx.renderer, ctx.materials);
   const oculus = buildOculus(ctx.materials, kit, disc.gateOpen('top'));
-  voidGroup.add(oculus.group, buildVoidShell(ctx.materials, kit).group);
+  const voidShell = buildVoidShell(ctx.materials, kit);
+  voidGroup.add(oculus.group, voidShell.group);
+  const ghost = createGhostStation(ctx, voidShell.ghost, voidGroup);
   const esc = buildEscalators(kit);
   voidGroup.add(esc.voidGroup);
   deepGroup.add(esc.deepGroup);
@@ -232,7 +235,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   for (const m of forest.deepMaterials) installBridgeFlicker(m as THREE.MeshStandardMaterial, m.name !== 'metroForestFloor');
   for (const m of crossing.flickerMaterials) installBridgeFlicker(m);
 
-  root.add(voidGroup, deepGroup, shelter.old, impostors.deepImpostor, impostors.surfaceImpostor);
+  root.add(voidGroup, ghost.object, deepGroup, shelter.old, impostors.deepImpostor, impostors.surfaceImpostor);
   root.userData.deepMaterials = [
     ...kit.deepList, ...shell.deepMaterials, ...sky.deepMaterials, ...meridian.deepMaterials,
     ...crossing.deepMaterials, ...halcyon.deepMaterials, ...portals.deepMaterials,
@@ -268,9 +271,11 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   root.userData.getShelterState = () => shelter.snapshot();
   /** Joins the old service tunnel to the Ghost Station (its iron door becomes walkable, the tunnel's temporary end wall goes). */
   root.userData.setGhostLink = (on: boolean): void => shelterState.setGhostLink(on);
+  root.userData.getGhostState = () => ghost.snapshot();
   root.userData.getMapState = () => mapWall.snapshot();
   root.userData.stageTrainsForPreset = (preset: PresetName): void => {
     stagedDiscY = STAGED_DISC_Y[preset] ?? null;
+    ghost.stage(preset);
     const drillStill = STAGED_SHELTER[preset];
     if (drillStill) {
       shelter.stage(...drillStill);
@@ -295,7 +300,9 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   return {
     name: 'metro',
     object: root,
+    finalize: () => ghost.prepare(),
     update(f: FrameInfo): void {
+      ghost.update(f.camera, f.dt);
       for (const part of [newels, fixtures, threshold, funicularView, droplets]) part.cull(f.camera);
       for (const c of railClips) c.update(f.camera);
       timetable.update(f.dt);

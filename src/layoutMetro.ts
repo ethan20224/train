@@ -162,6 +162,30 @@ export const LANDINGS = {
 
 export const THRESHOLD = { y: -30, rInner: 10, rOuter: 20, deckThickness: 2, gateX: 8.1, lanesPerSide: 3 } as const;
 
+/** One ashlar block of the drum's courses below y -6.5 (void.ts): 104 to the ring. The Ghost Station's door is exactly one block wide. */
+const DRUM_BLOCK_ANG = (Math.PI * 2) / 104;
+/**
+ * The Ghost Station (spec §7.7): a sealed 1910 platform north of the void wall, running south to north on the line of its grille, entered
+ * by a hidden door at the east end of landing L1. World metres; angles are azimuths about the oculus axis, from +x toward +z.
+ */
+export const GHOST_STATION = {
+  y: LANDINGS.L1.y,
+  /** Hall: axis x, half span, z extent; `edgeX` platform edge (track to the west), `bedY` track bed; half-ellipse vault in `bay` m bays. */
+  axisX: 7.65, halfSpan: 5.4, zMin: 94.6, zMax: 154.6, edgeX: 7.05, bedY: -11.15, trackX: 5.62, springY: -7.5, rise: 3.1, bay: 6,
+  /** Bronze grille in the carved stone between the light rings at y -6.5 and -9. */
+  grille: { azimuth: Math.acos(7.65 / VOID.rWide), halfWidth: 2.8, yBottom: -8.85, yTop: -6.65 },
+  /** Plug door cut out of the ashlar: pushes straight back, then slides south into the rock. */
+  door: { azimuth: 7 * DRUM_BLOCK_ANG, halfAngle: DRUM_BLOCK_ANG / 2, yTop: -7.75, push: 0.46, slide: 1.36, emblemY: -8.66, emblemR: 0.08 },
+  /** Passage centre line: radially in to `rBend`, north to `bend`, then west through the arch in the platform's east wall. */
+  passage: { rIn: 20.95, rBend: 21.85, bend: [15.6, 97.6] as readonly [number, number], half: 0.85, wallH: 1.55 },
+  /** Wooden car: body box and the centres of its two platform-side doors. */
+  car: { xMin: 4.3, xMax: 6.94, zMin: 104.5, zMax: 119.5, doorZ: [105.7, 118.3] as readonly number[], doorHalf: 0.6 },
+  /** Cast-iron gas standards at the two ends of the platform; the south one is what catches the eye through the grille. */
+  posts: [[7.86, 99.4], [7.86, 151.4]] as ReadonlyArray<readonly [number, number]>, postLampY: -7.72,
+  /** Mouth of the old service tunnel in the north wall (sealed until step 7). */
+  tunnel: { x: 10.2, half: 0.75, height: 2.2 },
+} as const;
+
 export const SKY = {
   y: -32, holeR: 10,
   /** Clearance added to LIFTS.tubeR for each circular lift-tube slot in the sky plane. */

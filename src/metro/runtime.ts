@@ -4,6 +4,7 @@ import { escalators } from './escalators';
 import { funicular } from './funicular';
 import { lifts } from './lifts';
 import { shelter } from '../world/metro/shelter/control';
+import { shelterDoor } from '../world/metro/ghostStation/doorState';
 
 const dynRegions: Region[] = [];
 function syncDynamicRegions(): void {
@@ -12,6 +13,7 @@ function syncDynamicRegions(): void {
   for (const r of lifts.regions()) dynRegions.push(r);
   for (const r of funicular.regions()) dynRegions.push(r);
   for (const r of shelter.regions()) dynRegions.push(r);
+  for (const r of shelterDoor.regions()) dynRegions.push(r);
 }
 syncDynamicRegions();
 
@@ -22,6 +24,7 @@ export function updateMetroRuntime(dt: number, feet: { x: number; y: number; z: 
   lifts.update(dt, feet);
   funicular.update(dt, feet);
   shelter.update(dt, feet);
+  shelterDoor.update(dt, feet);
   syncDynamicRegions();
   for (const fn of visualHooks) fn(dt, feet);
 }

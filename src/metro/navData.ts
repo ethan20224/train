@@ -6,6 +6,7 @@ import { boundsOf, circleShape, obbShape, rectShape, type Region, type Shape } f
 import { escalators } from './escalators';
 import { walkFloorHoles, walkRegions } from './walks';
 import { shelterRegions } from '../world/metro/shelter/plan';
+import { ghostStationRegions } from '../world/metro/ghostStation/plan';
 
 /** Static metro walkability (spec §2). Movers and their gangways are dynamic (src/metro/disc.ts). */
 const C = PLAYER.wallClearance;
@@ -111,6 +112,8 @@ export function metroStaticRegions(): Region[] {
     ...walkRegions(),
     // Shelter: old service tunnel, command gallery, living quarters (their doors are dynamic: src/metro/runtime.ts)
     ...shelterRegions(),
+    // Ghost Station behind the void wall at L1 (its door is dynamic: src/metro/runtime.ts)
+    ...ghostStationRegions(),
   ];
 }
 // The glass floor (GLASS_FLOOR) is part of the Crossing floor: walkable, no separate region.
