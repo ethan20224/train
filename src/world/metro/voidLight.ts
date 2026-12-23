@@ -49,7 +49,8 @@ export interface VoidLightSources {
 //   per azimuth tap phi (4-point Gauss-Legendre over [-theta, theta] about the direction away from the axis, theta = PI at the axis
 //   narrowing to PI/2 at the wall): hit the wall along u, kernel (Nu*D + Ny*y) * D2 / (D2 + y^2)^2 integrated over y in closed form
 //   (D2 = d^2 + SOFT), wrap (the same integral with cos_P replaced by 1: y / sqrt(D2 + y^2)), gap mask (smoothstep feather), then * theta * weight / PI. The constants below are the single source: the
-//   GLSL is generated from them, and the test asserts the generated text contains each.
+//   GLSL is generated from them, and the test asserts the generated text contains each. (Bands on one drum use an algebraically equal,
+//   cheaper form: see `bandGlsl`.)
 // ---------------------------------------------------------------------------------------------------------------------------------
 export const BAND_NODES = [-0.861136, -0.339981, 0.339981, 0.861136] as const;
 export const BAND_WEIGHTS = [0.347855, 0.652145, 0.652145, 0.347855] as const;
@@ -119,6 +120,27 @@ export function bandGlsl(bands: readonly VoidBandSource[], prefix: string): stri
   const BC = bands.map((b) => v3s(new THREE.Color(b.color.r * b.intensity, b.color.g * b.intensity, b.color.b * b.intensity))).join(',');
   const gapTerm = (v: string): string => `if (${v}.y > 0.0) mask *= smoothstep(${v}.y, ${v}.y + ${f(BAND_FEATHER)}, abs(mod(tw - ${v}.x + 3.14159265, 6.28318531) - 3.14159265));`;
   const sameDrum = bands.every((b) => q4(b.cx) === q4(bands[0]!.cx) && q4(b.cz) === q4(bands[0]!.cz) && q4(b.radius) === q4(bands[0]!.radius));
+  // Same drum: the taps come in +- pairs about the outward direction, so everything but N.u and the gap mask is shared by a pair, and the
+  // bands are unrolled. With ra = 1 / (D2 + a^2), rc = 1 / (D2 + c^2): D D2 I0 = (D (c rc - a ra) + atan(c/D) - atan(a/D)) / 2, the atan
+  // difference folded into one two-argument atan (c > a), and D2 I1 = D2 (ra - rc) / 2.
+  const gapMask = (g: BandGap | undefined, v: string, side: string): string => {
+    if (!g || g.halfWidth <= 0) return '';
+    const near = Math.cos(Math.min(g.halfWidth + BAND_FEATHER, Math.PI)) - 1e-3;
+    return `
+      { vec2 q = pr + d * ${side}; // the angle is only needed close to the gap
+        if (dot(q, vec2(${fl(Math.cos(g.center))}, ${fl(Math.sin(g.center))})) > ${fl(near)} * length(q)) { float tw = atan(q.y, q.x); ${v} *= smoothstep(${f(g.halfWidth)}, ${f(g.halfWidth)} + ${f(BAND_FEATHER)}, abs(mod(tw - ${f(g.center)} + 3.14159265, 6.28318531) - 3.14159265)); } }`;
+  };
+  const pairTerm = (b: VoidBandSource, j: number): string => `
+    if (vf${j} > 0.0) {
+      vec2 mask = vec2(1.0);${[0, 1].map((i) => gapMask(b.gaps?.[i], 'mask.x', 'u0') + gapMask(b.gaps?.[i], 'mask.y', 'u1')).join('')}
+      float a = ${f(b.yMin)} - P.y;
+      float c = ${f(b.yMax)} - P.y;
+      float ra = 1.0 / (D2 + a * a);
+      float rc = 1.0 / (D2 + c * c);
+      float side = 0.5 * (D * (c * rc - a * ra) + atan((c - a) * D, D2 + a * c));
+      float rest = N.y * 0.5 * D2 * (ra - rc) + ${f(BAND_WRAP)} * (c * sqrt(rc) - a * sqrt(ra));
+      sum${j} += ${U}_WT[k] * dot(max(Nu * side + rest, 0.0), mask);
+    }`;
   const body = sameDrum ? `
   vec3 bg0 = ${U}_BG[0];
   float R = bg0.z;
@@ -126,44 +148,22 @@ export function bandGlsl(bands: readonly VoidBandSource[], prefix: string): stri
   float rho = length(pr);
   float rf = 1.0 - smoothstep(R + ${f(BAND_RFADE[0])}, R + ${f(BAND_RFADE[1])}, rho);
   if (rf <= 0.0) return vec3(0.0);
-  float maxVf = 0.0;
-  for (int j = 0; j < ${U}_NB; j++) {
-    maxVf = max(maxVf, ${prefix}BandVf(${U}_BY[j], P.y));
-  }
-  if (maxVf <= 0.0) return vec3(0.0);
-  float phiC = rho > 1e-3 ? atan(pr.y, pr.x) : 0.0;
+${bands.map((_, j) => `  float vf${j} = ${prefix}BandVf(${U}_BY[${j}], P.y);\n  float sum${j} = 0.0;`).join('\n')}
+  if (${bands.map((_, j) => `vf${j} <= 0.0`).join(' && ')}) return vec3(0.0);
+  vec2 e = rho > 1e-3 ? pr / rho : vec2(1.0, 0.0);
   float th = 3.14159265 - 0.5 * 3.14159265 * clamp(rho / R, 0.0, 1.0);
-  float invW = 1.0 / (1.0 + ${f(BAND_WRAP)});
-  float kBase = th * rf / 3.14159265;
-  for (int k = 0; k < 4; k++) {
-    float phi = phiC + th * ${U}_NODE[k];
-    vec2 u = vec2(cos(phi), sin(phi));
-    float bb = dot(pr, u);
+  for (int k = 0; k < 2; k++) {
+    float ang = th * ${U}_NODE[k];
+    float ca = cos(ang), sa = sin(ang);
+    vec2 u0 = vec2(e.x * ca - e.y * sa, e.y * ca + e.x * sa);
+    vec2 u1 = vec2(e.x * ca + e.y * sa, e.y * ca - e.x * sa);
+    float bb = rho * ca;
     float d = -bb + sqrt(max(bb * bb + R * R - rho * rho, 0.0));
-    vec2 q = pr + d * u;
-    float tw = atan(q.y, q.x);
     float D2 = d * d + ${f(BAND_SOFT)};
     float D = sqrt(D2);
-    float Nu = dot(N.xz, u);
-    float wt = ${U}_WT[k] * kBase;
-    for (int j = 0; j < ${U}_NB; j++) {
-      vec3 by = ${U}_BY[j];
-      float vf = ${prefix}BandVf(by, P.y);
-      if (vf <= 0.0) continue;
-      vec4 bgap = ${U}_BGAP[j];
-      vec2 g0 = bgap.xy; vec2 g1 = bgap.zw;
-      float mask = 1.0;
-      ${gapTerm('g0')}
-      ${gapTerm('g1')}
-      float a = by.x - P.y;
-      float c = by.y - P.y;
-      float I0 = ${prefix}BandF(c, D2, D) - ${prefix}BandF(a, D2, D);
-      float I1 = 0.5 * (1.0 / (D2 + a * a) - 1.0 / (D2 + c * c));
-      float g = Nu * D * D2 * I0 + N.y * D2 * I1;
-      float gref = c / sqrt(D2 + c * c) - a / sqrt(D2 + a * a);
-      acc += ${U}_BC[j] * (wt * vf * max(g + ${f(BAND_WRAP)} * gref, 0.0) * invW * mask);
-    }
-  }` : `
+    vec2 Nu = vec2(dot(N.xz, u0), dot(N.xz, u1));${bands.map(pairTerm).join('')}
+  }
+  acc = (${bands.map((_, j) => `${U}_BC[${j}] * (vf${j} * sum${j})`).join(' + ')}) * (th * rf / (3.14159265 * (1.0 + ${f(BAND_WRAP)})));` : `
   for (int j = 0; j < ${U}_NB; j++) {
     vec3 bg = ${U}_BG[j]; vec3 by = ${U}_BY[j]; vec4 bgap = ${U}_BGAP[j];
     float R = bg.z;

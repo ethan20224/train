@@ -14,11 +14,12 @@ import {
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { GodRayComposite, GodRayPass } from '../lighting/godrays';
+import { streamlineAO } from './glassMask';
 import { ExposureEffect, GoldenGradeEffect, NanGuardEffect } from '../lighting/grade';
 
 /**
  * Post-processing chain (spec section 4), all in HalfFloat linear HDR until tone mapping:
- *   RenderPass -> N8AO (half-res capable) -> [Bloom (mipmap blur) + ToneMapping (AgX) + Vignette + Noise]
+ *   RenderPass -> N8AO (half-res capable, also the NaN guard) -> [Bloom (mipmap blur) + ToneMapping (AgX) + Vignette + Noise]
  *   -> SMAA (own pass: edge detection must see tone-mapped LDR).
  * The renderer itself uses NoToneMapping; the final EffectPass performs the linear -> sRGB conversion.
  *
@@ -36,6 +37,7 @@ export class PostFX {
   readonly smaa: SMAAEffect;
   readonly godRays: GodRayPass;
   private readonly godRayComposite: EffectPass;
+  private readonly nanGuard: EffectPass;
   readonly exposure: ExposureEffect;
   readonly grade: GoldenGradeEffect;
 
@@ -50,7 +52,10 @@ export class PostFX {
     this.composer.addPass(new RenderPass(scene, camera));
     // NaN pixels (e.g. from perturbNormal2Arb on zero UV derivatives) would otherwise be spread by the mipmap bloom
     // (and N8AO's denoise) into a huge black block. Also guards future mirror / glass materials.
-    this.composer.addPass(new EffectPass(camera, new NanGuardEffect()));
+    // While AO runs its composite does this (streamlineAO); the separate pass is for ?noao=1 / setAOEnabled(false).
+    this.nanGuard = new EffectPass(camera, new NanGuardEffect());
+    this.nanGuard.enabled = false;
+    this.composer.addPass(this.nanGuard);
 
     // Meter-scale scene: 1.2 m radius reads as contact shadow in corners / under cornices / around column bases.
     this.ao = new N8AOPostPass(scene, camera, size.x, size.y);
@@ -61,8 +66,8 @@ export class PostFX {
     this.ao.configuration.denoiseSamples = 6;
     this.ao.configuration.denoiseRadius = 10;
     this.ao.configuration.halfRes = true;
-    // Glass / beams / dust are transparent: AO ignores them (also avoids N8AO's extra transparency renders).
-    this.ao.configuration.transparencyAware = false;
+    // Glass / beams / dust are transparent: AO behind them fades by their coverage (half-res mask).
+    streamlineAO(this.ao, scene, camera);
     this.composer.addPass(this.ao);
 
     // Volumetric sun shafts: half-res march of the sun shadow map, composited (depth-aware) into the HDR frame
@@ -132,6 +137,7 @@ export class PostFX {
   /** Quality setter: AO on/off entirely (for the lowest tiers or debugging). */
   setAOEnabled(enabled: boolean): void {
     this.ao.enabled = enabled;
+    this.nanGuard.enabled = !enabled;
   }
 
   setBloomEnabled(enabled: boolean): void {

@@ -37,6 +37,8 @@ import { buildInfoScreens } from './metro/infoScreens';
 import { buildPlatformKit } from './metro/platformKit';
 import { setPsdClock } from './metro/psd';
 import { buildWalks } from './metro/walks';
+import { cullStaticMesh, type InstanceCuller } from './metro/instanceCull';
+import { mergeStaticMeshes } from './metro/mergeStatic';
 
 /** Disc height held for a preset's composition. */
 const STAGED_DISC_Y: Partial<Record<PresetName, number>> = { midride: -13, guidearm: -13, mast: -25.9, docked: -70 };
@@ -83,6 +85,13 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     shell.group, sky.group, meridian.group, crossing.group, halcyon.group, portals.group,
     waterWall.group, liftsView.deepGroup, funicularView.deepGroup, trainsView.object, droplets.group, mapWall.group, forest.group, stream.group, walks.group, rootWall.group, infoScreens.group, platformKit.group,
   );
+  mergeStaticMeshes(deepGroup, [
+    'meridianPsdFittings', 'vesperPsdFittings', 'halcyonPsdFittings', 'infoScreenHardware', 'platformKit_steel',
+    'meridianFloor', 'crossingFloor', 'meridianFloorBands', 'crossingFloorBands', 'cavernBaseFloor',
+    'cavernShellLights', 'halcyonLights', 'vesperTracksEdgeLights', 'meridianCove', 'walksLed',
+  ]);
+  const railClips: InstanceCuller[] = [];
+  deepGroup.traverse((o) => { if (o.name.endsWith('TracksFastenings')) railClips.push(cullStaticMesh(o as THREE.InstancedMesh, 24)); });
   // 6 PSD row controllers ordered identically to TRACKS [meridian0, meridian1, vesper0, vesper1, halcyon0, halcyon1]
   const psdRows = [
     meridian.psdRows[0], meridian.psdRows[1],
@@ -162,7 +171,9 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     onSpeedGate: (x, y, z, open) => ctx.audio.speedGate?.(x, y, z, open),
   });
   voidGroup.add(fixtures.group);
-  voidGroup.add(buildThresholdArchitecture(metroAssets, ctx.materials).group, buildEscalatorNewels(metroAssets, ctx.materials).group);
+  const newels = buildEscalatorNewels(metroAssets, ctx.materials);
+  const threshold = buildThresholdArchitecture(metroAssets, ctx.materials);
+  voidGroup.add(threshold.group, newels.group);
 
   // Real-time visuals: they follow the runtime every displayed frame, also at ?timescale=0 (the module update below only runs with simulation time).
   let realClock = 0;
@@ -250,6 +261,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     name: 'metro',
     object: root,
     update(f: FrameInfo): void {
+      for (const part of [newels, fixtures, threshold, funicularView, droplets]) part.cull(f.camera);
+      for (const c of railClips) c.update(f.camera);
       timetable.update(f.dt);
       const ts = timetable.trains();
       trainsView.update(ts, f.camera.position);

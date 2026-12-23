@@ -11,6 +11,7 @@ import { buildFareBarriers } from './threshold/fareBarriers';
 import { buildFareGates } from './threshold/fareGates';
 import type { MetroMaterials } from './materials';
 import { vertexGlow } from './glow';
+import { InstanceCuller } from './instanceCull';
 import { HOIST_DETAIL, buildCallButton, buildGuideRails, buildSpine, buildSpineGuard } from './liftsView';
 import { BRIGHT, IRON, LAMP, PAINT, STEEL, lit, machineMaterial, mergeParts, outlineFrames, part, rod, roundRect, spokedWheel, tube, turned, type AddPart } from './machine';
 import { bare, filleted, planSlab, plate, rbox } from './megaLift';
@@ -85,6 +86,7 @@ export interface ThresholdFixtures {
   group: THREE.Group;
   /** Per displayed frame (real time): leaves and light lines follow the player. */
   update(dt: number, feet: { x: number; y: number; z: number }): void;
+  cull(camera: THREE.PerspectiveCamera): void;
   stats: { calls: number; triangles: number };
 }
 
@@ -237,6 +239,8 @@ export function buildThresholdFixtures(
   sheaveMesh.name = 'liftHeadSheaves';
   sheaveMesh.userData.noShadow = true;
   sheaveMesh.frustumCulled = false;
+  const sheaveAt = Array.from({ length: 2 * LIFTS.positions.length }, () => new THREE.Matrix4());
+  let sheaveCull: InstanceCuller | null = null;
   group.add(sheaveMesh);
   const _shM = new THREE.Matrix4();
   const _shR = new THREE.Matrix4();
@@ -288,11 +292,11 @@ export function buildThresholdFixtures(
         _shT.makeTranslation(lx, LIFT_HOIST.sheaveY, lz + side * LIFT_HOIST.sheaveR);
         _shR.makeRotationX(sheaveAngle(li, snap.y, LIFT_HOIST.sheaveR));
         _shM.multiplyMatrices(_shT, _shR).multiply(axleAlongX).multiply(_shS.makeScale(D.wheelR, D.wheelR, D.wheelW));
-        sheaveMesh.setMatrixAt(li * 2, _shM);
+        sheaveAt[li * 2]!.copy(_shM);
         _shT.makeTranslation(lx + D.governorV, D.governorY, lz + side * (2 * LIFT_HOIST.sheaveR - D.governorR));
         _shR.makeRotationX(sheaveAngle(li, snap.y, D.governorR));
         _shM.multiplyMatrices(_shT, _shR).multiply(axleAlongX).multiply(_shS.makeScale(D.governorR, D.governorR, 0.05));
-        sheaveMesh.setMatrixAt(li * 2 + 1, _shM);
+        sheaveAt[li * 2 + 1]!.copy(_shM);
         sheaveMoved = true;
       }
       const open01 = lifts.landingDoorOpen01(li, 0);
@@ -307,10 +311,12 @@ export function buildThresholdFixtures(
         doorsMoved = true;
       }
     }
-    if (sheaveMoved) sheaveMesh.instanceMatrix.needsUpdate = true;
+    if (sheaveMoved) sheaveCull?.moved();
     return doorsMoved;
   };
   syncLiftMachinery();
+  sheaveAt.forEach((s, i) => sheaveMesh.setMatrixAt(i, s));
+  sheaveCull = new InstanceCuller([sheaveMesh], sheaveAt);
 
   return {
     group,
@@ -318,6 +324,7 @@ export function buildThresholdFixtures(
       calls: 4 + fareGates.stats.calls + hall.stats.calls,
       triangles: (metalGeo.getAttribute('position').count + fareGeo.getAttribute('position').count + glassGeo.getAttribute('position').count + sheaveInstGeo.getAttribute('position').count * sheaveMesh.count) / 3 + fareGates.stats.triangles + hall.stats.triangles,
     },
+    cull: (camera) => { fareGates.cull(camera); sheaveCull?.update(camera); },
     update(dt: number, feet: { x: number; y: number; z: number }): void {
       fareGates.update(dt, feet);
       if (syncLiftMachinery()) { pos.needsUpdate = true; nrm.needsUpdate = true; }

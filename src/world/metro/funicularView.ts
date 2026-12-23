@@ -12,6 +12,7 @@ import {
   part, rod, roundRect, spokedWheel, tube, tunnelCeilY, turned, type AddPart, type Finish,
 } from './machine';
 import type { MetroMaterials } from './materials';
+import { InstanceCuller } from './instanceCull';
 import { bare, filleted, plate, rbox } from './megaLift';
 
 /**
@@ -434,6 +435,8 @@ export interface FunicularView {
   deepMaterials: THREE.Material[];
   /** Per displayed frame (real time, zero allocations). */
   update(): void;
+  /** Per frame, once the camera has moved: draws only the turning wheels in view. */
+  cull(camera: THREE.PerspectiveCamera): void;
   stats: { voidCalls: number; deepCalls: number; triangles: number };
 }
 
@@ -554,20 +557,22 @@ export function buildFunicularView(_lib: MaterialLibrary, kit: MetroMaterials): 
   const lay = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
 
   const m = new THREE.Matrix4(), rot = new THREE.Matrix4(), scl = new THREE.Matrix4(), car = new THREE.Matrix4(), tr = new THREE.Matrix4();
+  const wheelAt = Array.from({ length: wheels.count }, () => new THREE.Matrix4());
+  let wheelCull: InstanceCuller | null = null;
   let lastRail = NaN;
   const spin = (rail: number, pitch: number): void => {
     let i = 0;
     for (let k = 0; k < fixedRotors.length; k++) {
       const r = fixedRotors[k]!;
-      wheels.setMatrixAt(i++, m.copy(fixedM[k]!).multiply(rot.makeRotationZ((r.dir * rail) / r.r)).multiply(scl.makeScale(r.r, r.r, r.w)));
+      wheelAt[i++]!.copy(m.copy(fixedM[k]!).multiply(rot.makeRotationZ((r.dir * rail) / r.r)).multiply(scl.makeScale(r.r, r.r, r.w)));
     }
     for (let k = 0; k < movers.length; k++) {
       const r = movers[k]!;
       const a = r.kind === 'wheel' ? -rail / r.r : (-pitch * D.tyreR) / r.r; // a cradle roller turns only as the barrel rolls over it
-      wheels.setMatrixAt(i++, m.multiplyMatrices(car, tr.makeTranslation(r.x, r.y, r.z)).multiply(rot.makeRotationZ(a)).multiply(scl.makeScale(r.r, r.r, r.w)));
+      wheelAt[i++]!.copy(m.multiplyMatrices(car, tr.makeTranslation(r.x, r.y, r.z)).multiply(rot.makeRotationZ(a)).multiply(scl.makeScale(r.r, r.r, r.w)));
     }
-    for (let k = 0; k < bulls.length; k++) wheels.setMatrixAt(i++, m.copy(bullM[k]!).multiply(rot.makeRotationY(-rail / FUN_ROPE.half)).multiply(lay).multiply(scl.makeScale(FUN_ROPE.half, FUN_ROPE.half, 0.07)));
-    wheels.instanceMatrix.needsUpdate = true;
+    for (let k = 0; k < bulls.length; k++) wheelAt[i++]!.copy(m.copy(bullM[k]!).multiply(rot.makeRotationY(-rail / FUN_ROPE.half)).multiply(lay).multiply(scl.makeScale(FUN_ROPE.half, FUN_ROPE.half, 0.07)));
+    wheelCull?.moved();
   };
 
   const halfLen = F.cabinLength / 2;
@@ -586,6 +591,8 @@ export function buildFunicularView(_lib: MaterialLibrary, kit: MetroMaterials): 
     lower.metal.slide.apply(b); lower.glass.slide.apply(b);
   };
   update();
+  wheelAt.forEach((w, i) => wheels.setMatrixAt(i, w));
+  const wheelsInView = (wheelCull = new InstanceCuller([wheels], wheelAt));
 
-  return { voidGroup, deepGroup, bothZoneMaterials: [cabinMat, moverMat, drumGlassMat], deepMaterials: [lowerMat], update, stats: { voidCalls: 5, deepCalls: 2, triangles: Math.round(triangles) } };
+  return { voidGroup, deepGroup, cull: (camera) => wheelsInView.update(camera), bothZoneMaterials: [cabinMat, moverMat, drumGlassMat], deepMaterials: [lowerMat], update, stats: { voidCalls: 5, deepCalls: 2, triangles: Math.round(triangles) } };
 }

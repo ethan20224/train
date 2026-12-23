@@ -5,6 +5,7 @@ import { excludeDirectionalLight } from '../../../lighting/sunMask';
 import { tagThresholdEnv } from '../../../lighting/looks';
 import { SPEED_GATES as SG, THRESHOLD, fareLines, type SpeedGateLane } from '../../../layoutMetro';
 import type { MetroAssets } from '../assets';
+import { InstanceCuller } from '../instanceCull';
 import { LED } from './fareTint';
 
 /**
@@ -51,6 +52,8 @@ export interface FareGates {
   group: THREE.Group;
   /** Per displayed frame (real time): leaves and LEDs follow the player. */
   update(dt: number, feet: { x: number; y: number; z: number }): void;
+  /** Per frame, once the camera has moved: draws only the cabinets in view. */
+  cull(camera: THREE.PerspectiveCamera): void;
   stats: { calls: number; triangles: number };
 }
 
@@ -156,8 +159,10 @@ export function buildFareGates(
   const cabNode = assets.node('gate:cabinet');
   const cabMeshes = piecesOf(cabNode).map((p) => makeMesh('cabinet', p, cabinets.length));
   const M = new THREE.Matrix4(), T = new THREE.Matrix4(), R = new THREE.Matrix4(), S = new THREE.Matrix4();
+  const cabAt: THREE.Matrix4[] = [];
   cabinets.forEach((c, i) => {
     M.makeRotationY(-Math.atan2(c.frame.uz, c.frame.ux)).setPosition(c.frame.cx, Y0, c.frame.cz);
+    cabAt.push(M.clone());
     for (const m of cabMeshes) m.setMatrixAt(i, M);
   });
   for (const m of cabMeshes) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); }
@@ -242,6 +247,10 @@ export function buildFareGates(
     if (m.boundingSphere) m.boundingSphere.radius += Math.max(stdLeaf.chord, wideLeaf.chord) + 0.1;
   }
 
+  // The leaves hinge on the cabinets, so with no cabinet (padded by a leaf) in view the whole line is hidden. The emitters (few triangles)
+  // carry per-cabinet colour and stay complete.
+  const cabCull = new InstanceCuller(cabMeshes.filter((m) => m !== emit), cabAt, { pad: Math.max(stdLeaf.chord, wideLeaf.chord) + 0.1, followers: [group] });
+
   // ---- runtime -------------------------------------------------------------------------------------------------------------------
   const phase = new Float32Array(lanes.length);   // 0 closed .. 1 open
   const glow = new Float32Array(lanes.length);    // 0 idle .. 1 brightest
@@ -254,6 +263,7 @@ export function buildFareGates(
   return {
     group,
     stats: { calls, triangles },
+    cull: (camera) => cabCull.update(camera),
     update(dt: number, feet: { x: number; y: number; z: number }): void {
       const onLevel = Math.abs(feet.y - Y0) < 1.6;
       // player velocity for the look-ahead (ignored across teleports and on the first frame)

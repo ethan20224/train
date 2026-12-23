@@ -9,10 +9,11 @@ import type { QualityState, QualityTier } from './types';
  *  - Comfortably within budget (<= 17.6 ms avg, i.e. >= ~57 fps) for 3 consecutive windows, and at least
  *    10 s since the last change: step UP one rung.
  *  - Anti-oscillation: if a step UP is followed by a step DOWN within 12 s, that rung is banned from
- *    upgrades for 60 s (exponentially longer on repeats).
+ *    upgrades for 60 s (exponentially longer on repeats). The top rung is a bonus over START_RUNG: once it fails it is not tried again
+ *    this session, because every probe costs a couple of seconds of missed frames.
  * Because rAF is vsync-capped (~16.7 ms at 60 Hz) real headroom can't be measured; "at the cap" is
  * treated as headroom, and the ban logic corrects any over-optimism.
- * `?q=low|med|high` pins a rung and disables adaptation.
+ * `?q=low|med|high` pins a rung and disables adaptation; `?rung=N` (0 = best) pins any rung.
  */
 
 export const PIXEL_RATIO_MIN = 0.85;
@@ -38,8 +39,8 @@ const LADDER: readonly Rung[] = [
 ];
 
 const TIER_RUNG: Record<Exclude<QualityTier, 'auto'>, number> = { high: 0, med: 4, low: LADDER.length - 1 };
-/** Adaptive start: middle of the ladder so a slow GPU recovers fast and a fast one climbs. */
-const START_RUNG = 3;
+/** Adaptive start: the station's intended resolution (1.35). A slower GPU steps down one rung per 2 s window, a faster one tries the top rung. */
+const START_RUNG = 1;
 
 const WINDOW_S = 2;
 const DOWN_MS = 20;
@@ -61,6 +62,12 @@ export function parseQualityTier(search: string): QualityTier {
   return q === 'low' || q === 'med' || q === 'high' ? q : 'auto';
 }
 
+/** `?rung=N` (debug / perf runs): a fixed rung index, or null. */
+export function parseRung(search: string): number | null {
+  const v = new URLSearchParams(search).get('rung');
+  return v !== null && /^\d+$/.test(v) && Number(v) < LADDER.length ? Number(v) : null;
+}
+
 export class QualityController {
   readonly state: QualityState;
   private readonly listeners: Array<(s: QualityState) => void> = [];
@@ -76,11 +83,11 @@ export class QualityController {
   private readonly banUntil = new Map<number, number>();
   private banCount = new Map<number, number>();
 
-  constructor(tier: QualityTier) {
-    const level = tier === 'auto' ? START_RUNG : TIER_RUNG[tier];
+  constructor(tier: QualityTier, rung: number | null = null) {
+    const level = rung ?? (tier === 'auto' ? START_RUNG : TIER_RUNG[tier]);
     this.state = {
       tier,
-      fixed: tier !== 'auto',
+      fixed: rung !== null || tier !== 'auto',
       level,
       pixelRatio: 1,
       planarReflections: true,
@@ -126,7 +133,7 @@ export class QualityController {
         if (this.elapsed - this.lastUpAt < FAST_REGRESSION_S) {
           const n = (this.banCount.get(level) ?? 0) + 1;
           this.banCount.set(level, n);
-          this.banUntil.set(level, this.elapsed + 60 * 2 ** (n - 1));
+          this.banUntil.set(level, level < START_RUNG ? Infinity : this.elapsed + 60 * 2 ** (n - 1));
         }
         this.change(level + 1);
       }

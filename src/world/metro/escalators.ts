@@ -5,6 +5,7 @@ import { escalators } from '../../metro/escalators';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
 import type { MaterialLibrary } from '../../core/types';
 import type { MetroAssets } from './assets';
+import { InstanceCuller } from './instanceCull';
 import type { MetroMaterialSet } from './materials';
 import { partsByMat, triCountOf, voidMaterial } from './threshold/glbParts';
 import { installSharedVoidLight } from './voidLight';
@@ -679,7 +680,7 @@ const GLB_END_FLIGHTS: readonly string[] = ['F1', 'F2', 'F3', 'F4'];
  * black glass: 4 draw calls). The node's origin is the unit centreline at the end plane at step-line height; +X runs along the flight
  * away from the steps (the top end is the same node turned 180 degrees about Y). Materials are keyed off `userData.mat`.
  */
-export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary): { group: THREE.Group; stats: { calls: number; triangles: number } } {
+export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary): { group: THREE.Group; cull(camera: THREE.PerspectiveCamera): void; stats: { calls: number; triangles: number } } {
   const group = new THREE.Group();
   group.name = 'metroVoidEscalatorNewels';
   const units = escalatorUnits().filter((u) => GLB_END_FLIGHTS.includes(u.flight));
@@ -692,6 +693,7 @@ export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary):
     ends.push(um.clone().multiply(T.makeTranslation(0, -H, run)).multiply(Ry.makeRotationY(-Math.PI / 2)));
   }
   let calls = 0, triangles = 0;
+  const cullable: THREE.InstancedMesh[] = [], lights: THREE.InstancedMesh[] = [];
   // the body's brushed steel and the comb/rail satin steel share one material (satin): one draw call fewer
   const groups = new Map<string, THREE.BufferGeometry[]>();
   for (const p of partsByMat(assets.node('esc:newel'))) {
@@ -709,6 +711,7 @@ export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary):
     mesh.name = `escNewel:${part.mat}`;
     ends.forEach((m, i) => mesh.setMatrixAt(i, m));
     if (isEmit) for (let i = 0; i < ends.length; i++) mesh.setColorAt(i, new THREE.Color(1.8, 1.4, 0.97));
+    (isEmit ? lights : cullable).push(mesh);
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
     mesh.userData.noShadow = true;
@@ -716,5 +719,6 @@ export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary):
     group.add(mesh);
     calls++; triangles += triCountOf(part.geo) * ends.length;
   }
-  return { group, stats: { calls, triangles } };
+  const culler = new InstanceCuller(cullable, ends, { followers: lights });
+  return { group, cull: (camera) => culler.update(camera), stats: { calls, triangles } };
 }

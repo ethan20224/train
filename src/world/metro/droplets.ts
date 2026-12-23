@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CAVERN, DROPLETS, FUNICULAR, LIFTS, OCULUS, SKY } from '../../layoutMetro';
+import { InstanceCuller } from './instanceCull';
 import type { MetroMaterials } from './materials';
 
 /**
@@ -22,6 +23,8 @@ export interface DropletsBuild {
   deepMaterials: THREE.Material[];
   readonly count: number;
   readonly dropletTris: number;
+  /** Per frame, once the camera has moved: draws only the droplets in view. */
+  cull(camera: THREE.PerspectiveCamera): void;
   /** Advance real-time sculptural base motion (called once per displayed frame via onMetroFrame). */
   updateReal(realTimeSec: number): void;
   /** Advance simulation clock used by arrival pulses (called in module sim update). */
@@ -248,15 +251,12 @@ export function buildDroplets(kit: MetroMaterials): DropletsBuild {
   bodyMesh.castShadow = false;
   bodyMesh.receiveShadow = false;
 
-  const m = new THREE.Matrix4();
-  for (let i = 0; i < count; i++) {
-    const [x, z] = anchors[i]!;
-    m.makeTranslation(x, DROPLET_BASE_Y, z);
-    bodyMesh.setMatrixAt(i, m);
-  }
+  const dropAt = anchors.map(([x, z]) => new THREE.Matrix4().makeTranslation(x, DROPLET_BASE_Y, z));
+  dropAt.forEach((m, i) => bodyMesh.setMatrixAt(i, m));
   bodyMesh.instanceMatrix.needsUpdate = true;
   bodyMesh.computeBoundingSphere();
   if (bodyMesh.boundingSphere) bodyMesh.boundingSphere.radius += 6.0;
+  const bodyCull = new InstanceCuller([bodyMesh], dropAt, { reach: 6, cluster: 16 }); // the shader reads each droplet's x and z, not its index
   group.add(bodyMesh);
 
   // ---- Draw call 2: merged hairline cables hanging from SKY.y to each animated teardrop tip ----
@@ -327,6 +327,7 @@ export function buildDroplets(kit: MetroMaterials): DropletsBuild {
     deepMaterials: [bodyMat],
     count,
     dropletTris,
+    cull: (camera) => bodyCull.update(camera),
     updateReal(realTimeSec: number): void {
       uRealTime.value = realTimeSec;
     },

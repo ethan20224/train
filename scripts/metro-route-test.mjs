@@ -64,9 +64,11 @@ check(sorted.at(-1) <= 50, `no frame > 50 ms across the airlock (max ${sorted.at
 await mark('disc ride');
 check(arrived.metro.zone === 'deep', 'zone is deep at the bottom');
 // Waypoints skirt the disc well (r 4.4), the F6 floor opening (x -46.7..-40.6, z 65.6..70), the lift tubes, the F5/F4
-// footprints and the F5 deck opening; escalators are boarded at their correct ends (tol 0.1 = on the 0.3 m corridor).
+// footprints, the F5 deck opening, the Vesper info pylon (27.4, 66.3) and the boardwalk stair (x 48..55, z < 67); escalators are
+// boarded at their correct ends (tol 0.1 = on the 0.3 m corridor).
 const via = async (pts, tol = 0.5) => { for (const [x, z] of pts) await goto(x, z, { tol }); };
-await via([[0, 67], [-30, 72], [-50, 72], [-50, 66.8]]);
+await via([[0, 67], [-30, 72], [-50, 72]]);
+await goto(-50, 66.8, { tol: 0.1 });
 await goto(-25.2, 66.8, { tol: 0.4 });                                   // F6 down unit
 check((await state()).fy < -81.9, 'F6 down to Halcyon');
 await goto(-25.2, 68.8, { tol: 0.1 }); await goto(-50, 68.8);            // F6 up unit
@@ -125,7 +127,8 @@ await via([[-50, 71.2], [-14.2, 71.2], [-14.2, 80.0]]);
 await mark('lift -70/-82/-70');
 
 // Inclined funicular leg (P3-8b): Crossing (-70) -> Threshold (-30) -> Crossing (-70)
-await via([[-14.2, 71.0], [-10, 66.0], [55.0, 66.0], [55.0, 71.0]]);
+await via([[-14.2, 71.0], [-10, 66.0], [22.0, 66.0], [27.4, 68.2], [38.0, 67.4]]);
+await via([[49.0, 67.9], [55.0, 71.0]], 0.3);
 await waitFor((st) => st.metro.funicular.docked === 'bottom' && st.metro.funicular.state === 'docked', 45000, 'funicular docked at Crossing (-70)');
 await goto(55.0, 74.0, { tol: 0.3 });
 const atFunTop = await waitFor((st) => st.metro.funicular.docked === 'top' && st.metro.funicular.state === 'docked' && Math.abs(st.fy + 30) < 0.05, 45000, 'funicular carried rider up to Threshold (-30)');
@@ -134,7 +137,8 @@ await via([[22.3, 76.6], [18.5, 76.6], [22.3, 76.6]], 0.35);               // st
 await goto(22.3, 74.0, { tol: 0.3 });                                      // re-board funicular
 const atFunBot = await waitFor((st) => st.metro.funicular.docked === 'bottom' && st.metro.funicular.state === 'docked' && Math.abs(st.fy + 70) < 0.05, 45000, 'funicular carried rider back down to Crossing (-70)');
 check(Math.abs(atFunBot.fy + 70) < 0.05, 'funicular returned flush to Crossing (-70)');
-await via([[55.0, 71.0], [55.0, 66.0], [7.0, 66.0], [7.0, 68.5]]);
+await via([[55.0, 71.0], [49.0, 67.9]], 0.3);
+await via([[38.0, 67.4], [27.4, 68.2], [22.0, 66.0], [7.0, 66.0], [7.0, 68.5]]);
 await mark('funicular -70/-30');
 
 // Phase 4 (P4-6): 3-minute simulated dwell on the Crossing floor at ?timescale=4 (45 s real time -> 180 s sim time).
@@ -184,10 +188,11 @@ await mark('Crossing 3m dwell');
 await goto(7.0, 71.4, { tol: 0.1 }); await goto(7.0, 114.3, { tol: 0.3 }); // F5 up to the Meridian island
 check(Math.abs((await state()).fy + 46) < 0.01, 'F5 up to the Meridian island');
 await mark('F5');
-await via([[1.0, 114.5], [1.0, 106], [6.5, 100], [6.5, 66], [2.0, 60], [2.0, 51]]);
+await via([[1.0, 114.5], [6.5, 100], [6.5, 66], [2.0, 60], [2.0, 51]]);
 await goto(7.0, 51.0, { tol: 0.1 }); await goto(7.0, 80.5, { tol: 0.3 });  // F4 up through the sky
 check(Math.abs((await state()).fy + 30) < 0.01, 'F4 up to the Threshold');
 await mark('F4');
+await via([[6.5, 85.0], [7.25, 86.8]], 0.25);                             // out through a lane of the fare arc
 await goto(0, 93.0, { tol: 0.5 });                                        // Threshold north edge, facing north
 check((await state()).prompt === '', 'no surface prompt at the Threshold north edge');
 await goto(11.2, 84, { tol: 0.5 });

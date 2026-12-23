@@ -12,6 +12,7 @@ import { sweep, v3, type Frame } from '../../concourse/geo';
 import { BAY_ARCH, bayArchPath, bayArchY, installBayLight, roundRect, tunnelCeilY } from '../machine';
 import { installCapturedBandAmbient, installSharedVoidLight } from '../voidLight';
 import { THRESHOLD_LOOK } from './thresholdLight';
+import { cullMergedParts } from '../instanceCull';
 import { partsByMat, placed, triCountOf, voidMaterial, type MatPart } from './glbParts';
 
 /**
@@ -43,6 +44,8 @@ const ENAMEL_COLORS = {
 
 export interface ThresholdArchitecture {
   group: THREE.Group;
+  /** Per frame, once the camera has moved: draws only the span of ribs in view. */
+  cull(camera: THREE.PerspectiveCamera): void;
   stats: { calls: number; triangles: number };
 }
 
@@ -303,7 +306,7 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
   };
   mk(merged(paleGeos), stonePale, 'thresholdPaleStone');
   mk(merged([...stoneGeos, ...darkGeos]), stoneDark, 'thresholdDarkStone');
-  mk(merged(paintGeos), paint, 'thresholdRibs');
+  const ribCull = cullMergedParts(mk(merged(paintGeos), paint, 'thresholdRibs'), paintGeos);
   mk(opalGeos.length === 1 ? opalGeos : [mergeGeometries(opalGeos, false)!], opal, 'thresholdPanels');
   mk(merged(oakGeos), oak, 'thresholdBenchSeat');
 
@@ -349,7 +352,7 @@ export function buildThresholdArchitecture(assets: MetroAssets, lib: MaterialLib
     mk(inl, enamel, 'thresholdInlays');
   }
 
-  return { group, stats: { calls, triangles } };
+  return { group, cull: ribCull.update, stats: { calls, triangles } };
 }
 
 /**

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { applyPreset, parsePreset } from './core/presets';
 import { dayNight } from './metro/dayNight';
 import { PostFX } from './core/postfx';
-import { QualityController, parseQualityTier } from './core/quality';
+import { QualityController, parseQualityTier, parseRung } from './core/quality';
 import type { BuildContext, FrameInfo, WorldModule } from './core/types';
 import { createMaterialLibrary } from './materials/library';
 import { PlayerControls } from './player/controls';
@@ -22,6 +22,7 @@ import { lifts } from './metro/lifts';
 import { createAudioEngine } from './audio/audio';
 import { buildAtmosphere } from './lighting/atmosphere';
 import { buildLighting } from './lighting/lighting';
+import { excludeUnreachableLocalLights, installLightSkips } from './lighting/lightSkip';
 import { buildConcourse } from './world/concourse';
 import { buildProps } from './world/props';
 import { buildShed } from './world/shed';
@@ -111,6 +112,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 async function boot(): Promise<void> {
+  installLightSkips();
   const canvas = document.getElementById('scene') as HTMLCanvasElement;
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -130,7 +132,7 @@ async function boot(): Promise<void> {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 3000);
 
-  const quality = new QualityController(parseQualityTier(search));
+  const quality = new QualityController(parseQualityTier(search), parseRung(search));
   const materials = createMaterialLibrary(renderer);
   const audio = createAudioEngine(camera);
   const postfx = new PostFX(renderer, scene, camera);
@@ -202,6 +204,7 @@ async function boot(): Promise<void> {
   setProgress(0.85);
   for (const m of modules) scene.add(m.object);
   scene.updateMatrixWorld(true);
+  excludeUnreachableLocalLights(scene);
   await materials.ready;
   setProgress(0.9);
   await renderer.compileAsync(scene, camera);
