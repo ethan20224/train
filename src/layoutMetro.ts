@@ -51,7 +51,11 @@ const INNER = ESCALATOR_BANDS.inner;
 const OUTER = ESCALATOR_BANDS.outer;
 
 /** Openings in the hall floor where F1 dives under the slab. */
-export const THROAT = { bands: OUTER, zMin: 62.5, zMax: 69.3, domeSlotEndZ: 68.5 } as const;
+export const THROAT = {
+  bands: OUTER, zMin: 62.5, zMax: 69.3, domeSlotEndZ: 68.5,
+  /** z range of the slot cut in the dome's stone over the same bands (void.ts): from where the truss has come through to full headroom under the dome. */
+  domeCutZ: [64.4, 70.7],
+} as const;
 
 export const ESCALATOR = {
   angleDeg: 30,
@@ -108,6 +112,11 @@ export interface FlightDef {
 }
 /** z extent of F6 (and of its openings in the Vesper floor and the Halcyon hall): one 3.6 m band. */
 const VESPER_F6_OPENING_Z: Band = [66, 69.6];
+/**
+ * Upper end of F6 on the Crossing floor. Its band crosses the Halcyon screen doors and the near track on the diagonal, so this x sets the
+ * height there: the truss clears the door header (PSD.height) and the train roof (METRO_TRAIN.height) by about 0.1 m or more.
+ */
+const F6_X = -44.8;
 const Z0 = THROAT.zMin; // 62.5
 const Z1 = Z0 + run(10); // 79.82
 export const FLIGHTS: readonly FlightDef[] = [
@@ -116,7 +125,7 @@ export const FLIGHTS: readonly FlightDef[] = [
   { id: 'F3', axis: 'z', bands: OUTER, from: Z0, to: Z1, yFrom: -20, yTo: -30 },
   { id: 'F4', axis: 'z', bands: INNER, from: Z1, to: Z1 - run(16), yFrom: -30, yTo: -46 },
   { id: 'F5', axis: 'z', bands: INNER, from: 113.6, to: 113.6 - run(24), yFrom: -46, yTo: -70 },
-  { id: 'F6', axis: 'x', bands: [VESPER_F6_OPENING_Z], from: -47, to: -47 + run(12), yFrom: -70, yTo: -82 },
+  { id: 'F6', axis: 'x', bands: [VESPER_F6_OPENING_Z], from: F6_X, to: F6_X + run(12), yFrom: -70, yTo: -82 },
 ];
 
 /** z where F3 (whose low end sits over the Threshold deck) is 3.3 m above that deck: the Threshold annulus is open from here to F3's low end. */
@@ -223,6 +232,27 @@ export const LANDINGS = {
   /** Bridge across the sky hole at the Threshold level (the annulus covers the rest). */
   thresholdBridge: { y: -30, zMin: 79.8, zMax: 83.8, halfX: 10.6 },
 } as const satisfies Record<string, Landing>;
+
+/**
+ * Landing L1 as the "time bridge" (src/world/metro/timeBridge.ts): mosaic floor, bronze lanterns, and a bowed lookout in the north rail on
+ * the line of the Ghost Station's grille. Nothing here reaches the hidden door at the east end.
+ */
+export const TIME_BRIDGE = {
+  /** Mosaic: half length, side of one square module (the landing's width between the edge strips), light balance on the stones. */
+  mosaic: { halfX: 15.52, module: 3.88, tint: [1.3, 1.62, 1.75] as readonly [number, number, number] },
+  /** Lookout: centre (= GHOST_STATION.axisX), half width at the landing's edge, how far it bows out, baluster pitch. */
+  bay: { x: 7.65, halfW: 1.75, depth: 0.75, balusterPitch: 0.115 },
+  /** Lantern x on the north and south rail lines (the lookout's two corners carry one each as well). */
+  lanternsNorth: [-14.1, -10.1, -6.1, -2.1, 1.9, 13.2] as readonly number[], lanternsSouth: [-2.1, 2.1] as readonly number[],
+  /** Strength of the light pools under the lanterns. */
+  poolGain: 0.5,
+  plaque: { w: 0.62, h: 0.17, tilt: -0.62, text: '\u221210 m \u00b7 1910' },
+} as const;
+/** Plan circle of the lookout's edge: centre z (its x is TIME_BRIDGE.bay.x) and radius. */
+export const timeBridgeBay = (): { cz: number; r: number } => {
+  const { halfW, depth } = TIME_BRIDGE.bay, r = (halfW * halfW + depth * depth) / (2 * depth);
+  return { cz: LANDINGS.L1.zMax + depth - r, r };
+};
 
 export const THRESHOLD = { y: -30, rInner: 10, rOuter: 20, deckThickness: 2, gateX: 8.1, lanesPerSide: 3 } as const;
 
@@ -1117,7 +1147,7 @@ export const VESPER = {
   /** F5 lands here; its low body above the floor is not walkable beneath. */
   f5FootprintZ: [72.03, 78.0] as const,
   /** F6 drops below the floor here (rider headroom under the slab edge). */
-  f6OpeningX: [-46.7, -41.0] as const,
+  f6OpeningX: [F6_X + 0.3, F6_X + 6.0] as const,
   /** F6 opening z range (same band as FLIGHTS F6). */
   f6OpeningZ: VESPER_F6_OPENING_Z,
 } as const;

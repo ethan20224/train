@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import {
-  ESCALATOR_BANDS, FUNICULAR, GHOST_STATION, LANDINGS, OCULUS, SKY, THRESHOLD, VOID, VOID_DETAIL as D, VOID_RING_FIRST_Y, funPortalHalfAng, lightRingYs, voidRadiusAt,
+  ESCALATOR_BANDS, ESCALATOR_VIS, FUNICULAR, GHOST_STATION, LANDINGS, OCULUS, SKY, THRESHOLD, THROAT, VOID, VOID_DETAIL as D, VOID_RING_FIRST_Y, funPortalHalfAng, lightRingYs, voidRadiusAt,
   type Landing,
 } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
@@ -14,6 +14,7 @@ import { DOOR_CUT, LEAF_SPAN, grilleGeometry, leafBody, onLeaf, shutterGeometry,
 import { guardRun } from './openingGuard';
 import { emblemGeometry } from './ghostStation/emblem';
 import { voidMaterial } from './threshold/glbParts';
+import { addTimeBridge, bayRailCorners, timeBridgeFaces } from './timeBridge';
 import { thresholdLightSources } from './threshold/thresholdLight';
 import { installVoidLight, setSharedVoidLight, type RingSource, type StripSource } from './voidLight';
 
@@ -151,6 +152,24 @@ const subtract = (range: readonly [number, number], cuts: ReadonlyArray<readonly
   }
   return out.filter(([a, b]) => b - a > 0.05);
 };
+
+/** Opens the dome's ashlar over F1: fragments of the bell's own surface inside THROAT.domeCutZ are dropped (its lining and frame lie on the cut and stay). */
+function cutDomeForF1(mat: THREE.MeshStandardMaterial): void {
+  const [z0, z1] = THROAT.domeCutZ, [x0, x1] = THROAT.bands[1]!, f = (v: number): string => v.toFixed(3);
+  const prev = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vCutP;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCutP = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', `varying vec3 vCutP;
+void main() {
+  if (vCutP.y > ${f(VOID.yWide)} && vCutP.z > ${f(z0 + 0.012)} && vCutP.z < ${f(z1 - 0.012)} && abs(vCutP.x) > ${f(x0 + 0.012)} && abs(vCutP.x) < ${f(x1 - 0.012)}) {
+    float cutT = asin(clamp((length(vCutP.xz - vec2(${f(CX)}, ${f(CZ)})) - ${f(VOID.rTop)}) / ${f(VOID.rWide - VOID.rTop)}, 0.0, 1.0)) / ${f(HALF_PI)};
+    if (abs(vCutP.y - (${f(VOID.yTop)} - ${f(VOID.yTop - VOID.yWide)} * cutT)) < 0.16) discard;
+  }`);
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|f1Cut`;
+}
 
 const eraOf = (y: number): 'stone' | 'strata' | 'polished' => (y > VOID.eras[0].yBottom ? 'stone' : y > VOID.eras[1].yBottom ? 'strata' : 'polished');
 
@@ -515,6 +534,42 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   };
 
   // ---------------------------------------------------------------------------------------------
+  // F1 through the dome: the slot is cut in the stone's shader (below); here its lining up to the hall slab, and a moulded frame on the cut
+  // ---------------------------------------------------------------------------------------------
+  {
+    const [za, zb] = THROAT.domeCutZ, slab = OCULUS.slabUnderY, tone: [number, number, number] = [1.04, 1, 0.94];
+    const domeY = (x: number, z: number): number => { // height of the bell over (x, z)
+      const r = Math.hypot(x - CX, z - CZ);
+      if (r <= VOID.rTop) return VOID.yTop;
+      return VOID.yTop - ((VOID.yTop - VOID.yWide) * Math.asin(Math.min(1, (r - VOID.rTop) / (VOID.rWide - VOID.rTop)))) / HALF_PI;
+    };
+    const under = (z: number): number => (THROAT.zMin - z) * Math.tan(Math.PI / 6) - ESCALATOR_VIS.trussDepth / Math.cos(Math.PI / 6);
+    const dim: [number, number, number] = [0.36, 0.31, 0.26]; // honed stone is far paler than the ashlar beside it
+    const quad = (p: THREE.Vector3[], uv: P2[], ref: THREE.Vector3, sink = soup): void => { const c = sink === soup ? tone : dim; sink.quad(p, [c, c, c, c], uv, ref); };
+    const FRAME: P2[] = [[-0.07, -0.05], [0.07, -0.05], [0.07, 0.03], [0.045, 0.06], [-0.045, 0.06], [-0.07, 0.03]];
+    for (const [x0, x1] of THROAT.bands) {
+      const n = 26, zs = Array.from({ length: n + 1 }, (_, i) => za + ((zb - za) * i) / n);
+      for (const [x, s] of [[x0, 1], [x1, -1]] as const) {
+        for (let i = 0; i < n; i++) {
+          const z0 = zs[i]!, z1 = zs[i + 1]!, y0 = domeY(x, z0), y1 = domeY(x, z1);
+          quad([v3(x, slab, z0), v3(x, slab, z1), v3(x, y1, z1), v3(x, y0, z0)], [[z0 / 6, 0], [z1 / 6, 0], [z1 / 6, (slab - y1) / 6], [z0 / 6, (slab - y0) / 6]], v3(s, 0, 0));
+        }
+        const fr: Frame[] = zs.map((z) => ({ o: v3(x, domeY(x, z), z), a: v3(1, 0, 0), b: v3(0, -1, 0) }));
+        stoneBag.add(sweep(ccw(FRAME), fr, { closed: true, caps: true }));
+      }
+      const m = 8, xs = Array.from({ length: m + 1 }, (_, i) => x0 + ((x1 - x0) * i) / m);
+      for (let i = 0; i < m; i++) {
+        const a = xs[i]!, b = xs[i + 1]!, ya = domeY(a, zb), yb = domeY(b, zb), za1 = THROAT.zMax, yc = slab - 0.02;
+        // north: soffit falling from the slab's edge to the cut, in the slab's honed stone (the ashlar's shader would drop it with the dome); south: the short wall under the truss
+        quad([v3(a, yc, za1), v3(b, yc, za1), v3(b, yb, zb), v3(a, ya, zb)], [[a / 6, 0], [b / 6, 0], [b / 6, 0.25], [a / 6, 0.25]], v3(0, -1, -0.4), limeSoup);
+        const top = under(za) + 0.12, s0 = domeY(a, za), s1 = domeY(b, za);
+        if (Math.min(s0, s1) < top) quad([v3(a, top, za), v3(b, top, za), v3(b, Math.min(s1, top), za), v3(a, Math.min(s0, top), za)], [[a / 6, 0], [b / 6, 0], [b / 6, (top - s1) / 6], [a / 6, (top - s0) / 6]], v3(0, 0, 1));
+      }
+      for (const z of [za, zb]) stoneBag.add(sweep(ccw(FRAME), xs.map((x): Frame => ({ o: v3(x, domeY(x, z), z), a: v3(0, 0, 1), b: v3(0, -1, 0) })), { closed: true, caps: true }));
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // landings
   // ---------------------------------------------------------------------------------------------
   const DK = D.deck;
@@ -566,12 +621,15 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
     // L1's east end is open to the wall (the Ghost Station's door is there): its side rails run on to the stone
     const toWall = L.y === GHOST_STATION.y;
     const side = (a: number, b: number, z: number): void => railRun([[a, z], [b, z], ...(toWall && b === L.halfX ? [[Math.sqrt((R0 - 0.3) ** 2 - (z - CZ) ** 2) - 0.02, z] as const] : [])], y);
-    for (const [a, b] of subtract([-L.halfX, L.halfX], mouthsSouth ? mouthsAll : [])) side(a, b, south);
-    for (const [a, b] of subtract([-L.halfX, L.halfX], mouthsNorth ? mouthsAll : [])) side(a, b, north);
+    // (the narrow slots between two flights are closed by the escalators' own foot and hoop: escalators.ts buildLinks)
+    const runs = (mouths: boolean): Array<[number, number]> => subtract([-L.halfX, L.halfX], mouths ? mouthsAll : []).filter(([a, b]) => b - a > 1);
+    for (const [a, b] of runs(mouthsSouth)) side(a, b, south);
+    for (const [a, b] of runs(mouthsNorth).flatMap((r) => (toWall ? subtract(r, [bayRailCorners()]) : [r]))) side(a, b, north);
     for (const s of toWall ? [-1] : [-1, 1]) railRun([[s * (L.halfX - 0.05), south], [s * (L.halfX - 0.05), north]], y);
   };
   buildLanding(LANDINGS.L1, true, false);
   buildLanding(LANDINGS.L2, false, true);
+  addTimeBridge({ deck: deckStone, soffit: limestone, kerb: kerbStone, bronze: railBronze, brass, light: (g, c) => lights.add(g, c) });
 
   // ---------------------------------------------------------------------------------------------
   // Threshold
@@ -634,7 +692,7 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
     for (let i = 0; i <= nS; i++) { const a = -0.01 - ((Math.PI - 0.02) * i) / nS; arcPts.push([CX + rB * Math.cos(a), CZ + rB * Math.sin(a)]); }
     railRun(arcPts, y);
     const cz = zChord + 0.07;
-    for (const [a, b] of subtract([-xChord, xChord], ESCALATOR_BANDS.inner)) railRun([[a, cz], [b, cz]], y);
+    for (const [a, b] of subtract([-xChord, xChord], ESCALATOR_BANDS.inner).filter(([p, q]) => q - p > 1)) railRun([[a, cz], [b, cz]], y);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -665,6 +723,7 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const brassMat = kit.brass.clone();
   const wallStone = kit.carvedStone.clone();
   wallStone.name = 'metroVoidAshlar'; wallStone.vertexColors = true;
+  cutDomeForF1(wallStone);
   const strataMat = kit.strata.clone();
   strataMat.name = 'metroVoidStrata'; strataMat.vertexColors = true; strataMat.color.setScalar(STRATA_ALBEDO); strataMat.normalScale.set(0.7, 0.7);
   // a height field has no ledge tops where a bed overhangs: draw both sides so a steep step is never a hole
@@ -708,6 +767,7 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const railMat = kit.bronze.clone(); railMat.name = 'metroVoidHandrail'; railMat.color.set(0x7d6146); railMat.roughness = 0.32; railMat.envMapIntensity = 1.3;
   installVoidLight(railMat, light, 'shell'); excludeDirectionalLight(railMat); tagThresholdEnv(railMat);
   mk(plain(railBronze), railMat, 'metroVoidHandrail');
+  for (const { name, geo, mat } of timeBridgeFaces()) { installVoidLight(mat, light, 'shell'); excludeDirectionalLight(mat); tagThresholdEnv(mat); mk(geo, mat, name); }
   mk(lights.merge(), stripMat, 'metroVoidLights');
   mk(plain(glass), kit.glass, 'metroVoidGlass', 2);
 

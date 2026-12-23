@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { heightAt, resolve } from '../src/player/navigation';
 import { FLIGHTS, HALCYON, LANDINGS, MERIDIAN, OCULUS, PLAYER, THRESHOLD, VESPER, escalatorUnits } from '../src/layout';
-import { BOARDWALK, CANOPY_WALK, DISC, ESCALATOR, ESCALATOR_END, FOREST, FUNICULAR, LIFTS, METRO_TRAIN, SPEED_GATES, TICKET_HALL, fareBlockers, fareLines, kitObstacleCircles, speedGateCabinets, speedGateLanes, thresholdBenchObstacleCircles, totemObstacleCircles, type FareFrame } from '../src/layoutMetro';
+import { BOARDWALK, CANOPY_WALK, DISC, ESCALATOR, ESCALATOR_END, FOREST, TIME_BRIDGE, FUNICULAR, LIFTS, METRO_TRAIN, SPEED_GATES, TICKET_HALL, fareBlockers, fareLines, kitObstacleCircles, speedGateCabinets, speedGateLanes, thresholdBenchObstacleCircles, totemObstacleCircles, type FareFrame } from '../src/layoutMetro';
 import { forestGroundY } from '../src/metro/forestGround';
 import { allWalkPlans, boardwalkPlan, minPathRadius, trackDistance, type WalkPlan, type WalkRun } from '../src/metro/walks';
 import { liftCallButtonPos, liftDoorDir } from '../src/metro/lifts';
@@ -244,10 +244,10 @@ test('ticket hall: the totems block (centre not walkable) and stand outside ever
 test('F6: Crossing floor -> Halcyon island, and back up on the up unit', () => {
   const d = unit('F6', 'down', 1);
   let p = walk(at(-50, d.across, VESPER.topY), new Vector3(-50, 0, d.across));
-  p = walk(p, new Vector3(-25.0, 0, d.across));
+  p = walk(p, new Vector3(d.to + 1.3, 0, d.across));
   near(p.y, HALCYON.topY, 1e-6, 'down to Halcyon');
   const up = unit('F6', 'up', 1);
-  p = walk(p, new Vector3(-24.5, 0, up.across)); p = walk(p, new Vector3(-50, 0, up.across));
+  p = walk(p, new Vector3(d.to + 1.4, 0, up.across)); p = walk(p, new Vector3(-50, 0, up.across));
   near(p.y, VESPER.topY, 1e-6, 'back on the floor');
 });
 
@@ -290,6 +290,14 @@ test('escalators: nobody can stand in, step into or be pushed into the gap betwe
     }
   }
   assert.ok(probes > 25000, `positive control: ${probes} probes`);
+});
+
+test('time bridge: the lookout in the north rail of L1 can be walked into and holds; the rest of the rail stays shut', () => {
+  const y = LANDINGS.L1.y, { x, halfW, depth } = TIME_BRIDGE.bay, C = PLAYER.wallClearance;
+  const p = walk(at(x, 82, y), new Vector3(x, 0, 90));
+  near(p.z, LANDINGS.L1.zMax + depth - 0.07 - C, 0.03, 'stops at the lookout rail');
+  for (const side of [-1, 1]) assert.ok(walk(p, new Vector3(x + side * 8, 0, p.z)).z <= LANDINGS.L1.zMax + depth, 'sideways the rail holds');
+  for (const q of [x - halfW - 0.4, x + halfW + 0.4, 0, -12]) assert.ok(walk(at(q, 82, y), new Vector3(q, 0, 90)).z <= LANDINGS.L1.zMax - C + 1e-6, `rail at x ${q.toFixed(1)}`);
 });
 
 test('escalators: every unit can be boarded and left at both ends through the lane between its newels', () => {

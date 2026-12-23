@@ -1,7 +1,7 @@
 // Geometry invariants of the Meridian Deep layout (spec §2). Run: npm run metro-layout-test
 import assert from 'node:assert/strict';
 import {
-  CAVERN, DISC, DROPLETS, ESCALATOR, FLIGHTS, FUNICULAR, FUNICULAR_DRUM, FUNICULAR_RAIL_LEN, FUNICULAR_TRACK, FUNICULAR_TRAVEL, HALCYON, LANDINGS, LIFTS, MAP_WALL, MERIDIAN, METRO_TRAIN, OCULUS, PORTAL, PORTALS, PSD, SHELL, SKY,
+  CAVERN, DISC, DROPLETS, ESCALATOR, ESCALATOR_VIS, FLIGHTS, FUNICULAR, FUNICULAR_DRUM, FUNICULAR_RAIL_LEN, FUNICULAR_TRACK, FUNICULAR_TRAVEL, HALCYON, LANDINGS, LIFTS, MAP_WALL, MERIDIAN, METRO_TRAIN, OCULUS, PORTAL, PORTALS, PSD, SHELL, SKY,
   BRIDGE_BELLY, BRIDGE_GUARD, ESCALATOR_BANDS, FOREST, GATE_ARC, MEGA_LIFT, THRESHOLD, TRACK_DETAIL, bellyRibDrop, bellySkinY, bridgeSlotCentres, THROAT, VESPER, escalatorUnits, fareLines, funicularPose, funicularRail, voidRadiusAt,
 } from '../src/layoutMetro';
 import { planForest } from '../src/metro/forestLayout';
@@ -75,6 +75,19 @@ test('F4 and F5 bands sit >= 0.85 m inside the Meridian screen-door line', () =>
 test('F5 clears the Vesper north train roof by >= 3.5 m', () => {
   const roof = VESPER.railY + METRO_TRAIN.height;
   assert.ok(yAt('F5', VESPER.trackZ[1]) - roof >= 3.5, `F5 at the north track: ${yAt('F5', VESPER.trackZ[1])}`);
+});
+
+test('F6 passes clear over the Halcyon screen doors and the near-track trains', () => {
+  const f = flight('F6'), [z0, z1] = f.bands[0]!, w = ESCALATOR.unitWidth / 2, half = ESCALATOR_VIS.trussHalfWidth;
+  const under = (x: number): number => yAt('F6', Math.min(f.to, Math.max(f.from, x))) - ESCALATOR_VIS.trussDepth / Math.cos((ESCALATOR.angleDeg * Math.PI) / 180);
+  const lowest = (t0: number, t1: number): number => {
+    let y = Infinity;
+    for (let t = t0; t <= t1 + 1e-9; t += 0.05) for (const z of [z0 + w - half, z1 - w + half]) y = Math.min(y, under(z - HALCYON.centre[1] + HALCYON.centre[0] - t * Math.SQRT2));
+    return y;
+  };
+  const line = HALCYON.halfWidth - PSD.inset, tr = HALCYON.trackOffset;
+  assert.ok(lowest(line - 0.07, line + 0.07) >= HALCYON.topY + PSD.height + 0.08, `door header: ${(lowest(line - 0.07, line + 0.07) - HALCYON.topY - PSD.height).toFixed(2)} m clear`);
+  assert.ok(lowest(tr - METRO_TRAIN.width / 2, tr + METRO_TRAIN.width / 2) >= HALCYON.railY + METRO_TRAIN.height + 0.15, `train roof: ${(lowest(tr - METRO_TRAIN.width / 2, tr + METRO_TRAIN.width / 2) - HALCYON.railY - METRO_TRAIN.height).toFixed(2)} m clear`);
 });
 
 test('F4 passes through the sky inside the hole', () => {

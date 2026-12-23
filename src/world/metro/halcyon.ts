@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import {
-  ESCALATOR, FLIGHTS, GLASS_FLOOR, HALCYON, HALCYON_ART, LIFTS, PORTAL, PSD, SHELL, VESPER,
+  ESCALATOR, ESCALATOR_VIS, FLIGHTS, GLASS_FLOOR, HALCYON, HALCYON_ART, LIFTS, PORTAL, PSD, SHELL, VESPER,
 } from '../../layoutMetro';
 import { trackOf } from '../../metro/tracks';
 import { formatTransomText } from '../../metro/choreography';
@@ -14,6 +14,7 @@ import { buildHalcyonAds, halcyonNwBaySpan } from './halcyonAds';
 import { buildHalcyonArt } from './halcyonArt';
 import { installSensingHalo } from './halo';
 import type { MetroMaterials } from './materials';
+import { planSlab } from './megaLift';
 import { createPsdBank, type PsdController } from './psd';
 import { buildSlabTrackGeos } from './track';
 
@@ -118,6 +119,20 @@ function triGeo(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, ref: THREE
 }
 
 /** Oriented prism in Halcyon (s, y, t) coordinates [s0..s1] x [y0..y1] x [t0..t1]. */
+/** Prism of an (s, y) polygon between two planes t = t0 and t = t1. */
+function wallPrism(poly: readonly P2[], t0: number, t1: number): THREE.BufferGeometry {
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape(poly.map(([s, y]) => new THREE.Vector2(s, y))), { depth: t1 - t0, bevelEnabled: false });
+  // (s, y, depth) -> world; the frame (u, up, v) is left-handed against (x, y, z), so the winding flips
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) { const w = toWorld(p.getX(i), p.getY(i), t0 + p.getZ(i)); p.setXYZ(i, w.x, w.y, w.z); }
+  for (let i = 0; i < p.count; i += 3) {
+    const b = [p.getX(i + 1), p.getY(i + 1), p.getZ(i + 1)] as const;
+    p.setXYZ(i + 1, p.getX(i + 2), p.getY(i + 2), p.getZ(i + 2)); p.setXYZ(i + 2, ...b);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 function stBox(s0: number, s1: number, y0: number, y1: number, t0: number, t1: number): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(s1 - s0, y1 - y0, t1 - t0);
   g.translate((s0 + s1) / 2, (y0 + y1) / 2, (t0 + t1) / 2);
@@ -276,7 +291,7 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
   };
 
   // ---- Exact F6 cutting geometry & NW wall opening ----
-  const f6 = FLIGHTS.find((f) => f.id === 'F6')!; // from x = -47 (y -70) to x = -26.22 (y -82), z in [66, 69.6]
+  const f6 = FLIGHTS.find((f) => f.id === 'F6')!; // descends along +x, z in [66, 69.6]
   const f6Z0 = VESPER.f6OpeningZ[0] - 0.15; // 65.85
   const f6Z1 = VESPER.f6OpeningZ[1] + 0.15; // 69.75
   // Line t = +W_HALL (+10): -(x + 20) + (z - 74) = 10 * sqrt(2)  =>  xWall(z) = z - 94 - 10*sqrt(2)
@@ -287,14 +302,15 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
   const [f6WallS1] = toLocal(f6WallX1, f6Z1); // -16.010
   const f6OpenSMin = f6WallS0 - 0.15; // -21.675
   const f6OpenSMax = f6WallS1 + 0.15; // -15.860
-  const f6CeilCutX = -36.5;           // headroom at x = -36.5 is -73.5 - (-76.06) = 2.56 m >= 2.3 m
+  const f6CeilCutX = f6.from + 10.5;  // 2.56 m of headroom under the ceiling there
   const f6StepY = (x: number): number => f6.yFrom - (x - f6.from) * TAN_ESC;
   const f6SoffitY = (x: number): number => {
-    const x0 = VESPER.f6OpeningX[1]; // -41.0 (Crossing slab underside -71.5)
+    const x0 = VESPER.f6OpeningX[1]; // Crossing slab underside -71.5
     const u = Math.max(0, Math.min(1, (x - x0) / (f6CeilCutX - x0)));
     return (VESPER.topY - VESPER.slabThickness) * (1 - u) + Y_CEIL * u;
   };
-  const f6OpenYBot = Math.min(f6StepY(f6WallX1) - 1.50, -76.50); // cleanly below F6 lowest truss edge at t = +10
+  /** Lining line under the truss: its underside less a 60 mm shadow gap. The sill of the wall opening and the trough floor follow it. */
+  const f6UnderY = (x: number): number => f6StepY(x) - ESCALATOR_VIS.trussDepth / Math.cos((ESCALATOR.angleDeg * Math.PI) / 180) - 0.06;
 
   // ---- 1. Stack-bond honed limestone walls (t = ±10 long walls + s = ±55 end walls) + 2 horizontal cool light slots ----
   const slot1Y = Y_TOP + HALCYON.lightSlotHeights[0]; // -79.6 (2.4 m above platform)
@@ -312,6 +328,8 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
     [slot2Y + slotH / 2, -74.725],
     [-74.725, Y_CEIL],
   ];
+  /** Foot of the F6 cut in the panel courses: the course joint just under the lowest point of the truss at the wall. The stone between it and the sloping sill is fitted below. */
+  const f6OpenYBot = Math.max(...yCourses.map(([a]) => a).filter((y) => y < f6UnderY(f6WallX1) - 0.05));
 
   // The light-art ribbon on the SE long wall replaces the stack-bond panels of the three courses between light slot 1 and the cornice
   // course (slot 2 is dropped along it); its ends snap to the wall's own vertical joints so the bays continue the stone rhythm.
@@ -333,7 +351,8 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
     const tBack = side * (W_HALL + panelT + 0.01);
     const inN = v3(-side * VX, 0, -side * VZ);
     const openCuts: Array<[number, number, number, number]> = side > 0
-      ? [[f6OpenSMin, f6OpenSMax, f6OpenYBot, Y_CEIL], ...BATHS_WALL_OPENINGS.map((o): [number, number, number, number] => [...o])]
+      ? [[f6OpenSMin, f6OpenSMax, f6OpenYBot + 0.006, Y_CEIL], // a hair above the course joint: light slot 2 runs on under it
+         ...BATHS_WALL_OPENINGS.map((o): [number, number, number, number] => [...o])]
       : [];
 
     // Continuous dark shadow-gap backing behind panels (cut cleanly around the F6 and Baths openings on the NW wall)
@@ -374,6 +393,24 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
           const t1 = side > 0 ? tFace + panelT : tFace;
           addShell(stBox(sA, sB, yA, panelYB, t0, t1));
         }
+      }
+    }
+
+    // Under F6 the wall follows the escalator: fitted panels from the last full course up to the sloping sill, on the wall's own joints
+    if (side > 0) {
+      const sill = (s: number): number => f6UnderY(toWorld(s, 0, W_HALL).x);
+      const ss = [f6OpenSMin - 0.03, ...sJoints.filter((s) => s > f6OpenSMin + 0.3 && s < f6OpenSMax - 0.3), f6OpenSMax + 0.03];
+      const rows = [f6OpenYBot, ...yCourses.map(([a]) => a).filter((y) => y > f6OpenYBot + 0.01), Infinity];
+      for (let i = 0; i + 1 < ss.length; i++) for (let r = 0; r + 1 < rows.length; r++) {
+        // clip the bay [sa, sb] x [ya, yb] by the sill (a straight line falling toward +s)
+        const sa = ss[i]! + gap / 2, sb = ss[i + 1]! - gap / 2, ya = rows[r]! + gap / 2, yb = rows[r + 1]! - gap / 2;
+        const yl = sill(sa), yr = sill(sb), sAt = (y: number): number => sa + ((yl - y) / (yl - yr)) * (sb - sa);
+        if (yl <= ya + 0.02) continue;
+        const poly: P2[] = [[sa, ya], [yr >= ya ? sb : sAt(ya), ya]];
+        if (yr > ya) poly.push([sb, Math.min(yr, yb)]);
+        if (yl > yb && yr < yb) poly.push([sAt(yb), yb]);
+        poly.push([sa, Math.min(yl, yb)]);
+        addShell(wallPrism(poly, tFace, tFace + panelT));
       }
     }
 
@@ -584,8 +621,8 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
 
   // ---- 4. Lined honed-limestone F6 inclined cutting (piercing NW wall t = +10 with cool side coves + stainless frame) ----
   {
-    const xStart = VESPER.f6OpeningX[0]; // -46.7
-    const xSoffStart = VESPER.f6OpeningX[1]; // -41.0
+    const xStart = VESPER.f6OpeningX[0];
+    const xSoffStart = VESPER.f6OpeningX[1];
     const ySlabBot = VESPER.topY - VESPER.slabThickness; // -71.5
 
     // South (z = f6Z0) and North (z = f6Z1) honed-limestone inclined passage walls from Crossing opening to NW wall (t = +10)
@@ -597,8 +634,7 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
       for (let i = 0; i < segs; i++) {
         const xa = xStart + ((xWall - xStart) * i) / segs;
         const xb = xStart + ((xWall - xStart) * (i + 1)) / segs;
-        const yBotA = Math.max(f6OpenYBot, f6StepY(xa) - 1.48);
-        const yBotB = Math.max(f6OpenYBot, f6StepY(xb) - 1.48);
+        const yBotA = f6UnderY(xa) - 0.02, yBotB = f6UnderY(xb) - 0.02;
         const yTopA = xa <= xSoffStart ? VESPER.topY - 0.05 : f6SoffitY(xa);
         const yTopB = xb <= xSoffStart ? VESPER.topY - 0.05 : f6SoffitY(xb);
         addShell(quadGeo(v3(xa, yBotA, zSide), v3(xb, yBotB, zSide), v3(xb, yTopB, zSide), v3(xa, yTopA, zSide), nW));
@@ -635,26 +671,38 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
       v3(f6CeilCutX, Y_CEIL, f6Z1), v3(xSoffStart, ySlabBot, f6Z1),
       v3(-0.4, -0.92, 0),
     ), SOFFIT_RGB);
-    // West closure bulkhead under F6 mouth (x = -46.7)
+    // West closure bulkhead under F6 mouth
     addShell(quadGeo(
-      v3(xStart, f6StepY(xStart) - 1.48, f6Z0), v3(xStart, f6StepY(xStart) - 1.48, f6Z1),
+      v3(xStart, f6UnderY(xStart), f6Z0), v3(xStart, f6UnderY(xStart), f6Z1),
       v3(xStart, VESPER.topY - 0.06, f6Z1), v3(xStart, VESPER.topY - 0.06, f6Z0),
       v3(+1, 0, 0),
     ));
-    // Sloped cutting trough floor underneath F6 from xStart to the t = +10 diagonal wall
+    // Trough floor of the cutting, a hand under the truss from xStart to the t = +10 diagonal wall: the same stone as its sides
     addShell(quadGeo(
-      v3(xStart, f6StepY(xStart) - 1.48, f6Z0), v3(f6WallX0, Math.max(f6OpenYBot, f6StepY(f6WallX0) - 1.48), f6Z0),
-      v3(f6WallX1, Math.max(f6OpenYBot, f6StepY(f6WallX1) - 1.48), f6Z1), v3(xStart, f6StepY(xStart) - 1.48, f6Z1),
+      v3(xStart, f6UnderY(xStart), f6Z0), v3(f6WallX0, f6UnderY(f6WallX0), f6Z0),
+      v3(f6WallX1, f6UnderY(f6WallX1), f6Z1), v3(xStart, f6UnderY(xStart), f6Z1),
       v3(0.5, 0.866, 0),
-    ), DARK_BACK_RGB);
+    ));
 
     // Crisp brushed-stainless perimeter frame around the F6 opening in the NW wall (30 mm shadow-gap reveal)
     const frD = 0.24, frT = 0.045;
-    addSteel(stBox(f6OpenSMin, f6OpenSMax, f6OpenYBot, f6OpenYBot + frT, W_HALL - 0.02, W_HALL + frD));
-    addSteel(stBox(f6OpenSMin, f6OpenSMin + frT, f6OpenYBot, Y_CEIL, W_HALL - 0.02, W_HALL + frD));
-    addSteel(stBox(f6OpenSMax - frT, f6OpenSMax, f6OpenYBot, Y_CEIL, W_HALL - 0.02, W_HALL + frD));
+    // the sill runs with the truss; the jamb stands at the low end only (the high end leaves through the ceiling slot)
+    const sill = (s: number): number => f6UnderY(toWorld(s, 0, W_HALL).x);
+    addSteel(wallPrism([[f6OpenSMin, sill(f6OpenSMin) - 0.01], [f6OpenSMax, sill(f6OpenSMax) - 0.01], [f6OpenSMax, sill(f6OpenSMax) + frT], [f6OpenSMin, sill(f6OpenSMin) + frT]], W_HALL - 0.02, W_HALL + frD));
+    addSteel(stBox(f6OpenSMax - frT, f6OpenSMax, sill(f6OpenSMax), Y_CEIL, W_HALL - 0.02, W_HALL + frD));
+    // Ceiling slot: a flat stone reveal round its three free edges, wide enough to receive the ends of the oak slats, with a steel arris
+    {
+      const [xa, xb] = [f6WallX0, f6WallX1], w = 0.36, y0 = Y_CEIL - 0.03, y1 = Y_CEIL + 0.05;
+      const board = (pts: ReadonlyArray<readonly [number, number]>): THREE.BufferGeometry => planSlab(pts.map(([x, z]): P2 => [x, z]), y0, y1, 0.006);
+      addShell(board([[xa - w, f6Z0 - w], [f6CeilCutX + w, f6Z0 - w], [f6CeilCutX, f6Z0], [xa, f6Z0]]), SOFFIT_RGB);
+      addShell(board([[f6CeilCutX, f6Z0], [f6CeilCutX + w, f6Z0 - w], [f6CeilCutX + w, f6Z1 + w], [f6CeilCutX, f6Z1]]), SOFFIT_RGB);
+      addShell(board([[xb, f6Z1], [f6CeilCutX, f6Z1], [f6CeilCutX + w, f6Z1 + w], [xb + w, f6Z1 + w]]), SOFFIT_RGB);
+      const aT = 0.014;
+      addSteel(boxMM(xa, y0 - 0.006, f6Z0 - 0.002, f6CeilCutX + aT, y1, f6Z0 + aT));
+      addSteel(boxMM(xb, y0 - 0.006, f6Z1 - aT, f6CeilCutX + aT, y1, f6Z1 + 0.002));
+    }
     // Slim brushed-stainless header trim along the -73.5 ceiling edge of the F6 headroom cut (x = f6CeilCutX)
-    addSteel(boxMM(f6CeilCutX - 0.03, Y_CEIL - 0.02, f6Z0, f6CeilCutX + 0.04, Y_CEIL + 0.05, f6Z1));
+    addSteel(boxMM(f6CeilCutX - 0.014, Y_CEIL - 0.036, f6Z0, f6CeilCutX + 0.002, Y_CEIL + 0.05, f6Z1));
   }
 
   // ---- 5. Dark stone island (±45 × ±5 m, y = -82) + flush oxblood inlays + lift landings + end balustrades ----
@@ -747,9 +795,6 @@ export function buildHalcyonHall(lib: MaterialLibrary, kit: MetroMaterials, opts
     [
       {
         track: t0, side: -1, platformY: Y_TOP, platformHalfLen: HALCYON.halfLength,
-        // F6 escalator descends diagonally across t = +4.65 around s = -14.2..-11.05 (between doors -16.92 & -10.25):
-        // step the PSD cleanly down to a 1.25 m fixed glass guard under F6's inclined truss so zero metal clips F6!
-        lowHeadroomSpan: [-14.2, -11.08, 1.25],
         initialDisplay: formatTransomText('halcyon', 0, null, false),
       },
       { track: t1, side: -1, platformY: Y_TOP, platformHalfLen: HALCYON.halfLength, initialDisplay: formatTransomText('halcyon', 1, null, false) },

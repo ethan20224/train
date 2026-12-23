@@ -8,6 +8,9 @@ const out = path.resolve('shots/escalators');
 const VIEWS = [
   ['eschall', 'Hall throat railing: bronze over clear glass, closed at the oculus ring'],
   ['escmouth', 'Hall mouth, F1: arriving unit red, departing unit green'],
+  ['escthroat', 'Riding F1 up through the dome: the slot now cut and lined'],
+  ['esccasing', 'F1 casing: fitted panels, rolled edge, lit line under the deck'],
+  ['esclink', 'F1 / F2 at L1: the lone glass box is now part of the row of newels'],
   ['escvoid', 'Void landing L1: kerb, glass, bronze rail'],
   ['escinfill', 'Between two units: satin deck, studs, glazed hoop'],
   ['escthreshold', 'Threshold: F4 mouth'],
@@ -16,8 +19,11 @@ const VIEWS = [
   ['escf5ends', 'Direction markers and comb line, F5 upper end'],
   ['escf5foot', 'Crossing: foot of F5'],
   ['escf6', 'Crossing: F6 opening'],
-  ['escf6mouth', 'F6 mouth, straight on'],
   ['escf6foot', 'Halcyon: foot of F6'],
+  ['escf6slot', 'F6 through the Halcyon ceiling: framed slot, wall cut to the slope'],
+  ['escf6edge', 'F6 clear over the screen doors and the train'],
+  ['timebridge', 'Time bridge (L1): 1910 mosaic and bronze lanterns'],
+  ['timebridgeview', 'Time bridge lookout: depth plaque, the Ghost Station grille'],
 ];
 const only = process.argv.slice(2);
 await fs.mkdir(out, { recursive: true });

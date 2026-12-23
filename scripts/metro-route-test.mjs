@@ -63,15 +63,15 @@ console.log(`disc ride frames: n=${frames.length} p95=${sorted[Math.floor(sorted
 check(sorted.at(-1) <= 50, `no frame > 50 ms across the airlock (max ${sorted.at(-1)?.toFixed(1)})`);
 await mark('disc ride');
 check(arrived.metro.zone === 'deep', 'zone is deep at the bottom');
-// Waypoints skirt the disc well (r 4.4), the F6 floor opening (x -46.7..-40.6, z 65.6..70), the lift tubes, the F5/F4
+// Waypoints skirt the disc well (r 4.4), the F6 floor opening (x -44.5..-38.4, z 65.6..70), the lift tubes, the F5/F4
 // footprints, the F5 deck opening, the Vesper info pylon (27.4, 66.3) and the boardwalk stair (x 48..55, z < 67); escalators are
 // boarded at their correct ends (tol 0.1 = on the 0.3 m corridor), and turns between flights are made clear of the newels (1.04 m past an end).
 const via = async (pts, tol = 0.5) => { for (const [x, z] of pts) await goto(x, z, { tol }); };
 await via([[0, 67], [-30, 72], [-50, 72]]);
 await goto(-50, 66.8, { tol: 0.1 });
-await goto(-24.3, 66.8, { tol: 0.4 });                                   // F6 down unit
+await goto(-22.4, 66.8, { tol: 0.4 });                                   // F6 down unit
 check((await state()).fy < -81.9, 'F6 down to Halcyon');
-await goto(-24.3, 68.8, { tol: 0.1 }); await goto(-50, 68.8);            // F6 up unit
+await goto(-22.4, 68.8, { tol: 0.1 }); await goto(-50, 68.8);            // F6 up unit
 check(Math.abs((await state()).fy + 70) < 0.01, 'F6 up to the Crossing floor');
 await mark('deep: F6 down/up');
 

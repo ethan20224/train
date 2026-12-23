@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ESCALATOR, ESCALATOR_END, ESCALATOR_VIS as V, THRESHOLD, escalatorSign, escalatorUnits, type EscalatorUnit } from '../../layoutMetro';
+import { ESCALATOR, ESCALATOR_END, ESCALATOR_VIS as V, THRESHOLD, escalatorEnds, escalatorSign, escalatorUnits, type EscalatorUnit } from '../../layoutMetro';
 import { escalators } from '../../metro/escalators';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
 import type { MaterialLibrary, MaterialName } from '../../core/types';
@@ -46,8 +46,8 @@ const ESC_DETAIL = {
   deepStepTint: 0.55, deepDemarcTint: 0.7,
   /** Base / skirt deck: edge radius. */
   baseR: 0.01,
-  /** Truss cladding: shadow gap under the deck (height), edge radius, panel joint pitch along the flight, joint half width and proud height. */
-  trussGap: 0.012, trussR: 0.012, jointPitch: 1.2, jointHalfW: 0.002, jointProud: 0.0006,
+  /** Casing and infill panels: joint pitch along the flight, joint width (shader lines, filtered to the pixel so they never break up). */
+  jointPitch: 1.5, jointW: 0.011,
   /** Soffit fixture: recessed dark channel half width and the warm strip half width (both proud of the soffit by a hair). */
   channelHalfW: 0.03, soffitStripHalfW: 0.009,
   /** Step body: front riser thickness, side inset of the underbody. */
@@ -119,14 +119,16 @@ function samples(u0: number, u1: number, linc: number): Array<{ u: number; v: nu
 // --- mesh builder ---------------------------------------------------------------------------------------------------
 
 type RGB = readonly [number, number, number];
+/** Shading kind of the metal group (`aKind`): plain satin; casing panels (uv = panel index along the flight, metres down from the lip); infill deck panels. */
+const KIND_PLAIN = 0, KIND_CLAD = 1, KIND_DECK = 2;
 class Bag {
-  readonly pos: number[] = []; readonly nrm: number[] = []; readonly uv: number[] = []; readonly col: number[] = [];
-  add(g: THREE.BufferGeometry, color: RGB): void {
+  readonly pos: number[] = []; readonly nrm: number[] = []; readonly uv: number[] = []; readonly col: number[] = []; readonly kind: number[] = [];
+  add(g: THREE.BufferGeometry, color: RGB, kind = KIND_PLAIN): void {
     const ng = g.index ? g.toNonIndexed() : g;
     const p = ng.getAttribute('position'), n = ng.getAttribute('normal'), uv = ng.getAttribute('uv');
     for (let i = 0; i < p.count; i++) {
       this.pos.push(p.getX(i), p.getY(i), p.getZ(i)); this.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
-      this.uv.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0); this.col.push(color[0], color[1], color[2]);
+      this.uv.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0); this.col.push(color[0], color[1], color[2]); this.kind.push(kind);
     }
   }
   geometry(): THREE.BufferGeometry | null {
@@ -136,6 +138,7 @@ class Bag {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('aKind', new THREE.Float32BufferAttribute(this.kind, 1));
     return g;
   }
 }
@@ -236,17 +239,80 @@ const roundRect = (x0: number, x1: number, y0: number, y1: number, r: number, n 
   }
   return out;
 };
-const flat = (u0: number, u1: number, v = 0): Array<{ u: number; v: number }> => [{ u: u0, v }, { u: u1, v }];
 
 const STAINLESS: RGB = [1, 1, 1];
 /** Truss cladding: warm-neutral satin stainless, a touch under the bright base colour so large faces never blow out or turn cool grey. */
 const TRUSS: RGB = [0.74, 0.76, 0.78];
 /** Satin bronze over the stainless base colour: the hoops of the hall and the void. */
+/** Recessed soffit between two casings. */
+const SOFFIT: RGB = [0.42, 0.43, 0.44];
 const BRONZE: RGB = [0.5, 0.33, 0.19];
 const RUBBER: RGB = [0.035, 0.035, 0.04];
-/** Flush panel joints, and the dark recess behind the shadow gap and the soffit fixture channel. */
-const JOINT: RGB = [0.1, 0.1, 0.11];
+/** The dark recess behind the shadow gap and the soffit fixture channel. */
 const RECESS: RGB = [0.03, 0.03, 0.035];
+
+/**
+ * Section of the casing (metres, `v` relative to the step line): lip under the deck, half width, radius of the rolled lower edge, the
+ * lengthwise joint below the lip, and how the depth runs out at the ends: level with the soffit of the landing it meets.
+ */
+const CLAD = {
+  top: -0.342, half: V.trussHalfWidth + 0.004, roll: 0.36, seam: 0.5,
+  depth: V.trussDepth / C, endDepth: 0.54, upperRun: 2.4, blend: 0.22,
+} as const;
+interface Ring { u: number; v: number; s: number; depth: number }
+/** Stations of the casing along the flight: step line (u, v), distance along it, and the depth of the soffit below it there. */
+function claddingRings(linc: number): Ring[] {
+  const b = breaks(linc), us = new Set<number>([0, b.run]);
+  for (const p of samples(0, b.run, linc)) us.add(p.u);
+  for (let d = 0.15; d < 3; d += 0.15) { us.add(d); us.add(b.run - d); }
+  let s = 0, prev: { u: number; v: number } | null = null;
+  return [...us].sort((p, q) => p - q).map((u) => {
+    const v = pathAt(sOfU(u, linc), linc, false).v;
+    if (prev) s += Math.hypot(u - prev.u, v - prev.v);
+    prev = { u, v };
+    // upper end: the belly sweeps down from the landing's soffit; lower end: it flattens out at the soffit of the landing it runs into
+    const up = CLAD.endDepth + (CLAD.depth - CLAD.endDepth) * smooth(0, CLAD.upperRun, u);
+    const level = v + b.drop + CLAD.endDepth, k = CLAD.blend;
+    const h = Math.max(0, Math.min(1, 0.5 + (up - level) / (2 * k)));
+    return { u, v, s, depth: up + (level - up) * h - k * h * (1 - h) };
+  });
+}
+/** Closed skin over the stations: vertical sides, rolled edges, flat soffit. uv = (panel index, distance down the section from the lip). */
+function cladding(rings: readonly Ring[]): THREE.BufferGeometry {
+  const total = rings[rings.length - 1]!.s, panels = Math.max(1, Math.round(total / D.jointPitch)), N = 9;
+  const half = (depth: number): Array<{ x: number; y: number; g: number }> => {
+    const r = Math.min(CLAD.roll, (depth + CLAD.top) * 0.9), out: Array<[number, number]> = [[CLAD.half - 0.05, CLAD.top], [CLAD.half - 0.008, CLAD.top], [CLAD.half - 0.002, CLAD.top - 0.003], [CLAD.half, CLAD.top - 0.01]];
+    for (let i = 0; i <= N; i++) { const a = ((i / N) * Math.PI) / 2; out.push([CLAD.half - r + r * Math.cos(a), -depth + r - r * Math.sin(a)]); }
+    out.push([0, -depth]);
+    let g = 0;
+    return out.map(([x, y], i) => { if (i > 1) g += Math.hypot(x - out[i - 1]![0], y - out[i - 1]![1]); return { x, y, g }; });
+  };
+  const grid = rings.map((q) => {
+    const h = half(q.depth);
+    return [...h, ...h.slice(0, -1).reverse().map((p) => ({ ...p, x: -p.x }))].map((p) => ({ p: new THREE.Vector3(p.x, q.v + p.y, q.u), uv: [((q.s - p.y * S) / total) * panels, p.g] as const }));
+  });
+  const K = grid.length, M = grid[0]!.length;
+  const nrm = grid.map((row, k) => row.map((_, i) => {
+    const across = row[Math.min(M - 1, i + 1)]!.p.clone().sub(row[Math.max(0, i - 1)]!.p);
+    const along = grid[Math.min(K - 1, k + 1)]![i]!.p.clone().sub(grid[Math.max(0, k - 1)]![i]!.p);
+    return across.cross(along).normalize();
+  }));
+  // the section runs down the +x side, under and up the -x side: across x along points out of the casing or into it for the whole skin alike
+  const mid = Math.floor(M / 2), flip = nrm[Math.floor(K / 2)]![mid]!.y > 0 ? -1 : 1;
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [];
+  const put = (k: number, i: number): void => { const q = grid[k]![i]!, n = nrm[k]![i]!; pos.push(q.p.x, q.p.y, q.p.z); nor.push(n.x * flip, n.y * flip, n.z * flip); uv.push(q.uv[0], q.uv[1]); };
+  for (let k = 0; k + 1 < K; k++) for (let i = 0; i + 1 < M; i++) for (const [dk, di] of flip > 0 ? [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]] : [[0, 0], [1, 1], [0, 1], [0, 0], [1, 0], [1, 1]]) put(k + dk!, i + di!);
+  // flat ends
+  for (const [k, nz] of [[0, -1], [K - 1, 1]] as const) {
+    const row = grid[k]!, c = new THREE.Vector3(0, rings[k]!.v + CLAD.top, rings[k]!.u);
+    for (let i = 0; i + 1 < M; i++) for (const p of nz > 0 ? [c, row[i + 1]!.p, row[i]!.p] : [c, row[i]!.p, row[i + 1]!.p]) { pos.push(p.x, p.y, p.z); nor.push(0, 0, nz); uv.push(0.5, 0.2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
+}
 
 interface UnitGeo { metal: THREE.BufferGeometry; glass: THREE.BufferGeometry; strip: THREE.BufferGeometry }
 /** One unit between its ends; the ends themselves (newel, handrail turnaround, combplate) are the Blender `esc:newel` (buildEscalatorNewels). */
@@ -255,28 +321,19 @@ function buildUnit(u: EscalatorUnit): UnitGeo {
   const linc = H / S;
   const run = breaks(linc).run;
   const metal = new Bag(), glass = new Bag(), strip = new Bag();
-  const trussV = V.trussDepth / C;
-  const trussW = V.trussHalfWidth;
-  const trussTopV = V.baseBottom - D.trussGap;
   const flight = samples(0, run, linc);
-  // truss: satin cladding box under the steps, end to end, with a shadow gap under the deck (dark recess behind it)
-  metal.add(sweep(flight, roundRect(-trussW, trussW, -trussV, trussTopV, D.trussR, 1), 'round'), TRUSS);
-  metal.add(sweep(flight, rect(-V.baseOuterX + 0.015, V.baseOuterX - 0.015, trussTopV - 0.02, V.baseBottom + 0.01)), RECESS);
-  // flush panel joints every ~1.2 m: hairline strips down both sides and across the soffit
-  const nJ = Math.max(1, Math.round(linc / D.jointPitch));
-  for (let j = 1; j < nJ; j++) {
-    const uj = (run * j) / nJ;
-    const vj = pathAt(sOfU(uj, linc), linc, false).v;
-    const jp = flat(uj - D.jointHalfW, uj + D.jointHalfW, vj);
-    for (const sg of [-1, 1] as const) {
-      const [jx0, jx1] = sg > 0 ? [trussW - 0.0005, trussW + D.jointProud] : [-trussW - D.jointProud, -trussW + 0.0005];
-      metal.add(sweep(jp, rect(jx0, jx1, -trussV + D.trussR, trussTopV - D.trussR)), JOINT);
-    }
-    metal.add(sweep(jp, rect(-trussW + D.trussR, trussW - D.trussR, -trussV - 0.002, -trussV + 0.001)), JOINT);
+  // cladding: one continuous casing with a rolled lower edge, hung on a dark core that shows as a shadow gap under the deck; a slim warm line
+  // lies in that gap on both outer sides, another in a recessed channel along the soffit
+  const casing = claddingRings(linc);
+  metal.add(cladding(casing), TRUSS, KIND_CLAD);
+  metal.add(sweep(flight, rect(-V.baseOuterX + 0.022, V.baseOuterX - 0.022, CLAD.top - 0.02, V.baseBottom + 0.01)), RECESS);
+  for (const sg of [-1, 1] as const) {
+    const xs = sg * (V.baseOuterX - 0.022);
+    strip.add(sweep(flight, rect(Math.min(xs, xs + sg * 0.003), Math.max(xs, xs + sg * 0.003), CLAD.top + 0.012, CLAD.top + 0.028)), [1, 1, 1]);
   }
-  // soffit fixture: dark channel on the underside centreline with a slim warm strip in it (emissive strip only, no light)
-  metal.add(sweep(flight, rect(-D.channelHalfW, D.channelHalfW, -trussV - 0.0015, -trussV + 0.001)), RECESS);
-  strip.add(sweep(flight, rect(-D.soffitStripHalfW, D.soffitStripHalfW, -trussV - 0.0025, -trussV - 0.001)), [1, 1, 1]);
+  const belly = casing.map(({ u, v, depth }) => ({ u, v: v - depth }));
+  metal.add(sweep(belly, rect(-D.channelHalfW, D.channelHalfW, -0.0025, 0.001)), RECESS);
+  strip.add(sweep(belly, rect(-D.soffitStripHalfW, D.soffitStripHalfW, -0.0035, -0.002)), [1, 1, 1]);
   for (const sg of [-1, 1] as const) {
     const x = (a: number, b: number): [number, number] => (sg > 0 ? [a, b] : [-b, -a]);
     const [bx0, bx1] = x(V.skirtX, V.baseOuterX);
@@ -310,52 +367,78 @@ const GO: RGB = [0.02, 0.36, 0.13], STOP: RGB = [0.52, 0.022, 0.014], SYMBOL: RG
 const COMB_GO = new THREE.Color(0.3, 1.25, 0.52), COMB_STOP = new THREE.Color(1.5, 0.2, 0.12);
 
 interface BandGeo { metal: THREE.BufferGeometry; glass: THREE.BufferGeometry }
+/** Flat steel foot lying on a landing from its edge plane `u0` outward (`out` = +-1 along z), rounded like the deck noses of the newels beside it. */
+function addNose(metal: Bag, x: number, half: number, u0: number, out: 1 | -1, v0: number): void {
+  const { deck } = ESCALATOR_END, xc = 0.2, n = 2.3, side: Array<[number, number]> = [];
+  for (let i = 0; i <= 14; i++) { const a = (i / 14) * (Math.PI / 2); side.push([half * Math.pow(Math.cos(a), 2 / n), xc + (deck.end - xc) * Math.pow(Math.sin(a), 2 / n)]); }
+  const outline = [[-half, 0], [half, 0], ...side, ...side.slice(0, -1).reverse().map(([a, d]) => [-a, d])] as Array<[number, number]>;
+  const plan = outline.map(([a, d]): [number, number] => [x + a, u0 + out * d]);
+  metal.add(planSlab(out > 0 ? plan : plan.reverse(), v0 + 0.001, v0 + deck.edge + 0.004, 0.009), TRUSS);
+}
+/** Glazed hoop: one bent tube with clear glass inside, on two small collars, standing across x at `z` on the foot at v0. */
+function addHoop(metal: Bag, glass: Bag, x: number, half: number, z: number, v0: number, tint: RGB): void {
+  const { hoop, deck } = ESCALATOR_END, yF = v0 + deck.edge, yT = v0 + hoop.top - hoop.tubeR, hw = half - hoop.tubeR, r = hoop.cornerR;
+  const line: THREE.Vector3[] = [];
+  const seg = (x0: number, y0: number, x1: number, y1: number, k: number): void => { for (let i = 0; i < k; i++) line.push(new THREE.Vector3(x + x0 + ((x1 - x0) * i) / k, y0 + ((y1 - y0) * i) / k, z)); };
+  const arc = (cx: number, a0: number): void => { for (let i = 0; i < 8; i++) { const a = a0 - ((i / 8) * Math.PI) / 2; line.push(new THREE.Vector3(x + cx + r * Math.cos(a), yT - r + r * Math.sin(a), z)); } };
+  seg(-hw, yF, -hw, yT - r, 6); arc(-hw + r, Math.PI); seg(-hw + r, yT, hw - r, yT, 5); arc(hw - r, Math.PI / 2); seg(hw, yT - r, hw, yF, 6); line.push(new THREE.Vector3(x + hw, yF, z));
+  metal.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line, false, 'centripetal'), 72, hoop.tubeR, 10, false), tint);
+  const collar = new THREE.LatheGeometry([[hoop.tubeR, 0.024], [0.026, 0.02], [0.031, 0.012], [0.031, 0]].map(([a, b]) => new THREE.Vector2(a, b)), 16);
+  for (const sx of [-hw, hw]) metal.add(collar.clone().translate(x + sx, yF + 0.002, z), tint);
+  const pane = new THREE.Shape(), ix = hw - 0.006, y0 = yF + 0.05, y1 = yT - 0.006, ir = r - 0.006;
+  pane.moveTo(-ix, y0); pane.lineTo(ix, y0); pane.lineTo(ix, y1 - ir); pane.absarc(ix - ir, y1 - ir, ir, 0, Math.PI / 2, false); pane.lineTo(-ix + ir, y1); pane.absarc(-ix + ir, y1 - ir, ir, Math.PI / 2, Math.PI, false); pane.closePath();
+  glass.add(new THREE.ExtrudeGeometry(pane, { depth: 0.01, bevelEnabled: false, curveSegments: 8 }).translate(x, 0, z - 0.005), [1, 1, 1]);
+}
+const hoopTint = (level: number): RGB => (level >= THRESHOLD.y - 1 ? BRONZE : STAINLESS);
+
 /**
  * What fills the gap between the two units of a band, in the frame of a unit centred on the gap: a satin steel deck with a slight crown a
- * finger below the balustrade decks, jointed with the truss panels, one anti-slide stud per panel, flat rounded ends lying on the landings
- * between the newels, and a glazed hoop standing on each end.
+ * finger below the balustrade decks, jointed like the casing, one anti-slide stud per panel, flat rounded ends lying on the landings
+ * between the newels, a glazed hoop standing on each end, and a recessed soffit that makes one belly of the two casings.
  */
 function buildInfill(u: EscalatorUnit): BandGeo {
   const H = Math.abs(u.yFrom - u.yTo), linc = H / S, run = breaks(linc).run;
   const { deck, stud, hoop } = ESCALATOR_END;
   const metal = new Bag(), glass = new Bag();
-  const top = (lift: number): Array<[number, number]> => [[deck.half, deck.edge - 0.012 + lift], [deck.half - 0.012, deck.edge + lift], [0, deck.crown + lift], [-deck.half + 0.012, deck.edge + lift], [-deck.half, deck.edge - 0.012 + lift]];
-  metal.add(sweep(samples(0, run, linc), [[-deck.half, deck.bottom], [deck.half, deck.bottom], ...top(0)], 'round'), TRUSS);
-  const nJ = Math.max(1, Math.round(linc / D.jointPitch));
-  for (let j = 1; j < nJ; j++) {
-    const uj = (run * j) / nJ, vj = pathAt(sOfU(uj, linc), linc, false).v;
-    metal.add(sweep(flat(uj - D.jointHalfW, uj + D.jointHalfW, vj), [[-deck.half, 0.03], [deck.half, 0.03], ...top(D.jointProud)]), JOINT);
-  }
+  const panels = Math.max(1, Math.round(linc / D.jointPitch));
+  const top = sweep(samples(0, run, linc), [[-deck.half, deck.bottom], [deck.half, deck.bottom], [deck.half, deck.edge - 0.012], [deck.half - 0.012, deck.edge], [0, deck.crown], [-deck.half + 0.012, deck.edge], [-deck.half, deck.edge - 0.012]], 'round');
+  const uv = top.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setX(i, (uv.getX(i) / linc) * panels);
+  metal.add(top, TRUSS, KIND_DECK);
+  metal.add(sweep(claddingRings(linc).map((q) => ({ u: q.u, v: q.v - q.depth })), rect(-deck.half - 0.02, deck.half + 0.02, 0.1, 0.13)), SOFFIT);
   const dome = new THREE.LatheGeometry([[stud.r + 0.004, -0.004], [stud.r + 0.004, 0.003], [stud.r, 0.005], [stud.r * 0.94, stud.h * 0.5], [stud.r * 0.72, stud.h * 0.85], [stud.r * 0.4, stud.h * 0.98], [0, stud.h]].map(([r, h]) => new THREE.Vector2(r, h)), 16);
-  for (let j = 0; j < nJ; j++) {
-    const uj = (run * (j + 0.5)) / nJ;
+  for (let j = 0; j < panels; j++) {
+    const uj = (run * (j + 0.5)) / panels;
     if (uj < stud.clear || uj > run - stud.clear) continue;
     const vj = pathAt(sOfU(uj, linc), linc, false).v;
     metal.add(dome.clone().rotateX(TH).translate(0, vj + deck.crown - 0.002, uj), STAINLESS);
   }
-  for (const end of ['upper', 'lower'] as const) {
-    const u0 = end === 'upper' ? 0 : run, out = end === 'upper' ? -1 : 1, v0 = end === 'upper' ? 0 : -H, level = end === 'upper' ? u.yFrom : u.yTo;
-    // flat end: same plan curve as the newels' deck noses beside it
-    const xc = 0.2, n = 2.3, side: Array<[number, number]> = [];
-    for (let i = 0; i <= 14; i++) { const a = (i / 14) * (Math.PI / 2); side.push([deck.half * Math.pow(Math.cos(a), 2 / n), xc + (deck.end - xc) * Math.pow(Math.sin(a), 2 / n)]); }
-    const outline = [[-deck.half, 0], [deck.half, 0], ...side, ...side.slice(0, -1).reverse().map(([x, d]) => [-x, d])] as Array<[number, number]>;
-    const plan = outline.map(([x, d]): [number, number] => [x, u0 + out * d]);
-    metal.add(planSlab(out > 0 ? plan : plan.reverse(), v0 + 0.001, v0 + deck.edge + 0.004, 0.009), TRUSS);
-    // hoop: one bent tube with clear glass inside, on two small collars
-    const z = u0 + out * hoop.d, yF = v0 + deck.edge, yT = v0 + hoop.top - hoop.tubeR, hw = hoop.half - hoop.tubeR, r = hoop.cornerR;
-    const line: THREE.Vector3[] = [];
-    const seg = (x0: number, y0: number, x1: number, y1: number, k: number): void => { for (let i = 0; i < k; i++) line.push(new THREE.Vector3(x0 + ((x1 - x0) * i) / k, y0 + ((y1 - y0) * i) / k, z)); };
-    const arc = (cx: number, a0: number): void => { for (let i = 0; i < 8; i++) { const a = a0 - ((i / 8) * Math.PI) / 2; line.push(new THREE.Vector3(cx + r * Math.cos(a), yT - r + r * Math.sin(a), z)); } };
-    seg(-hw, yF, -hw, yT - r, 6); arc(-hw + r, Math.PI); seg(-hw + r, yT, hw - r, yT, 5); arc(hw - r, Math.PI / 2); seg(hw, yT - r, hw, yF, 6); line.push(new THREE.Vector3(hw, yF, z));
-    const tint = level >= THRESHOLD.y - 1 ? BRONZE : STAINLESS;
-    metal.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line, false, 'centripetal'), 72, hoop.tubeR, 10, false), tint);
-    const collar = new THREE.LatheGeometry([[hoop.tubeR, 0.024], [0.026, 0.02], [0.031, 0.012], [0.031, 0]].map(([a, b]) => new THREE.Vector2(a, b)), 16);
-    for (const sx of [-hw, hw]) metal.add(collar.clone().translate(sx, yF + 0.002, z), tint);
-    const pane = new THREE.Shape(), ix = hw - 0.006, y0 = yF + 0.05, y1 = yT - 0.006, ir = r - 0.006;
-    pane.moveTo(-ix, y0); pane.lineTo(ix, y0); pane.lineTo(ix, y1 - ir); pane.absarc(ix - ir, y1 - ir, ir, 0, Math.PI / 2, false); pane.lineTo(-ix + ir, y1); pane.absarc(-ix + ir, y1 - ir, ir, Math.PI / 2, Math.PI, false); pane.closePath();
-    glass.add(new THREE.ExtrudeGeometry(pane, { depth: 0.01, bevelEnabled: false, curveSegments: 8 }).translate(0, 0, z - 0.005), [1, 1, 1]);
+  for (const [u0, out, v0, level] of [[0, -1, 0, u.yFrom], [run, 1, -H, u.yTo]] as const) {
+    addNose(metal, 0, deck.half, u0, out, v0);
+    addHoop(metal, glass, 0, hoop.half, u0 + out * hoop.d, v0, hoopTint(level));
   }
   return { metal: metal.geometry()!, glass: glass.geometry()! };
+}
+
+/**
+ * Where two flights share a landing edge side by side (F1 / F2 on L1, F2 / F3 on L2, F3 / F4 at the Threshold) the slot between their outer
+ * newels gets the same steel foot and hoop, so the row of newels reads as one composition (world coordinates).
+ */
+function buildLinks(flights: readonly string[]): BandGeo | null {
+  const metal = new Bag(), glass = new Bag(), ends = escalatorEnds().filter((e) => e.axis === 'z' && flights.includes(e.flight));
+  for (const a of ends) for (const b of ends) {
+    const gap = b.band[0] - a.band[1];
+    if (a.y !== b.y || a.out !== b.out || Math.abs(a.at - b.at) > 0.01 || gap <= 0 || gap > 1) continue;
+    const x = (a.band[1] + b.band[0]) / 2, half = gap / 2, hoop = ESCALATOR_END.hoop;
+    addNose(metal, x, half + 0.015, a.at, a.out, a.y);
+    // at the Threshold the fare-line glass (x = gateX) runs through this slot: the hoop closes the part beside F4, over the sky hole's edge
+    const [x0, x1] = a.y > THRESHOLD.y ? [a.band[1] - 0.06, b.band[0] + 0.06] : [a.band[1] - 0.09, THRESHOLD.gateX - 0.05];
+    const mirror = a.band[1] < 0 && a.y <= THRESHOLD.y; // west side: F4 is the band nearer the axis there too
+    const [h0, h1] = mirror ? [-THRESHOLD.gateX + 0.05, b.band[0] + 0.09] : [x0, x1];
+    addHoop(metal, glass, (h0 + h1) / 2, (h1 - h0) / 2, a.at + a.out * hoop.d, a.y, hoopTint(a.y));
+  }
+  const m = metal.geometry(), g = glass.geometry();
+  return m && g ? { metal: m, glass: g } : null;
 }
 
 /** Flat symbols of the markers on a unit disc facing +y, the top of the sign toward -z: an arrow, or the bar of a no-entry sign. */
@@ -520,11 +603,53 @@ void main() {`)
   return m;
 }
 
-/** Metal group: the kit's stainless without its brushed roughness map (plain satin). */
+/**
+ * Metal group: the kit's stainless without its brushed roughness map (plain satin). The casing and the infill deck are finished in the shader:
+ * panel joints and the lengthwise seam as pixel-filtered lines with a lit arris, a fine brushed grain that fades with distance, and a slight
+ * change of tone, gloss and tilt from panel to panel, so long faces read as fitted sheets instead of one flat slab.
+ */
 function metalMaterial(base: THREE.MeshStandardMaterial, name: string, voidLit: boolean): THREE.MeshStandardMaterial {
   const m = base.clone();
   m.name = name; m.vertexColors = true;
   m.roughnessMap = null; m.roughness = D.satinRough; m.metalness = 1;
+  const compile = (shader: { vertexShader: string; fragmentShader: string }): void => {
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'attribute float aKind;\nvarying float vEscKind;\nvarying vec2 vEscP;\nvoid main() {')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vEscKind = aKind;\n  vEscP = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `varying float vEscKind;
+varying vec2 vEscP;
+float escHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float escGrain(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  return mix(mix(escHash(i), escHash(i + vec2(1.0, 0.0)), f.x), mix(escHash(i + vec2(0.0, 1.0)), escHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+/** Box-filtered coverage of a line of width w at distance d, for a pixel footprint fw. */
+float escLine(float d, float w, float fw) { return clamp((d + 0.5 * w) / fw + 0.5, 0.0, 1.0) - clamp((d - 0.5 * w) / fw + 0.5, 0.0, 1.0); }
+float gEscGap; float gEscRnd; float gEscBrush;
+void main() {`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  gEscGap = 0.0; gEscRnd = 0.5; gEscBrush = 0.0;
+  if (vEscKind > 0.5) {
+    float along = vEscP.x * ${f4(D.jointPitch)}, clad = 1.0 - step(1.5, vEscKind);
+    float fa = max(fwidth(along), 1e-5), fg = max(fwidth(vEscP.y), 1e-5);
+    float dj = (vEscP.x - floor(vEscP.x + 0.5)) * ${f4(D.jointPitch)}, ds = vEscP.y - ${f4(CLAD.seam)};
+    gEscGap = max(escLine(dj, ${f4(D.jointW)}, fa), clad * escLine(ds, ${f4(D.jointW)}, fg));
+    float arris = max(escLine(dj - ${f4(D.jointW)}, 0.006, fa), clad * escLine(ds - ${f4(D.jointW)}, 0.006, fg));
+    vec2 id = vec2(floor(vEscP.x), clad * step(${f4(CLAD.seam)}, vEscP.y));
+    gEscRnd = escHash(id + 3.7);
+    float cross = vEscP.y * 420.0;
+    gEscBrush = (escGrain(vec2(along * 2.2, cross)) - 0.5) * (1.0 - smoothstep(0.35, 1.1, fwidth(cross)));
+    diffuseColor.rgb *= (0.93 + 0.13 * gEscRnd + 0.16 * gEscBrush) * (1.0 + 0.35 * arris) * (1.0 - 0.86 * gEscGap);
+  }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  if (vEscKind > 0.5) roughnessFactor = mix(roughnessFactor + 0.04 + 0.07 * (gEscRnd - 0.5) + 0.2 * gEscBrush, 0.9, gEscGap);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  if (vEscKind > 0.5) normal = normalize(normal + (vec3(gEscRnd, fract(gEscRnd * 7.3), fract(gEscRnd * 13.7)) - 0.5) * 0.022);`);
+  };
+  const prev = m.onBeforeCompile.bind(m);
+  m.onBeforeCompile = (shader, renderer) => { prev(shader, renderer); compile(shader as never); };
+  m.customProgramCacheKey = () => `escalatorMetal|${voidLit ? 'void' : 'deep'}`;
   if (voidLit) { installSharedVoidLight(m, 'escalatorMetal'); excludeDirectionalLight(m); m.userData.brushStretch = 0.5; tagThresholdEnv(m); }
   return m;
 }
@@ -577,6 +702,8 @@ export function buildEscalators(kit: MetroMaterialSet & { deep: MetroMaterialSet
       const mid = { ...u, across: (u.across + pair.across) / 2 }, fill = buildInfill(mid), fm = unitMatrix(mid);
       metalParts.push(fill.metal.applyMatrix4(fm)); glassParts.push(fill.glass.applyMatrix4(fm));
     }
+    const links = buildLinks(ids);
+    if (links) { metalParts.push(links.metal); glassParts.push(links.glass); }
     const metalGeo = mergeGeometries(metalParts, false)!, glassGeo = mergeGeometries(glassParts, false)!, stripGeo = mergeGeometries(stripParts, false)!, markerGeo = mergeGeometries(markerParts, false)!;
 
     const metalMat = metalMaterial(set.stainless, `${tag}EscalatorMetal`, voidLit);
