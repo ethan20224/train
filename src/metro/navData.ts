@@ -5,6 +5,7 @@ import {
 import { boundsOf, circleShape, obbShape, rectShape, type Region, type Shape } from '../player/regions';
 import { escalators } from './escalators';
 import { walkFloorHoles, walkRegions } from './walks';
+import { shelterRegions } from '../world/metro/shelter/plan';
 
 /** Static metro walkability (spec §2). Movers and their gangways are dynamic (src/metro/disc.ts). */
 const C = PLAYER.wallClearance;
@@ -108,6 +109,8 @@ export function metroStaticRegions(): Region[] {
     ...escalatorRegions(),
     // Canopy walk off the Meridian island, forest boardwalks off the Crossing floor (src/metro/walks.ts)
     ...walkRegions(),
+    // Shelter: old service tunnel, command gallery, living quarters (their doors are dynamic: src/metro/runtime.ts)
+    ...shelterRegions(),
   ];
 }
 // The glass floor (GLASS_FLOOR) is part of the Crossing floor: walkable, no separate region.

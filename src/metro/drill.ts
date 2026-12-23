@@ -4,19 +4,22 @@
 import type { Timetable } from './timetable';
 
 export const DRILL = {
-  horn: 4,          // s, one long deep horn
+  horn: 6,          // s, one long deep horn
   trainsInCap: 60,  // s, longest wait for the last trains before sealing starts
-  seal: 12,         // s of sealing motion (and of the amber shift)
+  seal: 20,         // s of sealing motion (heavy doors, one mouth after another)
+  /** The amber shift starts with the horn and keeps easing in while the last trains arrive (time constant, level it eases to), then completes with the seal. */
+  amberTau: 14, amberWait: 0.9,
+  amberFade: 8,     // s back to normal light after an abort
   resume: 6,        // s, held trains close their doors (1.5 s) and pull out (3 s later)
 } as const;
 
-/** [from, to] on the 0..DRILL.seal sealing clock: blast doors, then hidden doors and lockers, then cots. */
+/** [from, to] on the 0..DRILL.seal sealing clock: blast doors, then hidden doors and lockers, then cots and the baths. */
 export const DRILL_STAGES = {
-  blastDoors01: [0, 5],
-  hiddenDoors01: [5, 8],
-  lockers01: [5.5, 8.5],
-  bathsReserve01: [8, 12],
-  cots01: [8.5, 11.5],
+  blastDoors01: [0, 10],
+  hiddenDoors01: [10, 14],
+  lockers01: [11, 14.5],
+  bathsReserve01: [14.5, 20],
+  cots01: [14.5, 18.5],
 } as const;
 
 export type DrillPhase = 'idle' | 'horn' | 'trainsIn' | 'sealing' | 'sealed' | 'unsealing' | 'resuming';
@@ -49,6 +52,7 @@ export function createDrill(timetable: Pick<Timetable, 'setDrill' | 'drillState'
   let t = 0;
   let clock = 0; // sealing clock 0..DRILL.seal, run forwards to seal and backwards to unseal
   let amber = 0;
+  let easing = 0; // seconds of continuous amber ease-in, for a soft start
   const go = (next: DrillPhase): void => { phase = next; t = 0; };
   const release = (): void => { timetable.setDrill(false); go('resuming'); };
 
@@ -62,6 +66,10 @@ export function createDrill(timetable: Pick<Timetable, 'setDrill' | 'drillState'
     update(dt) {
       if (dt <= 0 || phase === 'idle' || phase === 'sealed') { if (dt > 0) t += dt; return; }
       t += dt;
+      if (phase === 'horn' || phase === 'trainsIn') {
+        easing += dt;
+        amber += Math.max(0, DRILL.amberWait - amber) * (1 - Math.exp((-dt / DRILL.amberTau) * Math.min(1, easing / 2)));
+      } else easing = 0;
       if (phase === 'horn') {
         if (t >= DRILL.horn) go('trainsIn');
       } else if (phase === 'trainsIn') {
@@ -75,7 +83,10 @@ export function createDrill(timetable: Pick<Timetable, 'setDrill' | 'drillState'
         amber = clamp01(amber - dt / DRILL.seal);
         clock = Math.max(0, clock - dt);
         if (clock === 0 && amber === 0) release();
-      } else if (t >= DRILL.resume) go('idle');
+      } else {
+        amber = clamp01(amber - dt / DRILL.amberFade);
+        if (t >= DRILL.resume && amber === 0) go('idle');
+      }
     },
     toggle() {
       if (phase === 'idle' || phase === 'resuming') { timetable.setDrill(true); go('horn'); }

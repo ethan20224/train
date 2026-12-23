@@ -203,19 +203,23 @@ test('machine: forward then reverse phase order with monotone values; blast door
   }
 });
 
-test('machine: horn 4 s, trainsIn capped at 60 s, sealing ~12 s once the mouths are clear', () => {
-  assert.equal(DRILL.horn, 4); assert.equal(DRILL.trainsInCap, 60); assert.equal(DRILL.seal, 12);
+test('machine: horn, trainsIn capped at 60 s, sealing once the mouths are clear; amber starts with the horn and never idles', () => {
+  assert.equal(DRILL.horn, 6); assert.equal(DRILL.trainsInCap, 60); assert.equal(DRILL.seal, 20);
   // a stub timetable that never parks anything and never clears
   let clear = false;
   const stub = { setDrill: () => {}, trains: () => [], drillState: () => ({ on: true, parked: { meridian: null, vesper: null, halcyon: null }, mouthsClear: clear }) };
   const d = createDrill(stub);
   const step = (secs: number) => { for (let i = 0; i < Math.round(secs / DT); i++) d.update(DT); };
-  d.toggle(); step(3.9); assert.equal(d.state().phase, 'horn'); assert.ok(d.state().horn01 > 0);
+  d.toggle(); step(DRILL.horn - 0.1); assert.equal(d.state().phase, 'horn'); assert.ok(d.state().horn01 > 0);
+  assert.ok(d.state().amber01 > 0.1, 'amber comes in with the horn');
   step(0.2); assert.equal(d.state().phase, 'trainsIn');
-  step(59.7); assert.equal(d.state().phase, 'trainsIn');
+  // while the trains run in the light keeps moving, and stays short of the sealed look
+  let prev = d.state().amber01;
+  for (let k = 0; k < 5; k++) { step(8); const a = d.state().amber01; assert.ok(a > prev + 0.004 && a < DRILL.amberWait, `amber stands still at ${a}`); prev = a; }
+  step(19.7); assert.equal(d.state().phase, 'trainsIn');
   step(0.5); assert.equal(d.state().phase, 'sealing');
   step(30); assert.equal(d.state().phase, 'sealing', 'waits for the mouths'); assert.equal(d.state().blastDoors01, 0); assert.equal(d.state().amber01, 1);
-  clear = true; step(11.8); assert.equal(d.state().phase, 'sealing');
+  clear = true; step(DRILL.seal - 0.2); assert.equal(d.state().phase, 'sealing');
   step(0.4); assert.equal(d.state().phase, 'sealed');
 });
 
@@ -224,8 +228,12 @@ test('machine: toggles mid-transition reverse from where they are', () => {
   for (const wait of [1, 10]) {
     const { tt, d } = setup();
     d.toggle(); run(tt, wait, () => d.update(DT));
-    d.toggle(); assert.equal(d.state().phase, 'resuming'); assert.ok(!tt.drillState().on); zero(d.state());
-    until(tt, d, 'idle', 30);
+    const amber = d.state().amber01;
+    assert.ok(amber > 0);
+    d.toggle(); assert.equal(d.state().phase, 'resuming'); assert.ok(!tt.drillState().on);
+    assert.equal(d.state().amber01, amber, 'amber jumped'); assert.equal(d.state().blastDoors01, 0);
+    let prev = amber;
+    zero(until(tt, d, 'idle', 30, (s) => { assert.ok(s.amber01 <= prev + 1e-9); prev = s.amber01; }));
   }
   // reverse during sealing and re-reverse during unsealing: no value jumps
   const { tt, d } = setup();

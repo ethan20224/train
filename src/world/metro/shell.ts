@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/types';
 import {
-  CAVERN, CROSS_OUTLINE, DISC, MAP_WALL, MERIDIAN, OCULUS, PORTAL, SHELL, SKY, VESPER, WATER_WALL,
+  CAVERN, CROSS_OUTLINE, DISC, MAP_WALL, MERIDIAN, OCULUS, PORTAL, SHELL, SHELTER, SKY, VESPER, WATER_WALL,
 } from '../../layoutMetro';
 import { GeoBag, rng, v3, type P2 } from '../concourse/geo';
 import { installSensingHalo } from './halo';
@@ -60,6 +60,28 @@ export interface CavernShellBuild {
   group: THREE.Group;
   /** Custom deep materials owned by the shell (to register alongside kit.deepList in metro.userData.deepMaterials). */
   deepMaterials: THREE.Material[];
+  /** The wall's own panels where the shelter hides behind them, one leaf each (world space, drawn by world/metro/shelter/hiddenWall.ts). */
+  hidden: HiddenLeaf[];
+  limestone: THREE.MeshStandardMaterial;
+}
+
+/** A group of wall panels that can move: shut, it is exactly the wall. `out` = unit normal into the rock. */
+export interface HiddenLeaf { id: string; geometry: THREE.BufferGeometry; x0: number; x1: number; y0: number; y1: number; z: number; out: 1 | -1 }
+
+/** Width of the cut round a hidden leaf where it does not run in a joint, and of its eased edge (m). */
+const HAIRLINE = 0.004;
+/** Panel rectangles of the shelter: slot visor on the north end wall, door and lockers on the transept walls (SHELTER.hidden). */
+function hiddenRects(courseYs: readonly number[]): Array<Omit<HiddenLeaf, 'geometry'>> {
+  const { slot } = SHELTER.gallery, h = SHELTER.hidden, S = CAVERN.transept.zMin, N = CAVERN.transept.zMax;
+  const [y0, y1] = [courseYs[h.courses[0]]!, courseYs[h.courses[1]]!];
+  return [
+    { id: 'visor', x0: slot.xMin, x1: slot.xMax, y0: courseYs[slot.course]!, y1: courseYs[slot.course + 1]!, z: CAVERN.nave.zMax, out: 1 },
+    { id: 'door', x0: h.door.xMin, x1: h.door.xMax, y0, y1, z: S, out: -1 },
+    ...h.lockers.flatMap((l, i): Array<Omit<HiddenLeaf, 'geometry'>> => [
+      ...(l.south ? [{ id: `locker${i}s`, x0: l.xMin, x1: l.xMax, y0, y1, z: S, out: -1 as const }] : []),
+      ...(l.north ? [{ id: `locker${i}n`, x0: -l.xMax, x1: -l.xMin, y0, y1, z: N, out: 1 as const }] : []),
+    ]),
+  ];
 }
 
 interface WallOpening {
@@ -309,7 +331,10 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
   for (let c = 0; c <= SHELL.courses; c++) courseYs.push(yPlinthTop + c * SHELL.courseH);
   courseYs[courseYs.length - 1] = yRevealBot;
 
-  const limeSoup = new ColorSoup();
+  const wallSoup = new ColorSoup();
+  /** Where stone goes: the wall, or the hidden leaf the current panel belongs to. */
+  let limeSoup = wallSoup;
+  const leaves = hiddenRects(courseYs).map((r) => ({ ...r, soup: new ColorSoup(), area: 0 }));
   const graniteBag = new GeoBag(lib, 'darkMarble', 2.0);
   const stoneBag = new GeoBag(lib, 'metroStoneDark');
   const stainlessBag = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless);
@@ -327,13 +352,14 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
     seg: WallSeg,
     u0: number, u1: number, y0: number, y1: number,
     mLeft: number, mRight: number, mBot: number, mTop: number,
+    tone: number, sharpL = false, sharpR = false,
   ): void => {
     const a0 = u0 + mLeft, a1 = u1 - mRight;
     const b0 = y0 + mBot, b1 = y1 - mTop;
     const w = a1 - a0, h = b1 - b0;
     if (w < 0.02 || h < 0.02) return;
 
-    const bw = Math.min(SHELL_DETAIL.bevelW, w * 0.25);
+    const bw = Math.min(SHELL_DETAIL.bevelW, w * 0.25), bL = sharpL ? HAIRLINE : bw, bR = sharpR ? HAIRLINE : bw;
     const bh = Math.min(SHELL_DETAIL.bevelW, h * 0.25);
     const d0 = 0;
     const d1 = SHELL_DETAIL.bevelD;
@@ -342,13 +368,12 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
     const tan = v3(seg.tx, 0, seg.tz);
     const up = v3(0, 1, 0);
 
-    const tone = SHELL_DETAIL.panelToneMin + SHELL_DETAIL.panelToneSpan * rnd();
     const faceCol: [number, number, number] = [tone, tone, tone];
     const bevCol: [number, number, number] = [tone * SHELL_DETAIL.bevelShade, tone * SHELL_DETAIL.bevelShade, tone * SHELL_DETAIL.bevelShade];
     const retCol: [number, number, number] = [tone * SHELL_DETAIL.returnShade, tone * SHELL_DETAIL.returnShade, tone * SHELL_DETAIL.returnShade];
     const uv = (u: number, y: number): P2 => [u / tileLime, y / tileLime];
 
-    const ia0 = a0 + bw, ia1 = a1 - bw, ib0 = b0 + bh, ib1 = b1 - bh;
+    const ia0 = a0 + bL, ia1 = a1 - bR, ib0 = b0 + bh, ib1 = b1 - bh;
     // Inner flat honed face
     limeSoup.quad(
       [ptOn(seg, ia0, ib0, d0), ptOn(seg, ia1, ib0, d0), ptOn(seg, ia1, ib1, d0), ptOn(seg, ia0, ib1, d0)],
@@ -420,6 +445,13 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
       // u = z - 54
       for (const tz of VESPER.trackZ) addBore(tz - CAVERN.transept.zMin, VESPER.railY);
     }
+
+    // Panels of this wall that belong to the shelter (u ranges). They are built like all others, into their own mesh.
+    const hiddenHere = leaves.flatMap((leaf) => {
+      const us = [leaf.x0, leaf.x1].map((x) => (x - seg.x0) * seg.tx + (leaf.z - seg.z0) * seg.tz), off = (leaf.x0 - seg.x0) * seg.nx + (leaf.z - seg.z0) * seg.nz;
+      const u0 = Math.min(...us), u1 = Math.max(...us);
+      return Math.abs(off) < 1e-6 && u0 > -1e-6 && u1 < seg.len + 1e-6 ? [{ leaf, u0, u1, y0: leaf.y0, y1: leaf.y1 }] : [];
+    });
 
     // 2. Vertical light slots (every 4th joint from centre, walls >= 30 m, clear of openings/corners).
     const slotCentres = computeLightSlots(seg, openings);
@@ -519,11 +551,12 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
       // Extend u range slightly into the mitered corner wings for watertight 12 mm corner joints
       const uStart = (b0x - seg.x0) * seg.tx + (b0z - seg.z0) * seg.tz;
       const uEnd = (b1x - seg.x0) * seg.tx + (b1z - seg.z0) * seg.tz;
-      const backingCuts = openings.map((o) => ({ u0: o.u0, u1: o.u1, y0: o.y0, y1: o.y1 }));
+      const backingCuts = [...openings, ...hiddenHere].map((o) => ({ u0: o.u0, u1: o.u1, y0: o.y0, y1: o.y1 }));
       const backPieces = subtractRects({ u0: uStart, u1: uEnd, y0: panelYMin, y1: yRevealBot }, backingCuts);
       const bkCol: [number, number, number] = [SHELL_DETAIL.backingShade, SHELL_DETAIL.backingShade, SHELL_DETAIL.backingShade];
-      for (const r of backPieces) {
-        limeSoup.quad(
+      const pieces = [...backPieces.map((r) => ({ r, soup: wallSoup })), ...hiddenHere.map((h) => ({ r: h as Rect2D, soup: h.leaf.soup }))];
+      for (const { r, soup } of pieces) {
+        soup.quad(
           [ptOn(seg, r.u0, r.y0, SHELL.proud), ptOn(seg, r.u1, r.y0, SHELL.proud),
             ptOn(seg, r.u1, r.y1, SHELL.proud), ptOn(seg, r.u0, r.y1, SHELL.proud)],
           bkCol, [[r.u0 / tileLime, r.y0 / tileLime], [r.u1 / tileLime, r.y0 / tileLime], [r.u1 / tileLime, r.y1 / tileLime], [r.u0 / tileLime, r.y1 / tileLime]],
@@ -565,7 +598,17 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
             const mR = isSlotEdgeU(r.u1) ? 0 : isOpeningEdgeU(r.u1, yMid) ? revGap : halfGap;
             const mB = isOpeningEdgeY(r.y0, uMid) ? revGap : r.y0 <= panelYMin + 0.005 ? 0 : halfGap;
             const mT = isOpeningEdgeY(r.y1, uMid) ? revGap : r.y1 >= yRevealBot - 0.005 ? 0 : halfGap;
-            addPanel(seg, r.u0, r.u1, r.y0, r.y1, mL, mR, mB, mT);
+            const tone = SHELL_DETAIL.panelToneMin + SHELL_DETAIL.panelToneSpan * rnd();
+            const own = hiddenHere.filter((h) => yMid > h.y0 && yMid < h.y1 && h.u0 < r.u1 - 1e-3 && h.u1 > r.u0 + 1e-3);
+            if (own.some((h) => r.y0 < h.y0 - 1e-3 || r.y1 > h.y1 + 1e-3)) throw new Error('shell: a hidden leaf is off the courses');
+            // one stone, cut with a hairline where a leaf begins inside it; same tone and grain on both sides of the cut
+            const cutsU = [r.u0, ...own.flatMap((h) => [h.u0, h.u1]).filter((u) => u > r.u0 + 1e-3 && u < r.u1 - 1e-3).sort((p, q) => p - q), r.u1];
+            for (let k = 0; k + 1 < cutsU.length; k++) {
+              const p0 = cutsU[k]!, p1 = cutsU[k + 1]!, leaf = own.find((h) => (p0 + p1) / 2 > h.u0 && (p0 + p1) / 2 < h.u1)?.leaf, first = k === 0, last = k + 2 === cutsU.length;
+              if (leaf) { limeSoup = leaf.soup; leaf.area += (p1 - p0) * (r.y1 - r.y0); }
+              addPanel(seg, p0, p1, r.y0, r.y1, first ? mL : HAIRLINE / 2, last ? mR : HAIRLINE / 2, mB, mT, tone, !first, !last);
+              limeSoup = wallSoup;
+            }
           }
         }
       }
@@ -608,6 +651,8 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
       }
     }
   }
+
+  for (const l of leaves) if (Math.abs(l.area - (l.x1 - l.x0) * (l.y1 - l.y0)) > 0.05) throw new Error(`shell: hidden leaf "${l.id}" does not fill its opening`);
 
   // ---- Base floor field (y = -72.5): dark stone slabs (the joints are in the stone) ----
   // Partitioned into 6 strictly disjoint rectangles outside VESPER.floor [-58,58] x [64,84] so Glass Floor, F6 & lifts stay clear.
@@ -686,7 +731,7 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
     group.add(m);
   };
 
-  addMesh(limeSoup.build(), limeMat, 'cavernWallsLimestone', false);
+  addMesh(wallSoup.build(), limeMat, 'cavernWallsLimestone', false);
   addMesh(graniteBag.merge(), graniteMat, 'cavernWallGranite', false);
   addMesh(stoneBag.merge(), kit.deepStone.dark, 'cavernBaseFloor', false);
   addMesh(stainlessBag.merge(), shellStainlessMat, 'cavernShellStainless', false);
@@ -696,5 +741,7 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials, opts
   return {
     group,
     deepMaterials: [limeMat, graniteMat, linerMat, shellStainlessMat],
+    hidden: leaves.map(({ soup, area: _area, ...l }) => ({ ...l, geometry: soup.build() })),
+    limestone: limeMat,
   };
 }

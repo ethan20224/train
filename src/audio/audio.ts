@@ -5,6 +5,7 @@ import { GLASS_FLOOR, VESPER } from '../layoutMetro';
 import { lookFactor } from '../core/zones';
 import type { TrainState } from '../metro/timetable';
 import { makeDeepImpulse, MetroAudio } from './metroAudio';
+import { ShelterAudio, type ShelterSound } from './shelterAudio';
 
 /**
  * Fully procedural Web Audio for Grand Meridian Terminal. No sound files, nothing plays before start().
@@ -485,6 +486,8 @@ class Engine implements AudioEngine {
   private hallReverbReturn: GainNode | null = null;
   private deepReverbReturn: GainNode | null = null;
   private metroAudio: MetroAudio | null = null;
+  private shelterAudio: ShelterAudio | null = null;
+  private shelterProvider: (() => ShelterSound) | null = null;
   private trainsProvider: (() => readonly TrainState[]) | null = null;
   private started = false;
 
@@ -572,6 +575,7 @@ class Engine implements AudioEngine {
     this.buildClock(this.bus);
     this.metroAudio = new MetroAudio(this.bus);
     if (this.trainsProvider) this.metroAudio.setTrainsProvider(this.trainsProvider);
+    this.shelterAudio = new ShelterAudio(this.bus);
   }
 
   /** Room tone: the sound of a huge empty space. Very low level, slowly breathing. */
@@ -1021,6 +1025,10 @@ class Engine implements AudioEngine {
     this.metroAudio?.setTrainsProvider(fn);
   }
 
+  setShelterProvider(fn: () => ShelterSound): void {
+    this.shelterProvider = fn;
+  }
+
   metroActiveVoices(): number {
     return this.metroAudio ? this.metroAudio.activeVoiceCount() : 0;
   }
@@ -1083,6 +1091,7 @@ class Engine implements AudioEngine {
       v.update(f.dt, this.listenerPos, hallKeep > 0.005);
     }
     this.metroAudio?.update(f.dt, this.listenerPos, depth);
+    if (this.shelterProvider) this.shelterAudio?.update(this.shelterProvider(), depth);
   }
 }
 

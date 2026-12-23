@@ -5,6 +5,7 @@ import {
   LIFT_STOPS, LIFT_STOP_LABELS, liftCallButtonPos, liftDoorDir, liftFloorButtonPos, lifts,
   type LiftSnapshot, type LiftStop,
 } from '../metro/lifts';
+import { LEVER_AT, SHELTER_TIMING, shelter } from '../world/metro/shelter/control';
 import type { AudioEngine } from './types';
 import { ticketRequired } from '../player/navigation';
 import { FLAGSHIP_DESTINATION, buildFlagshipTicket, tickets } from './ticket';
@@ -22,6 +23,7 @@ export type Target =
   | { kind: 'window'; index: number }
   | { kind: 'bell' }
   | { kind: 'gate' }
+  | { kind: 'switch' }
   | { kind: 'liftCall'; lift: number; stop: LiftStop }
   | { kind: 'liftFloor'; lift: number; stop: LiftStop; current: boolean };
 
@@ -56,6 +58,7 @@ export function findTarget(
   hasTicket: boolean,
   ticketRequired = true,
   liftState: readonly LiftSnapshot[] = lifts.snapshots(),
+  shelterLever: { ready: boolean; leverDistance(feet: V3): number } = shelter,
 ): Target | null {
   // Metro targets (capsule lift floor buttons inside a docked cabin, and call buttons outside closed landing doors)
   for (let i = 0; i < liftState.length; i++) {
@@ -99,6 +102,9 @@ export function findTarget(
     }
   }
   if (bestCall) return { kind: 'liftCall', lift: bestCall.lift, stop: bestCall.stop };
+
+  // the shelter lever in the command gallery
+  if (shelterLever.ready && shelterLever.leverDistance(feet) < SHELTER_TIMING.reach && viewDot(eye, fwd, LEVER_AT.x, LEVER_AT.y, LEVER_AT.z) > 0.82) return { kind: 'switch' };
 
   if (feet.y > 1.0 || feet.y < -1.0) return null; // balcony, bridge deck, metro: no surface targets there
   const bo = BOOKING_OFFICE;
@@ -175,6 +181,9 @@ export class Interaction {
       case 'gate':
         ui.setPrompt('Ticket required — Booking Office', false);
         break;
+      case 'switch':
+        ui.setPrompt(shelter.engaged ? 'Return the lever: open the station' : 'Pull the lever: seal the station', true);
+        break;
       case 'liftCall':
         ui.setPrompt('Call lift', true);
         break;
@@ -212,6 +221,7 @@ export class Interaction {
       if (t.current) return null;
       return lifts.sendTo(t.lift, t.stop) ? 'liftFloor' : null;
     }
+    if (t.kind === 'switch') return shelter.toggle() ? 'switch' : null;
     return null; // the gate hint is information only
   }
 

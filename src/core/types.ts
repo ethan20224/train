@@ -153,6 +153,8 @@ export interface AudioEngine {
   speedGate?(x: number, y: number, z: number, open: boolean): void;
   /** Phase 5 (P5-1): register live metro train state reader for positional metro train voices. */
   setMetroTrainsProvider?(fn: () => readonly import('../metro/timetable').TrainState[]): void;
+  /** Shelter drill (src/audio/shelterAudio.ts): register the live state of its machinery. */
+  setShelterProvider?(fn: () => import('../audio/shelterAudio').ShelterSound): void;
   /** Debug/test: currently audible metro positional voice count (always <= 12). */
   metroActiveVoices?(): number;
 }

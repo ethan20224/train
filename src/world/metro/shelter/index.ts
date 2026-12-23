@@ -1,0 +1,116 @@
+import * as THREE from 'three';
+import { PORTALS, SHELTER } from '../../../layoutMetro';
+import { shelterAmber } from '../../../lighting/looks';
+import type { ShelterSound } from '../../../audio/shelterAudio';
+import { createDrill, type DrillPhase } from '../../../metro/drill';
+import type { Timetable } from '../../../metro/timetable';
+import type { MetroMaterials } from '../materials';
+import type { CavernShellBuild } from '../shell';
+import { buildBlastDoors } from './blastDoors';
+import { mouthClosed01, shelter } from './control';
+import { buildGallery } from './gallery';
+import { buildHiddenWall } from './hiddenWall';
+import { roomEnvironment } from './light';
+import { buildQuarters } from './quarters';
+import { buildTunnel } from './tunnel';
+
+/**
+ * The shelter (spec 7.10), wired: the drill on simulation time, the doors people meet on real time (control.ts), and everything seen or heard
+ * of either. Rooms are drawn only from inside or through an open door, so an undiscovered shelter costs a few dozen triangles.
+ */
+export interface ShelterBuild {
+  /** Parts in the cavern (inside metroDeep). */
+  deep: THREE.Group;
+  /** Tunnel and gallery: they span the airlock height, so they stand outside metroDeep. */
+  old: THREE.Group;
+  deepMaterials: THREE.Material[];
+  /** One simulation step, after the timetable's. */
+  step(dt: number): void;
+  /** Once per displayed frame (real time). */
+  frame(dt: number, camera: THREE.Vector3): void;
+  sound(): ShelterSound;
+  /** Run the timetable and drill forward to `phase`, everything settled (fixed-camera stills). */
+  stage(phase: DrillPhase, inGallery: boolean): void;
+  snapshot(): object;
+}
+
+export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials, shell: CavernShellBuild, timetable: Timetable): ShelterBuild {
+  const drill = createDrill(timetable);
+  shelter.attach(drill);
+  const envOld = roomEnvironment(renderer, 'old'), envNew = roomEnvironment(renderer, 'new');
+  const blast = buildBlastDoors(shell.limestone);
+  const wall = buildHiddenWall(shell.hidden, shell.limestone, blast.deepMaterials[0] as THREE.MeshStandardMaterial, envNew);
+  const quarters = buildQuarters(renderer, envNew);
+  const tunnel = buildTunnel(renderer, envOld), gallery = buildGallery(renderer, envOld);
+  const deep = new THREE.Group(), old = new THREE.Group();
+  deep.name = 'metroShelter'; old.name = 'metroShelterOld';
+  deep.add(blast.group, wall.group, quarters.group);
+  old.add(tunnel.group, gallery.group);
+  for (const g of [quarters.group, tunnel.group, gallery.group]) { g.visible = false; g.traverse((o) => { o.userData.warmupVisible = true; o.userData.noCapture = true; }); }
+
+  // the station's own light lines go amber with the look
+  const strips = [kit.deep.emissive.warmStrip, kit.deep.emissive.coveStrip, kit.deep.emissive.coolRing].map((m) => ({ m, base: m.color.clone() }));
+  const amberLine = new THREE.Color(1, 0.46, 0.12);
+  let stripAmber = 0;
+  const tintStrips = (a: number): void => {
+    if (a === stripAmber) return;
+    stripAmber = a;
+    for (const { m, base } of strips) { const p = Math.max(base.r, base.g, base.b); m.color.setRGB(amberLine.r * p, amberLine.g * p, amberLine.b * p).lerp(base, 1 - a).multiplyScalar(1 - 0.25 * a); }
+  };
+
+  const totals = { bolts: 0, flaps: 0, pulls: 0 };
+  let blastMove = 0, panelMove = 0, prev = shelter.state, wasEngaged = false, prevDoor = 0, shut = 0;
+  const clack = (): void => { totals.flaps++; };
+  const syncParked = (): void => {
+    const s = timetable.drillState(), ts = timetable.trains();
+    for (const line of ['meridian', 'vesper', 'halcyon'] as const) shelter.parked[line] = s.on && ts.some((t) => t.id === s.parked[line] && t.phase === 'stopped' && t.doors01 >= 0.999) ? 1 : 0;
+  };
+  const Z_OLD = SHELTER.gallery.zMin - 0.9;
+  const visibility = (cam: THREE.Vector3): void => {
+    const inOld = cam.z > Z_OLD && cam.y < SHELTER.mouth[1] + 4 && cam.y > SHELTER.gallery.y - 1 && cam.x > -10 && cam.x < 13;
+    tunnel.group.visible = inOld || (shelter.ghostLink && cam.z > 140 && cam.y > -13 && cam.y < 0);
+    gallery.group.visible = (inOld && cam.y < SHELTER.gallery.y + 9) || shelter.visor01 > 0;
+    const Q = SHELTER.quarters;
+    quarters.group.visible = shelter.door01 > 0 || (cam.z < 54 && cam.x > 20.4 && Math.abs(cam.y - Q.y) < 4);
+  };
+  const show = (dt: number, camera: THREE.Vector3): void => {
+    const s = shelter.state;
+    shelterAmber.value = s.amber01;
+    tintStrips(s.amber01);
+    blast.update(s.blastDoors01);
+    wall.update(shelter.door01, shelter.visor01, s.lockers01, s.amber01, camera);
+    visibility(camera);
+    if (quarters.group.visible) quarters.update(dt);
+    gallery.update(dt, clack);
+    tunnel.update();
+  };
+
+  return {
+    deep, old,
+    deepMaterials: [...blast.deepMaterials, ...wall.deepMaterials],
+    step(dt) { drill.update(dt); shelter.sync(); syncParked(); },
+    frame(dt, camera) {
+      const s = shelter.state, k = 1 - Math.exp(-dt / 0.15);
+      if (shelter.engaged !== wasEngaged) { wasEngaged = shelter.engaged; totals.pulls++; }
+      const n = PORTALS.reduce((c, _, i) => c + (mouthClosed01(i, s.blastDoors01) >= 1 ? 1 : 0), 0);
+      if (n > shut || (n < shut && n % 4 === 0)) totals.bolts++;
+      if ((s.hiddenDoors01 === 1) !== (prev.hiddenDoors01 === 1)) totals.bolts++;
+      shut = n;
+      blastMove += ((s.blastDoors01 !== prev.blastDoors01 ? 1 : 0) - blastMove) * k;
+      panelMove += ((s.lockers01 !== prev.lockers01 || shelter.door01 !== prevDoor ? 1 : 0) - panelMove) * k;
+      prev = s; prevDoor = shelter.door01;
+      show(dt, camera);
+    },
+    sound: () => ({ horn01: shelter.state.horn01, blastMove, panelMove, fans01: shelter.state.lockers01, ...totals }),
+    stage(phase, inGallery) {
+      if (phase !== 'idle') {
+        shelter.toggle();
+        for (let i = 0; i < 9000 && shelter.state.phase !== phase; i++) { timetable.update(0.05); this.step(0.05); }
+      }
+      shelter.settle(inGallery);
+      wasEngaged = shelter.engaged; prev = shelter.state; prevDoor = shelter.door01;
+      gallery.settle();
+    },
+    snapshot: () => ({ ...shelter.state, door01: shelter.door01, visor01: shelter.visor01, lever01: shelter.lever01, parked: { ...shelter.parked }, flaps: gallery.board.flaps(), ghostLink: shelter.ghostLink }),
+  };
+}

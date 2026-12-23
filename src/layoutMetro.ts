@@ -1609,6 +1609,58 @@ export const BOARDWALK = {
   zMirror: 148,
 } as const;
 
+/**
+ * The shelter (spec 7.10): "Meridian Deep was always a refuge". World metres, rail / door state in src/world/metro/shelter/control.ts.
+ *  - `mouth`: where the old service tunnel starts, behind the iron door in the Ghost Station's north wall: [x, floor y, z], heading +z. The one
+ *    constant to move if that station moves; the flights below it are derived from it.
+ *  - `way`: square landings joined by straight stair flights (each drops `drop`), ending at the gallery's back door.
+ *  - `gallery`: command room behind the north end wall of the nave; its slot is exactly six wall panels wide and one course high.
+ *  - `hidden`: stone of the cavern wall that is really a door or a locker, cut into the wall's panels with a hairline: x range on the south
+ *    transept wall (z = 54); `north` repeats a locker on the north one (x -> -x, z -> 148 - z).
+ *  - `quarters`: rooms in the rock behind that wall, reached from the east forest boardwalk over a steel tongue.
+ */
+const SHELTER_MOUTH = [10.2, -10, 157.6] as const;
+const SHELTER_GALLERY_Y = -37.7;
+export const SHELTER = {
+  mouth: SHELTER_MOUTH, mouthHalf: 0.75, mouthH: 2.2,
+  way: {
+    /** Clear half width, spring and crown height of the brick vault; half size of the landings; steps per flight. */
+    half: 1.15, spring: 1.5, crown: 2.6, landing: 1.5, steps: 32,
+    drop: (SHELTER_MOUTH[1] - SHELTER_GALLERY_Y) / 5,
+    /** Landing centres (x, z) in walking order, first to last. */
+    nodes: [
+      [SHELTER_MOUTH[0], SHELTER_MOUTH[2] + 5.7], [-4.3, SHELTER_MOUTH[2] + 5.7], [-4.3, 148.8], [SHELTER_MOUTH[0], 148.8], [SHELTER_MOUTH[0], 134.3], [-4.3, 134.3],
+    ] as ReadonlyArray<readonly [number, number]>,
+  },
+  gallery: {
+    y: SHELTER_GALLERY_Y, xMin: -9.3, xMax: 9.3, zMin: 128.85, zMax: 132.7, springY: -35.3, crownY: -34.75,
+    slot: { xMin: -9, xMax: 9, course: 23 },
+    door: { x: -4.3, half: 0.55, height: 2.1 },
+    lever: { x: 5.1, z: 129.62, r: 0.3 }, boardX: 9.1,
+  },
+  /** Courses spanned (from the plinth up), and the x ranges on the south transept wall. All lie in the bare bays between the planted bands. */
+  hidden: {
+    courses: [0, 2] as readonly [number, number],
+    door: { xMin: 26.5, xMax: 28.24 },
+    lockers: [
+      { xMin: 28.36, xMax: 29.8, south: true, north: true }, { xMin: 38.3, xMax: 40.24, south: true, north: true },
+      { xMin: 40.36, xMax: 41.8, south: true, north: true }, { xMin: 26.5, xMax: 28.24, south: false, north: true },
+    ] as ReadonlyArray<{ readonly xMin: number; readonly xMax: number; readonly south: boolean; readonly north: boolean }>,
+  },
+  quarters: {
+    /** Finished floor: one low step above the boardwalk deck at the door. */
+    y: -71.76, ceilingY: -68.84, doorX: 27.37, doorHalf: 0.84, tongueTo: 55.85,
+    lobby: { xMin: 26.42, xMax: 28.32, zMin: 52.2, zMax: 53.8 },
+    mess: { xMin: 21.0, xMax: 33.0, zMin: 43.8, zMax: 52.0 },
+    sleeping: { xMin: 33.4, xMax: 44.6, zMin: 45.2, zMax: 52.0 },
+    plant: { xMin: 21.0, xMax: 26.5, zMin: 33.6, zMax: 43.4 },
+    /** Openings in the partition walls: mess to sleeping (centre z) and mess to plant (centre x), half width, height. */
+    archZ: 48.6, archX: 22.32, archHalf: 0.95, archH: 2.3,
+  },
+  /** Blast doors: two leaves in the portal reveal, depth range from the wall plane; `lap` = how far each leaf stays in its pocket when shut. */
+  blast: { d0: 0.07, d1: 0.25, lap: 0.12, stagger: 0.42 },
+} as const;
+
 /** Depth zones (camera eye y). */
 export const ZONES = {
   switchY: -16, hysteresis: 1,

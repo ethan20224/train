@@ -19,6 +19,7 @@ import {
   THRESHOLD,
   VESPER,
   WATER_WALL,
+  SHELTER,
   FUNICULAR,
   GATES,
   LOUNGE_ROOM,
@@ -73,6 +74,7 @@ export const PRESET_NAMES = [
   'throat',
   'throatbridge',
   'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'funtop', 'funmid', 'funbottom', 'funrail', 'funcabin', 'deep', 'train', 'trainmeridian', 'trainvesper', 'trainhalcyon', 'cabinmeridian', 'cabinvesper', 'cabinhalcyon', 'bridgesouth', 'bridgef5', 'belly', 'bellytrain', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'liftlobby', 'liftsky', 'liftroom', 'liftup', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
+  'shelterslot', 'shelterslotsealed', 'shelterboard', 'shelterboardsealed', 'shelterlever', 'shelterblastopen', 'shelterblast', 'sheltertunnel', 'sheltertunnellanding', 'shelterlocker', 'shelterlockeropen', 'shelterlockermed', 'shelterdoor', 'sheltermess', 'sheltersleeping', 'shelterplant', 'shelteramberoff', 'shelteramber', 'sheltertrain',
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
 ] as const;
@@ -103,7 +105,34 @@ const startDir = new THREE.Vector3(0, 0, -1).applyEuler(
   new THREE.Euler(THREE.MathUtils.degToRad(START_POSE.pitchDeg), START_POSE.yaw, 0, 'YXZ'),
 );
 
+const SG = SHELTER.gallery, SQ = SHELTER.quarters, SG_EYE = SG.y + EYE, SQ_EYE = SQ.y + EYE;
+const deckEye = -71.8 + EYE;
+const view = (position: Vec3, target: Vec3, fov: number, intent: string): CameraPreset => ({ position, target, fov, intent });
+/** The shelter (spec 7.10). Trains, doors and light are run to the state named in world/metro.ts STAGED_SHELTER. */
+const SHELTER_PRESETS = {
+  shelterslot: view([-1.4, SG_EYE, SG.zMin + 1.15], [0.6, -50, 74], 66, 'Command gallery, at the slot: the whole nave in daylight, bridge below, map wall at the far end.'),
+  shelterslotsealed: view([-1.4, SG_EYE, SG.zMin + 1.15], [0.6, -50, 74], 66, 'The same view sealed: amber, last trains parked, the far mouths shut.'),
+  shelterboard: view([1.2, SG_EYE - 0.1, 131.3], [SG.boardX, SG.y + 1.28, 130.3], 60, 'Command gallery looking east: slot on the left, lever, status board filling the end wall.'),
+  shelterboardsealed: view([5.7, SG_EYE - 0.12, 131.0], [SG.boardX, SG.y + 1.36, 130.72], 60, 'Status board with every flap turned.'),
+  shelterlever: view([SG.lever.x - 1.05, SG.y + 1.55, SG.lever.z + 1.25], [SG.lever.x + 0.1, SG.y + 0.66, SG.lever.z], 50, 'The drill lever on its pedestal, the slot behind.'),
+  shelterblastopen: view([-5.4, -44.5, 32.5], [-10.75, -45.35, 20], 50, 'Meridian south mouth in normal service.'),
+  shelterblast: view([-5.4, -44.5, 32.5], [-10.75, -45.35, 20], 50, 'The same mouth sealed: two stone-faced leaves locked on the centre line, foot cut round the rails.'),
+  sheltertunnel: view([SHELTER.way.nodes[0]![0] - 1.6, SHELTER.mouth[1] + 1.35, SHELTER.way.nodes[0]![1]], [-4.3, -15.2, SHELTER.way.nodes[0]![1]], 64, 'Old service way, first flight down.'),
+  sheltertunnellanding: view([-3.1, SHELTER.mouth[1] - SHELTER.way.drop + EYE, SHELTER.way.nodes[1]![1] + 1.0], [-5.6, SHELTER.mouth[1] - SHELTER.way.drop + 1.0, SHELTER.way.nodes[1]![1] - 1.4], 74, 'Second landing: domed brick chamber, painted sign, the next flight dropping away.'),
+  shelterlocker: view([27.6, deckEye - 0.05, 57.2], [28.2, SQ.y + 1.25, 54], 64, 'South transept wall from the boardwalk: ordinary stone but for a hairline and two small engraved emblems.'),
+  shelterlockeropen: view([27.6, deckEye - 0.05, 57.2], [28.2, SQ.y + 1.25, 54], 64, 'The same wall in a drill: locker rolled out, door to the quarters open, tongue across to the deck.'),
+  shelterlockermed: view([40.0, deckEye + 0.1, 57.6], [40.1, SQ.y + 1.2, 54], 58, 'Second bay: rolled cots, medical cases, blankets, water.'),
+  shelterdoor: view([SQ.doorX - 0.2, deckEye, 56.7], [SQ.doorX - 0.1, SQ.y + 1.2, 50], 62, 'Through the open wall into the mess hall.'),
+  sheltermess: view([21.7, SQ_EYE, 51.3], [31.0, SQ.y + 0.85, 45.2], 66, 'Mess hall: laid tables, serving counter, ready and empty.'),
+  sheltersleeping: view([33.9, SQ_EYE, 47.75], [43.7, SQ.y + 0.95, 49.4], 66, 'Sleeping room with every cot down.'),
+  shelterplant: view([21.75, SQ_EYE, 42.9], [23.9, SQ.y + 1.2, 36.2], 70, 'Air plant: three filter drums, manifold, fan running.'),
+  shelteramberoff: view([13.5, VESPER.topY + EYE, 70.2], [-24, -56, 80], 68, 'Crossing floor in normal light (pair of shelteramber).'),
+  shelteramber: view([13.5, VESPER.topY + EYE, 70.2], [-24, -56, 80], 68, 'Crossing floor in a drill: everything warm amber.'),
+  sheltertrain: view([13.4, VESPER.topY + EYE, 80.9], [9.3, VESPER.topY + 1.2, VESPER.trackZ[1]], 62, 'A last train parked with its doors open.'),
+} satisfies Partial<Record<PresetName, CameraPreset>>;
+
 export const PRESETS: Record<PresetName, CameraPreset> = {
+  ...SHELTER_PRESETS,
   balcony: {
     position: startPos,
     target: [startPos[0] + startDir.x * 60, startPos[1] + startDir.y * 60, startPos[2] + startDir.z * 60],

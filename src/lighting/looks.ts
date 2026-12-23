@@ -57,6 +57,12 @@ vec3 thrRoomDir(vec3 dir) {
 ${chunk.replace(lookup, `vec4 envMapColor = ${taps};`)}`;
 };
 
+/**
+ * Shelter drill (spec 7.10): 0 = normal, 1 = the whole deep station in warm amber. Written by world/metro/shelter, applied on top of the depth
+ * and day / night blend: the existing sun, sky light, probe, fog, exposure and grade, no lights of its own.
+ */
+export const shelterAmber = { value: 0 };
+
 interface Look {
   fog: THREE.Color; fogDensity: number; background: THREE.Color; exposure: number; bloom: number; threshold: number;
   split: number; contrast: number; saturation: number; shadowTint: THREE.Color; highlightTint: THREE.Color;
@@ -175,6 +181,7 @@ export class DepthLook {
     this.d.postfx.setGodRaysEnabled(this.godRaysAllowed && this.airlock.zone === 'surface' && w.surface > 0);
     for (const { light, base } of this.dimmable) light.intensity = base * (1 - this.factor);
     this.applyDayNight();
+    this.applyShelterAmber();
     // Threshold exposure seam: ease the deep-zone exposure down below y -22 so the bright rib wall does not step against the descent.
     this.d.postfx.exposure.exposure *= thresholdExposureTrim(camY);
   }
@@ -223,6 +230,46 @@ export class DepthLook {
         if (!m.isMeshStandardMaterial) continue;
         const base = (m.userData.baseEnvIntensity ??= m.envMapIntensity) as number;
         m.envMapIntensity = base * amb;
+      }
+    }
+  }
+
+  private readonly amberSun = new THREE.Color(1.0, 0.56, 0.2);
+  private readonly amberFill = new THREE.Color(1.0, 0.6, 0.27);
+  private readonly amberFog = new THREE.Color(0.3, 0.165, 0.07);
+  private readonly amberHigh = new THREE.Color(1.09, 0.95, 0.68);
+  private readonly amberLow = new THREE.Color(1.16, 0.92, 0.64);
+  /** Mid-tone gain of the grade: keeps the darkened sky brown-amber instead of violet. */
+  private readonly amberGain = new THREE.Color(1.1, 0.96, 0.66);
+  private gradeGain: THREE.Color | null = null;
+  private amberEnv = 0;
+  private amberEnvGain = 1;
+  /** Shelter amber: the day fades out of the buried sky and what stays is low and warm. Fades with depth (nothing in the hall), exactly nothing at 0. */
+  private applyShelterAmber(): void {
+    const a = shelterAmber.value * this.factor, { postfx, scene } = this.d, mix = THREE.MathUtils.lerp, g = postfx.grade;
+    // the depth blend rewrites every other grade value each frame, but not the gain
+    if (this.gradeGain) g.u<THREE.Color>('uGain').value.copy(this.gradeGain).lerp(this.amberGain, a);
+    if (a === 0 && this.amberEnv === 0) return;
+    this.gradeGain ??= g.u<THREE.Color>('uGain').value.clone();
+    this.fill.color.lerp(this.amberFill, a);
+    this.fill.groundColor.lerp(this.amberFill, a * 0.8);
+    this.fill.intensity *= mix(1, 1.7, a);
+    this.probe.intensity *= mix(1, 0.3, a); // the captured probe is noon sky blue
+    (scene.fog as THREE.FogExp2).color.lerp(this.amberFog, a);
+    g.u<THREE.Color>('uHighlightTint').value.lerp(this.amberHigh, a);
+    g.u<THREE.Color>('uShadowTint').value.lerp(this.amberLow, a);
+    g.u<number>('uSplit').value = mix(g.u<number>('uSplit').value, 1, a);
+    if (this.airlock.zone !== 'deep') return;
+    this.sun.color.lerp(this.amberSun, a);
+    this.sun.intensity *= mix(1, 0.26, a);
+    skyDynamic.uGolden.value = mix(skyDynamic.uGolden.value, 1, a);
+    skyDynamic.uNight.value = Math.max(skyDynamic.uNight.value, 0.95 * a);
+    // applyDayNight rewrites these when the day moves on: scale them again then, and whenever the amber has moved
+    if (Math.abs(a - this.amberEnv) > 0.01 || a === 0 || this.envGain !== this.amberEnvGain) {
+      this.amberEnv = a;
+      this.amberEnvGain = this.envGain;
+      for (const m of (this.d.metroRoot.userData.deepMaterials ?? []) as THREE.MeshStandardMaterial[]) {
+        if (m.isMeshStandardMaterial) m.envMapIntensity = ((m.userData.baseEnvIntensity ??= m.envMapIntensity) as number) * this.envGain * mix(1, 0.42, a);
       }
     }
   }
