@@ -157,7 +157,7 @@ const clockFace: Draw = (g, w) => { const c = w / 2; g.strokeStyle = g.fillStyle
 const SEED = ['WHEAT', 'BARLEY', 'RYE', 'MAIZE', 'RICE', 'OATS', 'BEANS', 'PEAS', 'LENTIL', 'FLAX', 'CLOVER', 'TOMATO', 'SQUASH', 'CARROT', 'KALE', 'APPLE', 'PLUM', 'OAK', 'LINDEN', 'ROWAN', 'POPPY', 'THYME', 'SAGE', 'MINT'];
 /** Bank of small steel drawers, both long sides. Local: x across, z along. */
 function seedBank(k: Kit, n: number): void {
-  const w = SEEDS.w, L = SEEDS.z1 - SEEDS.z0, H = 2.3, s: Surf = { c: [0.46, 0.49, 0.52], r: 0.33, m: 0.85, p: PAT.brushed }; k.shade(-w / 2, w / 2, -L / 2, L / 2); k.box(-w / 2 + 0.03, 0, -L / 2 + 0.02, w / 2 - 0.03, 0.12, L / 2 - 0.02, S.rubber); k.box(-w / 2 + 0.012, 0.12, -L / 2, w / 2 - 0.012, H, L / 2, tint(s, 0.55), 0.008); slab(k, -w / 2 - 0.02, H, -L / 2 - 0.02, w / 2 + 0.02, H + 0.05, L / 2 + 0.02, s);
+  const w = SEEDS.w, L = SEEDS.z1 - SEEDS.z0, H = 2.3, s: Surf = { c: [0.4, 0.45, 0.5], r: 0.36, m: 0.25, p: PAT.brushed }; k.shade(-w / 2, w / 2, -L / 2, L / 2); k.box(-w / 2 + 0.03, 0, -L / 2 + 0.02, w / 2 - 0.03, 0.12, L / 2 - 0.02, S.rubber); k.box(-w / 2 + 0.012, 0.12, -L / 2, w / 2 - 0.012, H, L / 2, tint(s, 0.55), 0.008); slab(k, -w / 2 - 0.02, H, -L / 2 - 0.02, w / 2 + 0.02, H + 0.05, L / 2 + 0.02, s);
   const nx = 14, ny = 9, pw = (L - 0.06) / nx, ph = (H - 0.18) / ny;
   for (const e of [-1, 1]) k.at(0, 0, 0, (e * Math.PI) / 2, () => { for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const x = -L / 2 + 0.03 + (i + 0.5) * pw, y = 0.15 + (j + 0.5) * ph, out = (i * 7 + j * 11 + n * 5) % 61 === 0 ? 0.24 : 0, q = 0.9 + 0.18 * Math.abs(Math.sin(i * 12.9 + j * 7.1 + n)); k.many('seedDrawer', (b) => { b.add(cut(-pw / 2 + 0.006, -ph / 2 + 0.006, -0.02, pw / 2 - 0.006, ph / 2 - 0.006, 0.014, 0.004), s); b.add(cut(-0.05, 0.012, 0.014, 0.05, 0.05, 0.018, 0.001), { c: [0.85, 0.83, 0.74], r: 0.7, m: 0 }); b.add(rod([-0.035, -0.045, 0.032], [0.035, -0.045, 0.032], 0.006, 5), BOLT); }, x, y, w / 2 - 0.012 + out, 0, [q, q, q]); if (out) k.box(x - pw / 2 + 0.02, y - ph / 2 + 0.02, w / 2 - 0.05, x + pw / 2 - 0.02, y + ph / 2 - 0.05, w / 2 + out - 0.03, tint(s, 0.8), 0.003); }
     for (let i = 0; i < 4; i++) k.print(1.2, 0.09, 300, (g, W, h) => { g.fillStyle = '#d6e4ea'; g.fillRect(0, 0, W, h); text(g, `${SEED[(n * 8 + i * 2) % 24]}   ${SEED[(n * 8 + i * 2 + 1) % 24]}`, W / 2, h * 0.55, h * 0.72, '#16303c', { spacing: 0.1, max: W * 0.94 }); }, -L / 2 + 0.75 + i * 1.5, H + 0.0, w / 2 + 0.022); });
@@ -173,7 +173,7 @@ function records(k: Kit, n: number): void {
 }
 
 export function vaultHall(k: Kit): void {
-  k.mood = HOME ? { ambient: [1.15, 1.0, 0.8], haze: [0.012, 0.012, 0.011, 0.009], env: 1.1 } : { ambient: [0.78, 0.68, 0.54], haze: [0.012, 0.012, 0.011, 0.014], env: 0.95 };
+  k.mood = HOME ? { ambient: [1.5, 1.32, 1.08], haze: [0.012, 0.012, 0.011, 0.009], env: 1.1 } : { ambient: [1.05, 0.92, 0.74], haze: [0.012, 0.012, 0.011, 0.014], env: 0.95 };
   hall(k, 'vault', { wall: STONE, floor: FLOOR, ceil: HOME ? { ...G.ceiling, c: [0.3, 0.28, 0.245] } : tint(S.concrete, 0.8), vault: ['x', 3.4], pitch: 3.25, beamDepth: 0.26, rib: HOME ? { ...G.ceiling, c: [0.36, 0.34, 0.3] } : tint(S.concrete, 1.05) }, {}, ['w', D.z, D.y - 0.5, D.r]);
   const c = D.z, Y = V.y, cz = (RACKS.z0 + RACKS.z1) / 2, sz = (SEEDS.z0 + SEEDS.z1) / 2;
   k.at(T2, Y + D.y - 0.5, c, Math.PI / 2, () => k.add(plate(circle(0, 0, D.r + 0.3, 64), 0.09, 0.012, [circle(0, 0, D.r - 0.01, 64)]), CAST)); // the ring, from inside
@@ -192,7 +192,7 @@ export function vaultHall(k: Kit): void {
   k.at(124.95, Y, 44.55, -2.6, () => { if (HOME) leatherChair(k as Lodge, 0, 0, 0, G.leatherDark); }); k.at(126.0, Y, 40.55, -1.95, () => easel(k));
   // light: warm along the middle way, dim along the pictures, cold on the seeds, one lamp on the clock at the end
   for (const [x, p] of [[109.6, 15], [115.2, 13], [119.8, 20], [126.6, 15]] as const) hang(k, x, Y + 3.5, c, Y + V.h - 0.25, p, { r: 0.3, reach: 8.5, cut: 0.12 });
-  k.at(0, 0, cz, 0, () => tube(k, 108.4, 125.4, Y + 4.05, 0, NEUTRAL, 9, 7.5, { e: 2.2 })); k.at(0, 0, sz, 0, () => { tube(k, 109.0, 117.6, Y + 3.7, 0, COLD, 26, 7.0, { e: 5 }); tube(k, 119.4, 130.2, Y + 4.05, 0, NEUTRAL, 9, 7.5, { e: 2.2 }); });
+  k.at(0, 0, cz, 0, () => tube(k, 108.4, 125.4, Y + 4.05, 0, NEUTRAL, 9, 7.5, { e: 2.2 })); k.at(0, 0, sz, 0, () => { tube(k, 109.0, 117.6, Y + 3.7, 0, COLD, 44, 7.0, { e: 5 }); tube(k, 119.4, 130.2, Y + 4.05, 0, NEUTRAL, 9, 7.5, { e: 2.2 }); });
   for (const s of SEEDS.x) for (const e of [-0.02, SEEDS.w + 0.02]) k.box(s + e - 0.012, Y + 0.13, SEEDS.z0 + 0.05, s + e + 0.012, Y + 0.15, SEEDS.z1 - 0.05, { c: COLD, r: 0.5, m: 0, e: 3 }, 0.002); // blue lines at their feet
   k.lamp(129.6, Y + 3.4, 40.8, 15, { reach: 6.5, color: NEUTRAL, cut: 0.2 });
   side(k, V, 'e', (sg) => k.at(sg * c, 0, 0, 0, () => k.print(4.6, 0.8, 200, (g, w, h) => { g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = HOME ? '#d9ad5e' : '#cfc3a0'; g.font = `600 ${h * 0.4}px "Copperplate", "Baskerville", Georgia, serif`; g.letterSpacing = `${h * 0.05}px`; g.fillText('SO THAT THERE IS', w / 2, h * 0.27, w * 0.96); g.fillText('SOMETHING TO GO BACK TO', w / 2, h * 0.74, w * 0.96); if (!HOME) wear(g, w, h, 0.5, 33); }, 0, 3.55, 0.012, 0, 0, 0, undefined, { r: 0.45, m: HOME ? 0.6 : 0 })));

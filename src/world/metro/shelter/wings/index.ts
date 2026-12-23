@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { WINGS } from '../../../../layoutMetro';
 import { Bag, S, block } from '../bag';
 import { shelter } from '../control';
 import { createRig, type Rig } from '../light';
@@ -90,7 +89,7 @@ export function createWings(renderer: THREE.WebGLRenderer, env: THREE.Texture): 
     }
     const s = wingDoors.siding01, e = s * s * (3 - 2 * s) * 1.36; for (const [id, g] of [['siding.leafA', -1], ['siding.leafB', 1]] as const) { const o = at(id); if (o) o.position.set(SD.doorX, P.y, PZ + g * e); }
     // the picture flickers on the seats; the train wakes: strip lights stutter on, the lamps run up
-    const c = wings[1]!.pieces.get('cinema.hall'); if (c) { const f = film.flicker(clock); c.data.lamps.forEach((l, i) => { if (l.reach === WINGS.cinema.screen.w * 2) c.rig.set(i, f); }); }
+    const c = wings[1]!.pieces.get('cinema.hall'); if (c) { const f = film.flicker(clock); c.data.lamps.forEach((l, i) => { if (l.sky) c.rig.set(i, f); }); }
     const lib = VILLAGE ? wings[2]!.pieces.get('library.hall') : undefined; if (lib) { const k = skyLight(tone); lib.lit?.color.setRGB(tone[0] * k * 1.5 + 0.02, tone[1] * k * 1.5 + 0.02, tone[2] * k * 1.5 + 0.03); lib.data.lamps.forEach((l, i) => { if (l.sky) lib.rig.set(i, k, [tone[0] * 0.6 + 0.4, tone[1] * 0.6 + 0.36, tone[2] * 0.6 + 0.3]); }); } // the laylight
     const t = wingDoors.train01, train = wings[4]!.pieces.get('siding.train'), stand = wings[4]!.pieces.get('siding.hall');
     if (train) { const stutter = t >= 1 || t <= 0 ? t : t * (0.35 + 0.65 * (Math.sin(clock * 47) * Math.sin(clock * 31 + 1) > -0.2 ? 1 : 0)); train.lit?.color.setScalar(0.015 + 0.985 * stutter); film.wake(stutter); for (const p of [train, stand]) p?.data.lamps.forEach((l, i) => p.rig.set(i, l.sky ? stutter : 1 + 0.5 * t)); }

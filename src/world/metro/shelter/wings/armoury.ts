@@ -15,7 +15,7 @@ import { armySign, star } from './street';
 
 /** The garrison's armoury: kit in its place, names on the doors, everything signed for. What is behind the mesh stays behind it: outlines in a rack. */
 const R = WR.armoury, Y = R.y, Q = ARM.lockers;
-const OLIVE: Surf = { c: [0.1, 0.108, 0.055], r: 0.9, m: 0, p: PAT.cloth }, KHAKI: Surf = { c: [0.21, 0.175, 0.098], r: 0.92, m: 0, p: PAT.cloth }, WEB: Surf = { c: [0.15, 0.145, 0.082], r: 0.93, m: 0, p: PAT.cloth }, HELM: Surf = { c: [0.085, 0.095, 0.05], r: 0.62, m: 0.1 }, RUBBER: Surf = { c: [0.028, 0.03, 0.026], r: 0.6, m: 0 }, BOX: Surf = HOME ? { c: [0.05, 0.095, 0.064], r: 0.42, m: 0.15, p: PAT.paint } : { c: [0.125, 0.14, 0.095], r: 0.48, m: 0.15, p: PAT.chipped };
+const OLIVE: Surf = { c: [0.1, 0.108, 0.055], r: 0.9, m: 0, p: PAT.cloth }, KHAKI: Surf = { c: [0.21, 0.175, 0.098], r: 0.92, m: 0, p: PAT.cloth }, WEB: Surf = { c: [0.15, 0.145, 0.082], r: 0.93, m: 0, p: PAT.cloth }, HELM: Surf = { c: [0.085, 0.095, 0.05], r: 0.62, m: 0.1 }, RUBBER: Surf = { c: [0.028, 0.03, 0.026], r: 0.6, m: 0 }, BOX: Surf = HOME ? { c: [0.075, 0.135, 0.09], r: 0.42, m: 0.1, p: PAT.paint } : { c: [0.125, 0.14, 0.095], r: 0.48, m: 0.15, p: PAT.chipped };
 const NAMES = 'ALVAREZ BAKER BROOKS CARTER CHEN COLE DAVIS DIAZ ELLIS EVANS FOSTER GARCIA GRAY GREEN HALL HARRIS HAYES HILL HOWARD HUGHES JACKSON JAMES JENKINS JONES KELLY KIM KING LEE LEWIS LONG LOPEZ MARTIN MILLER MOORE MORGAN MURPHY NELSON NGUYEN OWENS PARKER PEREZ POWELL PRICE REED RIVERA ROBERTS ROSS RUSSELL SANDERS SCOTT SIMMONS SMITH SULLIVAN TAYLOR THOMAS TORRES TURNER WALKER WARD WASHINGTON WATSON WHITE WILSON WOOD WRIGHT YOUNG'.split(' ');
 
 // ---- what hangs and stands in a locker: each about its own hook or foot -------------------------------------------------------------------------
@@ -49,7 +49,7 @@ function lockerRow(k: Kit, n: number, seed: number): void {
     if (shut) { k.many('lockerDoor', (b) => { b.add(cut(-p / 2 + 0.014, 0.125, -0.012, p / 2 - 0.014, H - 0.035, 0.006, 0.004), tint(BOX, 1.1)); for (const y of [1.74, 0.24]) for (let j = 0; j < 4; j++) b.add(cut(-0.11, y + j * 0.036, 0.004, 0.11, y + 0.012 + j * 0.036, 0.0085, 0.001), tint(BOX, 0.3)); b.add(cut(p / 2 - 0.07, 0.98, 0.005, p / 2 - 0.045, 1.12, 0.024, 0.004), S.galv); b.add(turn([[0.02, 0], [0.022, 0.012], [0.016, 0.03], [0, 0.03]], 12).rotateX(Math.PI / 2), S.brass, T(p / 2 - 0.057, 0.95, 0.008)); }, x, 0, d, 0, c); continue; }
     k.at(x, 0, d * 0.5, 0, () => {
       k.many('helmet', (b) => helmet(b), 0.03 * (r() - 0.5), 1.735, 0.03, 0.4 * (r() - 0.5), c); k.rod([-p / 2, 1.6, 0], [p / 2, 1.6, 0], 0.009, S.galv, 6);
-      const kit = Math.floor(r() * 5); k.many(kit % 2 ? 'jacketK' : 'jacketO', (b) => jacket(b, kit % 2 ? KHAKI : OLIVE), -0.03, 1.55, 0.02 * (r() - 0.5), 1.57 + 0.5 * (r() - 0.5) - (kit === 2 ? 1.2 : 0.9), c); if (kit !== 3) k.many('armour', armour, 0.1, 1.5, 0.12, -0.25 + 0.4 * (r() - 0.5), c); if (r() < 0.72) k.many('mask', mask, -0.14, 1.3, 0.2, 0.2 * (r() - 0.5), c);
+      const kit = Math.floor(r() * 5); k.many(kit % 2 ? 'jacketK' : 'jacketO', (b) => jacket(b, kit % 2 ? KHAKI : OLIVE), -0.03, 1.55, 0.01, 1.4 + 0.3 * (r() - 0.5), c, 0, 0, [0.92, 0.95, 0.92]); if (kit !== 3) k.many('armour', armour, 0.1, 1.5, 0.12, -0.25 + 0.4 * (r() - 0.5), c); if (r() < 0.72) k.many('mask', mask, -0.14, 1.3, 0.2, 0.2 * (r() - 0.5), c);
       k.many('ruck', ruck, 0.02, 0.12, 0.03, 0.16 * (r() - 0.5), c, 0, 0, [0.95, 0.95, 0.95]); k.at(-0.02, 0.12, 0.2, 0, () => { if (r() < 0.8) boots(k, 0.14, 0, -0.01, 0.06, S.leather, 0.92); }); if (r() < 0.6) k.many('canteen', canteen, -0.17, 1.68, 0.12, r() * 3, c);
     });
   }
@@ -58,7 +58,7 @@ function lockerRow(k: Kit, n: number, seed: number): void {
 /** Fifty stars, thirteen stripes. */
 const USA: Draw = (g, w, h) => { for (let i = 0; i < 13; i++) { g.fillStyle = i % 2 ? '#e9e2d0' : '#96212a'; g.fillRect(0, (h * i) / 13, w, h / 13 + 1); } const uw = w * 0.4, uh = (h * 7) / 13; g.fillStyle = '#1e2b52'; g.fillRect(0, 0, uw, uh); for (let r = 0; r < 9; r++) for (let c = 0; c < (r % 2 ? 5 : 6); c++) star(g, uw * ((c + (r % 2 ? 1 : 0.5)) / 6), uh * ((r + 1) / 10), uh * 0.047, '#f2ecdc'); };
 /** The Army's star as it is stencilled on everything, with the words under it. */
-const insignia: Draw = (g, w, h) => { const c = w / 2; g.fillStyle = '#d9c98f'; g.fillRect(c - h * 0.31, h * 0.03, h * 0.62, h * 0.62); g.fillStyle = '#16181a'; g.fillRect(c - h * 0.28, h * 0.06, h * 0.56, h * 0.56); star(g, c, h * 0.355, h * 0.255, '#d9b44a'); star(g, c, h * 0.355, h * 0.215, '#16181a'); star(g, c, h * 0.355, h * 0.185, '#f2ecdc'); text(g, 'U.S. ARMY', c, h * 0.78, h * 0.17, HOME ? '#e9ddb4' : '#d8cfae', { weight: 800, spacing: 0.1, max: w * 0.96 }); text(g, 'GARRISON DETACHMENT, SHELTER No. 7', c, h * 0.93, h * 0.07, HOME ? '#c9b98a' : '#c2b78f', { spacing: 0.08, max: w * 0.96 }); if (!HOME) wear(g, w, h, 0.4, 88); };
+const insignia: Draw = (g, w, h) => { const c = w / 2; g.fillStyle = '#d9c98f'; g.fillRect(c - h * 0.31, h * 0.03, h * 0.62, h * 0.62); g.fillStyle = '#16181a'; g.fillRect(c - h * 0.28, h * 0.06, h * 0.56, h * 0.56); star(g, c, h * 0.355, h * 0.255, '#d9b44a'); star(g, c, h * 0.355, h * 0.215, '#16181a'); star(g, c, h * 0.355, h * 0.185, '#f2ecdc'); text(g, 'U.S. ARMY', c, h * 0.78, h * 0.17, HOME ? '#2c3822' : '#d8cfae', { weight: 800, spacing: 0.1, max: w * 0.96 }); text(g, 'GARRISON DETACHMENT, SHELTER No. 7', c, h * 0.93, h * 0.07, HOME ? '#46512f' : '#c2b78f', { spacing: 0.08, max: w * 0.96 }); if (!HOME) wear(g, w, h, 0.4, 88); };
 
 export function armoury(k: Kit): void {
   k.mood = HOME ? { ambient: [1.5, 1.28, 0.95], haze: [0.018, 0.015, 0.01, 0.007], env: 0.8 } : { ambient: [1.15, 0.98, 0.72], haze: [0.018, 0.015, 0.01, 0.011], env: 0.7 };
@@ -77,7 +77,7 @@ export function armoury(k: Kit): void {
   }); k.lamp((q.x0 + q.x1) / 2 - 0.3, Y + 1.55, (q.z0 + q.z1) / 2 - 0.1, 2.4, { reach: 3.2, color: GLOWS }); }
   side(k, R, 's', (sg) => {
     k.at(sg * 73.9, 0, 0, 0, () => { // the flag on the wall, lit from above; insignia and the detachment's words to its right
-      k.rod([-1.5, 3.12, 0.07], [1.5, 3.12, 0.07], 0.018, METAL, 10); for (const s of [-1, 1]) k.add(new THREE.SphereGeometry(0.035, 14, 10), METAL, s * 1.52, 3.12, 0.07); k.at(0, 0, 0, 0, () => flag(k, -1.42, 3.1, 1.5, 1.9, 3, USA)); glow(k, 3.4, 2.1, 0, 2.4, 0.02, 0.25); });
+      k.at(0, 0, 0, 0, () => flag(k, 0, 3.1, 1.5, 1.9, 3, USA)); glow(k, 3.4, 2.1, 0, 2.4, 0.02, 0.25); });
     k.at(sg * 77.5, 0, 0, 0, () => { k.print(1.5, 1.05, 300, insignia, 0, 2.72, 0.012, 0, 0, 0, undefined, { r: 0.6 }); });
     k.at(sg * 77.5, 0, 0, 0, () => { const q = ARM.radios, w = q.x1 - q.x0; k.shade(-w / 2, w / 2, 0, 0.6); slab(k, -w / 2, 0.82, 0, w / 2, 0.87, 0.6, WOOD); for (const x of [-w / 2 + 0.05, w / 2 - 0.05]) for (const z of [0.06, 0.54]) k.box(x - 0.03, 0, z - 0.03, x + 0.03, 0.82, z + 0.03, WOODS); for (let i = 0; i < 4; i++) k.many('fieldRadio', fieldRadio, -0.62 + i * 0.42, 0.87, 0.24, 0); k.box(-w / 2 + 0.05, 0.3, 0.05, w / 2 - 0.05, 0.33, 0.55, WOODS); k.at(-0.3, 0.33, 0.1, 0, () => receiver(k, 0.6, 0.34, 0.34, 7, HELM)); k.print(1.5, 0.12, 300, (g, w2, h) => stencil(g, 'FIELD RADIOS   CHARGED DAILY', w2, h, HOME ? '#3a4a2f' : '#d8cfae'), 0, 1.95, 0.008); });
   });
@@ -90,7 +90,7 @@ export function armoury(k: Kit): void {
   // ---- the cage: mesh from floor to ceiling, one gate with a lock on it, racks behind
   k.at(ARM.cage, Y, 0, -Math.PI / 2, () => { // x along the partition (world z), +z out to the room
     const z0 = R.z0, z1 = R.z1, H = R.h, g0 = 50.1, g1 = 51.5, fr = STEEL; for (const x of [z0 + 0.03, 47.7, g0, g1, 54.0, z1 - 0.03]) k.box(x - 0.035, 0, -0.035, x + 0.035, H, 0.035, fr, 0.005); for (const y of [0.05, 1.1, 2.35, H - 0.05]) k.box(z0, y - 0.03, -0.03, z1, y + 0.03, 0.03, fr, 0.005);
-    meshPanel(k, z0, z1, 0.08, H - 0.08, tint(fr, 1.5)); k.box(g0 + 0.05, 0.02, 0.03, g1 - 0.05, 2.3, 0.05, tint(fr, 0.5), 0.001); // gate stands proud of the partition
+    meshPanel(k, z0, z1, 0.08, H - 0.08, tint(fr, 1.5));  // the gate stands proud of the partition
     for (const x of [g0 + 0.09, g1 - 0.09]) k.box(x - 0.035, 0.03, 0.035, x + 0.035, 2.3, 0.08, tint(fr, 1.25), 0.006); for (const y of [0.07, 1.12, 2.26]) k.box(g0 + 0.06, y - 0.04, 0.035, g1 - 0.06, y + 0.04, 0.08, tint(fr, 1.25), 0.006); k.box(g1 - 0.2, 0.96, 0.06, g1 + 0.06, 1.22, 0.12, tint(fr, 0.8), 0.01); k.at(g1 - 0.02, 1.0, 0.14, 0, () => { k.add(new THREE.TorusGeometry(0.032, 0.008, 8, 18, Math.PI), S.satin, 0, 0.0, 0); slab(k, -0.045, -0.085, -0.02, 0.045, 0, 0.02, S.brass, 0.01); });
     k.print(1.2, 0.36, 330, (g, w, h) => { g.fillStyle = '#8f2a1c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#ead9ae'; g.lineWidth = h * 0.03; g.strokeRect(h * 0.06, h * 0.06, w - h * 0.12, h * 0.88); text(g, 'NO ENTRY', w / 2, h * 0.4, h * 0.42, '#f3e7c4', { weight: 800, spacing: 0.12, max: w * 0.86 }); text(g, 'KEYS WITH THE DUTY SERGEANT', w / 2, h * 0.77, h * 0.14, '#f3e7c4', { spacing: 0.08, max: w * 0.84 }); wear(g, w, h, HOME ? 0.1 : 0.4, 9); }, (g0 + g1) / 2, 1.72, 0.084, 0, 0, 0, undefined, { r: 0.45 });
   });
@@ -101,7 +101,7 @@ export function armoury(k: Kit): void {
 
   // ---- light: daylight battens over the aisles, dim behind the mesh, warm at the desk
   for (const z of [46.85, 50.9, 54.85]) k.batten(82.6, Y + 3.05, z, 7.6, Y + R.h, 15, { color: HOME ? [1, 0.86, 0.66] : DAY, reach: 6.5, cut: 0.1 }); k.batten(74, Y + 3.0, 48.0, 3.0, Y + R.h, 14, { color: HOME ? [1, 0.86, 0.66] : DAY, reach: 6.5, cut: 0.1 }); k.batten(74, Y + 3.2, 54.9, 3.0, Y + R.h, 12, { color: HOME ? [1, 0.86, 0.66] : DAY, reach: 5.5, cut: 0.05 });
-  k.batten(91.2, Y + 3.1, 50.8, 5.0, Y + R.h, 5, { ry: Math.PI / 2, color: [1, 0.72, 0.42], reach: 5.5, cut: 0.1 });
+  k.batten(91.2, Y + 3.1, 50.8, 5.0, Y + R.h, 13, { ry: Math.PI / 2, color: [1, 0.78, 0.5], reach: 6, cut: 0.1 });
 }
 /** Diamond mesh as flat strips: x0..x1, y0..y1 on the plane z = 0. */
 function meshPanel(k: Kit, x0: number, x1: number, y0: number, y1: number, s: Surf): void {

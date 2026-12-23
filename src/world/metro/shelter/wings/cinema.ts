@@ -44,7 +44,7 @@ export function lobby(k: Kit): void {
 }
 
 export function auditorium(k: Kit): void {
-  k.mood = HOME ? { ambient: [0.62, 0.52, 0.42], haze: [0.006, 0.0055, 0.005, 0.01], env: 0.45 } : { ambient: [0.5, 0.42, 0.34], haze: [0.006, 0.0055, 0.005, 0.014], env: 0.35 };
+  k.mood = HOME ? { ambient: [2.1, 1.75, 1.35], haze: [0.006, 0.0055, 0.005, 0.01], env: 0.6 } : { ambient: [1.7, 1.4, 1.08], haze: [0.006, 0.0055, 0.005, 0.014], env: 0.35 };
   const low = Y + FRONT_Y, H = M.h, wall: Surf = HOME ? { ...G.plasterGreen, c: [0.07, 0.115, 0.078] } : tint(S.concrete, 0.7), dado: Surf = HOME ? G.darkPanel : { ...S.glossOchre, c: [0.12, 0.022, 0.018] }, carpet: Surf = HOME ? { c: [0.16, 0.04, 0.022], r: 0.97, m: 0, p: PAT.cloth } : { ...S.lino, c: [0.1, 0.035, 0.022] };
   hall(k, 'cinema', { wall, floor: null, ceil: HOME ? { ...G.ceiling, c: [0.12, 0.11, 0.095] } : tint(S.concrete, 0.55), beams: 'x', pitch: 3.4, beamDepth: 0.3 }, { s: [{ u: -K.port[0], w: 2.5, h: 4.62, sill: 3.62, kind: 'none', depth: 0 }] });
   // side walls go on down with the rake, panelled along the slope; pilasters with half shells of light between them
@@ -73,6 +73,6 @@ export function auditorium(k: Kit): void {
     k.print(1.9, 0.22, 300, board('No hands in the beam, please'), 0, 3.4, 0.012);
   }));
   side(k, M, 's', (sg) => k.at(sg * MID, 0, 0, 0, () => { for (const s of [-1, 1]) { k.at(s > 0 ? 0.84 : -1.24, 2.34, 0.1, 0, () => drape(k, 0.4, 2.26, 5, 0.045, DRAPE, { seed: 13 + s })); } k.rod([-1.3, 2.36, 0.1], [1.3, 2.36, 0.1], 0.016, METAL, 10); k.box(-0.3, 2.5, 0, 0.3, 2.68, 0.05, S.bakeliteBlack); k.print(0.54, 0.14, 300, (g, W, HH) => { text(g, 'WAY OUT', W / 2, HH * 0.54, HH * 0.8, '#7be0a0', { spacing: 0.1, max: W * 0.92 }); }, 0, 2.59, 0.052, 0, 0, 0, undefined, { e: 1.4 }); for (const x of [-3.6, 3.6]) k.at(x, 0, 0, 0, () => { if (HOME) sconce(k as Lodge, 0, 2.0, 1.6, 3.2); else k.cage(0, 2.1, 0, 1.8, { reach: 3.4 }); }); }));
-  // light: the picture on the seats (it flickers: index.ts finds it by its reach), and as good as nothing else
-  k.lamp(MID - 2.6, sy, SC.z + 0.9, 30, { reach: SC.w * 2, color: [0.9, 0.93, 1], to: [MID + 2.6, sy, SC.z + 0.9] });
+  // light: the picture on the seats (marked `sky`: index.ts makes it follow the film), and as good as nothing else
+  k.lamp(MID - 2.6, sy, SC.z + 0.9, 62, { reach: 25, color: [0.92, 0.94, 1], to: [MID + 2.6, sy, SC.z + 0.9] }); k.lamps.push({ ...k.lamps.pop()!, sky: true });
 }

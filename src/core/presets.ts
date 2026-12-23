@@ -158,7 +158,7 @@ const WING_PRESETS = {
   wingsidingdoors: view([18.6, WG + EYE, WZ + 1.7], [13.2, WG + 1.35, WZ - 0.1], 62, 'The blast doors under the arcade of the tower\u2019s garden.'),
   wingarmoury: view([74.2, WE, 46.3], [74.6, SQ.y + 1.5, 56], 80, 'The armoury from its door: sign-out desk, flag, insignia.'),
   winglockers: view([78.0, WE, 51.9], [88, SQ.y + 1.2, 50.3], 74, 'Between the lockers: names over every one.'),
-  wingcage: view([85.0, WE, 52.4], [91.6, SQ.y + 1.2, 49.9], 74, 'The mesh cage at the end of the aisles, its gate locked.'),
+  wingcage: view([87.75, WE, 47.6], [92.4, SQ.y + 1.05, 52.6], 78, 'The mesh cage at the end of the aisles, its gate locked.'),
   wingdirectory: view([24.2, SQ_EYE, 42.35], [21.6, SQ.y + 2.02, 42.35], 56, 'Welcome hall: the directory, with the tower and the new wings on it.'),
 } satisfies Partial<Record<PresetName, CameraPreset>>;
 /** The shelter (spec 7.10). Trains, doors and light are run to the state named in world/metro.ts STAGED_SHELTER. */

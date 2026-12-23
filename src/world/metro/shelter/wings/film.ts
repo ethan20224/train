@@ -31,7 +31,7 @@ float film(vec2 uv) {
     float h1 = 0.5 + 0.17 * fN(vec2(p.x * 1.3 + t * 0.06, 3.0)) + 0.05 * fN(vec2(p.x * 5.0 + t * 0.23, 9.0)), h2 = 0.33 + 0.16 * fN(vec2(p.x * 1.9 + t * 0.22, 21.0)) + 0.03 * fN(vec2(p.x * 9.0 + t, 5.0)), h3 = 0.14 + 0.09 * fN(vec2(p.x * 3.0 + t * 1.1, 40.0));
     float sun = length(p - vec2(1.62, 0.74)); l = 0.6 + 0.3 * uv.y + 0.5 * smoothstep(0.09, 0.075, sun) + 0.3 * exp(-sun * 4.0) + 0.16 * (fN(vec2(p.x * 2.0 + t * 0.03, p.y * 7.0)) - 0.5);
     l = mix(l, 0.42 + 0.06 * fN(p * 20.0), smoothstep(0.004, -0.004, p.y - h1)); l = mix(l, 0.27 + 0.12 * fN(vec2(p.x * 9.0 + t * 1.0, p.y * 34.0)), smoothstep(0.004, -0.004, p.y - h2)); l = mix(l, 0.09 + 0.12 * fN(vec2(p.x * 12.0 + t * 4.4, p.y * 40.0)), smoothstep(0.008, -0.008, p.y - h3));
-    float u = fract(p.x * 0.42 + t * 0.46), pole = smoothstep(0.012, 0.006, abs(u - 0.5) / 0.42 * 0.42) * step(p.y, 0.9), arm = step(abs(u - 0.5), 0.04) * step(abs(p.y - 0.84), 0.01), wire = smoothstep(0.006, 0.002, abs(p.y - (0.84 - 0.13 * (1.0 - pow(abs(fract(u) - 0.0) * 2.0 - 1.0, 2.0)) * step(0.0, u)))); l = mix(l, 0.05, max(max(pole, arm), 0.55 * wire));
+    float u = fract(p.x * 0.5 + t * 0.42) - 0.5, pole = smoothstep(0.0075, 0.0055, abs(u)) * step(p.y, 0.9), arm = step(abs(u), 0.034) * step(abs(p.y - 0.855), 0.008), sag = 0.84 - 0.12 * (1.0 - pow(abs(abs(u) * 4.0 - 1.0), 2.0)), wire = smoothstep(0.005, 0.002, min(abs(p.y - sag), abs(p.y - sag + 0.035))); l = mix(l, 0.05, max(max(pole, arm), 0.55 * wire));
     vec2 w = abs(uv - 0.5); l *= 1.0 - 0.96 * smoothstep(0.462, 0.47, max(w.x, w.y * 0.985)); // the carriage window
   } else { // low tide: a light goes round
     float sea = 0.36, a = t * 0.9, tower = step(abs(p.x - 1.55 - 0.0), 0.036 - 0.018 * (p.y - 0.3)) * step(p.y, 0.72) * step(0.3, p.y), rock = smoothstep(0.004, -0.004, p.y - 0.36 + 0.9 * abs(p.x - 1.55) * abs(p.x - 1.55) - 0.045 * fN(vec2(p.x * 14.0, 2.0)));
@@ -69,7 +69,7 @@ export function buildFilm(): Film {
   const { dust, geo } = dustAndCone();
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(S.w, S.h).translate(MIDX, Y + S.y, S.z), new THREE.ShaderMaterial({ name: 'cinemaScreen', fog: false, toneMapped: false, uniforms,
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */ `varying vec2 vUv; ${FILM} void main() { float l = film(vUv), t = floor(uT * 18.0); l += (0.09 * (fH(gl_FragCoord.xy + t * 17.0) - 0.5)) * (0.35 + l); vec2 q = vUv - 0.5; l *= 1.0 - 0.75 * dot(q, q); vec2 e = smoothstep(vec2(0.0), vec2(0.006, 0.014), vUv) * smoothstep(vec2(0.0), vec2(0.006, 0.014), 1.0 - vUv); gl_FragColor = vec4(mix(vec3(0.7, 0.86, 1.0), vec3(1.0, 0.95, 0.84), smoothstep(0.0, 0.6, l)) * max(l, 0.0) * max(l, 0.0) * 2.3 * e.x * e.y + 0.012, 1.0); }`,
+    fragmentShader: /* glsl */ `varying vec2 vUv; ${FILM} void main() { float l = film(vUv), t = floor(uT * 18.0); l += (0.09 * (fH(gl_FragCoord.xy + t * 17.0) - 0.5)) * (0.35 + l); vec2 q = vUv - 0.5; l *= 1.0 - 0.75 * dot(q, q); vec2 e = smoothstep(vec2(0.0), vec2(0.006, 0.014), vUv) * smoothstep(vec2(0.0), vec2(0.006, 0.014), 1.0 - vUv); gl_FragColor = vec4(mix(vec3(0.7, 0.86, 1.0), vec3(1.0, 0.95, 0.84), smoothstep(0.0, 0.6, l)) * max(l, 0.0) * max(l, 0.0) * 1.9 * e.x * e.y + 0.012, 1.0); }`,
   })); screen.name = 'cinemaScreen';
   const beam = new THREE.Mesh(geo, new THREE.ShaderMaterial({ name: 'cinemaBeam', transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, uniforms,
     vertexShader: 'varying vec3 vP; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
@@ -82,9 +82,9 @@ export function buildFilm(): Film {
         if (b <= a) discard;
         if (abs(length(vP - o) - b) > 0.02 + 0.004 * b) discard; // of its two skins the far one does the work, from outside as from within
         float s = (b - a) / 14.0, j = fH(gl_FragCoord.xy + fract(uT) * 61.0), l = 0.0;
-        for (int i = 0; i < 14; i++) { float u = a + (float(i) + j) * s, t = to + td * u; vec2 h = ho + hd * u, q = (co + cd * u) / h; vec3 p = o + d * u; float haze = 0.62 + 0.7 * fN(p.xy * 1.3 + vec2(uT * 0.06, p.z * 0.9 - uT * 0.04)); vec2 e = smoothstep(vec2(1.0), vec2(0.93), abs(q)); l += film(q * vec2(-0.5, 0.5) + 0.5) * haze * e.x * e.y / (0.03 + t * t * 1.5 + 0.22 * t); }
+        for (int i = 0; i < 14; i++) { float u = a + (float(i) + j) * s, t = to + td * u; vec2 h = ho + hd * u, q = (co + cd * u) / h; vec3 p = o + d * u; float haze = 0.62 + 0.7 * fN(p.xy * 1.3 + vec2(uT * 0.06, p.z * 0.9 - uT * 0.04)); vec2 e = smoothstep(vec2(1.0), vec2(0.93), abs(q)); l += film(q * vec2(-0.5, 0.5) + 0.5) * haze * e.x * e.y / (0.1 + t * t * 1.5 + 0.3 * t); }
         float fwd = 0.55 + 0.75 * pow(max(0.0, dot(d, normalize(A - vec3(SC, ${f(S.z)})))), 2.0); // dust throws light forward: brightest looking back at the port
-        gl_FragColor = vec4(vec3(1.0, 0.95, 0.85) * l * s * 0.085 * fwd, 1.0);
+        gl_FragColor = vec4(vec3(1.0, 0.95, 0.85) * l * s * 0.03 * fwd, 1.0);
       }`,
   })); beam.name = 'cinemaBeam'; beam.renderOrder = 12;
 
