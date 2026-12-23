@@ -1807,7 +1807,8 @@ export const BOARDWALK = {
  *  - `gallery`: command room behind the north end wall of the nave; its slot is exactly six wall panels wide and one course high.
  *  - `hidden`: stone of the cavern wall that is really a door or a locker, cut into the wall's panels with a hairline: x range on the south
  *    transept wall (z = 54); `north` repeats a locker on the north one (x -> -x, z -> 148 - z).
- *  - `quarters`: rooms in the rock behind that wall, reached from the east forest boardwalk over a steel tongue.
+ *  - `quarters`: the way in behind that wall, reached from the east forest boardwalk over a steel tongue; `refuge`: the rooms; `deepWay`: the
+ *    tunnel that joins them to the gallery.
  */
 const SHELTER_MOUTH = [10.2, -10, 157.6] as const;
 const SHELTER_GALLERY_Y = -37.7;
@@ -1837,15 +1838,56 @@ export const SHELTER = {
       { xMin: 40.36, xMax: 41.8, south: true, north: true }, { xMin: 26.5, xMax: 28.24, south: false, north: true },
     ] as ReadonlyArray<{ readonly xMin: number; readonly xMax: number; readonly south: boolean; readonly north: boolean }>,
   },
+  /** The way in from the garden: finished floor one low step above the boardwalk deck, hidden door, lobby in the thickness of the wall; and the air plant. */
   quarters: {
-    /** Finished floor: one low step above the boardwalk deck at the door. */
-    y: -71.76, ceilingY: -68.84, doorX: 27.37, doorHalf: 0.84, tongueTo: 55.85,
-    lobby: { xMin: 26.42, xMax: 28.32, zMin: 52.2, zMax: 53.8 },
-    mess: { xMin: 21.0, xMax: 33.0, zMin: 43.8, zMax: 52.0 },
-    sleeping: { xMin: 33.4, xMax: 44.6, zMin: 45.2, zMax: 52.0 },
-    plant: { xMin: 21.0, xMax: 26.5, zMin: 33.6, zMax: 43.4 },
-    /** Openings in the partition walls: mess to sleeping (centre z) and mess to plant (centre x), half width, height. */
-    archZ: 48.6, archX: 22.32, archHalf: 0.95, archH: 2.3,
+    y: -71.76, doorX: 27.37, doorHalf: 0.84, tongueTo: 55.85,
+    lobby: { xMin: 26.42, xMax: 28.32, zMin: 52.0, zMax: 53.8 },
+    plant: { xMin: 21.6, xMax: 27.1, zMin: 0, zMax: 9.4 },
+  },
+  /**
+   * The refuge: rooms cast in the free rock south of the garden and east of the nave, all on one floor (quarters.y), 0.6 m of concrete between
+   * neighbours: [x0, x1, z0, z1, clear height]. It passes above the Halcyon hall and stays clear of every bore.
+   */
+  refuge: {
+    rooms: {
+      airlock: [22.6, 31.0, 45.0, 52.0, 3.0], spine: [21.6, 63.6, 40.4, 44.4, 3.5],
+      canteen: [31.6, 46.8, 45.0, 52.2, 3.4], kitchen: [47.4, 54.0, 45.0, 52.2, 3.2], pantry: [54.6, 61.6, 45.0, 52.2, 3.2],
+      command: [21.6, 38.0, 26.6, 39.8, 5.2], radio: [21.6, 30.0, 20.4, 26.0, 3.0], gym: [30.6, 38.0, 20.4, 26.0, 3.2],
+      cross: [38.6, 41.2, -0.4, 39.8, 3.1], generator: [21.6, 38.0, 10.0, 19.8, 5.2], plant: [21.6, 27.1, 0, 9.4, 3.2], tanks: [27.7, 38.0, 0, 9.4, 5.0],
+      workshop: [34.4, 45.4, -8.0, -1.0, 3.4],
+      dormA: [41.8, 55.0, 32.4, 39.8, 3.3], family: [55.6, 63.6, 32.4, 39.8, 3.3], laneC: [41.8, 63.6, 29.4, 31.8, 2.9],
+      dormB: [41.8, 55.0, 21.4, 28.8, 3.3], quiet: [55.6, 63.6, 21.4, 28.8, 3.9], laneD: [41.8, 63.6, 18.4, 20.8, 2.9],
+      infirmary: [41.8, 51.6, 10.4, 17.8, 3.2], wash: [52.2, 57.6, 10.4, 17.8, 2.9], laundry: [58.2, 63.6, 10.4, 17.8, 2.9],
+      farm: [41.8, 63.6, 0.4, 9.8, 4.2],
+    },
+    /** [from, to, axis people walk along, centre across it, clear width, height, kind]; `glass` ones have a sill (last number) and are only looked through. */
+    doors: [
+      ['airlock', 'spine', 'z', 27.37, 1.7, 2.3, 'blast'], ['spine', 'canteen', 'z', 39.2, 2.4, 2.4, 'open'], ['canteen', 'kitchen', 'x', 50.6, 1.2, 2.2, 'open'],
+      ['kitchen', 'pantry', 'x', 48.6, 1.3, 2.2, 'open'], ['spine', 'pantry', 'z', 58.1, 1.4, 2.2, 'steel'], ['command', 'spine', 'z', 29.8, 2.2, 2.5, 'blast'],
+      ['cross', 'spine', 'z', 39.9, 2.2, 2.5, 'open'], ['dormA', 'spine', 'z', 47.0, 1.5, 2.2, 'curtain'], ['family', 'spine', 'z', 59.6, 1.5, 2.2, 'open'],
+      ['radio', 'command', 'z', 23.4, 1.3, 2.2, 'open'], ['command', 'cross', 'x', 33.2, 1.5, 2.2, 'steel'], ['gym', 'cross', 'x', 23.2, 1.5, 2.2, 'open'],
+      ['cross', 'laneC', 'x', 30.6, 2.0, 2.3, 'open'], ['cross', 'laneD', 'x', 19.6, 2.0, 2.3, 'open'], ['generator', 'cross', 'x', 15.0, 1.8, 2.4, 'blast'],
+      ['tanks', 'cross', 'x', 4.6, 1.5, 2.2, 'steel'], ['cross', 'farm', 'x', 5.1, 1.7, 2.2, 'open'], ['plant', 'generator', 'z', 23.0, 1.5, 2.2, 'open'],
+      ['workshop', 'cross', 'z', 39.9, 1.7, 2.2, 'open'], ['laneC', 'dormA', 'z', 48.4, 1.5, 2.2, 'curtain'], ['dormB', 'laneC', 'z', 48.4, 1.5, 2.2, 'curtain'],
+      ['laneC', 'family', 'z', 59.6, 1.4, 2.2, 'open'], ['quiet', 'laneC', 'z', 59.6, 1.4, 2.3, 'open'], ['laneD', 'dormB', 'z', 52.0, 1.3, 2.2, 'curtain'],
+      ['infirmary', 'laneD', 'z', 46.0, 1.6, 2.2, 'open'], ['wash', 'laneD', 'z', 54.9, 1.3, 2.2, 'curtain'], ['laundry', 'laneD', 'z', 60.9, 1.3, 2.2, 'open'],
+      ['canteen', 'kitchen', 'x', 47.6, 3.0, 2.15, 'glass', 1.02], ['radio', 'command', 'z', 27.0, 3.6, 2.1, 'glass', 0.98],
+    ],
+  },
+  /**
+   * The Deep Way: from the last landing above the gallery's back door over the Meridian bores, down round the north-east of the cavern, over the
+   * Vesper bores and into the east end of the refuge. Runs [axis, across, from, to, y from, y to]; square pads [x, z, y] at the corners.
+   */
+  deepWay: {
+    half: 1.3, spring: 1.45, crown: 2.55, pad: 1.5,
+    runs: [
+      ['z', -4.3, 135.8, 139.5, -37.7, -37.7], ['x', 141, -2.8, 16.5, -37.7, -37.7], ['x', 141, 16.5, 29.5, -37.7, -43.8], ['x', 141, 29.5, 32.5, -43.8, -43.8],
+      ['x', 141, 32.5, 45.5, -43.8, -49.9], ['x', 141, 45.5, 48.5, -49.9, -49.9], ['x', 141, 48.5, 61.5, -49.9, -56], ['x', 141, 61.5, 64.9, -56, -56],
+      ['z', 66.4, 139.5, 94, -56, -65.2], ['z', 66.4, 94, 57.9, -65.2, -65.2], ['z', 66.4, 57.9, 43.9, -65.2, -71.76],
+    ],
+    pads: [[-4.3, 141, -37.7], [66.4, 141, -56], [66.4, 42.4, -71.76]],
+    /** Door from the last pad into the refuge's main street. */
+    door: { z: 42.4, w: 1.9, h: 2.3 },
   },
   /** Blast doors: two leaves in the portal reveal, depth range from the wall plane; `lap` = how far each leaf stays in its pocket when shut. */
   blast: { d0: 0.07, d1: 0.25, lap: 0.12, stagger: 0.42 },

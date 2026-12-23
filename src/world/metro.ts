@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { PresetName } from '../core/presets';
 import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
 import { hallVersion } from '../core/hallVersion';
-import { DISC, METRO_TRAIN, OCULUS, PORTALS, VESPER } from '../layoutMetro';
+import { DISC, METRO_TRAIN, OCULUS, PORTALS, VESPER, ZONES } from '../layoutMetro';
 import { disc } from '../metro/disc';
 import { onMetroFrame } from '../metro/runtime';
 import { createTimetable, type TrainState } from '../metro/timetable';
@@ -57,7 +57,7 @@ const CLAMP_SOUND_AT = new THREE.Vector3(OCULUS.cx, DISC.topY + 0.3, OCULUS.cz -
 const STAGED_SHELTER: Partial<Record<PresetName, readonly [DrillPhase, boolean]>> = {
   shelterslot: ['idle', true], shelterboard: ['idle', true], shelterlever: ['idle', true],
   shelterslotsealed: ['sealed', true], shelterboardsealed: ['sealed', true],
-  shelterblast: ['sealed', false], shelterlockeropen: ['sealed', false], shelterlockermed: ['sealed', false], shelterdoor: ['sealed', false], sheltermess: ['sealed', false], sheltersleeping: ['sealed', false], shelterplant: ['sealed', false],
+  shelterblast: ['sealed', false], shelterlockeropen: ['sealed', false], shelterlockermed: ['sealed', false], shelterdoor: ['sealed', false], shelterdrill: ['sealed', false],
   shelteramber: ['sealed', false], sheltertrain: ['sealed', false],
 };
 
@@ -219,7 +219,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   deepGroup.add(newels.deepGroup);
 
   // Real-time visuals: they follow the runtime every displayed frame, also at ?timescale=0 (the module update below only runs with simulation time).
-  let realClock = 0;
+  let realClock = 0, cavernOff = false;
   onMetroFrame((dt, feet) => {
     realClock += dt;
     setPsdClock(realClock);
@@ -242,7 +242,10 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     stream.update(realClock);
     forest.update(realClock);
     updateSensingHalo(dt, feet);
-    shelter.frame(dt, ctx.camera.position);
+    shelter.frame(dt, ctx.camera);
+    // shut in by rock, nothing of the cavern or the shaft can be seen: they are not drawn (the cavern's shadows are asked for again on the way out)
+    if (shelter.refuge.enclosed && deepGroup.visible) { deepGroup.visible = voidGroup.visible = false; cavernOff = true; }
+    else if (cavernOff && !shelter.refuge.enclosed) { cavernOff = false; voidGroup.visible = true; if (ctx.camera.position.y < ZONES.switchY) { deepGroup.visible = true; ctx.renderer.shadowMap.needsUpdate = true; } }
     baths.update(dt, ctx.camera, timetable.trains());
   });
 
@@ -323,7 +326,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   return {
     name: 'metro',
     object: root,
-    finalize: () => ghost.prepare(),
+    finalize: async () => { await ghost.prepare(); await shelter.refuge.prepare(ctx.camera); },
     update(f: FrameInfo): void {
       ghost.update(f.camera, f.dt);
       for (const part of [newels, fixtures, threshold, funicularView, droplets]) part.cull(f.camera);
