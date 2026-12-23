@@ -1942,6 +1942,37 @@ export const TOWER = {
   },
 } as const;
 
+/**
+ * The four wings (src/world/metro/shelter/wings/). East Street carries the main street on past the foot of the Deep Way, in the free rock east of
+ * the refuge and south of the Vesper bores: the city vault closes its far end, the library and the picture house stand on its south side, the
+ * garrison's armoury on its north side. The evacuation train waits at the foot of the dorm tower, behind the arcade bay facing west.
+ * Rooms: [x0, x1, z0, z1, clear height, floor y].
+ */
+const WINGS_Y = SHELTER.quarters.y, WINGS_G = TOWER.gardenY, WINGS_Z = TOWER.axis[1];
+export const WINGS = {
+  rooms: {
+    east: [68.5, 96.4, 40.4, 44.4, 3.5, WINGS_Y], foyer: [97, 104.4, 37, 47.8, 5.6, WINGS_Y], vault: [106.2, 132.2, 33.4, 51.4, 6.6, WINGS_Y + 0.5],
+    library: [69.1, 84.4, 24.4, 39.8, 6.8, WINGS_Y], lobby: [85, 96.4, 35.6, 39.8, 2.75, WINGS_Y], cinema: [85, 96.4, 17.6, 35, 5.7, WINGS_Y],
+    armoury: [70, 93, 45, 56.6, 3.6, WINGS_Y], passage: [6.9, 14.1, WINGS_Z - 1.4, WINGS_Z + 1.4, 2.7, WINGS_G], siding: [-6.6, 6.3, WINGS_Z - 18, WINGS_Z + 18, 5.6, WINGS_G],
+  },
+  /** [from, to, axis people walk along, centre across it, clear width, height, kind]: `way` is the last pad of the Deep Way, `tower` the garden. */
+  doors: [
+    ['way', 'east', 'x', 42.4, 2.0, 2.3, 'blast'], ['east', 'foyer', 'x', 42.4, 3.0, 3.1, 'open'], ['library', 'east', 'z', 76.75, 2.0, 2.4, 'open'], ['lobby', 'east', 'z', 90.7, 2.2, 2.4, 'open'],
+    ['cinema', 'lobby', 'z', 90.7, 1.6, 2.2, 'curtain'], ['east', 'armoury', 'z', 74, 1.5, 2.2, 'steel'], ['siding', 'passage', 'x', WINGS_Z, 2.8, 2.7, 'open'],
+  ],
+  /**
+   * The vault door: centre of the round opening (z, height over the foyer's floor), radius of the opening and of the leaf, hinge (x, z), how far it
+   * swings (rad); the gangway that comes down over the sill (`sillX`, length); the post it is worked from.
+   */
+  vaultDoor: { z: 42.4, y: 2.02, r: 1.75, leafR: 2.0, thick: 0.62, hinge: [104.02, 44.68], swing: 1.86, sillX: 104.9, ramp: 2.5, half: 0.85, post: [99.35, 39.35] },
+  /** Raked floor of the picture house: `rows` steps of `pitch` from `back` toward the screen, each `rise` lower; seats either side of the middle aisle. */
+  cinema: { back: 34, rows: 8, pitch: 1.05, rise: 0.2, seats: 6, seatW: 0.56, aisle: 1.6, screen: { w: 8.6, h: 3.7, z: 18.05, y: 0.55 }, port: [90.7, 4.15, 35] },
+  /** Library: height of the gallery's floor, its width, and the two stairs (x of their inner and outer sides, foot, head, end of the landing). */
+  library: { y: 3.2, depth: 1.7, stairs: [[70.8, 72.05], [81.45, 82.7]], foot: 36.4, head: 30.8, land: 29.4, steps: 19 },
+  /** Siding: arcade bay it hides behind; blast doors (x); platform edge, track centre, rail and bed below the platform; end of the tunnel that can be seen. */
+  siding: { bay: 21, doorX: 13.1, edge: -0.72, track: -2.2, rail: 1.0, bed: 1.28, car: 10.2, gap: 0.55, cars: 3, noseZ: WINGS_Z - 15.4, tunnelTo: WINGS_Z - 95 },
+} as const;
+
 /** Depth zones (camera eye y). */
 export const ZONES = {
   switchY: -16, hysteresis: 1,
