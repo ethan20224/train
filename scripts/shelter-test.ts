@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { PLAYER } from '../src/layout';
-import { CAVERN, PORTALS, SHELTER } from '../src/layoutMetro';
+import { CAVERN, HALCYON, PORTAL, PORTALS, SHELTER } from '../src/layoutMetro';
 import { findTarget } from '../src/core/interaction';
 import { boardwalkPlan } from '../src/metro/walks';
 import { createDrill, DRILL } from '../src/metro/drill';
@@ -10,12 +10,13 @@ import { metroDynamicRegions, updateMetroRuntime } from '../src/metro/runtime';
 import { createTimetable } from '../src/metro/timetable';
 import { heightAt, resolve, setDynamicRegions } from '../src/player/navigation';
 import { LEVER_AT, SHELTER_TIMING, mouthClosed01, shelter } from '../src/world/metro/shelter/control';
-import { COTS, FLIGHTS_OLD, LANDINGS_OLD } from '../src/world/metro/shelter/plan';
+import { COTS, DOORS, FLIGHTS_OLD, FURN, LANDINGS_OLD, ROOMS, ROUND, RUNS, refugeRegions, type Foot, type RoomId } from '../src/world/metro/shelter/plan';
+import { inRegion } from '../src/player/regions';
 
 let passed = 0;
 const test = (n: string, fn: () => void): void => { fn(); passed++; console.log(`ok   ${n}`); };
 setDynamicRegions(metroDynamicRegions);
-const { gallery: G, quarters: Q, mouth: M, way: W } = SHELTER, DT = 1 / 30;
+const { gallery: G, quarters: Q, mouth: M, deepWay: D } = SHELTER, DT = 1 / 30;
 const FAR = new Vector3(0, 0, 10);
 const walk = (from: Vector3, to: readonly [number, number], step = 0.08): Vector3 => {
   let p = from.clone();
@@ -39,6 +40,8 @@ const until = (phase: string, feet: Vector3 = FAR, each?: () => void): void => {
 const deck = boardwalkPlan(1).path!.stations.reduce((b, s) => (Math.abs(s.x - Q.doorX) < Math.abs(b.x - Q.doorX) ? s : b));
 const deckAt = (): Vector3 => at(Q.doorX, deck.z, deck.y);
 const inside: readonly [number, number] = [Q.doorX, 50.6];
+/** From the gallery's back door down the Deep Way to the main street. */
+const DEEP: ReadonlyArray<readonly [number, number, number]> = [[-4.3, 134.3, G.y], [-4.3, 141, G.y], [66.4, 141, -56], [66.4, 42.4, Q.y], [61, 42.4, Q.y]];
 
 test('blast doors: every mouth open at 0, shut at 1, monotone, one after another with Meridian first', () => {
   for (let b = 0; b < PORTALS.length; b++) {
@@ -128,21 +131,78 @@ test('drill: the door opens the way in only when it has opened; the light starts
   });
   assert.ok(sawBlocked);
   run(120); assert.equal(shelter.state.phase, 'sealed');
-  let p = walk(deckAt(), inside); arrive(p, inside[0], inside[1], Q.y, 'into the mess');
-  for (const [x, z] of [[Q.mess.xMax - 0.8, Q.archZ], [Q.sleeping.xMin + 1, Q.archZ], [Q.sleeping.xMax - 1.2, 47.4], [Q.sleeping.xMin + 1, 47.5], [Q.sleeping.xMin + 0.8, Q.archZ], [Q.mess.xMin + 1.3, 49.6], [Q.archX, 45], [Q.archX, Q.plant.zMax - 0.7], [24, 37]] as const) { p = walk(p, [x, z]); arrive(p, x, z, Q.y, `room (${x}, ${z})`); }
+  let p = walk(deckAt(), inside); arrive(p, inside[0], inside[1], Q.y, 'into the airlock');
+  for (const [x, z] of [[Q.doorX, 42.4], [47, 42.4], [47, 36.1], [48.4, 34.2], [48.4, 25], [52, 22.6], [52, 19.6], [39.9, 19.6], [39.9, 42.4], [Q.doorX, 42.4]] as const) { p = walk(p, [x, z]); arrive(p, x, z, Q.y, `room (${x}, ${z})`); }
   // nobody can stand where a cot comes down
-  for (let i = 0; i < COTS.n; i++) for (const z of [Q.sleeping.zMin + 0.5, Q.sleeping.zMax - 0.5]) assert.equal(heightAt(COTS.x0 + i * COTS.pitch, z, Q.y), null);
+  for (let i = 0; i < COTS.n; i++) assert.equal(heightAt(COTS.x0 + i * COTS.pitch, COTS.z + 0.5, Q.y), null);
 });
 
-test('nobody is trapped: the door waits for whoever is inside, lets them out, then shuts', () => {
-  let p = at(24, 37, Q.y);
+test('nobody is trapped: the door shuts behind the drill, opens for whoever comes out, and shuts again', () => {
+  let p = at(39.9, 25, Q.y);
   shelter.toggle();
   until('idle', p);
-  assert.equal(shelter.state.hiddenDoors01, 0); assert.equal(shelter.door01, 1, 'shut on somebody inside');
-  for (const [x, z] of [[Q.archX, 41.8], [Q.archX, 45], [22, 49.6], [Q.doorX, 51], [Q.doorX, deck.z]] as const) { p = walk(p, [x, z]); updateMetroRuntime(DT, p); }
+  assert.equal(shelter.state.hiddenDoors01, 0); assert.equal(shelter.door01, 0, 'nobody near: it goes back to being a wall');
+  for (const [x, z] of [[39.9, 42.4], [Q.doorX, 42.4], [Q.doorX, 48]] as const) p = walk(p, [x, z]);
+  run(3, p); assert.equal(shelter.door01, 1, 'opens from inside without a drill');
+  for (const [x, z] of [[Q.doorX, 51], [Q.doorX, deck.z]] as const) { p = walk(p, [x, z]); updateMetroRuntime(DT, p); }
   arrive(p, Q.doorX, deck.z, deck.y, 'out on the boardwalk');
   run(4, p); assert.equal(shelter.door01, 0);
   assert.ok(walk(p, inside).z > CAVERN.transept.zMin + 1, 'shut again');
+});
+
+test('Deep Way: from the gallery down to the main street and back up, no steeper than 30 degrees, clear of every bore', () => {
+  for (const r of RUNS) assert.ok((Math.atan2(Math.abs(r.yTo - r.yFrom), Math.abs(r.to - r.from)) * 180) / Math.PI < 30);
+  let p = at(G.door.x, 131.2, G.y);
+  for (const [x, z, y] of DEEP) { p = walk(p, [x, z]); arrive(p, x, z, y, 'down'); }
+  for (const [x, z, y] of [...DEEP].reverse()) { p = walk(p, [x, z]); arrive(p, x, z, y, 'up'); }
+  for (const r of RUNS) for (let k = 0; k <= 40; k++) {
+    const t = k / 40, s = r.from + (r.to - r.from) * t, [x, z] = r.axis === 'x' ? [s, r.across] : [r.across, s], y = r.yFrom + (r.yTo - r.yFrom) * t;
+    for (const b of PORTALS) {
+      const along = (x - b.centre[0]) * -b.facing[0] + (z - b.centre[2]) * -b.facing[1], across = Math.abs((x - b.centre[0]) * b.facing[1] - (z - b.centre[2]) * b.facing[0]);
+      if (along < -2 || across > PORTAL.w / 2 + D.half + 0.8) continue;
+      assert.ok(y - 0.45 > b.bedY + PORTAL.h || y + D.crown + 0.3 < b.bedY, `Deep Way meets a ${b.line} bore at (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)})`);
+    }
+  }
+});
+
+test('refuge: rooms and tunnels keep rock between them, the cavern, the lockers and the Halcyon hall', () => {
+  const rs = Object.values(ROOMS);
+  for (const [i, a] of rs.entries()) {
+    assert.ok(a.x0 >= CAVERN.nave.xMax + 1.4 || a.z1 < CAVERN.nave.zMin - 5, `${a.id} is too close to the nave`);
+    assert.ok(a.z1 <= CAVERN.transept.zMin - 1.6, `${a.id} is too close to the transept`);
+    for (const b of rs.slice(i + 1)) assert.ok(Math.max(a.x0 - b.x1, b.x0 - a.x1, a.z0 - b.z1, b.z0 - a.z1) > 0.55, `${a.id} and ${b.id} share rock`);
+  }
+  assert.ok(Q.y - 0.4 > HALCYON.ceilingY + 1);
+  for (const d of DOORS) assert.ok(d.p1 - d.p0 > 0.55 && d.p1 - d.p0 < 0.65, `door ${d.a}-${d.b}: ${(d.p1 - d.p0).toFixed(2)} m of wall`);
+});
+
+test('refuge: all furniture stands inside its room, clear of the doorways', () => {
+  for (const r of Object.values(ROOMS)) for (const [n, k] of Object.entries(FURN[r.id] as Record<string, Foot>)) {
+    assert.ok(k.x0 >= r.x0 - 1e-6 && k.x1 <= r.x1 + 1e-6 && k.z0 >= r.z0 - 1e-6 && k.z1 <= r.z1 + 1e-6 && k.x1 > k.x0 && k.z1 > k.z0, `${r.id}.${n} leaves the room`);
+    for (const d of DOORS) if ((d.a === r.id || d.b === r.id) && d.kind !== 'glass') {
+      const [x0, x1, z0, z1] = d.axis === 'x' ? [d.p0 - 1, d.p1 + 1, d.at - d.w / 2, d.at + d.w / 2] : [d.at - d.w / 2, d.at + d.w / 2, d.p0 - 1, d.p1 + 1];
+      assert.ok(k.x1 <= x0 + 1e-6 || k.x0 >= x1 - 1e-6 || k.z1 <= z0 + 1e-6 || k.z0 >= z1 - 1e-6, `${r.id}.${n} blocks the door ${d.a}-${d.b}`);
+    }
+  }
+});
+
+test('refuge: every room can be walked into, and every spot of floor leads back to the way in', () => {
+  const S = 0.1, x0 = 20, z0 = -9, nx = 480, nz = 640, reg = refugeRegions(), open = new Uint8Array(nx * nz);
+  for (const r of reg) for (let i = Math.max(0, Math.floor((r.xMin - x0) / S)); i <= Math.min(nx - 1, Math.ceil((r.xMax - x0) / S)); i++) for (let j = Math.max(0, Math.floor((r.zMin - z0) / S)); j <= Math.min(nz - 1, Math.ceil((r.zMax - z0) / S)); j++) if (!open[j * nx + i] && inRegion(r, x0 + i * S, z0 + j * S)) open[j * nx + i] = 1;
+  const start = Math.round((51 - z0) / S) * nx + Math.round((Q.doorX - x0) / S), stack = [start];
+  assert.equal(open[start], 1);
+  open[start] = 2;
+  while (stack.length) { const k = stack.pop()!; for (const d of [1, -1, nx, -nx]) if (open[k + d] === 1) { open[k + d] = 2; stack.push(k + d); } }
+  const lost: string[] = [], floor: Partial<Record<RoomId, number>> = {};
+  for (let k = 0; k < open.length; k++) {
+    if (!open[k]) continue;
+    const x = x0 + (k % nx) * S, z = z0 + Math.floor(k / nx) * S, r = Object.values(ROOMS).find((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1);
+    if (open[k] === 1) lost.push(`${r?.id} (${x.toFixed(1)}, ${z.toFixed(1)})`); else if (r) floor[r.id] = (floor[r.id] ?? 0) + S * S;
+  }
+  assert.deepEqual(lost, [], 'cut-off floor');
+  for (const r of Object.values(ROOMS)) assert.ok((floor[r.id] ?? 0) > 6, `${r.id}: only ${(floor[r.id] ?? 0).toFixed(1)} m2 to walk on`);
+  void ROUND;
+  console.log(`     ${Object.values(floor).reduce((p, q) => p + q, 0).toFixed(0)} m2 of open floor in ${Object.keys(floor).length} rooms`);
 });
 
 test('nobody is trapped: standing on the tongue while the door shuts, every direction out still works', () => {
@@ -166,4 +226,20 @@ test('abort: a second pull before anything sealed gives everything back', () => 
   assert.ok(DRILL.horn > 2);
 });
 
+test('refuge: every room builds: finite, on its floor, within its lamps, its printed sheet and the triangle budget', async () => undefined);
+{
+  // a canvas that draws nothing: only the geometry is looked at
+  const ink = new Proxy({}, { get: (_t, k) => (k === 'measureText' ? (t: string) => ({ width: t.length * 5 }) : String(k).startsWith('create') ? () => ({ addColorStop: () => undefined }) : ['fillStyle', 'strokeStyle', 'font'].includes(String(k)) ? '' : () => undefined), set: () => true });
+  (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class { width = 1; height = 1; getContext(): unknown { return ink; } };
+  const { PIECE_IDS, buildPiece, packPiece } = await import('../src/world/metro/shelter/rooms');
+  let tris = 0;
+  for (const id of PIECE_IDS) {
+    const p = packPiece(buildPiece(id)), pos = p.room.position, r = ROOMS[id as RoomId];
+    assert.ok(pos.every(Number.isFinite) && p.many.every((m) => m.matrices.every(Number.isFinite)), `${id}: broken numbers`);
+    if (r) for (let i = 0; i < pos.length; i += 3) assert.ok(pos[i]! > r.x0 - 0.9 && pos[i]! < r.x1 + 0.9 && pos[i + 2]! > r.z0 - 0.9 && pos[i + 2]! < r.z1 + (id === 'airlock' ? 2 : 0.9) && pos[i + 1]! > Q.y - 0.8 && pos[i + 1]! < Q.y + r.h + 0.4, `${id}: something at (${pos[i]!.toFixed(1)}, ${pos[i + 1]!.toFixed(1)}, ${pos[i + 2]!.toFixed(1)}) is outside the room`);
+    tris += p.room.index.length / 3 + (p.print?.index.length ?? 0) / 3 + p.many.reduce((n, m) => n + (m.geo.index.length / 3) * (m.matrices.length / 16), 0);
+  }
+  assert.ok(tris < 2.4e6, `${tris} triangles`);
+  console.log(`     ${PIECE_IDS.length} pieces, ${(tris / 1e6).toFixed(2)} million triangles in all, instances counted`);
+}
 console.log(`\n${passed} shelter checks passed`);

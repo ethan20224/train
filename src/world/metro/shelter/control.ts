@@ -9,7 +9,7 @@ import type { Region } from '../../../player/regions';
  * follows here in real time, once per displayed frame, before the player moves.
  */
 const C = PLAYER.wallClearance;
-const Q = SHELTER.quarters, G = SHELTER.gallery, M = SHELTER.mouth;
+const Q = SHELTER.quarters, G = SHELTER.gallery, M = SHELTER.mouth, A = SHELTER.refuge.rooms.airlock;
 interface V3 { x: number; y: number; z: number }
 
 export const SHELTER_TIMING = { doorSec: 2.4, visorSec: 1.8, leverSec: 0.8, reach: 1.75, /** the door counts as passable from here */ passable: 0.92 } as const;
@@ -33,8 +33,10 @@ const inRect = (p: V3, x0: number, x1: number, z0: number, z1: number, y: number
 export class Shelter {
   private drill: Drill | null = null;
   private s: DrillState = IDLE;
-  /** 0 shut .. 1 open: door to the living quarters. Follows the drill, but never shuts on or behind a person. */
+  /** 0 shut .. 1 open: hidden door between the garden and the refuge. Follows the drill, but opens for anybody inside and never shuts on them. */
   door01 = 0;
+  /** The rooms behind the door exist (they are built when somebody comes near: refuge.ts). Without a view (tests) they always do. */
+  built = true;
   /** 0 shut .. 1 open: stone visor over the gallery slot. */
   visor01 = 0;
   /** 0 normal .. 1 pulled. */
@@ -74,12 +76,13 @@ export class Shelter {
   /** After each simulation step of the drill. */
   sync(): void { if (this.drill) this.s = this.drill.state(); }
 
-  inQuarters(p: V3): boolean { return inRect(p, Q.mess.xMin, Q.sleeping.xMax, Q.plant.zMin, Q.lobby.zMax, Q.y) || inRect(p, Q.doorX - Q.doorHalf, Q.doorX + Q.doorHalf, Q.lobby.zMax - 0.1, Q.tongueTo - 0.1, Q.y); }
+  /** In the airlock, the lobby or on the tongue: the hidden door opens for whoever comes out of the refuge, and never shuts on them. */
+  atDoor(p: V3): boolean { return inRect(p, A[0], A[1], A[2], Q.lobby.zMax, Q.y) || inRect(p, Q.doorX - Q.doorHalf, Q.doorX + Q.doorHalf, Q.lobby.zMax - 0.1, Q.tongueTo - 0.1, Q.y); }
   inGallery(p: V3): boolean { return inRect(p, G.xMin, G.xMax, G.zMin, G.zMax + 0.4, G.y); }
 
   update(dt: number, feet: V3): void {
     const step = (sec: number): number => Math.max(0, dt) / sec;
-    this.door01 = approach(this.door01, this.inQuarters(feet) ? 1 : this.s.hiddenDoors01, step(SHELTER_TIMING.doorSec));
+    this.door01 = approach(this.door01, !this.built ? 0 : this.atDoor(feet) ? 1 : this.s.hiddenDoors01, step(SHELTER_TIMING.doorSec));
     this.visor01 = approach(this.visor01, this.staged || this.s.phase !== 'idle' || this.inGallery(feet) ? 1 : 0, step(SHELTER_TIMING.visorSec));
     this.lever01 = approach(this.lever01, this.engaged ? 1 : 0, step(SHELTER_TIMING.leverSec));
   }

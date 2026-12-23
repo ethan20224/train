@@ -120,8 +120,14 @@ export function buildTunnel(renderer: THREE.WebGLRenderer, env: THREE.Texture): 
   cap.add(plate(rect(-SHELTER.mouthHalf - 0.05, -0.05, SHELTER.mouthHalf + 0.05, SHELTER.mouthH + 0.05), 0.05, 0), S.brickDark, T(M[0], M[1], M[2] - 0.05));
   piece('mouthCap', 0, cap);
   const capMesh = group.children[group.children.length - 1]!;
+  // bulkhead in the mouth of the Deep Way, there only until the rooms beyond it are built (refuge.ts)
+  const shut = new Bag(), last = LANDINGS_OLD[LANDINGS_OLD.length - 1]!, at = T(last.x, last.y, last.z + L + 0.03, Math.PI);
+  shut.add(plate(PROFILE.map(([x, y]): P2 => [x, Math.max(y, 0)]), 0.05, 0.004), S.greySteel, at);
+  for (const y of [0.3, 1.05, 1.8]) { shut.add(block(-W.half + 0.05, y - 0.06, 0.05, W.half - 0.05, y + 0.06, 0.075, 0.006), S.greySteel, at); for (let i = 0; i < 12; i++) shut.add(rod([-1 + i * 0.182, y, 0.075], [-1 + i * 0.182, y, 0.085], 0.013, 8), tint(S.greySteel, 1.4), at); }
+  piece('deepWayShut', 10, shut);
+  const shutMesh = group.children[group.children.length - 1]!;
 
-  return { group, rigs, update: () => { capMesh.visible = !shelter.ghostLink; } };
+  return { group, rigs, update: () => { capMesh.visible = !shelter.ghostLink; shutMesh.visible = !shelter.built; } };
 }
 
 /** Handrail, conduit and stiffening rings of a run. */
@@ -154,7 +160,7 @@ function furniture(b: Bag, f: Flight, rail: boolean): void {
 
 /** Square brick chamber with a shallow pillow dome and stone-dressed openings. */
 function landing(b: Bag, l: Landing): void {
-  const H = 2.72, R = 0.5, door = l.open.includes('s') && l.y < -30 ? SHELTER.gallery.door : null;
+  const H = 2.72, R = 0.5, door = l.open.includes('n') && l.y < -30 ? SHELTER.gallery.door : null; // the last landing: gallery door to the south, Deep Way to the north
   const arch = (g: number): P2[] => [...vault(W.half + g, W.spring, W.crown + g, 18)].map(([x, y]): P2 => [x, Math.max(0, y)]);
   for (const side of ['n', 's', 'e', 'w'] as const) {
     const ry = side === 'n' ? Math.PI : side === 's' ? 0 : side === 'e' ? -Math.PI / 2 : Math.PI / 2; // local +z faces the room
