@@ -213,7 +213,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   const newels = buildEscalatorNewels(metroAssets, ctx.materials);
   const threshold = buildThresholdArchitecture(metroAssets, ctx.materials);
   const centrepieces = buildCentrepieces(ctx.materials);
-  voidGroup.add(threshold.group, newels.group, centrepieces.group);
+  voidGroup.add(threshold.group, newels.voidGroup, centrepieces.group);
+  deepGroup.add(newels.deepGroup);
 
   // Real-time visuals: they follow the runtime every displayed frame, also at ?timescale=0 (the module update below only runs with simulation time).
   let realClock = 0;
@@ -248,7 +249,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     ...kit.deepList, ...shell.deepMaterials, ...sky.deepMaterials, ...meridian.deepMaterials,
     ...crossing.deepMaterials, ...halcyon.deepMaterials, ...portals.deepMaterials,
     ...waterWall.deepMaterials, ...liftsView.deepMaterials, ...funicularView.deepMaterials,
-    ...sinking.wellDeepMaterials, ...megaLift.deepMaterials, ...esc.deepMaterials, ...trainsView.pbrMaterials, ...droplets.deepMaterials, ...mapWall.deepMaterials, ...forest.deepMaterials, ...stream.deepMaterials, ...walks.deepMaterials, ...infoScreens.deepMaterials, ...platformKit.deepMaterials, ...rootWall.deepMaterials, ...shelter.deepMaterials,
+    ...sinking.wellDeepMaterials, ...megaLift.deepMaterials, ...esc.deepMaterials, ...newels.deepMaterials, ...trainsView.pbrMaterials, ...droplets.deepMaterials, ...mapWall.deepMaterials, ...forest.deepMaterials, ...stream.deepMaterials, ...walks.deepMaterials, ...infoScreens.deepMaterials, ...platformKit.deepMaterials, ...rootWall.deepMaterials, ...shelter.deepMaterials,
   ];
   root.userData.bothZoneMaterials = [...liftsView.bothZoneMaterials, ...funicularView.bothZoneMaterials, ...megaLift.bothZoneMaterials];
   const voidMats = new Set<THREE.MeshStandardMaterial>();

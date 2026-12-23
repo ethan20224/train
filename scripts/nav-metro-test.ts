@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { heightAt, resolve } from '../src/player/navigation';
 import { FLIGHTS, HALCYON, LANDINGS, MERIDIAN, OCULUS, PLAYER, THRESHOLD, VESPER, escalatorUnits } from '../src/layout';
-import { BOARDWALK, CANOPY_WALK, DISC, FOREST, FUNICULAR, LIFTS, METRO_TRAIN, SPEED_GATES, TICKET_HALL, fareBlockers, fareLines, kitObstacleCircles, speedGateCabinets, speedGateLanes, thresholdBenchObstacleCircles, totemObstacleCircles, type FareFrame } from '../src/layoutMetro';
+import { BOARDWALK, CANOPY_WALK, DISC, ESCALATOR, ESCALATOR_END, FOREST, FUNICULAR, LIFTS, METRO_TRAIN, SPEED_GATES, TICKET_HALL, fareBlockers, fareLines, kitObstacleCircles, speedGateCabinets, speedGateLanes, thresholdBenchObstacleCircles, totemObstacleCircles, type FareFrame } from '../src/layoutMetro';
 import { forestGroundY } from '../src/metro/forestGround';
 import { allWalkPlans, boardwalkPlan, minPathRadius, trackDistance, type WalkPlan, type WalkRun } from '../src/metro/walks';
 import { liftCallButtonPos, liftDoorDir } from '../src/metro/lifts';
@@ -170,17 +170,17 @@ const inLaneCorridor = (x: number, z: number): boolean => lanesAll.some((l) => {
 });
 
 test('fare line seals: from the F3 landings you reach NO F4 head, NO lift door or call button, NO funicular boarding side without a lane', () => {
-  const outer: Array<[number, number]> = [[10.2, 80.3], [-10.2, 80.3]];
+  const outer: Array<[number, number]> = [[10.2, 81.2], [-10.2, 81.2]];
   // control: with the lane corridors OPEN the same flood reaches everything, so the seal below is the lanes and not a hole in the test
   const open = flood(outer, () => false);
-  assert.ok(open.has(6, 80.3) && open.has(-6, 80.3) && open.has(0, 85.5) && open.has(5, 82) && open.has(-5, 82) && open.has(-15, 82.5) && open.has(22, 71.4) && open.has(22, 76.6), 'control: through the lanes the F3 landings reach the F4 heads, the paid arc interior, the lobby and both funicular sides');
+  assert.ok(open.has(6, 81.2) && open.has(-6, 81.2) && open.has(0, 85.5) && open.has(5, 82) && open.has(-5, 82) && open.has(-15, 82.5) && open.has(22, 71.4) && open.has(22, 76.6), 'control: through the lanes the F3 landings reach the F4 heads, the paid arc interior, the lobby and both funicular sides');
   const r = flood(outer, inLaneCorridor);
   assert.ok(r.count > 8000, `positive control: the unpaid ring is large (${r.count} cells)`);
   // the south and side arcs carry the centrepieces: the ring passes on both sides of each of them, and they are solid
   assert.ok([[0, 62.6], [3.0, 56.6], [-3.0, 56.6], [9.2, 66.3], [-9.2, 66.3], [13.9, 62.3], [-13.9, 62.3], [16.8, 67.6], [-16.8, 67.6]].every(([x, z]) => r.has(x!, z!)), 'positive control: the unpaid ring reaches the south arc and runs round the pendulum and both halves of the city model');
   for (const [x, z] of [[0, 56.16], [1.5, 56.16], [11.9, 64.4], [-11.9, 64.4], [14.9, 67.2], [-14.9, 67.2], [4.86, 92.55], [-4.86, 92.55]] as const) assert.equal(heightAt(x, z, T0), null, `centrepiece at (${x}, ${z}) is solid`);
   assert.ok(r.has(-11, 90) && r.has(19.0, 74) && r.has(0, 90) && r.has(5, 88) && r.has(-5, 88), 'positive control: the unpaid ring reaches the north plaza (0, 90), (+-5, 88), the north-west corner and the funicular vestibule');
-  for (const x of [-7, -6, -5, 5, 6, 7]) assert.ok(!r.has(x, 80.3), `F4 head x=${x} is unreachable from the F3 landings`);
+  for (const x of [-7, -6, -5, 5, 6, 7]) assert.ok(!r.has(x, 81.2), `F4 head x=${x} is unreachable from the F3 landings`);
   assert.ok(!r.has(0, 85.5) && !r.has(5, 82) && !r.has(-5, 82), 'the paid arc interior is unreachable ((0, 84) is inside the sky hole annulus cut, so (0, 85.5) is the walkable probe)');
   for (let li = 0; li < LIFTS.positions.length; li++) {
     const [lx, lz] = LIFTS.positions[li]!, d = liftDoorDir(li, 0);
@@ -194,10 +194,10 @@ test('fare line seals: from the F3 landings you reach NO F4 head, NO lift door o
 });
 
 test('fare line: inside each paid zone the F4 heads, lift doors and call buttons, and funicular boarding sides are reachable; and the zones stay sealed from each other', () => {
-  const north = flood([[6.0, 80.3], [-6.0, 80.3]], inLaneCorridor);
-  for (const x of [-7, -6, -5, 5, 6, 7]) assert.ok(north.has(x, 80.3), `F4 head x=${x} is reachable inside the paid arc interior`);
+  const north = flood([[6.0, 81.2], [-6.0, 81.2]], inLaneCorridor);
+  for (const x of [-7, -6, -5, 5, 6, 7]) assert.ok(north.has(x, 81.2), `F4 head x=${x} is reachable inside the paid arc interior`);
   assert.ok(north.has(0, 85.5) && north.has(5, 82) && north.has(-5, 82), 'the paid interior reaches (0, 85.5) and (+-5, 82)');
-  assert.ok(!north.has(10.2, 80.3) && !north.has(-10.2, 80.3) && !north.has(0, 90) && !north.has(5, 88) && !north.has(-5, 88), 'the paid interior does not leak to the F3 landings or the north plaza');
+  assert.ok(!north.has(10.2, 81.2) && !north.has(-10.2, 81.2) && !north.has(0, 90) && !north.has(5, 88) && !north.has(-5, 88), 'the paid interior does not leak to the F3 landings or the north plaza');
   assert.ok(!north.has(-15, 82.5) && !north.has(22, 71.4), 'the paid interior does not leak to the lobby or the funicular');
   const lobby = flood([[-15.0, 82.5]], inLaneCorridor);
   for (let li = 0; li < LIFTS.positions.length; li++) {
@@ -206,12 +206,12 @@ test('fare line: inside each paid zone the F4 heads, lift doors and call buttons
     const b = liftCallButtonPos(li, 0);
     assert.ok(lobby.nearest(b.x, b.z, 1.3), `lift ${li} call button is reachable inside the lobby (button at ${b.x.toFixed(2)}, ${b.z.toFixed(2)})`);
   }
-  assert.ok(!lobby.has(-11, 84) && !lobby.has(-10.2, 80.3), 'the lobby does not leak to the unpaid ring');
+  assert.ok(!lobby.has(-11, 84) && !lobby.has(-10.2, 81.2), 'the lobby does not leak to the unpaid ring');
   // the cabin bay separates the two boarding landings: each is entered by its own lane
   for (const [x, z] of [[22.0, 71.4], [22.0, 76.6]] as const) {
     const fun = flood([[x, z]], inLaneCorridor);
     assert.ok(fun.has(x, z) && fun.count > 100, `funicular boarding side (${x}, ${z}) is reachable inside the station`);
-    assert.ok(!fun.has(19.0, 74.0) && !fun.has(10.2, 80.3) && !fun.has(-10.2, 80.3), `the funicular station side (${x}, ${z}) does not leak to the ring`);
+    assert.ok(!fun.has(19.0, 74.0) && !fun.has(10.2, 81.2) && !fun.has(-10.2, 81.2), `the funicular station side (${x}, ${z}) does not leak to the ring`);
   }
 });
 
@@ -249,6 +249,66 @@ test('F6: Crossing floor -> Halcyon island, and back up on the up unit', () => {
   const up = unit('F6', 'up', 1);
   p = walk(p, new Vector3(-24.5, 0, up.across)); p = walk(p, new Vector3(-50, 0, up.across));
   near(p.y, VESPER.topY, 1e-6, 'back on the floor');
+});
+
+test('escalators: nobody can stand in, step into or be pushed into the gap between two units, on any flight, on the ride or at its ends', () => {
+  const xz = (axis: 'x' | 'z', across: number, along: number): [number, number] => (axis === 'z' ? [across, along] : [along, across]);
+  const lane = ESCALATOR.walkCorridorHalf, reach = ESCALATOR_END.reach;
+  let probes = 0;
+  for (const f of FLIGHTS) for (const [a, b] of f.bands) {
+    const pair = escalatorUnits().filter((u) => u.flight === f.id && u.across > a && u.across < b), mid = (a + b) / 2;
+    assert.equal(pair.length, 2);
+    const yAt = (s: number): number => f.yFrom + (f.yTo - f.yFrom) * Math.min(1, Math.max(0, (s - f.from) / (f.to - f.from)));
+    const travel = Math.sign(f.to - f.from), len = Math.abs(f.to - f.from);
+    // 1. no floor anywhere between the two rides, from newel tip to newel tip, at the height of the steps (close-set over the last metres of each end, where the levels meet)
+    for (let d = -reach; d <= len + reach + 1e-9; d += d < 1 || d > len - 1 ? 0.03 : 0.3) for (let c = pair[0]!.across + lane + 0.01; c < pair[1]!.across - lane; c += 0.09) {
+      const s = f.from + travel * d;
+      assert.equal(heightAt(...xz(f.axis, c, s), yAt(s)), null, `${f.id}: floor in the gap at across ${c.toFixed(2)}, along ${s.toFixed(2)}`);
+      probes++;
+    }
+    // 2. nor over the outer newels, between the lane and the edge of the opening
+    for (const e of [{ at: f.from, out: -travel, y: f.yFrom }, { at: f.to, out: travel, y: f.yTo }]) for (let d = 0; d <= reach; d += 0.05) {
+      for (const c of [a + 0.02, a + 0.3, a + ESCALATOR.unitWidth / 2 - lane - 0.02, b - 0.02, b - 0.3, b - ESCALATOR.unitWidth / 2 + lane + 0.02]) assert.equal(heightAt(...xz(f.axis, c, e.at + e.out * d), e.y), null, `${f.id}: floor inside a newel at ${c.toFixed(2)}`);
+    }
+    // 3. walking or being thrown off a unit sideways, anywhere on the ride: you stay on your own steps
+    for (const u of pair) for (let k = 0; k <= 20; k++) for (const side of [-1, 1]) for (const hop of [0.1, 0.6, 3]) {
+      const s = f.from + ((f.to - f.from) * k) / 20, [x, z] = xz(f.axis, u.across, s), [tx, tz] = xz(f.axis, u.across + side * hop, s);
+      const p = resolve(new Vector3(x, yAt(s), z), new Vector3(tx, 0, tz)), c = f.axis === 'z' ? p.x : p.z;
+      assert.ok(Math.abs(c - u.across) <= lane + 1e-6, `${u.id}: pushed ${hop} m sideways at ${s.toFixed(1)} -> ${c.toFixed(2)}`);
+      near(p.y, yAt(s), 0.4, `${u.id}: still on the steps`);
+      probes++;
+    }
+    // 4. walking straight or slantwise at the gap from the landing stops in front of the newels or leads onto a unit, never between them
+    for (const e of [{ at: f.from, out: -travel, y: f.yFrom, far: f.to }, { at: f.to, out: travel, y: f.yTo, far: f.from }]) for (const from of [-1.3, 0, 0.4]) for (const aim of [-0.4, 0, 0.25]) {
+      const start = xz(f.axis, mid + from, e.at + e.out * 1.3);
+      if (heightAt(...start, e.y) === null) continue;
+      const [tx, tz] = xz(f.axis, mid + aim, e.at - e.out * 4);
+      const p = walk(at(...start, e.y), new Vector3(tx, 0, tz)), c = f.axis === 'z' ? p.x : p.z, s = f.axis === 'z' ? p.z : p.x;
+      const past = (s - e.at) * e.out < reach;
+      assert.ok(!past || pair.some((u) => Math.abs(c - u.across) <= lane + 1e-6), `${f.id}: walked into the gap at across ${c.toFixed(2)}, along ${s.toFixed(2)}`);
+      probes++;
+    }
+  }
+  assert.ok(probes > 25000, `positive control: ${probes} probes`);
+});
+
+test('escalators: every unit can be boarded and left at both ends through the lane between its newels', () => {
+  for (const u of escalatorUnits()) for (const [e, o] of [[u.from, u.to], [u.to, u.from]] as const) {
+    const out = Math.sign(e - o), y = e === u.from ? u.yFrom : u.yTo;
+    const pt = (s: number): [number, number] => (u.axis === 'z' ? [u.across, s] : [s, u.across]);
+    const [sx, sz] = pt(e + out * 1.3), [ex, ez] = pt(e - out * 2);
+    const p = walk(at(sx, sz, y), new Vector3(ex, 0, ez));
+    assert.ok(Math.hypot(p.x - ex, p.z - ez) < 0.05, `${u.id}: boards at ${e.toFixed(1)}`);
+    const q = walk(p, new Vector3(sx, 0, sz));
+    assert.ok(Math.hypot(q.x - sx, q.z - sz) < 0.05, `${u.id}: leaves at ${e.toFixed(1)}`);
+    near(q.y, y, 1e-6, `${u.id}: on the landing`);
+    // off centre: wherever you get in between the newels you can walk straight on, without catching on the edge of the ride
+    for (const c of [-0.24, -0.18, -0.16, -0.14, 0.14, 0.16, 0.18, 0.24]) {
+      const off = (s: number): [number, number] => (u.axis === 'z' ? [u.across + c, s] : [s, u.across + c]);
+      const [ax, az] = off(e + out * 1.3), [bx, bz] = off(e - out * 2), r = walk(at(ax, az, y), new Vector3(bx, 0, bz)), s = u.axis === 'z' ? r.z : r.x;
+      assert.ok(Math.hypot(r.x - bx, r.z - bz) < 0.05 || (s - e) * out >= ESCALATOR_END.reach, `${u.id}: ${c.toFixed(2)} off centre catches at ${s.toFixed(2)}, inside the newels`);
+    }
+  }
 });
 
 test('edges hold: void, Meridian island, Crossing floor tracks, Halcyon island, wells', () => {

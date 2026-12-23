@@ -363,6 +363,9 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen
   const hallGlass = new THREE.MeshPhysicalMaterial({
     name: 'oculusGlass', color: 0xe4f2ee, metalness: 0, roughness: 0.03, transparent: true, opacity: 0.14, depthWrite: false, envMapIntensity: 1.4,
   });
+  // the panes behind the throat balusters stand close to the eye against dark bronze: almost no body, only a faint reflection
+  const throatGlassMat = hallGlass.clone();
+  throatGlassMat.name = 'oculusThroatGlass'; throatGlassMat.opacity = 0.05; throatGlassMat.envMapIntensity = 0.35;
   const stoneMat = lib.get('floorMarble');
   const darkMat = lib.get('darkMarble');
 
@@ -371,7 +374,7 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen
   const bronze = new GeoBag(lib, 'castIron', 1);
   const brass = new GeoBag(lib, 'brass');
   const inlayBag = new GeoBag(lib, 'brass');
-  const glass = new GeoBag(lib, 'glass', 1);
+  const glass = new GeoBag(lib, 'glass', 1), throatGlass = new GeoBag(lib, 'glass', 1);
   const voidStone = new GeoBag(lib, 'wallStone', kit.metersPerTile.carvedStone);
 
   // ---- curb ring: 96-grid vertices identical to the floor hole ---------------------------------
@@ -441,6 +444,21 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen
   const postGeo = latheMeters(POST, 12, 1, 1);
   const finialGeo = latheMeters(FINIAL, 10, 1, 1);
 
+  /** Clear glass on the throat side of a balustrade leg, between its posts, in a slim bronze channel with a bronze bead along the top. */
+  function glazeLeg(run: Run, inside: THREE.Vector3): void {
+    const p0 = at(run.pts, 0), p1 = at(run.pts, 1), t = p1.clone().sub(p0).normalize(), a = v3(-t.z, 0, t.x);
+    if (a.dot(inside.clone().sub(p0)) < 0) a.negate();
+    const nSeg = Math.max(1, Math.round(run.length / OD.postSpacing)), clear = POST_R + 0.01, g = OD.throatGlass;
+    const bar = (s0: number, s1: number, half: number, y0: number, y1: number): THREE.BufferGeometry =>
+      sweep([[g.offset - half, y0], [g.offset + half, y0], [g.offset + half, y1], [g.offset - half, y1]], edgeFrames(p0.clone().addScaledVector(t, s0), p0.clone().addScaledVector(t, s1), a), { closed: true, caps: true });
+    for (let i = 0; i < nSeg; i++) {
+      const s0 = (run.length * i) / nSeg + clear, s1 = (run.length * (i + 1)) / nSeg - clear;
+      bronze.add(bar(s0, s1, 0.014, CURB_TOP, CURB_TOP + 0.05));
+      bronze.add(bar(s0, s1, 0.009, g.top - 0.004, g.top + 0.012));
+      throatGlass.add(bar(s0 + 0.01, s1 - 0.01, 0.006, CURB_TOP + 0.05, g.top));
+    }
+  }
+
   // ---- throats --------------------------------------------------------------------------------------
   const [zMin, zMax] = [THROAT.zMin, THROAT.zMax];
   const cw = OD.throatCurbWidth;
@@ -456,10 +474,14 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen
     // the carved soffit edge where F1 dives under the slab
     voidStone.add(sweep(COLLAR, edgeFrames(v3(sg * OD.throatNorthInnerX, 0, zMax), v3(xOut, 0, zMax), north), { closed: true, caps: true }));
     // bronze balustrade on the curbs
-    const zEndIn = OD.throatInnerCurbZMax - 0.25, zNorth = zMax + off;
-    balustrade(legRun(xIn - sg * off, zMin + 0.15, xIn - sg * off, zEndIn));
-    balustrade(legRun(xOut + sg * off, zMin + 0.15, xOut + sg * off, zNorth));
-    balustrade(legRun(xOut + sg * off, zNorth, sg * (OD.throatNorthInnerX + 0.2), zNorth));
+    const zEndIn = OD.throatInnerCurbZMax + 0.25, zNorth = zMax + off;
+    // (the short third run closes the corner beside the oculus ring)
+    const xi = xIn - sg * off, xo = xOut + sg * off, xn = sg * (OD.throatNorthInnerX + 0.2);
+    for (const leg of [[xi, zMin + 0.15, xi, zEndIn], [xo, zMin + 0.15, xo, zNorth], [xi, zEndIn, xn, zNorth], [xo, zNorth, xn, zNorth]] as const) {
+      const run = legRun(...leg);
+      balustrade(run);
+      glazeLeg(run, v3((xIn + xOut) / 2, 0, (zMin + zMax) / 2));
+    }
   }
   for (const { p } of posts) {
     const m = new THREE.Matrix4().makeTranslation(p.x, CURB_TOP, p.z);
@@ -577,6 +599,7 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials, startOpen
   gate.bronze.name = 'oculusGateFrames';
   gate.glass.name = 'oculusGlass';
   group.add(gate.bronze, gate.glass);
+  addMesh(throatGlass, throatGlassMat, 'oculusThroatGlass', 2);
   addMesh(brass, hallBrass, 'oculusBrass');
   addMesh(inlayBag, inlayBrass, 'oculusInlay');
   addMesh(voidStone, kit.carvedStone, 'oculusDome');
