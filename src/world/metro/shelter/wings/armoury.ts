@@ -44,7 +44,7 @@ function lockerRow(k: Kit, n: number, seed: number): void {
   k.box(0, 0, 0, W, 0.1, d - 0.04, tint(BOX, 0.5), 0.003); k.box(0, 0.09, 0, W, 0.12, d, BOX, 0.003); k.box(0, H - 0.03, 0, W, H, d, BOX, 0.004); k.box(0, 1.66, 0.01, W, 1.68, d - 0.02, BOX, 0.002); k.face([0, 0.1, 0.012], [W, 0.1, 0.012], [W, H, 0.012], [0, H, 0.012], tint(BOX, 0.55)); k.box(0, H, 0.03, W, H + 0.1, d - 0.03, tint(BOX, 0.8), 0.004);
   for (let i = 0; i <= n; i++) k.box(i * p - 0.009, 0.1, 0, i * p + 0.009, H, d, BOX, 0.002);
   for (let i = 0; i < n; i++) {
-    const x = (i + 0.5) * p, q = 0.86 + 0.3 * r(), c: P3 = [q, q, q], shut = r() < 0.24, name = NAMES[(seed * 15 + i) % NAMES.length]!;
+    const x = (i + 0.5) * p, q = 0.86 + 0.3 * r(), c: P3 = [q, q, q], shut = i === 0 || i === n - 1 || r() < 0.2, name = NAMES[(seed * 15 + i) % NAMES.length]!;
     k.print(0.34, 0.075, 340, (g, w, h) => { stencil(g, name, w, h, HOME ? '#e6d8b2' : '#d8cfae'); }, x, H + 0.05, d - 0.028, 0, 0, 0, `n${name}`, { r: 0.8 });
     if (shut) { k.many('lockerDoor', (b) => { b.add(cut(-p / 2 + 0.014, 0.125, -0.012, p / 2 - 0.014, H - 0.035, 0.006, 0.004), tint(BOX, 1.1)); for (const y of [1.74, 0.24]) for (let j = 0; j < 4; j++) b.add(cut(-0.11, y + j * 0.036, 0.004, 0.11, y + 0.012 + j * 0.036, 0.0085, 0.001), tint(BOX, 0.3)); b.add(cut(p / 2 - 0.07, 0.98, 0.005, p / 2 - 0.045, 1.12, 0.024, 0.004), S.galv); b.add(turn([[0.02, 0], [0.022, 0.012], [0.016, 0.03], [0, 0.03]], 12).rotateX(Math.PI / 2), S.brass, T(p / 2 - 0.057, 0.95, 0.008)); }, x, 0, d, 0, c); continue; }
     k.at(x, 0, d * 0.5, 0, () => {

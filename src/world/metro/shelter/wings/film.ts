@@ -89,11 +89,11 @@ export function buildFilm(): Film {
   })); beam.name = 'cinemaBeam'; beam.renderOrder = 12;
 
   // headlamps: two cones of lit air down the tunnel
-  const cones = new THREE.BufferGeometry(), pos: number[] = [], nor: number[] = [], v: number[] = [], z0 = SD.noseZ - 0.12, y0 = WR.siding.y - SD.rail + 1.02, L = 20; for (const s of [-1, 1]) { const x = SD.track + s * 0.82; for (let i = 0; i < 24; i++) { const a = (i / 24) * 6.28319, b = ((i + 1) / 24) * 6.28319, q = (t: number, k: number): void => { const r = 0.11 + 1.75 * k; pos.push(x + r * Math.cos(t), y0 + r * Math.sin(t) * 0.8, z0 - L * k); nor.push(Math.cos(t), Math.sin(t), 0); v.push(k); }; q(a, 0); q(b, 0); q(b, 1); q(a, 0); q(b, 1); q(a, 1); } }
+  const cones = new THREE.BufferGeometry(), pos: number[] = [], nor: number[] = [], v: number[] = [], z0 = SD.noseZ - 0.12, y0 = WR.siding.y + 0.32, L = 20; for (const s of [-1, 1]) { const x = SD.track + s * 0.82; for (let i = 0; i < 24; i++) { const a = (i / 24) * 6.28319, b = ((i + 1) / 24) * 6.28319, q = (t: number, k: number): void => { const r = 0.11 + 1.75 * k; pos.push(x + r * Math.cos(t), y0 + r * Math.sin(t) * 0.8, z0 - L * k); nor.push(Math.cos(t), Math.sin(t), 0); v.push(k); }; q(a, 0); q(b, 0); q(b, 1); q(a, 0); q(b, 1); q(a, 1); } }
   cones.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cones.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); cones.setAttribute('aV', new THREE.Float32BufferAttribute(v, 1));
   const lamps = new THREE.Mesh(cones, new THREE.ShaderMaterial({ name: 'sidingBeam', transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, uniforms,
     vertexShader: 'attribute float aV; varying float vV; varying vec3 vN, vE; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vV = aV; vN = normal; vE = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: 'uniform float uWake; varying float vV; varying vec3 vN, vE; void main() { float d = length(vE), n = abs(dot(normalize(vN), vE / d)); gl_FragColor = vec4(vec3(1.0, 0.86, 0.62) * uWake * n * n * pow(1.0 - vV, 2.2) * 0.6 * smoothstep(0.3, 2.0, d), 1.0); }',
+    fragmentShader: 'uniform float uWake; varying float vV; varying vec3 vN, vE; void main() { float d = length(vE), n = abs(dot(normalize(vN), vE / d)); gl_FragColor = vec4(vec3(1.0, 0.86, 0.62) * uWake * n * n * pow(1.0 - vV, 2.2) * 0.2 * smoothstep(0.3, 2.0, d), 1.0); }',
   })); lamps.name = 'sidingBeam'; lamps.renderOrder = 12;
 
   return {
