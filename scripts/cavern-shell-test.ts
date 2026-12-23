@@ -4,8 +4,9 @@ import {
   CANOPY_WALK, CAVERN, CAVERN_SHELL, DROPLETS, FUNICULAR, MAP_WALL, MERIDIAN, METRO_TRAIN, PORTAL, PORTALS, PSD, SHELTER, SKY, VESPER, funicularCrownAt,
 } from '../src/layoutMetro';
 import {
-  ARMS, LEAVES, LEDGES, OPENINGS, ROWS, STATIONS, W, WALLS, beds, cutOutline, insetAt, ledgeBeds, rockColumn, ROCK_STEPS, rowsOf, sectionAt, shellClearance, shellPoint, skinInset,
+  ARMS, LEAVES, LEDGES, OPENINGS, ROWS, STATIONS, W, WALLS, beds, cutOutline, insetAt, ledgeBeds, rockColumn, ROCK_STEPS, rowsOf, sectionAt, shellClearance, shellPoint, skinInset, greenAt, greenOnWall,
 } from '../src/metro/cavernShell';
+import { EAST_PATCH, WEST_PATCH, eastRelief, rootCurves, westRelief, type WallPatch } from '../src/metro/cavernRelief';
 import { walkSamples } from '../src/metro/walks';
 
 let passed = 0;
@@ -140,5 +141,36 @@ test('natural rock: a few metres high round the walls, off the walks, the tracks
   assert.ok(walk > 1.05, `rock ${walk.toFixed(2)} m from a boardwalk's centre line`);
   tops.sort((a, b) => a - b);
   assert.ok(tops[tops.length >> 1]! > 3 && tops[tops.length - 1]! < 8.5, `heights ${tops[0]!.toFixed(1)}..${tops[tops.length - 1]!.toFixed(1)}`);
+});
+// ---- what breaks through the shell (src/metro/cavernRelief.ts)
+const grid = (P: WallPatch, f: (u: number, y: number) => { inset: number; skin: number }): Array<{ x: number; y: number; z: number; u: number }> => {
+  const out: Array<{ x: number; y: number; z: number; u: number }> = [];
+  for (let u = 0; u <= P.uMax; u += 0.35) for (let y = CAVERN.baseFloorY; y < -34; y += 0.35) { const r = f(u, y); assert.ok(Number.isFinite(r.inset)); if (r.inset > r.skin + 0.02) out.push({ ...P.point(u, y, r.inset), u }); }
+  return out;
+};
+const east = grid(EAST_PATCH, eastRelief), west = grid(WEST_PATCH, westRelief);
+test('banyan and cliff: roots over most of the east wall, rock right round the apse, both off the hidden leaves', () => {
+  const span = (list: typeof east, P: WallPatch): number => list.length / ((P.uMax / 0.35) * ((-34 - CAVERN.baseFloorY) / 0.35));
+  assert.ok(rootCurves().length > 25 && Math.max(...rootCurves().flatMap((c) => c.r)) > 2.2, 'no giant roots');
+  assert.ok(span(east, EAST_PATCH) > 0.4 && span(west, WEST_PATCH) > 0.7, `cover ${span(east, EAST_PATCH).toFixed(2)} ${span(west, WEST_PATCH).toFixed(2)}`);
+  for (const l of LEAVES) if (l.id !== 'visor') for (const p of [...east, ...west]) if (Math.abs(p.z - l.z) < 4) assert.ok(p.x < l.x0 - 1 || p.x > l.x1 + 1, `${l.id} is grown over at x ${p.x.toFixed(1)}`);
+});
+test('banyan and cliff: clear of trains in the tunnel mouths, the floor edge, the funicular, the pool and every walk', () => {
+  const ws = walkSamples(), V = CAVERN_SHELL.vortex, hw = METRO_TRAIN.width / 2;
+  let walk = Infinity;
+  for (const p of [...east, ...west]) {
+    if (Math.abs(p.x) > 57 && p.y < VESPER.railY + METRO_TRAIN.height) for (const tz of VESPER.trackZ) assert.ok(Math.abs(p.z - tz) > hw + 0.3, `train at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`);
+    if (p.z > VESPER.floor.zMin && p.z < VESPER.floor.zMax && p.y > VESPER.topY && p.y < VESPER.topY + 2.4) assert.ok(p.x > VESPER.floor.xMax || p.x < VESPER.floor.xMin, `over the floor at ${p.x.toFixed(2)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`);
+    if (p.x > 30 && Math.abs(p.z - FUNICULAR.z) < FUNICULAR.trackHalfWidth + 1 && p.x < 57.4) assert.ok(p.y > funicularCrownAt(p.x) + 0.6, `funicular at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}`);
+    if (p.x < CAVERN.transept.xMin && p.y > V.waterY + 1) assert.ok(Math.hypot(p.x - V.x, p.z - V.z) > 4.9, `in the fall at y ${p.y.toFixed(1)}`);
+    for (const q of [...ws.ground, ...ws.air]) if (p.y > q.y && p.y < q.y + 2.2 && Math.abs(q.x - p.x) < 3 && Math.abs(q.z - p.z) < 3) walk = Math.min(walk, Math.hypot(q.x - p.x, q.z - p.z));
+  }
+  assert.ok(walk > 1.25, `a walk's centre line passes ${walk.toFixed(2)} m from rock or root`);
+});
+test('about three quarters of the shell is overgrown, never a light, a door or a tunnel mouth', () => {
+  let n = 0, g = 0;
+  for (let i = 0; i < STATIONS.length; i++) for (let y = -69; y < -35; y += 0.5) { n++; if (greenAt(i, y) > 0.5) g++; }
+  assert.ok(g / n > 0.68 && g / n < 0.88, `green ${(g / n).toFixed(2)}`);
+  for (const l of LEAVES) assert.ok(greenOnWall(l.wall, (l.a0 + l.a1) / 2, (l.y0 + l.y1) / 2) < 0.5, l.id);
 });
 console.log(`${passed} cavern shell checks passed | ${STATIONS.length} stations x ${ROWS} rows, ${LEDGES.length} ledges`);

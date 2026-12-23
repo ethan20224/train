@@ -45,19 +45,19 @@ const PIER: Section = {
   F: [-65.6, -57.8, -49.5, -41.5], m: [0, 0, 0, 0], g: [0.6, 1.2, 0.6, 0.7],
   B: [1.7, 1.9, 1.8, 1.5, 1.5], T: [1.9, 1.8, 1.5, 1.45], G: [0.1, 0.15, 0.1, 0.05], C: 1.5, yf: -39.6, yc: -38.4, Ri: 2.35, yl: -33.45,
 };
-/** East end wall: planted terraces over both Vesper mouths. */
+/** East end wall: one calm swelling skin, its folds shut; the banyan (src/metro/cavernRelief.ts) breaks through it. */
 const EAST: Section = {
-  F: [-62.6, -55.0, -47.4, -40.6], m: [-1, -1, -1, 0], g: [0.6, 0.6, 0.6, 0.6],
-  B: [0.85, 0.75, 0.95, 1.2, 1.6], T: [2.05, 2.3, 2.6, 1.5], G: [-0.1, 0, 0, 0.05], C: 1.7, yf: -38.4, yc: -38.0, Ri: 4.2, yl: -33.5,
+  F: [-62.6, -55.0, -47.4, -40.6], m: [0, 0, 0, 0], g: [0.6, 0.6, 0.6, 0.6],
+  B: [0.6, 0.65, 0.85, 1.05, 1.3], T: [0.65, 0.85, 1.05, 1.25], G: [0, 0.05, 0.05, 0.05], C: 1.4, yf: -38.4, yc: -38.0, Ri: 3.4, yl: -33.5,
 };
-/** West end wall beside the apse (the transept's band runs on), and inside it (green, so the white water stands against leaves). */
+/** West end wall beside the apse (the transept's band dies away into the cliff), and inside it: bare folds behind the wet rock. */
 const WEST: Section = {
-  F: [-63.6, -58.1, -49.9, -41.8], m: [0, 1, 0, 0], g: [0.6, 1.5, 0.7, 0.6],
-  B: [0.9, 1.05, 1.6, 1.4, 1.5], T: [1.0, 0.95, 1.4, 1.45], G: [0.1, 0, 0.05, 0], C: 1.55, yf: -39.6, yc: -39.0, Ri: 4.0, yl: -33.5,
+  F: [-63.6, -58.1, -49.9, -41.8], m: [0, 0, 0, 0], g: [0.6, 1.5, 0.7, 0.6],
+  B: [0.5, 0.55, 0.7, 0.8, 0.9], T: [0.55, 0.7, 0.8, 0.9], G: [0.05, 0, 0.05, 0], C: 1.0, yf: -39.6, yc: -39.0, Ri: 3.4, yl: -33.5,
 };
 const APSE: Section = {
-  F: [-64.8, -57.6, -49.8, -42.0], m: [-1, -1, -1, 0], g: [0.7, 0.9, 1.0, 0.7],
-  B: [0.6, 0.45, 0.75, 1.0, 1.6], T: [0.95, 1.95, 2.3, 1.45], G: [0, 0, 0, 0.05], C: 1.75, yf: -40.0, yc: -39.8, Ri: 5.4, yl: -33.5,
+  F: [-64.8, -57.6, -49.8, -42.0], m: [0, 0, 0, 0], g: [0.7, 0.9, 1.0, 0.7],
+  B: [0.12, 0.2, 0.35, 0.5, 0.7], T: [0.2, 0.35, 0.5, 0.7], G: [0, 0, 0, 0.05], C: 0.9, yf: -40.0, yc: -39.8, Ri: 3.7, yl: -33.5,
 };
 /** South end wall (map and Meridian mouths) at its middle, and its corners. */
 const SOUTH: Section = {
@@ -101,7 +101,8 @@ interface Station {
 }
 
 const LEN = { room: 6, pier: 4, jamb: 3, arc: 18 } as const;
-const PITCH = 0.95;
+/** Spacing of the stations on straight walls (m). */
+export const PITCH = 0.95;
 
 const S0: number[] = [];
 interface Straight { wall: number; s0: number; a0(y: number): number; a1(y: number): number }
@@ -200,9 +201,9 @@ const keyed: Array<{ s: number; v: number[] }> = (() => {
     at(33, with_(TRANS, { m: west ? [0, 1, -0.3, 0] : [-0.2, 0.4, -1, 0], Ri: 4.1 }));
   }
   // end walls
-  for (const a of [7.4, 20, 32.6]) put(W.east, a, a === 20 ? with_(EAST, { F: F(-62.0, -54.4, -47.0, -40.4), T: [2.2, 2.5, 2.8, 1.5], Ri: 4.9 }) : EAST);
+  for (const a of [7.4, 20, 32.6]) put(W.east, a, a === 20 ? with_(EAST, { Ri: 3.8 }) : EAST);
   for (const a of [7.6, 32.4]) put(W.west, a, WEST);
-  for (const a of [12.4, 27.6]) put(W.west, a, with_(WEST, { m: [0, 0.8, 0, 0], B: [0.7, 0.9, 1.4, 1.3, 1.5], T: [0.8, 0.8, 1.2, 1.4], Ri: 4.9 }));
+  for (const a of [12.4, 27.6]) put(W.west, a, with_(WEST, { B: [0.4, 0.5, 0.6, 0.7, 0.8], T: [0.5, 0.6, 0.7, 0.8], Ri: 3.8 }));
   const V = STATIONS.filter((q) => q.wall < 0 && q.at(Y_NOM).x < CAVERN.transept.xMin - 0.5).map((q) => q.s);
   const v0 = Math.min(...V), v1 = Math.max(...V);
   for (const f of [0.1, 0.5, 0.9]) out.push({ s: lerp(v0, v1, f), v: pack(f === 0.5 ? with_(APSE, { F: F(-65.3, -58.2, -50.4, -42.5) }) : APSE) });
@@ -422,7 +423,6 @@ export const LEDGES: readonly Ledge[] = (() => {
     add(w, 2, j ? 12.5 : 14, 4.4, 0.1, 1.0); add(w, 2, j ? 24 : 26, 4.0, -0.4, 0.95);
   });
   for (const w of [W.transSE, W.transNE, W.transNW, W.transSW]) { add(w, 2, 12, 4.2, 0.3, 1.0); add(w, 2, 25.5, 4.8, -0.5, 1.0); add(w, 1, 19, 4.0, 0.9, 0.9); }
-  add(W.east, 0, 11, 4.4, 0.2, 1.1); add(W.east, 0, 29.5, 4.2, -0.4, 1.1); add(W.east, 1, 15.5, 4.2, 0.2, 1.1); add(W.east, 1, 32, 3.2, 0.1, 0.9);
   return out;
 })();
 export const ledgeBeds = (l: Ledge): Bed[] => {
@@ -451,7 +451,7 @@ export function rockHeight(s: number, u: number): number {
   return lerp(H, 0.28 + 0.1 * noise2(u * 0.8, 2.2), bay);
 }
 /** Furthest the rock may stand from the wall line: clear of the Crossing floor's edge at the ends, slim behind the vortex pool. */
-const rockCap = (st: Station, x: number): number => (st.wall === W.west || st.wall === W.east ? 1.6 : st.wall < 0 && x < CAVERN.transept.xMin ? 0.95 : 6);
+const rockCap = (st: Station, x: number): number => (st.wall === W.west || st.wall === W.east ? 1.6 : st.wall < 0 && x < CAVERN.transept.xMin ? 0.4 : 6);
 /** Columns of the rock skirting: points from the foot up to its ragged top edge, which dips behind the skin. `k` runs in half stations. */
 export const ROCK_STEPS = 2, ROCK_ROWS = 18;
 export function rockColumn(k: number): Array<{ x: number; y: number; z: number; r: number; a: number; wall: number }> {
@@ -468,10 +468,49 @@ export function rockColumn(k: number): Array<{ x: number; y: number; z: number; 
     return { x: x + (nx / l) * ins, y, z: z + (nz / l) * ins, r, a: lerp(pa.a, pb.a, f), wall };
   });
 }
-const shellInset = (station: number, y: number): number => { const st = STATIONS[station]!; return skinInset(station, y) * (st.wall >= 0 ? relief(st.wall, st.at(y).a, y) : 1); };
+/** Inset of the skin at a station, flat where a leaf hides. */
+export const shellInset = (station: number, y: number): number => { const st = STATIONS[station]!; return skinInset(station, y) * (st.wall >= 0 ? relief(st.wall, st.at(y).a, y) : 1); };
 /** Width of the rough rock round a tunnel mouth at its k-th rim point (0..1 round the arch), ragged; it stays off the live map. */
 export function collarWidth(o: Opening, f: number): number {
   const vesper = o.bore >= 4, top = Math.sin(f * Math.PI), u = f * 14 + o.bore * 5.7;
   const w = (vesper ? 1.75 : 1.5) + 0.95 * (noise2(u * 0.55, o.bore) - 0.4) + 0.4 * (noise2(u * 1.9, 4.4) - 0.5);
   return Math.max(0.6, o.wall === W.south ? Math.min(w, lerp(2.2, 0.72, smooth(0.45, 0.85, top))) : o.wall === W.north ? Math.min(w, lerp(2.2, 0.85, smooth(0.45, 0.85, top))) : w);
+}
+
+// ---- how green the shell is ------------------------------------------------------------------------------------------------------------------
+/** Distance (m) from a point of a wall to the nearest opening's cut, or to a hidden leaf (negative inside; Infinity without one). */
+function openDistance(wall: number, a: number, y: number): { cut: number; leaf: number } {
+  let cut = Infinity, leaf = Infinity;
+  for (const { o, out } of CUTS) if (o.wall === wall) {
+    let inside = true, d = Infinity;
+    for (let k = 0; k < out.length; k++) {
+      const p = out[k]!, q = out[(k + 1) % out.length]!, ex = q[0] - p[0], ey = q[1] - p[1], l2 = ex * ex + ey * ey, t = l2 > 0 ? clamp(((a - p[0]) * ex + (y - p[1]) * ey) / l2) : 0;
+      d = Math.min(d, Math.hypot(a - p[0] - ex * t, y - p[1] - ey * t));
+      if (ex * (y - p[1]) - ey * (a - p[0]) < 0) inside = false;
+    }
+    cut = Math.min(cut, inside ? -d : d);
+  }
+  for (const l of LEAVES) if (l.wall === wall) leaf = Math.min(leaf, Math.hypot(Math.max(l.a0 - a, a - l.a1, 0), Math.max(l.y0 - y, y - l.y1, 0)));
+  return { cut, leaf };
+}
+const CUTS = OPENINGS.map((o) => { const c = cutOutline(o); let s = 0; c.forEach((p, i) => { const q = c[(i + 1) % c.length]!; s += p[0] * q[1] - q[0] * p[1]; }); return { o, out: s < 0 ? [...c].reverse() : c }; });
+/** Growth over the shell at a station and height, 0 bare stone .. 1 a closed curtain of leaves (about three quarters of the walls are above 0.5). */
+export function greenAt(station: number, y: number): number { const st = STATIONS[station]!; return greenOf(st.wall, st.at(y).a, y, station * PITCH, sectionAt(st.s)); }
+function greenOf(wall: number, a: number, y: number, u: number, p: Section): number {
+  // drifts tens of metres long, ragged at arm's length; heaviest high under the rim and low over the rock
+  let g = 0.86 + 1.0 * (noise2(u * 0.075 + 7, y * 0.085 + 3) - 0.5) + 0.75 * (noise2(u * 0.24 + 31, y * 0.17) - 0.5) + 0.3 * smooth(-41, -35, y) + 0.22 * (1 - smooth(-68, -61, y));
+  // a light band stays a ribbon of light with a mown edge
+  for (let k = 0; k < 4; k++) if (p.m[k]! > 0) g -= 1.5 * p.m[k]! * smooth(-0.9, 0.1, y - p.F[k]!) * (1 - smooth(0, 1.0, y - p.F[k]! - p.g[k]!)) * (0.55 + 0.75 * noise2(u * 0.4, 77));
+  if (wall >= 0) {
+    const d = openDistance(wall, a, y);
+    g = Math.min(g, lerp(-0.2, 1.2, smooth(0.15, 1.7, d.cut)), lerp(0.12, 1.2, smooth(0.95, 2.3, d.leaf + 1.9 * (noise2(u * 0.55 + 90, y * 0.6) - 0.5) * smooth(0.9, 1.9, d.leaf))));
+  }
+  return clamp(g);
+}
+/** The same for a point of a straight wall that is not on a station (the hidden leaves). */
+export function greenOnWall(wall: number, a: number, y: number): number {
+  const run = runs[wall]!, s = sAt(wall, a, y);
+  let k = 0; while (k < run.length - 2 && run[k + 1]!.s < s) k++;
+  const f = clamp((s - run[k]!.s) / (run[k + 1]!.s - run[k]!.s));
+  return lerp(greenAt(run[k]!.i, y), greenAt(run[k + 1]!.i, y), f);
 }

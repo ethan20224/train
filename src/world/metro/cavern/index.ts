@@ -2,7 +2,11 @@ import type * as THREE from 'three';
 import type { BuildContext } from '../../../core/types';
 import type { MetroMaterials } from '../materials';
 import { buildCavernShell, type CavernShellBuild } from '../shell';
+import { buildBanyan } from './banyan';
+import { buildCliff } from './cliff';
+import { buildLivingWall } from './livingWall';
 import { buildRock } from './rock';
+import { buildTrees } from './trees';
 import { buildTerraces } from './terraces';
 import { buildVortex } from './vortex';
 
@@ -21,10 +25,10 @@ export interface CavernParts {
 }
 
 export function buildCavern(ctx: BuildContext, kit: MetroMaterials): CavernParts {
-  const shell = buildCavernShell(ctx.materials, kit), vortex = buildVortex(), terraces = buildTerraces(ctx.renderer), rock = buildRock(kit);
+  const shell = buildCavernShell(ctx.materials, kit), vortex = buildVortex(), terraces = buildTerraces(ctx.renderer), rock = buildRock(kit), wall = buildLivingWall(ctx.renderer), cliff = buildCliff(ctx.renderer, kit), banyan = buildBanyan(ctx.renderer, kit), trees = buildTrees(ctx.renderer);
   return {
-    shell, groups: [shell.group, vortex.group, terraces.group, rock.mesh],
-    deepMaterials: [...shell.deepMaterials, ...vortex.deepMaterials, ...terraces.deepMaterials, rock.material],
+    shell, groups: [shell.group, vortex.group, terraces.group, rock.mesh, wall.group, cliff.group, banyan.group, trees.group],
+    deepMaterials: [...shell.deepMaterials, ...vortex.deepMaterials, ...terraces.deepMaterials, rock.material, wall.material, ...cliff.deepMaterials, ...banyan.deepMaterials, ...trees.deepMaterials],
     merge: ['cavernBaseFloor'], fireflies: terraces.fireflies,
     update(t) { shell.update(t); vortex.update(); },
   };

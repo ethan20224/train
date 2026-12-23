@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/types';
 import { VOID_DETAIL } from '../../layoutMetro';
+import { hallVersion } from '../../core/hallVersion';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { antiTile } from '../../materials/antiTile';
 import { installSensingHalo } from './halo';
@@ -419,14 +420,16 @@ export function createMetroMaterials(renderer: THREE.WebGLRenderer, lib: Materia
   };
   // Under the 7.0 deep sun the Threshold's tone would glare and lift the whole cavern's bounce light: hold the limestone down here,
   // and keep it warm: the shade is lit by blue sky.
+  // In the overgrown Living Cavern the floors are honey and earth too, not white.
+  const living = hallVersion === 'grand', honed = living ? [0.45, 0.365, 0.265] as const : [0.6, 0.53, 0.44] as const;
   const stone = {
-    pale: floorStone('metroStonePale', 'metroDeepStonePale', [0.6, 0.53, 0.44], 1.25),
+    pale: floorStone('metroStonePale', 'metroDeepStonePale', honed, 1.25),
     dark: floorStone('metroStoneDark', 'metroDeepStoneDark', [3.7, 3.2, 2.6], 0.8),
   };
-  const garden = floorStone('metroStonePale', 'metroDeepStoneGarden', [0.6, 0.53, 0.44], 0.95);
+  const garden = floorStone('metroStonePale', 'metroDeepStoneGarden', honed, 0.95);
   garden.roughness = 0.86; // x ARM.G 0.506 = 0.44: honed, a broad soft sheen instead of the polish
   garden.normalScale.setScalar(0.85);
-  const terrazzo = new THREE.MeshStandardMaterial({ name: 'metroDeepTerrazzo', map: makeTerrazzo(renderer), color: new THREE.Color(0.42, 0.388, 0.345), roughness: 0.24, metalness: 0, envMapIntensity: 1.05 });
+  const terrazzo = new THREE.MeshStandardMaterial({ name: 'metroDeepTerrazzo', map: makeTerrazzo(renderer), color: living ? new THREE.Color(0.285, 0.238, 0.178) : new THREE.Color(0.42, 0.388, 0.345), roughness: 0.24, metalness: 0, envMapIntensity: 1.05 });
   antiTile(terrazzo, 0.16, 0.3);
   installBrassGrid(terrazzo);
   installSensingHalo(terrazzo);

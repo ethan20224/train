@@ -36,12 +36,14 @@ export interface WalkPlanPad extends WalkPad {
   readonly railKinds: Readonly<Partial<Record<Side, 'low' | 'high'>>>;
 }
 export interface PathStation { readonly x: number; readonly z: number; readonly y: number; readonly tx: number; readonly tz: number }
-/** The spline boardwalk: stations every stationPitch; rails[i] = [left(+normal), right(-normal)] for the segment i -> i+1. normal = (-tz, tx). */
+/** A spline walk: stations every stationPitch; rails[i] = [left(+normal), right(-normal)] for the segment i -> i+1. normal = (-tz, tx). */
 export interface WalkPath {
   readonly stations: readonly PathStation[];
   readonly halfWidth: number;
   readonly rails: ReadonlyArray<readonly [RailKind, RailKind]>;
   readonly endPad: { readonly x: number; readonly z: number; readonly y: number; readonly r: number };
+  /** How far the walkable region reaches back past the first station (into a pad). */
+  readonly ext0?: number;
 }
 export interface WalkPlan { readonly runs: readonly WalkRun[]; readonly pads: readonly WalkPlanPad[]; readonly path: WalkPath | null }
 
@@ -116,12 +118,22 @@ function padToward(id: string, x: number, z: number, hx: number, hz: number, y: 
 
 // ---- canopy -----------------------------------------------------------------------------------------------------------------
 
+/** The winding west arm: an even fall along the spline, a balustrade on both sides all the way (a full screen where it passes the train). */
+function airPath(w: NonNullable<typeof CANOPY_WALK.west>): WalkPath {
+  const hw = CANOPY_WALK.halfWidth, raw = resampleSpline(w.curve, w.stationPitch);
+  let y = CANOPY_WALK.yCross;
+  const stations = raw.map((p, i): PathStation => { if (i > 0) y -= w.slope * Math.hypot(p.x - raw[i - 1]!.x, p.z - raw[i - 1]!.z); return { ...p, y }; });
+  const rails = stations.slice(0, -1).map((a, i): readonly [RailKind, RailKind] => { const b = stations[i + 1]!, k = (s: 1 | -1): RailKind => lineKind([a, b].map((q) => [q.x - q.tz * s * hw, q.y, q.z + q.tx * s * hw] as const)); return [k(1), k(-1)]; });
+  const e = stations[stations.length - 1]!;
+  return { stations, halfWidth: hw, rails, endPad: { x: e.x + e.tx * (w.lookoutR - 0.25), z: e.z + e.tz * (w.lookoutR - 0.25), y: e.y, r: w.lookoutR }, ext0: PAD_REACH };
+}
+
 let canopyCache: WalkPlan | null = null;
 export function canopyPlan(): WalkPlan {
   if (canopyCache) return canopyCache;
   const pads = CANOPY_WALK.pads;
   const runs = CANOPY_WALK.segs.map((s) => mkRun(pads, s, 'canopy', CANOPY_WALK.halfWidth, s.id === 'exit' ? { ext0: PAD_REACH } : undefined));
-  canopyCache = { runs, pads: pads.map((p) => mkPad('canopy', p)), path: null };
+  canopyCache = { runs, pads: pads.map((p) => mkPad('canopy', p)), path: CANOPY_WALK.west ? airPath(CANOPY_WALK.west) : null };
   return canopyCache;
 }
 
@@ -279,7 +291,8 @@ export function walkRegions(): Region[] {
         const a = st[i]!, b = st[i + 1]!;
         const len = Math.hypot(b.x - a.x, b.z - a.z);
         const ux = (b.x - a.x) / len, uz = (b.z - a.z) / len;
-        const obb = obbShape((a.x + b.x) / 2, (a.z + b.z) / 2, ux, uz, len / 2 + 0.08, hn);
+        const back = i === 0 ? plan.path.ext0 ?? 0 : 0; // into the pad it starts from
+        const obb = obbShape((a.x + b.x - ux * back) / 2, (a.z + b.z - uz * back) / 2, ux, uz, (len + back) / 2 + 0.08, hn);
         out.push({ ...boundsOf(obb), y: (a.y + b.y) / 2, obb });
       }
       const e = plan.path.endPad;

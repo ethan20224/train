@@ -6,7 +6,7 @@ import { WalkBags, createWalkMaterials } from './walkKit';
 
 /**
  * Canopy walk + both forest boardwalks as one build: every part is merged per material, so the whole thing is 4 draw calls
- * (oak, stainless, glass, warm LED). Plans and nav share src/metro/walks.ts; coordinates live in layoutMetro.ts.
+ * (oak, stainless, glass, warm LED), 5 with the west arm's glass deck. Plans and nav share src/metro/walks.ts; coordinates live in layoutMetro.ts.
  */
 export interface WalksBuild {
   group: THREE.Group;
@@ -23,6 +23,7 @@ export function buildWalks(renderer: THREE.WebGLRenderer, kit: MetroMaterials): 
   buildBoardwalk(bags, -1);
 
   const mats = createWalkMaterials(renderer);
+  const extra: THREE.Material[] = [];
   let triangles = 0;
   const add = (list: THREE.BufferGeometry[], mat: THREE.Material, name: string, noShadow = false, renderOrder = 0): void => {
     const g = bags.merge(list);
@@ -37,6 +38,12 @@ export function buildWalks(renderer: THREE.WebGLRenderer, kit: MetroMaterials): 
   add(bags.timber, mats.timber, 'walksTimber');
   add(bags.metal, mats.metal, 'walksMetal');
   add(bags.glass, kit.deep.glass, 'walksGlass', true, 3);
+  if (bags.deckGlass.length) {
+    // walked on, it is thicker and greener than a balustrade and shows more of what is under it than of the sky
+    const deck = kit.deep.glass.clone(); deck.name = 'metroDeepWalkDeckGlass'; deck.color.setRGB(0.32, 0.46, 0.38); deck.opacity = 0.26; deck.envMapIntensity = 0.35; deck.roughness = 0.12;
+    extra.push(deck);
+    add(bags.deckGlass, deck, 'walksDeckGlass', true, 3);
+  }
   add(bags.led, kit.deep.emissive.coveStrip, 'walksLed', true);
-  return { group, deepMaterials: [mats.timber, mats.metal], stats: { calls: group.children.length, triangles } };
+  return { group, deepMaterials: [mats.timber, mats.metal, ...extra], stats: { calls: group.children.length, triangles } };
 }
