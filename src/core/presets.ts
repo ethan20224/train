@@ -75,6 +75,7 @@ export const PRESET_NAMES = [
   'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'funtop', 'funmid', 'funbottom', 'funrail', 'funcabin', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'liftlobby', 'liftsky', 'liftroom', 'liftup', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
+  'ghostgrille', 'ghostgrilleup', 'ghostdoor', 'ghostdooropen', 'ghostpassage', 'ghostplatform', 'ghostvault', 'ghostcar', 'ghostcarinside', 'ghostbunks', 'ghostcanteen', 'ghostmap', 'ghosttunnel', 'ghostnorth',
 ] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
@@ -445,6 +446,21 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     fov: 66,
     intent: 'Flagship Promenade at sitting height: a panelled bay off the walk with a cognac leather banquette, side table and glowing reading lamp, facing the windows.',
   },
+  // Ghost Station (y -10, behind the void wall at landing L1)
+  ghostgrille: { position: [9.2, -10 + (79.82 - 76) * Math.tan(Math.PI / 6) + EYE, 76], target: [7.8, -8.2, 92], fov: 62, intent: 'Riding F1 down: the bronze grille in the carved stone band, an amber vaulted platform and a wooden car behind it.' },
+  ghostgrilleup: { position: [7.0, -20 + (78.4 - 62.5) * Math.tan(Math.PI / 6) + EYE, 78.4], target: [7.5, -7.9, 92], fov: 62, intent: 'Riding F2 up, about to step onto L1: the lit platform straight ahead through the grille.' },
+  ghostdoor: { position: [15.9, -10 + EYE, 80.75], target: [18.42, -8.72, 81.85], fov: 60, intent: 'East end of L1: plain carved stone, a hairline seam and a small engraved emblem.' },
+  ghostdooropen: { position: [15.9, -10 + EYE, 80.75], target: [18.42, -8.72, 81.85], fov: 60, intent: 'The same wall with the stone plug drawn back into the rock and the lit passage behind.' },
+  ghostpassage: { position: [19.75, -10 + EYE, 83.2], target: [16.6, -8.75, 94.5], fov: 66, intent: 'Inside the passage: low tiled barrel, gas brackets, amber light at the far end.' },
+  ghostplatform: { position: [10.9, -10 + EYE, 96.1], target: [7.6, -8.5, 118], fov: 68, intent: 'The whole platform from its south end: tiled vault, pendants, the wooden car, bunks along the wall.' },
+  ghostvault: { position: [9.3, -8.2, 117.8], target: [7.2, -4.7, 122.4], fov: 52, intent: 'The Guastavino herringbone, a glazed rib and a painted-over skylight, close up.' },
+  ghostcar: { position: [11.4, -10 + EYE, 101.6], target: [5.4, -8.8, 109], fov: 60, intent: 'The wooden car of 1910 at the platform, doors slid back, first-aid post lettering.' },
+  ghostcarinside: { position: [5.35, -10 + EYE, 105.6], target: [5.95, -8.95, 114], fov: 70, intent: 'Inside the car: cots, dressing cabinet and wash stand opposite the rattan seat, under three gas globes.' },
+  ghostbunks: { position: [9.7, -10 + 1.6, 108.9], target: [12.9, -8.95, 113.4], fov: 62, intent: 'Three-tier bunks made up with blankets, coats and hats on the hooks between the rows.' },
+  ghostcanteen: { position: [10.55, -10 + 1.55, 125.3], target: [12.1, -9.2, 129.6], fov: 58, intent: 'The canteen table as it was left: cups, teapot, cards and the Courier of 14 January 1941.' },
+  ghostmap: { position: [11.45, -10 + 1.62, 102.1], target: [13.05, -8.44, 102.33], fov: 52, intent: 'The shelter map: the plan, and an old service way going north and down.' },
+  ghosttunnel: { position: [8.75, -10 + EYE, 150.6], target: [10.1, -8.95, 154.6], fov: 58, intent: 'North end: a riveted iron door ajar on darkness, sandbags beside it.' },
+  ghostnorth: { position: [9.2, -10 + EYE, 150.8], target: [7.6, -8.7, 122], fov: 66, intent: 'Looking back south along the platform to the grille and the void beyond it.' },
 };
 
 /** Parses `?cam=` from a query string; returns null if absent or unknown. */

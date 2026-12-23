@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import {
-  ESCALATOR_BANDS, FUNICULAR, LANDINGS, OCULUS, SKY, THRESHOLD, VOID, VOID_DETAIL as D, VOID_RING_FIRST_Y, funPortalHalfAng, lightRingYs, voidRadiusAt,
+  ESCALATOR_BANDS, FUNICULAR, GHOST_STATION, LANDINGS, OCULUS, SKY, THRESHOLD, VOID, VOID_DETAIL as D, VOID_RING_FIRST_Y, funPortalHalfAng, lightRingYs, voidRadiusAt,
   type Landing,
 } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
@@ -10,6 +10,8 @@ import { tagThresholdEnv } from '../../lighting/looks';
 import { GeoBag, boxMM, rng, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { hdrFromKelvin, type MetroMaterials } from './materials';
 import { createStrata, type StrataPocket } from './strata';
+import { DOOR_CUT, LEAF_SPAN, grilleGeometry, leafBody, onLeaf, shutterGeometry, splitWall } from './ghostStation/wallCuts';
+import { emblemGeometry } from './ghostStation/emblem';
 import { voidMaterial } from './threshold/glbParts';
 import { thresholdLightSources } from './threshold/thresholdLight';
 import { installVoidLight, setSharedVoidLight, type RingSource, type StripSource } from './voidLight';
@@ -40,6 +42,8 @@ export interface VoidBuild {
   group: THREE.Group;
   /** Meshes in `group` (draw calls the shell adds). */
   meshCount: number;
+  /** Ghost Station: the plug door's leaf (moved by its owner) and the dark sheet behind the grille (shown until the station is built). */
+  ghost: { leaf: THREE.Group; shutter: THREE.Mesh };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -172,6 +176,9 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const limestone = new GeoBag(lib, 'wallStone', kit.metersPerTile.honedLimestone);
   const stoneBag = new GeoBag(lib, 'wallStone', kit.metersPerTile.carvedStone);
   const lights = new LightBag();
+  // the Ghost Station door leaf takes the pieces of wall, ring and moulding it is cut from
+  const leafStone = new GeoBag(lib, 'wallStone', kit.metersPerTile.carvedStone), leafSteel = new GeoBag(lib, 'castIron', kit.metersPerTile.stainless), leafLights = new LightBag();
+  const grille = new GeoBag(lib, 'brass', 1);
   const ringSrc: RingSource[] = [];
   const rimSrc: RingSource[] = [];
   const stripSrc: StripSource[] = [];
@@ -204,10 +211,16 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   /** Stainless bezel and emissive slot at height y on the surface of radius r (normal components nR, nUp). */
   const channel = (y: number, r: number, nR: number, nUp: number, era: keyof typeof stripCol, wash = true): void => {
     const cutPortal = r > R0 - 0.5 && y <= funPortalTopY + 0.1;
+    const cutDoor = r > R0 - 0.5 && y > DOOR_CUT.y0 && y < DOOR_CUT.y1;
     const fr = cutPortal
       ? ringFrames(y, r, nR, nUp, RW.segments, funPortalHalfAng, TAU - funPortalHalfAng)
-      : ringFrames(y, r, nR, nUp, RW.segments);
-    stainless.add(sweep(ccw(BEZEL), fr, { closed: true, caps: cutPortal }));
+      : cutDoor ? ringFrames(y, r, nR, nUp, RW.segments, DOOR_CUT.a1, TAU + DOOR_CUT.a0) : ringFrames(y, r, nR, nUp, RW.segments);
+    if (cutDoor) {
+      const piece = ringFrames(y, r, nR, nUp, 6, LEAF_SPAN[0], LEAF_SPAN[1]);
+      leafSteel.add(sweep(ccw(BEZEL), piece, { closed: true, caps: true }));
+      leafLights.add(sweep(STRIP, piece), stripCol[era]);
+    }
+    stainless.add(sweep(ccw(BEZEL), fr, { closed: true, caps: cutPortal || cutDoor }));
     lights.add(sweep(STRIP, fr), stripCol[era]);
     if (wash) ringSrc.push({ y: y + nUp * (RW.proud - 0.012), r: r + nR * (RW.proud - 0.012), color: washCol(stripCol[era], WASH.ring) });
   };
@@ -250,7 +263,7 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   }
   boundaries.push(stoneBottom);
 
-  const soup = new Soup();
+  const soup = new Soup(), leafSoup = new Soup();
   const dome = D.pilasters.topY;
   for (let c = 0; c + 1 < boundaries.length; c++) {
     const y0 = boundaries[c]!, y1 = boundaries[c + 1]!;
@@ -266,33 +279,38 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
     const ys = [y0, y0 - dyCh, y1 + dyCh, y1];
     for (let k = 0; k < N; k++) {
       const t0 = off + k * dth;
-      const ths = [t0, t0 + chTh, t0 + dth - chTh, t0 + dth];
       const tone = 0.8 + 0.3 * rnd();
       const warm = 0.96 + 0.08 * rnd();
       const jitter = (rnd() - 0.5) * 0.012;
-      const grid: THREE.Vector3[] = [];
-      const cols: Array<readonly [number, number, number]> = [];
-      const uvs: P2[] = [];
-      for (let iv = 0; iv < 4; iv++) {
-        const y = ys[iv]!;
-        const m = meridian(y);
-        for (let iu = 0; iu < 4; iu++) {
-          const th = ths[iu]!;
-          const joint = iu === 0 || iu === 3 || iv === 0 || iv === 3;
-          const proud = joint ? -A.jointDepth : jitter + (band ? A.bandProject : 0);
-          const rr = m.r + m.nR * proud;
-          grid.push(v3(CX + rr * Math.cos(th), y + m.nUp * proud, CZ + rr * Math.sin(th)));
-          const dk = joint ? 0.5 : 1;
-          cols.push([tone * warm * dk, tone * dk, tone * (2 - warm) * dk]);
-          uvs.push([(th / TAU) * 21, arcAt(y) / 6]);
+      const split = splitWall(t0, t0 + dth, ym);
+      for (const [u0, u1, sink] of [...split.wall.map(([a, b]) => [a, b, soup] as const), ...(split.leaf ? [[...split.leaf, leafSoup] as const] : [])]) {
+        // a block cut by an opening keeps its full face up to the cut (no joint there)
+        const ths = [u0, Math.max(u0, t0 + chTh), Math.min(u1, t0 + dth - chTh), u1];
+        const grid: THREE.Vector3[] = [];
+        const cols: Array<readonly [number, number, number]> = [];
+        const uvs: P2[] = [];
+        for (let iv = 0; iv < 4; iv++) {
+          const y = ys[iv]!;
+          const m = meridian(y);
+          for (let iu = 0; iu < 4; iu++) {
+            const th = ths[iu]!;
+            const joint = (iu === 0 && u0 - t0 < 1e-6) || (iu === 3 && t0 + dth - u1 < 1e-6) || iv === 0 || iv === 3;
+            const proud = joint ? -A.jointDepth : jitter + (band ? A.bandProject : 0);
+            const rr = m.r + m.nR * proud;
+            grid.push(v3(CX + rr * Math.cos(th), y + m.nUp * proud, CZ + rr * Math.sin(th)));
+            const dk = joint ? 0.5 : 1;
+            cols.push([tone * warm * dk, tone * dk, tone * (2 - warm) * dk]);
+            uvs.push([(th / TAU) * 21, arcAt(y) / 6]);
+          }
         }
-      }
-      for (let iv = 0; iv < 3; iv++) {
-        for (let iu = 0; iu < 3; iu++) {
-          const ids = [iv * 4 + iu, iv * 4 + iu + 1, (iv + 1) * 4 + iu + 1, (iv + 1) * 4 + iu];
-          const thMid = (ths[iu]! + ths[iu + 1]!) / 2;
-          const ref = v3(Math.cos(thMid) * mm.nR, mm.nUp, Math.sin(thMid) * mm.nR);
-          soup.quad(ids.map((q) => grid[q]!), ids.map((q) => cols[q]!), ids.map((q) => uvs[q]!), ref);
+        for (let iv = 0; iv < 3; iv++) {
+          for (let iu = 0; iu < 3; iu++) {
+            if (ths[iu + 1]! - ths[iu]! < 1e-6) continue;
+            const ids = [iv * 4 + iu, iv * 4 + iu + 1, (iv + 1) * 4 + iu + 1, (iv + 1) * 4 + iu];
+            const thMid = (ths[iu]! + ths[iu + 1]!) / 2;
+            const ref = v3(Math.cos(thMid) * mm.nR, mm.nUp, Math.sin(thMid) * mm.nR);
+            sink.quad(ids.map((q) => grid[q]!), ids.map((q) => cols[q]!), ids.map((q) => uvs[q]!), ref);
+          }
         }
       }
     }
@@ -304,7 +322,8 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
     const dark: [number, number, number] = [0.22, 0.2, 0.18];
     const rowsY: number[] = [];
     for (let y = stoneTop; y > stoneBottom + 1e-6; y -= 0.5) rowsY.push(y);
-    rowsY.push(stoneBottom);
+    rowsY.push(stoneBottom, DOOR_CUT.y1);
+    rowsY.sort((a, b) => b - a);
     for (let j = 0; j + 1 < rowsY.length; j++) {
       const yA = rowsY[j]!, yB = rowsY[j + 1]!;
       const mA = meridian(yA), mB = meridian(yB), mM = meridian((yA + yB) / 2);
@@ -313,8 +332,10 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
         return v3(CX + rr * Math.cos(th), y + m.nUp * -0.05, CZ + rr * Math.sin(th));
       };
       for (let i = 0; i < nTh; i++) {
-        const t0 = (i / nTh) * TAU, t1 = ((i + 1) / nTh) * TAU, tm = (t0 + t1) / 2;
-        soup.quad([pt(t0, yA, mA), pt(t1, yA, mA), pt(t1, yB, mB), pt(t0, yB, mB)], [dark, dark, dark, dark], [[0, 0], [1, 0], [1, 1], [0, 1]], v3(Math.cos(tm) * mM.nR, mM.nUp, Math.sin(tm) * mM.nR));
+        for (const [t0, t1] of splitWall((i / nTh) * TAU, ((i + 1) / nTh) * TAU, (yA + yB) / 2).wall) {
+          const tm = (t0 + t1) / 2;
+          soup.quad([pt(t0, yA, mA), pt(t1, yA, mA), pt(t1, yB, mB), pt(t0, yB, mB)], [dark, dark, dark, dark], [[0, 0], [1, 0], [1, 1], [0, 1]], v3(Math.cos(tm) * mM.nR, mM.nUp, Math.sin(tm) * mM.nR));
+        }
       }
     }
   }
@@ -347,14 +368,16 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   // string course between the stone and strata eras
   {
     const SC: P2[] = [[-0.4, 0], [-0.4, 0.04], [-0.34, 0.08], [-0.26, 0.14], [-0.2, 0.24], [-0.14, 0.29], [0, 0.3], [0.1, 0.3], [0.14, 0.24], [0.14, 0.14], [0.28, 0.14], [0.28, 0]];
-    const fr: Frame[] = [];
-    const n = 192;
-    for (let i = 0; i <= n; i++) {
-      const phi = (i / n) * TAU;
+    const course = (a0: number, a1: number, n: number): Frame[] => Array.from({ length: n + 1 }, (_, i) => {
+      const phi = a0 + ((a1 - a0) * i) / n;
       const rad = v3(Math.cos(phi), 0, Math.sin(phi));
-      fr.push({ o: v3(CX + R0 * rad.x, D.stringCourseY, CZ + R0 * rad.z), a: v3(0, -1, 0), b: rad.clone().negate() });
-    }
-    stoneBag.add(sweep(ccw(SC), fr, { closed: true }));
+      return { o: v3(CX + R0 * rad.x, D.stringCourseY, CZ + R0 * rad.z), a: v3(0, -1, 0), b: rad.clone().negate() };
+    });
+    stoneBag.add(sweep(ccw(SC), course(DOOR_CUT.a1, TAU + DOOR_CUT.a0, 192), { closed: true, caps: true }));
+    // the door leaf carries the part above the landing
+    const foot: P2[] = [...SC.filter(([a]) => a < 0), [-0.004, 0.3], [-0.004, 0]];
+    leafStone.add(sweep(ccw(foot), course(LEAF_SPAN[0], LEAF_SPAN[1], 4), { closed: true, caps: true }));
+    leafStone.add(leafBody());
   }
 
   // ---- strata era: displaced height field ---------------------------------------------------
@@ -559,9 +582,12 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
     }
     // glass: south and north edges (openings at the escalator mouths), and the end screens at the walkable limit
     const south = L.zMin + 0.07, north = L.zMax - 0.07;
-    for (const [a, b] of subtract([-L.halfX, L.halfX], mouthsSouth ? mouthsAll : [])) railRun([[a, south], [b, south]], y);
-    for (const [a, b] of subtract([-L.halfX, L.halfX], mouthsNorth ? mouthsAll : [])) railRun([[a, north], [b, north]], y);
-    for (const s of [-1, 1]) railRun([[s * (L.halfX - 0.05), south], [s * (L.halfX - 0.05), north]], y);
+    // L1's east end is open to the wall (the Ghost Station's door is there): its side rails run on to the stone
+    const toWall = L.y === GHOST_STATION.y;
+    const side = (a: number, b: number, z: number): void => railRun([[a, z], [b, z], ...(toWall && b === L.halfX ? [[Math.sqrt((R0 - 0.3) ** 2 - (z - CZ) ** 2) - 0.02, z] as const] : [])], y);
+    for (const [a, b] of subtract([-L.halfX, L.halfX], mouthsSouth ? mouthsAll : [])) side(a, b, south);
+    for (const [a, b] of subtract([-L.halfX, L.halfX], mouthsNorth ? mouthsAll : [])) side(a, b, north);
+    for (const s of toWall ? [-1] : [-1, 1]) railRun([[s * (L.halfX - 0.05), south], [s * (L.halfX - 0.05), north]], y);
   };
   buildLanding(LANDINGS.L1, true, false);
   buildLanding(LANDINGS.L2, false, true);
@@ -700,5 +726,25 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   mk(plain(brass), brassMat, 'metroVoidBrass');
   mk(lights.merge(), stripMat, 'metroVoidLights');
   mk(plain(glass), kit.glass, 'metroVoidGlass', 2);
-  return { group, meshCount };
+
+  // ---- Ghost Station: grille, shutter and door leaf --------------------------------------------
+  for (const g of grilleGeometry()) grille.add(g);
+  const bronze = kit.bronze.clone(); bronze.name = 'ghostGrilleBronze'; bronze.color.set(0xb4874a); bronze.roughness = 0.38;
+  installVoidLight(bronze, light, 'shell'); excludeDirectionalLight(bronze);
+  mk(plain(grille), bronze, 'ghostGrille');
+  const shutter = new THREE.Mesh(shutterGeometry(), new THREE.MeshBasicMaterial({ name: 'ghostShutter', color: new THREE.Color(0.012, 0.008, 0.004), side: THREE.DoubleSide }));
+  shutter.name = 'ghostShutter'; shutter.userData.noShadow = true;
+  const leaf = new THREE.Group();
+  leaf.name = 'ghostDoorLeaf';
+  // the emblem is cut into the block at eye height: a dark line with its lower lip catching the light
+  const cut = (dy: number, lift: number, tone: number): THREE.BufferGeometry =>
+    withColor(emblemGeometry(GHOST_STATION.door.emblemR).applyMatrix4(onLeaf(GHOST_STATION.door.emblemY + dy, lift)), tone, tone * 0.97, tone * 0.92);
+  const leafGeo = mergeGeometries([colored(leafSoup.build(), leafStone), cut(-0.0022, 0.0085, 1.35), cut(0, 0.0095, 0.36)], false)!;
+  for (const [geo, mat, name] of [[leafGeo, wallStone, 'ghostDoorStone'], [plain(leafSteel), stainlessMat, 'ghostDoorSteel'], [leafLights.merge(), stripMat, 'ghostDoorLight']] as const) {
+    const m = new THREE.Mesh(geo!, mat);
+    m.name = name; m.userData.noShadow = true;
+    leaf.add(m);
+  }
+  group.add(shutter, leaf);
+  return { group, meshCount, ghost: { leaf, shutter } };
 }

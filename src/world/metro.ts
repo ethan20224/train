@@ -14,6 +14,7 @@ import { buildEscalators, buildEscalatorNewels } from './metro/escalators';
 import { buildThresholdArchitecture } from './metro/threshold/architecture';
 import { buildOculus } from './metro/oculus';
 import { buildVoidShell } from './metro/void';
+import { createGhostStation } from './metro/ghostStation';
 import { buildDisc } from './metro/disc';
 import { buildMegaLift } from './metro/megaLift';
 import { buildThresholdFixtures } from './metro/gates';
@@ -56,7 +57,9 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   const assetsLoading = loadMetroAssets(ctx); // overlaps the synchronous builds below
   const kit = createMetroMaterials(ctx.renderer, ctx.materials);
   const oculus = buildOculus(ctx.materials, kit, disc.gateOpen('top'));
-  voidGroup.add(oculus.group, buildVoidShell(ctx.materials, kit).group);
+  const voidShell = buildVoidShell(ctx.materials, kit);
+  voidGroup.add(oculus.group, voidShell.group);
+  const ghost = createGhostStation(ctx, voidShell.ghost, voidGroup);
   const esc = buildEscalators(kit);
   voidGroup.add(esc.voidGroup);
   deepGroup.add(esc.deepGroup);
@@ -197,7 +200,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     updateSensingHalo(dt, feet);
   });
 
-  root.add(voidGroup, deepGroup, impostors.deepImpostor, impostors.surfaceImpostor);
+  root.add(voidGroup, ghost.object, deepGroup, impostors.deepImpostor, impostors.surfaceImpostor);
   root.userData.deepMaterials = [
     ...kit.deepList, ...shell.deepMaterials, ...sky.deepMaterials, ...meridian.deepMaterials,
     ...crossing.deepMaterials, ...halcyon.deepMaterials, ...portals.deepMaterials,
@@ -229,9 +232,11 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
       display: psdRows[i]!.getDisplay(),
       clarity: psdRows[i]!.getClarity(),
     }));
+  root.userData.getGhostState = () => ghost.snapshot();
   root.userData.getMapState = () => mapWall.snapshot();
   root.userData.stageTrainsForPreset = (preset: PresetName): void => {
     stagedDiscY = STAGED_DISC_Y[preset] ?? null;
+    ghost.stage(preset);
     if (preset === 'train') {
       // Fast-forward the real deterministic timetable until a Vesper track-0 train is stopped with doors open.
       for (let i = 0; i < 6000; i++) {
@@ -260,7 +265,9 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   return {
     name: 'metro',
     object: root,
+    finalize: () => ghost.prepare(),
     update(f: FrameInfo): void {
+      ghost.update(f.camera, f.dt);
       for (const part of [newels, fixtures, threshold, funicularView, droplets]) part.cull(f.camera);
       for (const c of railClips) c.update(f.camera);
       timetable.update(f.dt);

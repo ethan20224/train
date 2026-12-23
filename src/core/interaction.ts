@@ -5,6 +5,7 @@ import {
   LIFT_STOPS, LIFT_STOP_LABELS, liftCallButtonPos, liftDoorDir, liftFloorButtonPos, lifts,
   type LiftSnapshot, type LiftStop,
 } from '../metro/lifts';
+import { DOOR_TIMING, EMBLEM_AT, shelterDoor } from '../world/metro/ghostStation/doorState';
 import type { AudioEngine } from './types';
 import { ticketRequired } from '../player/navigation';
 import { FLAGSHIP_DESTINATION, buildFlagshipTicket, tickets } from './ticket';
@@ -23,7 +24,8 @@ export type Target =
   | { kind: 'bell' }
   | { kind: 'gate' }
   | { kind: 'liftCall'; lift: number; stop: LiftStop }
-  | { kind: 'liftFloor'; lift: number; stop: LiftStop; current: boolean };
+  | { kind: 'liftFloor'; lift: number; stop: LiftStop; current: boolean }
+  | { kind: 'shelterDoor' };
 
 interface V3 {
   x: number;
@@ -56,6 +58,7 @@ export function findTarget(
   hasTicket: boolean,
   ticketRequired = true,
   liftState: readonly LiftSnapshot[] = lifts.snapshots(),
+  door: { ready: boolean; shut: boolean; distance(feet: V3): number } = shelterDoor,
 ): Target | null {
   // Metro targets (capsule lift floor buttons inside a docked cabin, and call buttons outside closed landing doors)
   for (let i = 0; i < liftState.length; i++) {
@@ -99,6 +102,9 @@ export function findTarget(
     }
   }
   if (bestCall) return { kind: 'liftCall', lift: bestCall.lift, stop: bestCall.stop };
+
+  // the hidden shelter door on landing L1: only for someone close who is looking straight at its emblem
+  if (door.ready && door.shut && door.distance(feet) < DOOR_TIMING.reach && viewDot(eye, fwd, EMBLEM_AT.x, EMBLEM_AT.y, EMBLEM_AT.z) > 0.93) return { kind: 'shelterDoor' };
 
   if (feet.y > 1.0 || feet.y < -1.0) return null; // balcony, bridge deck, metro: no surface targets there
   const bo = BOOKING_OFFICE;
@@ -159,6 +165,7 @@ export class Interaction {
   update(): void {
     if (this.d.disabled) return;
     this.target = this.currentTarget();
+    if (this.target?.kind === 'shelterDoor') shelterDoor.notice();
     const ui = this.d.ui;
     if (!this.d.isLocked() || ui.cardVisible || !this.target) {
       ui.setPrompt(null, false);
@@ -180,6 +187,9 @@ export class Interaction {
         break;
       case 'liftFloor':
         ui.setPrompt(LIFT_STOP_LABELS[this.target.stop]!, !this.target.current);
+        break;
+      case 'shelterDoor':
+        ui.setPrompt('Press the stone', true);
         break;
     }
   }
@@ -212,6 +222,7 @@ export class Interaction {
       if (t.current) return null;
       return lifts.sendTo(t.lift, t.stop) ? 'liftFloor' : null;
     }
+    if (t.kind === 'shelterDoor') return shelterDoor.press() ? 'shelterDoor' : null;
     return null; // the gate hint is information only
   }
 

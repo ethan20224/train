@@ -5,6 +5,7 @@ import {
 import { boundsOf, circleShape, obbShape, rectShape, type Region, type Shape } from '../player/regions';
 import { escalators } from './escalators';
 import { walkFloorHoles, walkRegions } from './walks';
+import { ghostStationRegions } from '../world/metro/ghostStation/plan';
 
 /** Static metro walkability (spec §2). Movers and their gangways are dynamic (src/metro/disc.ts). */
 const C = PLAYER.wallClearance;
@@ -106,6 +107,8 @@ export function metroStaticRegions(): Region[] {
     ...escalatorRegions(),
     // Canopy walk off the Meridian island, forest boardwalks off the Crossing floor (src/metro/walks.ts)
     ...walkRegions(),
+    // Ghost Station behind the void wall at L1 (its door is dynamic: src/metro/runtime.ts)
+    ...ghostStationRegions(),
   ];
 }
 // The glass floor (GLASS_FLOOR) is part of the Crossing floor: walkable, no separate region.
