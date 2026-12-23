@@ -19,6 +19,8 @@ export interface ShelterSound {
   readonly pulls: number;
   /** A set playing somewhere (the Restored refuge's wall radio): where, how loud (0..1), and its looping programme, rendered when first heard. */
   readonly radio?: { readonly at: readonly [number, number, number]; readonly level: number; readonly tune: () => Promise<AudioBuffer> };
+  /** The evacuation train's diesel, idling under its middle car: how loud (0..1). */
+  readonly engine?: { readonly at: readonly [number, number, number]; readonly level: number };
 }
 const G = SHELTER.gallery, Q = SHELTER.quarters;
 
@@ -36,6 +38,7 @@ export class ShelterAudio {
   private seen = { bolts: 0, flaps: 0, pulls: 0 };
   private primed = false;
   private radio: GainNode | null = null;
+  private engine: GainNode | null = null;
 
   constructor(private readonly bus: MetroAudioBus) {
     const { ctx } = bus, t = ctx.currentTime;
@@ -93,6 +96,15 @@ export class ShelterAudio {
     return g;
   }
 
+  /** Low, even and a little uneven: three detuned notes and what the floor gives back, chopped at the engine's own beat. */
+  private startEngine(at: readonly [number, number, number]): GainNode {
+    const { ctx, dry, send, brown } = this.bus, g = ctx.createGain(), p = ctx.createPanner(), wet = ctx.createGain(), lp = ctx.createBiquadFilter(), beat = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain(); g.gain.value = 0; wet.gain.value = 0.35; lp.type = 'lowpass'; lp.frequency.value = 190; beat.gain.value = 0.8; lfo.frequency.value = 11.5; depth.gain.value = 0.2;
+    p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 5; p.rolloffFactor = 1.1; p.positionX.value = at[0]; p.positionY.value = at[1]; p.positionZ.value = at[2];
+    for (const [f, type, v] of [[34.5, 'sawtooth', 0.34], [34.9, 'sawtooth', 0.26], [69.4, 'triangle', 0.3], [103.1, 'sine', 0.1]] as const) { const o = ctx.createOscillator(), a = ctx.createGain(); o.type = type; o.frequency.value = f; a.gain.value = v; o.connect(a).connect(lp); o.start(); }
+    const n = ctx.createBufferSource(), ng = ctx.createGain(); n.buffer = brown; n.loop = true; n.playbackRate.value = 0.7; ng.gain.value = 0.5; n.connect(ng).connect(lp); n.start(); lfo.connect(depth).connect(beat.gain); lfo.start();
+    lp.connect(beat).connect(g); g.connect(p); p.connect(dry); p.connect(wet).connect(send); return g;
+  }
+
   update(s: ShelterSound, depth01: number): void {
     const now = this.bus.ctx.currentTime, set = (p: AudioParam, v: number, tau: number): void => { p.setTargetAtTime(v, now, tau); };
     const deep = Math.min(1, depth01 * 2.2);
@@ -104,6 +116,7 @@ export class ShelterAudio {
     set(this.fan.gain, 0.34 * s.fans01 * s.fans01, 0.6);
     set(this.fanHum.frequency, 28 + 64 * s.fans01, 0.8);
     if (s.radio && (this.radio || s.radio.level > 0)) set((this.radio ??= this.openRadio(s.radio)).gain, 0.55 * s.radio.level, 0.4);
+    if (s.engine && (this.engine || s.engine.level > 0)) set((this.engine ??= this.startEngine(s.engine.at)).gain, 0.5 * s.engine.level, 1.2);
     if (!this.primed) { this.seen = { bolts: s.bolts, flaps: s.flaps, pulls: s.pulls }; this.primed = true; return; }
     for (let i = this.seen.bolts; i < Math.min(s.bolts, this.seen.bolts + 3); i++) { this.strike(this.bolt, 0.5 * deep, 96, 1.1); this.strike(this.bolt, 0.16 * deep, 410, 0.5, 0.07); }
     for (let i = this.seen.flaps; i < s.flaps; i++) { this.strike(this.board, 0.5, 1900, 0.05); this.strike(this.board, 0.28, 760, 0.09, 0.018); }

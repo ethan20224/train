@@ -44,6 +44,8 @@ import { buildWalks } from './metro/walks';
 import { buildShelter } from './metro/shelter';
 import { shelter as shelterState } from './metro/shelter/control';
 import { towerLift } from './metro/shelter/tower/lift';
+import { SD as WING_SIDING, VD as WING_VAULT, WR as WING_ROOMS } from './metro/shelter/wings/plan';
+import { wingDoors } from './metro/shelter/wings/state';
 import { CX as TOWER_X, CZ as TOWER_Z, floorY as towerFloor } from './metro/shelter/tower/plan';
 import type { DrillPhase } from '../metro/drill';
 import { cullStaticMesh, type InstanceCuller } from './metro/instanceCull';
@@ -60,8 +62,11 @@ const STAGED_SHELTER: Partial<Record<PresetName, readonly [DrillPhase, boolean]>
   shelterslot: ['idle', true], shelterboard: ['idle', true], shelterlever: ['idle', true],
   shelterslotsealed: ['sealed', true], shelterboardsealed: ['sealed', true],
   shelterblast: ['sealed', false], shelterlockeropen: ['sealed', false], shelterlockermed: ['sealed', false], shelterdoor: ['sealed', false], shelterdrill: ['sealed', false],
-  shelteramber: ['sealed', false], sheltertrain: ['sealed', false],
+  shelteramber: ['sealed', false], sheltertrain: ['sealed', false], wingsidingdrill: ['sealed', false], wingtrainnose: ['sealed', false],
 };
+
+/** Doors of the shelter's wings held for a preset: the vault's, and the siding's. */
+const STAGED_WINGS: Partial<Record<PresetName, readonly [number, number]>> = { wingvaultdoor: [0, 0], wingvaultopen: [1, 0], wingvaultaisles: [1, 0], wingvaultseeds: [1, 0], wingvaulttable: [1, 0], wingsiding: [0, 1], wingsidingdrill: [0, 1], wingtrainnose: [0, 1], wingsidingdoors: [0, 0] };
 
 /** Presets that show a train: the timetable is run forward until this holds. */
 const standing = (line: LineId, track: 0 | 1) => (ts: readonly TrainState[]): boolean => ts.some((t) => t.line === line && t.track === track && t.phase === 'stopped' && t.doors01 >= 0.999);
@@ -221,8 +226,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   deepGroup.add(newels.deepGroup);
 
   // Real-time visuals: they follow the runtime every displayed frame, also at ?timescale=0 (the module update below only runs with simulation time).
-  const towerDoorAt = new THREE.Vector3();
-  let realClock = 0, cavernOff = false, towerDoor = false;
+  const towerDoorAt = new THREE.Vector3(), wingDoorAt = new THREE.Vector3();
+  let realClock = 0, cavernOff = false, towerDoor = false, vaultHeard = false, sidingHeard = false;
   onMetroFrame((dt, feet) => {
     realClock += dt;
     setPsdClock(realClock);
@@ -248,6 +253,10 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     shelter.frame(dt, ctx.camera);
     // the doors of the dorm tower's lift are heard, by whoever is in the refuge or the tower
     if (towerLift.door01 > 0 !== towerDoor) { towerDoor = !towerDoor; if (shelter.refuge.place) ctx.audio.gate(towerDoorAt.set(TOWER_X, towerLift.y + 1.2, TOWER_Z), towerDoor); }
+    // so are the vault's bolts, going back and home, and the siding's blast doors
+    const vaultBolts = wingDoors.vault01 > 0.2, sidingDoors = wingDoors.siding01 > 0.03;
+    if (vaultBolts !== vaultHeard) { vaultHeard = vaultBolts; if (shelter.refuge.place) ctx.audio.gate(wingDoorAt.set(WING_ROOMS.foyer.x1, WING_ROOMS.foyer.y + WING_VAULT.y, WING_VAULT.z), vaultHeard); }
+    if (sidingDoors !== sidingHeard) { sidingHeard = sidingDoors; if (shelter.refuge.place) ctx.audio.gate(wingDoorAt.set(WING_SIDING.doorX, WING_ROOMS.passage.y + 1.4, (WING_ROOMS.passage.z0 + WING_ROOMS.passage.z1) / 2), sidingHeard); }
     // shut in by rock, nothing of the cavern or the shaft can be seen: they are not drawn (the cavern's shadows are asked for again on the way out)
     if (shelter.refuge.enclosed && deepGroup.visible) { deepGroup.visible = voidGroup.visible = false; cavernOff = true; }
     else if (cavernOff && !shelter.refuge.enclosed) { cavernOff = false; voidGroup.visible = true; if (ctx.camera.position.y < ZONES.switchY) { deepGroup.visible = true; ctx.renderer.shadowMap.needsUpdate = true; } }
@@ -316,6 +325,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
       mapWall.updateTrains(ts);
       infoScreens.update(ts, realClock, etaForTracks(), true);
     }
+    const wingStill = STAGED_WINGS[preset];
+    if (wingStill) wingDoors.stage(...wingStill);
     const ready = STAGED_TRAINS[preset];
     if (!ready) return;
     for (let i = 0; i < 16000 && !ready(timetable.trains()); i++) timetable.update(0.05);

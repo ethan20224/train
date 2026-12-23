@@ -99,4 +99,20 @@ test('every spot of floor in the wings leads back to the street or the garden, s
 });
 
 test('the camera knows which room it is in', () => { for (const r of Object.values(WR)) assert.equal(wingPlace({ x: (r.x0 + r.x1) / 2, y: r.y + 1.6, z: (r.z0 + r.z1) / 2 }), r.id); assert.equal(wingPlace({ x: 60, y: F + 1.6, z: 42 }), null); assert.equal(wingPlace({ x: CX, y: G + 1.6, z: CZ }), null); assert.ok(LIB.shelf > 0); });
+test('every piece builds: finite, in its room, within its lamps, its printed sheet and the triangle budget', async () => undefined);
+{
+  // a canvas that draws nothing: only the geometry is looked at
+  const ink = new Proxy({}, { get: (_t, k) => (k === 'measureText' ? (t: string) => ({ width: t.length * 5 }) : String(k).startsWith('create') ? () => ({ addColorStop: () => undefined }) : ['fillStyle', 'strokeStyle', 'font'].includes(String(k)) ? '' : () => undefined), set: () => true });
+  (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class { width = 1; height = 1; getContext(): unknown { return ink; } };
+  const { buildWingPiece } = await import('../src/world/metro/shelter/wings/build'), { PARTS, WING_PIECES, pieceRoom } = await import('../src/world/metro/shelter/wings/pieceList');
+  for (const [wing, ids] of Object.entries(WING_PIECES)) {
+    let tris = 0, draws = 0;
+    for (const id of ids) {
+      const p = buildWingPiece(id), pos = p.room.position, r = WR[pieceRoom(id)[0]!]; assert.ok(pos.every(Number.isFinite) && p.many.every((m) => m.matrices.every(Number.isFinite) && m.geo.position.every(Number.isFinite)), `${id}: broken numbers`);
+      if (!PARTS[id]) for (let i = 0; i < pos.length; i += 3) { const [x, y, z] = [pos[i]!, pos[i + 1]!, pos[i + 2]!], tunnel = id === 'siding.hall' && z < r.z0; assert.ok(tunnel || (x > r.x0 - 2 && x < r.x1 + 1 && z > r.z0 - 1 && z < r.z1 + (id === 'cinema.hall' ? 1.8 : 1) && y > r.y - 2.1 && y < r.y + r.h + 0.5), `${id}: something at (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) is outside the room`); }
+      const t = p.room.index.length / 3 + (p.print?.index.length ?? 0) / 3 + p.many.reduce((n, m) => n + (m.geo.index.length / 3) * (m.matrices.length / 16), 0); tris += t; draws += 1 + (p.print ? 1 : 0) + p.many.length;
+    }
+    assert.ok(tris < 9e5, `${wing}: ${tris} triangles`); console.log(`     ${wing}: ${(tris / 1e3).toFixed(0)} thousand triangles, ${draws} draws`);
+  }
+}
 console.log(`\n${passed} wing checks passed (${VILLAGE ? 'Restored' : 'Classic'})`);
