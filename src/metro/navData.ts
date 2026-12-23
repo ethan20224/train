@@ -1,9 +1,10 @@
 import { PLAYER } from '../layout';
 import {
-  BRIDGE_GUARD, DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THRESHOLD_CENTREPIECES, THROAT, VESPER, cityFootprints, escalatorUnits, f5MouthClosed, fareBlockers,
+  BRIDGE_GUARD, DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GANGWAY, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THRESHOLD_CENTREPIECES, THROAT, VESPER, cityFootprints, escalatorUnits, f5MouthClosed, fareBlockers,
 } from '../layoutMetro';
 import { boundsOf, circleShape, obbShape, rectShape, type Region, type Shape } from '../player/regions';
 import { bathsPlatformHole, bathsRegions } from '../world/metro/baths/plan';
+import { HALL_PIER_END_Z } from './disc';
 import { escalators } from './escalators';
 import { walkFloorHoles, walkRegions } from './walks';
 import { shelterRegions } from '../world/metro/shelter/plan';
@@ -74,6 +75,8 @@ export function metroStaticRegions(): Region[] {
   const deep = obbShape(hx, hz, ux, uz, HALCYON.halfLength - C, HALCYON.halfWidth - PSD.inset - C);
   const fare = fareHoles();
   return [
+    // Hall gangway: a pier over the oculus that ends at the glass doors of the disc enclosure (the way through is dynamic: src/metro/disc.ts)
+    { xMin: -GANGWAY.halfWidth + C, xMax: GANGWAY.halfWidth - C, zMin: cz - OCULUS.curbOuterR - C - 0.2, zMax: HALL_PIER_END_Z, y: DISC.topY },
     landing(LANDINGS.L1),
     landing(LANDINGS.L2),
     { ...boundsOf(annulus), y: THRESHOLD.y, circle: annulus, holes: [circleShape(cx, cz, THRESHOLD.rInner + C), ...bandHoles(ESCALATOR_BANDS.outer, F3_LOW_FOOTPRINT_Z0, F3.to - 0.3), ...liftHoles(), ...fare, ...centrepieceHoles()] },

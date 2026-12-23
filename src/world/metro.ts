@@ -50,7 +50,10 @@ import { cullStaticMesh, type InstanceCuller } from './metro/instanceCull';
 import { mergeStaticMeshes } from './metro/mergeStatic';
 
 /** Disc height held for a preset's composition. */
-const STAGED_DISC_Y: Partial<Record<PresetName, number>> = { midride: -13, guidearm: -13, mast: -25.9, docked: -70 };
+const STAGED_DISC_Y: Partial<Record<PresetName, number>> = { midride: -13, guidearm: -13, mast: -25.9, docked: -70, discglassaway: -70, discsleeve: -9.2, discsleeveside: -9.6, discslot: -4.6 };
+/** Doors and clamps of the hall enclosure [0..1] held for a preset (otherwise: shut and released whenever the disc is staged away). */
+const STAGED_HALL_DOORS: Partial<Record<PresetName, readonly [number, number]>> = { discdrive: [0.42, 1] };
+const CLAMP_SOUND_AT = new THREE.Vector3(OCULUS.cx, DISC.topY + 0.3, OCULUS.cz - 3);
 
 /** Shelter stills: drill phase to run to, and whether the camera is in the gallery (its visor stays up). */
 const STAGED_SHELTER: Partial<Record<PresetName, readonly [DrillPhase, boolean]>> = {
@@ -86,7 +89,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
 
   const assetsLoading = loadMetroAssets(ctx); // overlaps the synchronous builds below
   const kit = createMetroMaterials(ctx.renderer, ctx.materials);
-  const oculus = buildOculus(ctx.materials, kit, disc.gateOpen('top'));
+  const oculus = buildOculus(ctx.materials, kit);
   const voidShell = buildVoidShell(ctx.materials, kit);
   voidGroup.add(oculus.group, voidShell.group);
   const ghost = createGhostStation(ctx, voidShell.ghost, voidGroup);
@@ -204,6 +207,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   deepGroup.add(megaLift.deepGroup);
   /** Staged height for the fixed-camera lift presets (the runtime disc stays docked). */
   let stagedDiscY: number | null = null;
+  let stagedPreset: PresetName | null = null;
+  let clamped = disc.hallClamps === 1;
   const metroAssets = await assetsLoading;
   const fixtures = buildThresholdFixtures(ctx.materials, kit, {
     assets: metroAssets,
@@ -221,10 +226,14 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     realClock += dt;
     setPsdClock(realClock);
     const discY = stagedDiscY ?? disc.y;
-    const atBottom = stagedDiscY === null ? disc.gateOpen('bottom') : stagedDiscY === DISC.bottomY;
-    sinking.update(discY, atBottom, atBottom || (stagedDiscY === null && disc.gateOpen('top')));
+    const live = stagedDiscY === null, floorDoors = live ? disc.doorPhase('bottom') : stagedDiscY === DISC.bottomY ? 1 : 0;
+    const held = stagedPreset ? STAGED_HALL_DOORS[stagedPreset] : undefined;
+    const hallDoors = held?.[0] ?? (live ? disc.doorPhase('top') : 0), clamps = held?.[1] ?? (live ? disc.hallClamps : 0);
+    sinking.update(discY, floorDoors, Math.max(floorDoors, hallDoors)); // the disc's gate moves with the doors of the landing it stands at
     megaLift.update(discY);
-    oculus.update(disc.gateOpen('top'), feet);
+    oculus.update({ discY, doors: hallDoors, clamps }, feet);
+    // the docking clamps are heard as they seat and as they let go
+    if ((clamps === 1) !== clamped) { clamped = clamps === 1; ctx.audio.gate(CLAMP_SOUND_AT, clamped); }
     fixtures.update(dt, feet);
     liftsView.update();
     funicularView.update();
@@ -288,6 +297,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   root.userData.getCentrepieces = () => centrepieces.snapshot();
   root.userData.stageTrainsForPreset = (preset: PresetName): void => {
     stagedDiscY = STAGED_DISC_Y[preset] ?? null;
+    stagedPreset = preset;
     if (preset === 'bathsreserve') baths.setReserve(1, true);
     ghost.stage(preset);
     const drillStill = STAGED_SHELTER[preset];

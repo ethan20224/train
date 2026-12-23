@@ -67,11 +67,11 @@ test('disc: step on, wait 2 s, ride to the Crossing floor, step off south', () =
   near(feet.y, VESPER.topY, 1e-6, 'on the floor'); assert.ok(feet.z < 68, 'walked off');
 });
 
-test('disc comes to a player waiting at the other end; gangway closed while away', () => {
+test('disc comes to a player waiting at the other end; the glass doors at the end of the gangway are shut while it is away', () => {
   const feet = new Vector3(0, 0, 60); const vel = { x: 0, z: 0 };
-  assert.equal(disc.docked, 'bottom'); assert.equal(heightAt(0, 68, 0), null, 'top gangway closed');
+  assert.equal(disc.docked, 'bottom'); assert.equal(heightAt(0, 70.4, 0), null, 'glass doors shut'); assert.equal(heightAt(0, 68, 0), 0, 'the gangway up to them stays open');
   run(feet, vel, null, 40);
-  assert.equal(disc.docked, 'top'); assert.notEqual(heightAt(0, 68, 0), null, 'top gangway open');
+  assert.equal(disc.docked, 'top'); assert.equal(heightAt(0, 70.4, 0), 0, 'glass doors open');
 });
 
 test('gangway never traps: a player on the gangway when the disc is called away can walk back', () => {

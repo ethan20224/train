@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
-import { CROSSING, DISC, DISC_DETAIL as DD, GANGWAY, OCULUS } from '../../layoutMetro';
+import { CROSSING, DISC, DISC_DETAIL as DD, OCULUS } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { GeoBag, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { vertexGlow } from './glow';
 import type { MetroMaterials } from './materials';
-import { filleted, guideArm, mastFrame, rbox } from './megaLift';
+import { DISC_MACHINE } from './discGlass';
+import { LIFT_DETAIL, bare, filleted, guideArm, mastFrame, rbox } from './megaLift';
 
 /**
  * The Sinking Floor (spec §2.4): a round slab of the hall's own floor marble with an inlaid medallion echoing the kiosk floor,
@@ -76,6 +77,17 @@ const bowlY = (r: number): number => {
   return -DD.slabT - 0.05 - (DD.bowlDepth - 0.05) * (1 - k * k) ** 1.35;
 };
 
+/** On every guide arm (mast frame): the lug the hall's docking claws take hold of, and the block that anchors the two hoist ropes. */
+export function armFittings(): THREE.BufferGeometry[] {
+  const { lug, ropeR, ropeZ, anchorY } = DISC_MACHINE;
+  const turn = (p: P2[], x: number, z: number, seg: number): THREE.BufferGeometry => bare(new THREE.LatheGeometry(p.map(([r, y]) => new THREE.Vector2(r, y)), seg).translate(x, 0, z));
+  return [
+    turn([[0.034, -0.1], [0.034, -0.052], [0.022, -0.036], [0.014, -0.026], [0.014, lug.y - 0.026], [lug.headR, lug.y - 0.02], [lug.headR, lug.y - 0.006], [lug.headR - 0.006, lug.y], [0, lug.y]], lug.r, 0, 24),
+    rbox(0.07, 0.09, 0.082, ropeR, -0.125, 0, 0.012),
+    ...[-ropeZ, ropeZ].map((z) => turn([[0.0175, -0.085], [0.0175, anchorY - 0.012], [0.012, anchorY + 0.03], [0, anchorY + 0.03]], ropeR, z, 14)),
+  ];
+}
+
 export interface DiscVisuals {
   /** Everything that moves with the disc (world y = disc.y). */
   group: THREE.Group;
@@ -83,15 +95,10 @@ export interface DiscVisuals {
   wellGate: THREE.Group;
   /** Deep-environment materials owned by wellGate (for metro.userData.deepMaterials). */
   wellDeepMaterials: THREE.Material[];
-  /** Per displayed frame, real time. `docked`: the disc stands at either gangway (its own gate leaves open). */
-  update(y: number, wellGateOpen: boolean, docked: boolean): void;
+  /** Per displayed frame: height, and the door phases (0 shut, 1 open) of the well gate at the Crossing and of the disc's own gate. */
+  update(y: number, wellGate: number, discGate: number): void;
 }
 
-/** One step of a gate's linear phase toward open (1) or closed (0): a full travel takes GANGWAY.gateSeconds. */
-export function gatePhaseStep(phase: number, open: boolean, dt: number): number {
-  const step = dt / GANGWAY.gateSeconds;
-  return open ? Math.min(1, phase + step) : Math.max(0, phase - step);
-}
 /** Eased open fraction of the leaves for a phase. */
 export const gateOpenFraction = (phase: number): number => phase * phase * (3 - 2 * phase);
 
@@ -112,8 +119,8 @@ function curvedArcStrip(r: number, t: number, y0: number, y1: number, a0: number
 
 /** Single curved Monolith sliding leaf prototype centred around SOUTH (-pi/2), spanning [-halfArc, +halfArc]. */
 function buildCurvedWellLeaf(rLeaf: number, halfArc: number): { frame: THREE.BufferGeometry; glass: THREE.BufferGeometry } {
-  const h = 1.08;
-  const topH = 0.044, botH = 0.060, frameT = 0.028, glassT = 0.012;
+  const h = LIFT_DETAIL.wellGlass.height;
+  const topH = 0.044, botH = 0.088, frameT = 0.028, glassT = 0.012;
   const stileArc = 0.032 / rLeaf; // 32 mm slim stainless end stiles
   const gapArc = 0.004 / rLeaf;   // 4 mm hairline meeting clearance
   const a0 = SOUTH - halfArc + gapArc;
@@ -279,6 +286,7 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   // guide arms: satin steel, dark tyres
   const arm = guideArm();
   const steelBag = new GeoBag(lib, 'brass'), tyreBag = new GeoBag(lib, 'brass');
+  arm.steel.push(...armFittings());
   for (const a of [1, 3, 5, 7].map((k) => (k * Math.PI) / 4)) {
     for (const g of arm.steel) steelBag.add(g, mastFrame(a));
     for (const g of arm.dark) tyreBag.add(g, mastFrame(a));
@@ -326,13 +334,13 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   leafGlass.renderOrder = (kit.deep.glass.userData.renderOrder as number) ?? 2;
   leafGlass.userData.noShadow = true;
   // Bounding sphere covering the full ring diameter so sliding leaves never frustum-cull early
-  const ringSphere = new THREE.Sphere(new THREE.Vector3(0, 0.55, 0), rLeaf + 0.5);
+  const ringSphere = new THREE.Sphere(new THREE.Vector3(0, LIFT_DETAIL.wellGlass.height / 2, 0), rLeaf + 1);
   leafFrames.boundingSphere = ringSphere.clone();
   leafGlass.boundingSphere = ringSphere.clone();
   wellGate.add(leafFrames, leafGlass);
 
   const setWellLeaves = (open01: number): void => {
-    const t = open01 * open01 * (3 - 2 * open01); // smooth ease in-out matching GANGWAY.gateSeconds
+    const t = open01 * open01 * (3 - 2 * open01); // smooth ease in-out, like the disc's own gate
     const travel = gapHalf * 1.02 * t;
     // Positive rotateY swings SOUTH toward WEST (-x); negative rotateY swings SOUTH toward EAST (+x).
     _leafMat.makeRotationY(+(leafHalf + travel));
@@ -349,19 +357,13 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   const setDiscLeaves = (p: number): void => { uLeaf.value = 2 * BR.gapHalf * 0.5 * 1.02 * gateOpenFraction(p); };
   setDiscLeaves(discPhase);
   setWellLeaves(0);
-  let lastS = performance.now() / 1000;
   return {
     group, wellGate,
     wellDeepMaterials: [wellStainless],
-    update(y: number, open: boolean, docked: boolean): void {
+    update(y: number, well: number, gate: number): void {
       group.position.y = y;
-      const nowS = performance.now() / 1000;
-      const dt = Math.min(0.1, nowS - lastS); // REAL time
-      lastS = nowS;
-      const dp = gatePhaseStep(discPhase, docked, dt);
-      if (dp !== discPhase) { discPhase = dp; setDiscLeaves(dp); }
-      const wp = gatePhaseStep(phase, open, dt);
-      if (wp !== phase) { phase = wp; setWellLeaves(wp); }
+      if (gate !== discPhase) { discPhase = gate; setDiscLeaves(gate); }
+      if (well !== phase) { phase = well; setWellLeaves(well); }
     },
   };
 }

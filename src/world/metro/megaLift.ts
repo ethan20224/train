@@ -41,8 +41,10 @@ export const LIFT_DETAIL = {
   splicePitch: 7.5,
   /** F5's truss faces stand at |x| = 4.22 on the Crossing floor: the docking ring is cut flat just short of them. */
   trussTrimX: 4.195,
-  /** Low stone kerb round the Meridian well. */
-  meridianKerb: { rOuter: 4.5, raise: 0.03, bevel: 0.012 },
+  /** Round stone collar in the Meridian deck: like the Crossing's docking ring it carries the masts and the well glass. */
+  meridianKerb: { rOuter: 5.4, raise: 0.02, bevel: 0.01 },
+  /** Well glass: taller than a person, so nobody can lean over the shaft; the fins that close it to the mast stand at +-`finHalf` of the slot. */
+  wellGlass: { height: 2.2, t: 0.018, finT: 0.014, finHalf: 0.083, dotY: 1.5, dotPitch: 0.06 },
 } as const;
 const LD = LIFT_DETAIL;
 
@@ -219,7 +221,6 @@ const AZ = megaLiftMastCentres().map((m) => m.angle).sort((a, b) => a - b);
 const SOUTH = Math.PI * 1.5;
 const at = (a: number, u: number, v: number): [number, number] =>
   [CX + u * Math.cos(a) - v * Math.sin(a), CZ + u * Math.sin(a) + v * Math.cos(a)];
-const onArc = (r: number, v: number): number => Math.sqrt(r * r - v * v);
 const SLOT_CUT = LD.slotHalf + LD.linerT;
 
 /** Azimuth and radial range of the four guide-arm slots (nav test, liners). */
@@ -254,47 +255,35 @@ export function wellHole(mastHoles: boolean): P2[] {
   return filleted(wellContour(DISC.wellR, 0, TAU - 1e-4, mastHoles));
 }
 
-/** Outer edge of a stone ring from a0 to a1: radius r, swelling into a pad round every mast; `trimX` cuts it flat at |x| = trimX. */
-function ringOuter(r: number, a0: number, a1: number, padR: number, padHalf: number, trimX = Infinity): Corner[] {
-  const out: Corner[] = [];
-  const step = rad(3), jA = Math.asin(padHalf / r), clear = jA + rad(1.6);
-  const rAt = (t: number): number => Math.min(r, trimX / Math.max(1e-6, Math.abs(Math.cos(t))));
-  const pads = AZ.flatMap((a) => [a - TAU, a, a + TAU]).filter((a) => a > a0 && a < a1).sort((p, q) => p - q);
-  const corners = trimX < r ? [0, 1, 2, 3, 4].flatMap((k) => [k * Math.PI - Math.acos(trimX / r), k * Math.PI + Math.acos(trimX / r)]) : [];
-  let from = a0;
-  const arc = (b0: number, b1: number): void => {
-    const n = Math.max(1, Math.ceil((b1 - b0) / step));
-    const ts = Array.from({ length: n + 1 }, (_, i) => b0 + ((b1 - b0) * i) / n);
-    for (const c of corners) if (c > b0 && c < b1) ts.push(c);
-    ts.sort((p, q) => p - q);
-    for (const t of ts) out.push([CX + rAt(t) * Math.cos(t), CZ + rAt(t) * Math.sin(t)]);
-  };
-  for (const a of pads) {
-    arc(from, a - clear);
-    for (const [u, v, f] of [[onArc(r, padHalf), -padHalf, 0.05], [padR, -padHalf, 0.06], [padR, padHalf, 0.06], [onArc(r, padHalf), padHalf, 0.05]] as const) out.push([...at(a, u, v), f]);
-    from = a + clear;
-  }
-  arc(from, a1);
-  return out;
+/** Outer edge of a stone ring from a0 to a1: radius r; `trimX` cuts it flat at |x| = trimX, with eased corners. */
+function ringOuter(r: number, a0: number, a1: number, trimX = Infinity): Corner[] {
+  const n = Math.max(1, Math.ceil((a1 - a0) / rad(2))), c = trimX < r ? Math.acos(trimX / r) : 0;
+  const ts = Array.from({ length: n + 1 }, (_, i) => a0 + ((a1 - a0) * i) / n);
+  const corners = c > 0 ? [-1, 0, 1, 2, 3].flatMap((k) => [k * Math.PI - c, k * Math.PI + c]).filter((t) => t > a0 && t < a1) : [];
+  const near = (t: number): boolean => corners.some((q) => Math.abs(q - t) < rad(3));
+  return [...ts.filter((t) => !near(t)).map((t): [number, number] => [t, 0]), ...corners.map((t): [number, number] => [t, 0.25])]
+    .sort((p, q) => p[0] - q[0])
+    .map(([t, f]) => { const q = Math.min(r, trimX / Math.max(1e-6, Math.abs(Math.cos(t)))); return [CX + q * Math.cos(t), CZ + q * Math.sin(t), f]; });
 }
 
-/** Stone docking collar on the Crossing floor: one bevelled block, open at the south gangway, whose pads are the masts' plinths. */
+/** Stone docking collar on the Crossing floor: one round bevelled slab under the well glass and the four masts, open at the south gangway. */
 export function dockingRingGeo(): THREE.BufferGeometry {
   const D = DOCK_RING, g = CROSSING.wellGateHalfAngle;
   const a0 = SOUTH + g - TAU, a1 = SOUTH - g; // -72.5 deg .. 252.5 deg
-  const grow = ML.collar.grow;
-  const outer = ringOuter(D.rOuter, a0, a1, ML.r + ML.base.radial / 2 + grow, ML.base.tangential / 2 + grow, LD.trussTrimX);
+  const outer = ringOuter(D.rOuter, a0, a1, LD.trussTrimX);
   const inner = wellContour(D.rInner, a0, a1, false).reverse();
-  const end = (c: Corner): Corner => [c[0], c[1], 0.05];
-  outer[0] = end(outer[0]!); outer[outer.length - 1] = end(outer[outer.length - 1]!);
+  const end = (c: Corner, f = 0.05): Corner => [c[0], c[1], f];
+  // the ends at the gangway turn in with a generous radius (their neighbours are 2 degrees off: they make room for it)
+  outer.splice(1, 2); outer.splice(-3, 2);
+  outer[0] = end(outer[0]!, 0.3); outer[outer.length - 1] = end(outer[outer.length - 1]!, 0.3);
   inner[0] = end(inner[0]!); inner[inner.length - 1] = end(inner[inner.length - 1]!);
   return planSlab(filleted([...outer, ...inner]), D.y - 0.03, D.y + D.raise, D.edgeR);
 }
 
-/** Low dark kerb round the Meridian well, with the same pads framing the mast openings. */
+/** The same collar in the Meridian deck, closed all the way round, with the openings the masts pass through. */
 export function meridianKerbGeo(): THREE.BufferGeometry {
-  const K = LD.meridianKerb, H = LD.hole, grow = ML.collar.grow;
-  const outer = filleted(ringOuter(K.rOuter, 0, TAU - 1e-4, H.r1 + grow, H.half + grow));
+  const K = LD.meridianKerb;
+  const outer = ringOuter(K.rOuter, 0, TAU - 1e-4).map(([x, z]): P2 => [x, z]);
   return planSlab(outer, MERIDIAN.topY - 0.03, MERIDIAN.topY + K.raise, K.bevel, [wellHole(true)]);
 }
 
@@ -324,13 +313,14 @@ const arcFrames = (r: number, y: number, a0: number, a1: number): Frame[] => {
 const box2 = (a0: number, a1: number, b0: number, b1: number, r: number): P2[] => filleted([[a0, b0, r], [a1, b0, r], [a1, b1, r], [a0, b1, r]], 3);
 
 /**
- * Glass balustrade of a well: curved panes at r 4.06 between steel jambs at every guide slot, with a rounded cap and a base channel whose
- * top is `shoeH` above the floor. `gate` leaves the south gangway open.
+ * Glass barrier of a well, taller than a person: curved panes at r 4.06 standing in a base channel whose top is `shoeH` above the floor, joined
+ * edge to edge by small clamps and tied by a slim ring at the top. At every guide slot two glass fins run out from its jambs to the face of the
+ * mast, so the run of the guide arm is boxed in and the ring, the masts and the collar are one piece. `gate` leaves the south gangway open.
  */
 export function wellBalustrade(yFloor: number, shoeH: number, gate: boolean): { metal: THREE.BufferGeometry[]; glass: THREE.BufferGeometry[] } {
-  const r = DISC.wellR + 0.06, H = 1.1, jamb = 0.018;
+  const G = LD.wellGlass, r = DISC.wellR + 0.06, H = G.height, jamb = 0.018;
   const metal: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
-  const half = Math.asin((LD.slotHalf + jamb) / r);
+  const half = Math.asin(G.finHalf / r);
   const cuts = AZ.map((a) => [a - half, a + half] as const);
   const spans: Array<[number, number]> = [];
   for (let i = 0; i < cuts.length; i++) {
@@ -338,20 +328,39 @@ export function wellBalustrade(yFloor: number, shoeH: number, gate: boolean): { 
     if (gate && s0 < SOUTH && s1 > SOUTH) spans.push([s0, SOUTH - CROSSING.wellGateHalfAngle], [SOUTH + CROSSING.wellGateHalfAngle, s1]);
     else spans.push([s0, s1]);
   }
-  const post = (t: number, w: number, d: number, rr: number): void => { metal.push(rbox(d, H, w, r, H / 2, 0, rr).applyMatrix4(mastFrame(t, yFloor))); };
+  // everything stays outside r - 0.022: the sliding gate leaves of the Crossing run just inside the ring
+  const post = (t: number, w: number, d: number, rr: number): void => { metal.push(rbox(d, H, w, r + 0.006, H / 2, 0, rr).applyMatrix4(mastFrame(t, yFloor))); };
+  const dot = bare(new THREE.CircleGeometry(0.0075, 8).rotateY(Math.PI / 2)), dotIn = bare(new THREE.CircleGeometry(0.0075, 8).rotateY(-Math.PI / 2));
   for (const [s0, s1] of spans) {
     const fr = arcFrames(r, yFloor, s0, s1);
-    metal.push(bare(sweep(box2(-0.026, 0.026, H - 0.044, H, 0.012), fr, { closed: true, caps: true })));
-    metal.push(bare(sweep(box2(-0.028, 0.028, 0, shoeH, 0.006), fr, { closed: true, caps: true })));
+    metal.push(bare(sweep(box2(-0.019, 0.022, H - 0.03, H, 0.008), fr, { closed: true, caps: true })));
+    metal.push(bare(sweep(box2(-0.022, 0.028, 0, shoeH, 0.006), fr, { closed: true, caps: true })));
     const n = Math.max(1, Math.round(((s1 - s0) * r) / 1.6));
-    const gapA = 0.012 / r;
+    const gapA = 0.004 / r;
     for (let i = 0; i < n; i++) {
       const g0 = s0 + ((s1 - s0) * i) / n + gapA, g1 = s0 + ((s1 - s0) * (i + 1)) / n - gapA;
-      glass.push(sweep(box2(-0.006, 0.006, shoeH - 0.02, H - 0.03, 0.002), arcFrames(r, yFloor, g0, g1), { closed: true, caps: true }));
-      if (i > 0) post(s0 + ((s1 - s0) * i) / n, 0.026, 0.034, 0.008);
+      glass.push(sweep(box2(-G.t / 2, G.t / 2, shoeH - 0.02, H - 0.02, 0.002), arcFrames(r, yFloor, g0, g1), { closed: true, caps: true }));
+      if (i > 0) for (const y of [0.62, 1.68]) metal.push(rbox(0.036, 0.06, 0.075, r, y, 0, 0.006).applyMatrix4(mastFrame(s0 + ((s1 - s0) * i) / n, yFloor)));
     }
-    post(s0, jamb, 0.066, 0.005);
-    post(s1, jamb, 0.066, 0.005);
+    post(s0, jamb, 0.05, 0.005);
+    post(s1, jamb, 0.05, 0.005);
+    // a dotted line at eye height makes the glass visible
+    const nd = Math.floor(((s1 - s0) * r - 0.1) / G.dotPitch);
+    for (let i = 0; i <= nd; i++) {
+      const M = mastFrame((s0 + s1) / 2 + ((i - nd / 2) * G.dotPitch) / r, yFloor);
+      metal.push(dot.clone().translate(r + G.t / 2 + 0.001, G.dotY, 0).applyMatrix4(M), dotIn.clone().translate(r - G.t / 2 - 0.001, G.dotY, 0).applyMatrix4(M));
+    }
+  }
+  const x0 = r + 0.03, face = innerFace(yFloor + H) - 0.002, xm = (x0 + face) / 2; // the mast narrows upward: its face is farthest out at the top
+  for (const a of AZ) {
+    const M = mastFrame(a, yFloor);
+    for (const s of [-1, 1]) {
+      const z = s * G.finHalf;
+      glass.push(rbox(face - x0, H - shoeH, G.finT, xm, (H + shoeH) / 2 - 0.01, z, 0.002).applyMatrix4(M));
+      metal.push(rbox(face - x0, 0.03, 0.026, xm, H - 0.015, z, 0.006).applyMatrix4(M));
+      metal.push(rbox(face - x0, shoeH, 0.03, xm, shoeH / 2, z, 0.006).applyMatrix4(M));
+      metal.push(rbox(0.016, H - 0.01, 0.026, innerFace(yFloor) - 0.009, (H - 0.01) / 2, z, 0.004).applyMatrix4(M)); // channel on the mast
+    }
   }
   return { metal, glass };
 }

@@ -249,10 +249,27 @@ export const GANGWAY = {
   pierOuterX: 2.7, pierDepth: 0.22, pierHeight: 1.34,
   /** Slim bronze pilasters (not blocks): width across the gate line; they stand this far on the hall side of the leaf line. */
   pilasterW: 0.25, pilasterSetback: 0.17,
-  /** Gate leaves slide open/closed over this many REAL seconds (ease in-out). */
-  gateSeconds: 0.35,
 } as const;
 
+/**
+ * The glass enclosure the Sinking Floor rises into at the hall (src/world/metro/discGlass.ts): a cylinder of safety glass round the disc,
+ * open at the top, its sliding doors at the end of the gangway, and a sleeve of the same glass hanging below the floor.
+ */
+export const DISC_GLASS = {
+  /** Glass mid-surface: outside the disc (3.5) and its arm castings (3.56), inside the mast rails (4.64). */
+  r: 3.68, glassT: 0.018,
+  /** Underside of the ring beam, top of the beam, foot of the sleeve (above landing L1 at -10, below the crown at -2.5). */
+  glassTop: 2.5, beamTop: 2.7, sleeveBottom: -9,
+  /** Doors: half-angle of the opening (the gangway's 2.4 m), radius the leaves run on (outside the fixed glass), angle each leaf slides. */
+  doorHalfDeg: 19.5, leafR: 3.755, slideDeg: 19.6,
+  /** Outermost face of anything at the doors below head height: the gangway is walkable up to the wall clearance from here. */
+  doorFaceR: 3.78,
+  /** Slots for the guide arms: clear half-width. */
+  slotHalf: 0.042,
+  ringPitch: 1.5,
+  /** Real seconds of a full door travel and of the docking clamps; the way through counts as open from this door phase on. */
+  doorSeconds: 1.3, lockSeconds: 0.7, passPhase: 0.85,
+} as const;
 /** The Sinking Floor dressing (src/world/metro/disc.ts). Heights are relative to the disc top (the walking surface). */
 export const DISC_DETAIL = {
   segments: 96,
@@ -1108,8 +1125,8 @@ export const MEGA_LIFT = {
   counterweight: { width: 0.26, depth: 0.18, height: 1.6 },
   /** Warm slot down the inner face, brightening within `band` m of the disc height. */
   followLight: { width: 0.012, band: 3, idle: 1.25, peak: 3 },
-  /** Dark-stone collar at each deck penetration: growth round the mast section, and the navigation circle. */
-  collar: { grow: 0.08, obstacleR: 0.32 },
+  /** Navigation circle of a mast where it passes a deck. */
+  collar: { obstacleR: 0.32 },
   /** Levels whose decks the masts pass through. */
   penetrations: [MERIDIAN.topY, VESPER.topY] as readonly number[],
 } as const;
@@ -1143,10 +1160,13 @@ export function hallValidatorObstacleCircles(): Array<{ x: number; z: number; r:
   return ([-1, 1] as const).map((s) => ({ x: s * HALL_VALIDATOR.x, z: HALL_VALIDATOR.z, r: HALL_VALIDATOR.obstacleR }));
 }
 
-/** Docking ring round the Crossing-floor well (stone collar) and the cradle ring with buffer blocks in the pit below it. */
+/**
+ * Docking ring round the Crossing-floor well: a round dark stone collar, all but flush with the floor, wide enough to carry the four masts;
+ * and the cradle ring with buffer blocks in the pit below it.
+ */
 export const DOCK_RING = {
   y: VESPER.topY,
-  rInner: 4.06, rOuter: 4.7, raise: 0.12, edgeR: 0.02,
+  rInner: 4.06, rOuter: 5.32, raise: 0.02, edgeR: 0.01,
   cradleR: 3.55, buffers: 8,
 } as const;
 
