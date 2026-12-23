@@ -31,6 +31,7 @@
     "metro-map-test": "tsx scripts/metro-map-test.ts",
     "metro-forest-test": "tsx scripts/metro-forest-test.ts",
     "metro-rootwall-test": "tsx scripts/metro-rootwall-test.ts",
+    "cavern-shell-test": "tsx scripts/cavern-shell-test.ts",
     "day-night-test": "tsx scripts/day-night-test.ts",
     "sky-hint-test": "tsx scripts/sky-hint-test.ts",
     "hall-choice-test": "node scripts/hall-choice-test.mjs",
@@ -40,7 +41,7 @@
     "ghost-station-test": "tsx scripts/ghost-station-test.ts",
     "baths-test": "tsx scripts/baths-test.ts",
     "baths-shots": "node scripts/baths-shots.mjs",
-    "metro-test": "npm run metro-layout-test && npm run nav-regions-test && npm run ghost-station-test && npm run centrepieces-test && npm run nav-metro-test && npm run metro-runtime-test && npm run zones-test && npm run escalator-phase-test && npm run metro-train-test && npm run metro-trainmodel-test && npm run metro-choreography-test && npm run metro-map-test && npm run metro-forest-test && npm run metro-rootwall-test && npm run day-night-test && npm run sky-hint-test && npm run threshold-layout-test && npm run fare-gates-test && npm run threshold-light-test && npm run megalift-layout-test && npm run megalift-visual-test && npm run funicular-lifts-test && npm run drill-test && npm run shelter-test && npm run baths-test"
+    "metro-test": "npm run metro-layout-test && npm run nav-regions-test && npm run ghost-station-test && npm run centrepieces-test && npm run nav-metro-test && npm run metro-runtime-test && npm run zones-test && npm run escalator-phase-test && npm run metro-train-test && npm run metro-trainmodel-test && npm run metro-choreography-test && npm run metro-map-test && npm run metro-forest-test && npm run metro-rootwall-test && npm run cavern-shell-test && npm run day-night-test && npm run sky-hint-test && npm run threshold-layout-test && npm run fare-gates-test && npm run threshold-light-test && npm run megalift-layout-test && npm run megalift-visual-test && npm run funicular-lifts-test && npm run drill-test && npm run shelter-test && npm run baths-test"
   },
   "dependencies": {
     "n8ao": "2.0.1",

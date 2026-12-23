@@ -3,6 +3,7 @@
  * Source: docs/superpowers/specs/2026-10-06-meridian-deep-metro-design.md. Units: metres, +Y up, +Z north, x < 0 west.
  * Dependency-free (no three.js) so Node tests import it.
  */
+import { hallVersion } from './core/hallVersion';
 import type { Rect } from './layout';
 import type { ObbShape } from './player/regions';
 
@@ -1506,10 +1507,13 @@ export const VOID_LOOK = {
 } as const;
 
 export const MAP_WALL = { z: 20, xMin: -20, xMax: 20, yMin: -41, yMax: -34 } as const;
-export const WATER_WALL = { x: -60, zMin: 54, zMax: 94, yMin: -70, yMax: -34 } as const;
+/** The falling water: the original cavern's west wall, or (Living Cavern, `?hall=grand`) where the rain vortex is heard, see CAVERN_SHELL. */
+export const WATER_WALL = hallVersion === 'classic'
+  ? { x: -60, zMin: 54, zMax: 94, yMin: -70, yMax: -34 }
+  : { x: -62.5, zMin: 71, zMax: 77, yMin: -70, yMax: -34 };
 
 /**
- * Cloud-forest waterfall over the west wall (src/world/metro/waterWall.ts + waterfall*.ts). Rock depth is measured from x = WATER_WALL.x
+ * Original cavern: cloud-forest waterfall over the west wall (src/world/metro/classicCavern/waterWall.ts + waterfall*.ts). Rock depth is measured from x = WATER_WALL.x
  * toward +x and never exceeds maxDepth (face stays at x <= -58.35, clear of the Crossing floor edge at x = -58).
  * Cascades (z centre, ribbon width at the lip) keep clear of both Vesper bores (z 62.45, 85.55, 5 m wide + cut margin).
  */
@@ -1525,6 +1529,23 @@ export const WATERFALL = {
     { z: 80.2, w: 2.6 },
     { z: 91.2, w: 1.6 },
   ] as ReadonlyArray<{ readonly z: number; readonly w: number }>,
+} as const;
+
+/**
+ * The Living Cavern (user-approved 2026-12-23): one sculpted warm-white shell round the whole Crossing cavern. The section curves live in
+ * src/metro/cavernShell.ts; here are the numbers other modules share. The hidden shelter panels keep the course grid of SHELL.
+ */
+export const CAVERN_SHELL = {
+  /** Rain vortex: axis, still water level (a hand below the Crossing floor), pool radius, rim width, water radius at the halo ring. */
+  vortex: { x: -64.3, z: 74, waterY: -70.32, poolR: 5.5, rimW: 0.5, rTop: 3.1, ringY: -33.25 },
+  /** Apse in the west end wall, behind the wall line and between the two tunnels: plan radius at the foot and higher up. */
+  apse: { rFoot: 7, rTop: 9.2, y: [-65.5, -50] as readonly [number, number] },
+  /** Opening in the shell round the live map (half width, bottom, top, corner radius) and the width of its lip. */
+  map: { halfW: 18.75, y0: -40.7, y1: -34.25, r: 1.5, lip: 0.45 },
+  /** Width of the soft lip round the tunnel mouths. */
+  mouthLip: { meridian: 0.6, vesper: 1.1 },
+  /** Spring where the forest stream comes out from under the shell (south-west corner). */
+  spring: { xMin: -60, xMax: -57.85, zMin: 54.2, zMax: 60.75, y: -72.26 },
 } as const;
 export const DROPLETS = { count: 2400, rInner: 21, rOuter: 38, yTop: -33, yBottomMin: -42, bridgeExclusionHalfX: 12.5 } as const;
 
@@ -1558,9 +1579,9 @@ export const FOREST = {
 } as const;
 
 /**
- * The Root Wall (user ruling 2026-11-23): a colossal strangler fig grows out of the east end wall (x = +60), its trunks braided
+ * Original cavern: the Root Wall (user ruling 2026-11-23): a colossal strangler fig grows out of the east end wall (x = +60), its trunks braided
  * against the wall under the sky and its roots pouring ~35 m down to the base floor, arching over both Vesper east bores.
- * Pure data; plan and relief field live in src/metro/rootWallLayout.ts, geometry in src/world/metro/rootWall.ts.
+ * Pure data; plan and relief field live in src/metro/rootWallLayout.ts, geometry in src/world/metro/classicCavern/rootWall.ts.
  */
 export const ROOT_WALL = {
   /** Wall face the relief stands on (the shell's stone panels face at x = 60 - SHELL.proud). */
@@ -1869,7 +1890,7 @@ export function halcyonPlanterObstacleCircles(): Array<{ x: number; z: number; r
  */
 export const STREAM = {
   /** Water surface at the pool outlet, in the pond, and the extra drop of each riffle (the rest falls evenly along the channel). */
-  level: { start: WATERFALL.poolY, pond: -72.36, riffleDrop: 0.016 },
+  level: { start: CAVERN_SHELL.spring.y, pond: -72.36, riffleDrop: 0.016 },
   /** Lowest bed height (clear of the base floor slab) and deepest cut below the water surface. */
   bedMinY: CAVERN.baseFloorY + 0.03, maxDepth: 0.17,
   /** Bank crest above the water, its (lower) value at the pool outlet and the arc length over which it rises; bank ramp width; fade of the lifted mound. */

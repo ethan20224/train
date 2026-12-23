@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { dayNight } from '../../metro/dayNight';
-import type { MaterialLibrary } from '../../core/types';
-import { TRENCH, VESPER, WATER_WALL, WATERFALL } from '../../layoutMetro';
-import type { MetroMaterials } from './materials';
+import { dayNight } from '../../../metro/dayNight';
+import type { MaterialLibrary } from '../../../core/types';
+import { TRENCH, VESPER, WATER_WALL, WATERFALL } from '../../../layoutMetro';
+import type { MetroMaterials } from '../materials';
 import { buildMist } from './waterfallMist';
 import {
   ROCK_TEX, WF_GLSL, buildRockGeometry, createRockField, createRockMaterial, createRockTexture,

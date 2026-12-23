@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PresetName } from '../core/presets';
 import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
+import { hallVersion } from '../core/hallVersion';
 import { DISC, METRO_TRAIN, OCULUS, PORTALS, VESPER } from '../layoutMetro';
 import { disc } from '../metro/disc';
 import { onMetroFrame } from '../metro/runtime';
@@ -20,15 +21,12 @@ import { createGhostStation } from './metro/ghostStation';
 import { buildDisc } from './metro/disc';
 import { buildMegaLift } from './metro/megaLift';
 import { buildThresholdFixtures } from './metro/gates';
-import { buildCavernShell } from './metro/shell';
 import { buildBuriedSky } from './metro/sky';
 import { buildMeridianBridge } from './metro/meridian';
 import { buildCrossing } from './metro/crossing';
 import { buildHalcyonHall } from './metro/halcyon';
 import { buildBaths } from './metro/baths';
 import { buildPortals } from './metro/portals';
-import { buildWaterWall } from './metro/waterWall';
-import { buildRootWall } from './metro/rootWall';
 import { buildLiftsView } from './metro/liftsView';
 import { buildFunicularView } from './metro/funicularView';
 import { updateSensingHalo } from './metro/halo';
@@ -93,7 +91,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   const esc = buildEscalators(kit);
   voidGroup.add(esc.voidGroup);
   deepGroup.add(esc.deepGroup);
-  const shell = buildCavernShell(ctx.materials, kit, { omitPortalLiners: true });
+  // the start screen pairs the caverns with the halls: the original with the 1910 hall, the Living Cavern with the restored one
+  const cavern = (hallVersion === 'classic' ? await import('./metro/classicCavern') : await import('./metro/cavern')).buildCavern(ctx, kit);
   const sky = buildBuriedSky(ctx.materials, kit);
   const oak = makeOakTexture(ctx.renderer); // bridge handrail and Vesper's interior
   const meridian = buildMeridianBridge(ctx.materials, kit, oak);
@@ -101,31 +100,29 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   const halcyon = buildHalcyonHall(ctx.materials, kit, { omitPortalLiners: true, renderer: ctx.renderer });
   const baths = buildBaths(ctx.renderer);
   const portals = buildPortals(ctx.materials, kit);
-  const waterWall = buildWaterWall(ctx.materials, kit);
   const liftsView = buildLiftsView(ctx.materials, kit, ctx.renderer);
   const funicularView = buildFunicularView(ctx.materials, kit);
   const timetable = createTimetable({ seed: 42 });
   ctx.audio.setMetroTrainsProvider?.(() => timetable.trains());
-  const shelter = buildShelter(ctx.renderer, kit, shell, timetable);
+  const shelter = buildShelter(ctx.renderer, kit, cavern.shell, timetable);
   ctx.audio.setShelterProvider?.(shelter.sound);
   const trainsView = createTrainsView({ oak });
   const droplets = buildDroplets(kit);
   const mapWall = buildMapWall(ctx.materials, kit, ctx.renderer);
   const infoScreens = buildInfoScreens(ctx.materials, kit);
   const platformKit = buildPlatformKit(ctx.materials, kit, ctx.renderer);
-  const forest = buildForest(ctx.renderer);
+  const forest = buildForest(ctx.renderer, cavern.fireflies);
   const stream = buildStream();
   const walks = buildWalks(ctx.renderer, kit);
-  const rootWall = buildRootWall(ctx.renderer);
   voidGroup.add(liftsView.voidGroup, funicularView.voidGroup);
   deepGroup.add(
-    shell.group, sky.group, meridian.group, crossing.group, halcyon.group, portals.group,
-    waterWall.group, liftsView.deepGroup, funicularView.deepGroup, trainsView.object, droplets.group, mapWall.group, forest.group, stream.group, walks.group, rootWall.group, infoScreens.group, platformKit.group, shelter.deep, baths.group,
+    ...cavern.groups, sky.group, meridian.group, crossing.group, halcyon.group, portals.group,
+    liftsView.deepGroup, funicularView.deepGroup, trainsView.object, droplets.group, mapWall.group, forest.group, stream.group, walks.group, infoScreens.group, platformKit.group, shelter.deep, baths.group,
   );
   mergeStaticMeshes(deepGroup, [
     'meridianPsdFittings', 'vesperPsdFittings', 'halcyonPsdFittings', 'infoScreenHardware', 'platformKit_steel',
-    'meridianFloorBands', 'crossingFloorBands', 'cavernBaseFloor',
-    'cavernShellLights', 'halcyonLights', 'vesperTracksEdgeLights', 'meridianCove', 'walksLed',
+    'meridianFloorBands', 'crossingFloorBands', ...cavern.merge,
+    'halcyonLights', 'vesperTracksEdgeLights', 'meridianCove', 'walksLed',
   ]);
   const railClips: InstanceCuller[] = [];
   deepGroup.traverse((o) => { if (o.name.endsWith('TracksFastenings')) railClips.push(cullStaticMesh(o as THREE.InstancedMesh, 24)); });
@@ -231,7 +228,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     syncPortalWaves(timetable.trains(), realClock);
     droplets.updateReal(realClock);
     mapWall.updateReal(realClock);
-    waterWall.update(realClock);
+    cavern.update(realClock);
     stream.update(realClock);
     forest.update(realClock);
     updateSensingHalo(dt, feet);
@@ -245,10 +242,10 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
 
   root.add(voidGroup, ghost.object, deepGroup, shelter.old, impostors.deepImpostor, impostors.surfaceImpostor);
   root.userData.deepMaterials = [
-    ...kit.deepList, ...shell.deepMaterials, ...sky.deepMaterials, ...meridian.deepMaterials,
+    ...kit.deepList, ...cavern.deepMaterials, ...sky.deepMaterials, ...meridian.deepMaterials,
     ...crossing.deepMaterials, ...halcyon.deepMaterials, ...portals.deepMaterials,
-    ...waterWall.deepMaterials, ...liftsView.deepMaterials, ...funicularView.deepMaterials,
-    ...sinking.wellDeepMaterials, ...megaLift.deepMaterials, ...esc.deepMaterials, ...trainsView.pbrMaterials, ...droplets.deepMaterials, ...mapWall.deepMaterials, ...forest.deepMaterials, ...stream.deepMaterials, ...walks.deepMaterials, ...infoScreens.deepMaterials, ...platformKit.deepMaterials, ...rootWall.deepMaterials, ...shelter.deepMaterials,
+    ...liftsView.deepMaterials, ...funicularView.deepMaterials,
+    ...sinking.wellDeepMaterials, ...megaLift.deepMaterials, ...esc.deepMaterials, ...trainsView.pbrMaterials, ...droplets.deepMaterials, ...mapWall.deepMaterials, ...forest.deepMaterials, ...stream.deepMaterials, ...walks.deepMaterials, ...infoScreens.deepMaterials, ...platformKit.deepMaterials, ...shelter.deepMaterials,
   ];
   root.userData.bothZoneMaterials = [...liftsView.bothZoneMaterials, ...funicularView.bothZoneMaterials, ...megaLift.bothZoneMaterials];
   const voidMats = new Set<THREE.MeshStandardMaterial>();

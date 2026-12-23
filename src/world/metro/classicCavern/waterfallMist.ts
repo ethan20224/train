@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { WATER_WALL, WATERFALL } from '../../layoutMetro';
+import { WATER_WALL, WATERFALL } from '../../../layoutMetro';
 import { ROCK_TEX, WF_GLSL } from './waterfallRock';
-import { VESPER } from '../../layoutMetro';
+import { VESPER } from '../../../layoutMetro';
 
 /**
  * Cloud-forest mist rising from the pool: a few dozen large soft quads in ONE draw call, billboarded about the vertical axis

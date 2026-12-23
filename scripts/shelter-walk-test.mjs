@@ -1,11 +1,11 @@
-// The shelter through the REAL controls: node scripts/shelter-walk-test.mjs [--headed] [--shots=<dir>] (dev server on DEV_URL)
+// The shelter through the REAL controls: node scripts/shelter-walk-test.mjs [--headed] [--hall=classic] [--shots=<dir>] (dev server on DEV_URL)
 // tunnel mouth -> every flight -> gallery -> lever (E) -> watch the drill from the slot -> boardwalk -> quarters and back -> lever again -> as before.
 // The Ghost Station end of the tunnel is not joined in this build, so the player is set down at the mouth and again on the boardwalk.
 import fs from 'node:fs';
 import { launch, open } from './lib.mjs';
 const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8);
 const browser = await launch({ headed: process.argv.includes('--headed') });
-const { page, errors } = await open(browser, 'q=med&timescale=2', { noHmr: true });
+const { page, errors } = await open(browser, `q=med&timescale=2&hall=${process.argv.includes('--hall=classic') ? 'classic' : 'grand'}`, { noHmr: true });
 let failures = 0;
 const check = (c, m) => { if (!c) { failures++; console.log(`FAIL ${m}`); } else console.log(`ok   ${m}`); };
 await page.click('#intro .prompt');

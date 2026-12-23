@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WATERFALL, WATER_WALL } from '../../layoutMetro';
+import { WATERFALL, WATER_WALL } from '../../../layoutMetro';
 import { WF_GLSL, clamp01, smoothstep, vnoise, type RockField } from './waterfallRock';
 
 /**

@@ -18,7 +18,6 @@ import {
   SKY,
   THRESHOLD,
   VESPER,
-  WATER_WALL,
   SHELTER,
   FUNICULAR,
   GATES,
@@ -34,7 +33,7 @@ import {
   flagshipDeckY,
   type Vec3,
 } from '../layout';
-import { BATHS, BOARDWALK, FUNICULAR_RAIL_LEN, FUNICULAR_TRAVEL, HALL_VALIDATOR, STREAM, funicularPose, funicularRail, halcyonPoint } from '../layoutMetro';
+import { BATHS, BOARDWALK, CAVERN_SHELL, FUNICULAR_RAIL_LEN, FUNICULAR_TRAVEL, HALL_VALIDATOR, STREAM, funicularPose, funicularRail, halcyonPoint } from '../layoutMetro';
 import { boardwalkPlan } from '../metro/walks';
 import { LAB } from '../flagship/lab/labRoom';
 
@@ -73,7 +72,7 @@ export const PRESET_NAMES = [
   'shopseast',
   'throat',
   'throatbridge',
-  'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'funtop', 'funmid', 'funbottom', 'funrail', 'funcabin', 'deep', 'train', 'trainmeridian', 'trainvesper', 'trainhalcyon', 'cabinmeridian', 'cabinvesper', 'cabinhalcyon', 'bridgesouth', 'bridgef5', 'belly', 'bellytrain', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'liftlobby', 'liftsky', 'liftroom', 'liftup', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
+  'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'vortex', 'vortexpool', 'vortexup', 'caustics', 'terrace', 'terraces', 'gardenwall', 'cavernnorth', 'funicular', 'funtop', 'funmid', 'funbottom', 'funrail', 'funcabin', 'deep', 'train', 'trainmeridian', 'trainvesper', 'trainhalcyon', 'cabinmeridian', 'cabinvesper', 'cabinhalcyon', 'bridgesouth', 'bridgef5', 'belly', 'bellytrain', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'liftlobby', 'liftsky', 'liftroom', 'liftup', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'shelterslot', 'shelterslotsealed', 'shelterboard', 'shelterboardsealed', 'shelterlever', 'shelterblastopen', 'shelterblast', 'sheltertunnel', 'sheltertunnellanding', 'shelterlocker', 'shelterlockeropen', 'shelterlockermed', 'shelterdoor', 'sheltermess', 'sheltersleeping', 'shelterplant', 'shelteramberoff', 'shelteramber', 'sheltertrain',
   'bathsentry', 'bathsslot', 'baths', 'bathspool', 'bathstrain', 'bathssteam', 'bathshot', 'bathsplatform', 'bathsreserve',
   'pendulum', 'pendulumpegs', 'flapboard', 'flapboardclose', 'citymodel', 'cityclose', 'citytrains', 'centrepieces',
@@ -91,6 +90,7 @@ export interface CameraPreset {
 }
 
 const EYE = PLAYER.eyeHeight;
+const VX = CAVERN_SHELL.vortex;
 const BALCONY_EYE = LOUNGE_ROOM.floorY + PLAYER.eyeHeight;
 // Temporary compositions on the Flagship platforms (Task 7 of the Flagship phase 1 finalises the presets).
 const islandA = ISLANDS.find((i) => i.id === 'A')!;
@@ -332,8 +332,16 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
   glassfloor: { position: [-24, VESPER.topY + EYE, 66], target: [-16, HALCYON.topY, 80], intent: 'Standing on the glass panel looking down at the Halcyon platform.' },
   glassup: { position: [HALCYON.centre[0], HALCYON.topY + EYE, HALCYON.centre[1]], target: [-10, -40, 80], fov: 72, intent: 'From the Halcyon platform looking up through the glass: bridge, droplets, sky.' },
   mapwall: { position: [0, MERIDIAN.topY + EYE, 70], target: [0, (MAP_WALL.yMin + MAP_WALL.yMax) / 2, MAP_WALL.z], intent: 'From the Meridian island facing the map wall and running clock under the sky.' },
-  waterwall: { position: [-35, VESPER.topY + EYE, 74], target: [WATER_WALL.x, -56, 74], fov: 66, intent: 'Crossing floor west end facing the 36 m living water wall, top specular weir glint, parted Vesper portals, bench-planters and stainless foot trough.' },
-  onyx: { position: [34, VESPER.topY + EYE, 68.0], target: [60, -54, 76.5], fov: 66, intent: 'Crossing floor east end (clear of the funicular) facing the Root Wall: the colossal strangler fig pouring its roots over the east wall and wrapping both Vesper east portals, crown spreading under the sky.' },
+  waterwall: { position: [-34, VESPER.topY + EYE, 70.6], target: [VX.x, -56, VX.z], fov: 66, intent: 'Crossing floor west end on axis: the rain vortex in its planted apse, light bands sweeping into it from both sides.' },
+  onyx: { position: [34, VESPER.topY + EYE, 68.0], target: [60, -54, 76.5], fov: 66, intent: 'Crossing floor east end (clear of the funicular) facing the planted east wall of the living shell: terraces and crescent ledges under the sky rim.' },
+  vortex: { position: [-42, VESPER.topY + EYE, 76], target: [VX.x, -56, VX.z - 0.4], fov: 66, intent: 'The whole fall of the rain vortex, from the halo ring at the sky edge to the glowing pool.' },
+  vortexpool: { position: [-52, VESPER.topY + EYE, 78.5], target: [VX.x, -67, VX.z - 0.2], fov: 66, intent: 'At the west rail: the round lit pool, mist at the foot of the water, water-light on the shell.' },
+  vortexup: { position: [-57.3, VESPER.topY + EYE, 76.2], target: [VX.x, -40, VX.z], fov: 74, intent: 'At the west rail looking up the falling water into the halo ring and the sky.' },
+  caustics: { position: [-53, VESPER.topY + EYE, 75.5], target: [-65, -62, 81.5], fov: 46, intent: 'Water-light rippling up the white shell beside the pool.' },
+  terrace: { position: [7.5, MERIDIAN.topY + EYE, 103], target: [20, -46.5, 112], fov: 64, intent: 'From the Meridian island across the track: the planted terraces of the north nave arm, close.' },
+  terraces: { position: [-7.4, MERIDIAN.topY + EYE, 117], target: [19, -43.6, 98], fov: 66, intent: 'From the north end of the Meridian island: the long green wall stepping up to the sky rim.' },
+  gardenwall: { position: [-9.6, -70.6, 107], target: [-21, -57, 117], fov: 74, intent: 'On the west boardwalk belvedere looking up the terraces, water stepping down between them.' },
+  cavernnorth: { position: [0, MERIDIAN.topY + EYE, 84], target: [2, -42.5, 128], fov: 62, intent: 'Along the Meridian island to the north end: the vault rolling into the glowing sky rim, terraces on both sides.' },
   funicular: { position: [51.0, VESPER.topY + EYE + 0.3, 81.2], target: [31.5, -45.5, FUNICULAR.z], fov: 66, intent: 'From the east Crossing floor beside the bottom station looking up the white girder track as the level barrel cabin comes down out of the buried sky toward the camera.' },
   funtop: { position: [12.6, THRESHOLD.y + EYE, 70.6], target: [22.6, THRESHOLD.y + 1.75, 74.2], fov: 60, intent: 'Threshold: the funicular portal arch in the rib wall and the lit vault behind it, the barrel cabin docked behind its glass screens with the doors open.' },
   funmid: {

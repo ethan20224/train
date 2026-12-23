@@ -4,7 +4,7 @@ import { vnoise } from '../../metro/forestGround';
 import type { StoneInst } from '../../metro/streamPlan';
 import { patchForest } from './forest';
 import { STREAM_GLSL, followInstance } from './streamWater';
-import { WF_GLSL } from './waterfallRock';
+import { WF_GLSL } from './cavern/waterGlsl';
 
 /**
  * Every stone of the stream and pond as ONE InstancedMesh: bank stones, awash bed stones, riffle clusters, shoreline pebbles,

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { CAVERN, DROPLETS, FUNICULAR, LIFTS, OCULUS, SKY } from '../../layoutMetro';
+import { hallVersion } from '../../core/hallVersion';
+import { shellClearance } from '../../metro/cavernShell';
 import { InstanceCuller } from './instanceCull';
 import type { MetroMaterials } from './materials';
 
@@ -39,6 +41,7 @@ const WALL_CLEARANCE = 2.0;           // >= 2 m clear of every cavern wall
 const LIFT_CLEARANCE = LIFTS.tubeR + 2.0; // 3.4 m from each lift tube axis
 const FUNICULAR_HALF_Z = 3.0;         // z 74 ± 3 for x > 16
 const FUNICULAR_X_MIN = 16.0;
+const SHELL_CLEARANCE = 0.45;
 const GRID_PITCH = 0.84;              // tight architectural lattice (~2,150 droplets <= 2,400 budget, liquid Changi density)
 
 /** Tests whether world (x, z) is valid for a kinetic droplet anchor. Pure so Node layout tests can assert it. */
@@ -55,6 +58,8 @@ export function isValidDropletXZ(x: number, z: number): boolean {
     x >= CAVERN.nave.xMin + WALL_CLEARANCE && x <= CAVERN.nave.xMax - WALL_CLEARANCE &&
     z >= CAVERN.nave.zMin + WALL_CLEARANCE && z <= CAVERN.nave.zMax - WALL_CLEARANCE;
   if (!inTransept && !inNave) return false;
+  // The living shell's rim and top fold reach over the outer ring: keep the hanging lines clear of them
+  if (hallVersion === 'grand' && (shellClearance(x, SKY.y - 1.6, z) < SHELL_CLEARANCE || shellClearance(x, DROPLETS.yBottomMin, z) < SHELL_CLEARANCE)) return false;
   // Bridge corridor exclusion (|x| < 12.5) keeps droplets clear of Meridian trains and sky hangers
   if (Math.abs(x) < DROPLETS.bridgeExclusionHalfX) return false;
   // Lift tubes: >= 2 m clear of tube outer wall

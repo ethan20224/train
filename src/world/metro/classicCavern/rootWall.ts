@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ROOT_WALL as RW } from '../../layoutMetro';
-import { baseDepth, boreDist, mulberry32, reliefDepth, rootMinXAt, rootWallPlan, rootsOnly, vnoise, type V3 } from '../../metro/rootWallLayout';
-import { CELL, Mesher, MOSS, card, frond, mixc, patchForest, sharedFoliageAtlas, type Cell, type RGB } from './forest';
+import { ROOT_WALL as RW } from '../../../layoutMetro';
+import { baseDepth, boreDist, mulberry32, reliefDepth, rootMinXAt, rootWallPlan, rootsOnly, vnoise, type V3 } from '../../../metro/rootWallLayout';
+import { CELL, Mesher, MOSS, card, frond, mixc, patchForest, sharedFoliageAtlas, type Cell, type RGB } from '../forest';
 
 /**
  * The Root Wall (user ruling 2026-11-23): a colossal strangler fig grows out of the east end wall and pours its roots over

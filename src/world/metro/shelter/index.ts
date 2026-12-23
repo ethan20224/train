@@ -34,7 +34,7 @@ export interface ShelterBuild {
   snapshot(): object;
 }
 
-export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials, shell: CavernShellBuild, timetable: Timetable): ShelterBuild {
+export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials, shell: Pick<CavernShellBuild, 'hidden' | 'limestone'>, timetable: Timetable): ShelterBuild {
   const drill = createDrill(timetable);
   shelter.attach(drill);
   const envOld = roomEnvironment(renderer, 'old'), envNew = roomEnvironment(renderer, 'new');
