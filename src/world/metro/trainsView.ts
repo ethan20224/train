@@ -2,7 +2,7 @@
 // Never allocates per frame. The controller adds `pbrMaterials` (only) to metro.userData.deepMaterials so the deep env map applies.
 import * as THREE from 'three';
 import { METRO_TRAIN, TRACK_DETAIL } from '../../layoutMetro';
-import { createSharedMaterials, createTrainRig, LINE_COLORS, type TrainRig } from '../../metro/trainModel';
+import { createSharedMaterials, createTrainRig, LINE_COLORS, type DesignId, type TrainRig } from '../../metro/trainModel';
 import { trainSigns } from './trainSigns';
 import type { TrainState } from '../../metro/timetable';
 import { trackOf as defaultTrackOf, type LineId, type MetroTrack } from '../../metro/tracks';
@@ -10,7 +10,7 @@ import { trackOf as defaultTrackOf, type LineId, type MetroTrack } from '../../m
 export { LINE_COLORS };
 
 export interface TrainsViewDeps {
-  /** Timber texture for the Vesper interior. */
+  /** Timber texture for the garden train's interior. */
   oak?: THREE.Texture;
   trackOf?: (line: LineId, track: 0 | 1) => MetroTrack;
   /** Hands out each pooled rig as it is made (tests). */
@@ -21,6 +21,8 @@ export interface TrainsView {
   /** PBR materials of the pooled trains (body, glass, doors, upholstery, trim, underframe, stripe): the ones that should
    *  receive the deep env map. Controller: add these to metro.userData.deepMaterials and set their envMap. */
   pbrMaterials: THREE.MeshStandardMaterial[];
+  /** Design on show in each pool slot, in the order of `object.children`. */
+  readonly designs: readonly DesignId[];
   /** Every material used (also the unlit MeshBasic lights/card, which ignore envMap). For disposal only. */
   allMaterials: THREE.Material[];
   update(trains: readonly TrainState[], cameraPos: THREE.Vector3): void;
@@ -50,8 +52,13 @@ export function tunnelVisibilityFactor(s: number, portalIn: number, portalOut: n
   return t * t * (3 - 2 * t);
 }
 
-/** Lines the pool slots start on: the first three show one design each, so the warm-up uploads every design's geometry before the first train. */
-const SLOT_START: readonly LineId[] = ['meridian', 'vesper', 'halcyon', 'vesper'];
+/** Designs the pool slots start on: one each, so the warm-up uploads every design's geometry before the first train. */
+const SLOT_START: readonly DesignId[] = ['meridian', 'vesper', 'halcyon', 'vesperClassic'];
+/**
+ * Vesper runs two designs in turn: the original train, then the garden train. Each track keeps its own count, because trains usually
+ * arrive on the two tracks alternately and one shared count would then leave every track with a single design.
+ */
+export const VESPER_ROTATION: readonly DesignId[] = ['vesperClassic', 'vesper'];
 
 export function createTrainsView(deps: TrainsViewDeps = {}): TrainsView {
   const trackOf = deps.trackOf ?? defaultTrackOf;
@@ -65,18 +72,18 @@ export function createTrainsView(deps: TrainsViewDeps = {}): TrainsView {
     const rig = createTrainRig(createSharedMaterials(deps.oak ?? null, signs), SLOT_START[i]!);
     rig.group.visible = false;
     deps.onRig?.(rig);
-    // Warm slots 0-2 (near interior and far LOD card) inside DepthLook.precompile() so the first spawn has no shader or upload stall.
-    if (i < 3) {
-      rig.group.userData.warmupVisible = true;
-      rig.card.userData.warmupVisible = true;
-    }
+    // Warm every slot (near interior and far LOD card) inside DepthLook.precompile() so the first spawn has no shader or upload stall.
+    rig.group.userData.warmupVisible = true;
+    rig.card.userData.warmupVisible = true;
     object.add(rig.group);
     rigs.push(rig); slotId.push(-1); near.push(true);
   }
   const allMaterials = Array.from(new Set(rigs.flatMap((r) => r.materials)));
   const pbrMaterials = allMaterials.filter((m): m is THREE.MeshStandardMaterial => (m as THREE.MeshStandardMaterial).isMeshStandardMaterial === true);
   const seen: boolean[] = [false, false, false, false];
-  const slotLine: LineId[] = [...SLOT_START];
+  const slotDesign: DesignId[] = [...SLOT_START];
+  /** Vesper trains seen so far on each track. */
+  const vesperRun: [number, number] = [0, 0];
   const v = new THREE.Vector3();
 
   function update(trains: readonly TrainState[], cameraPos: THREE.Vector3): void {
@@ -99,9 +106,10 @@ export function createTrainsView(deps: TrainsViewDeps = {}): TrainsView {
         if (slot < 0) continue;                       // pool exhausted (timetable caps at 4): ignore extras
         slotId[slot] = t.id;
         near[slot] = true;
+        const design = t.line === 'vesper' ? VESPER_ROTATION[vesperRun[t.track]++ % VESPER_ROTATION.length]! : t.line;
+        if (slotDesign[slot] !== design) { rigs[slot]!.setDesign(design); slotDesign[slot] = design; }
       }
       const rig = rigs[slot]!;
-      if (slotLine[slot] !== t.line) { rig.setLine(t.line); slotLine[slot] = t.line; }
       const track = trackOf(t.line, t.track);
       const px = track.origin[0] + track.dir[0] * t.s, pz = track.origin[1] + track.dir[1] * t.s;
       rig.group.position.set(px, track.railY, pz);
@@ -118,5 +126,5 @@ export function createTrainsView(deps: TrainsViewDeps = {}): TrainsView {
       rig.setInteriorDetail(near[slot]!);
     }
   }
-  return { object, pbrMaterials, allMaterials, update };
+  return { object, pbrMaterials, allMaterials, designs: slotDesign, update };
 }

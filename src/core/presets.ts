@@ -458,15 +458,16 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     fov: 58,
     intent: 'On the Crossing floor beside the Vesper screen doors with a mirror train dwelling and doors open, looking along its nose, flank and open saloon toward the Meridian bridge.',
   },
-  // One stopped train per line (staged in world/metro.ts), from its nose and from inside. Trains stop centred on the platform, 40.75 m each way.
+  // One stopped train per line (staged in world/metro.ts), from its nose and from inside. Vesper runs two designs in turn, and the train staged
+  // here is the first of its track, the classic; the garden train is the next one in. Trains stop centred on the platform, 40.75 m each way.
   trainmeridian: { position: [14.6, MERIDIAN.railY + 3.3, 25.2], target: [10.3, MERIDIAN.railY + 1.9, 38], fov: 50, intent: 'Beside the south end of the Meridian bridge: the view train at the platform, long raked nose, glass running up over the roof.' },
-  trainvesper: { position: [45.4, VESPER.railY + 2.3, 60.7], target: [36.5, VESPER.railY + 2.0, VESPER.trackZ[0] + 0.3], fov: 62, intent: 'Beside the Vesper track: the garden train, round front with one oval pane, cream over sage, timber glowing behind picture windows.' },
+  trainvesper: { position: [45.4, VESPER.railY + 2.3, 60.7], target: [36.5, VESPER.railY + 2.0, VESPER.trackZ[0] + 0.3], fov: 62, intent: 'Beside the Vesper track: the classic train, satin aluminium, one domed pane in a line of light, jade stripe. After it the garden train, cream over sage, with one oval pane.' },
   trainhalcyon: (() => {
     const [px, pz] = halcyonPoint(45.7, 8.3), [tx, tz] = halcyonPoint(36.0, 6.2);
     return { position: [px, HALCYON.railY + 2.3, pz] as Vec3, target: [tx, HALCYON.railY + 1.95, tz] as Vec3, fov: 62, intent: 'In the Halcyon hall ahead of the night express: split screen, bronze flutes and lamps on a near-black body.' };
   })(),
   cabinmeridian: { position: [MERIDIAN.trackX[1], MERIDIAN.railY + 2.75, 62], target: [MERIDIAN.trackX[1] + 0.3, MERIDIAN.railY + 2.55, 45], fov: 78, intent: 'Inside the Meridian: pairs of seats looking out, glass overhead to a slim lit spine, the cavern sky above.' },
-  cabinvesper: { position: [14, VESPER.railY + 2.7, VESPER.trackZ[0]], target: [30, VESPER.railY + 2.25, VESPER.trackZ[0] - 0.25], fov: 74, intent: 'Inside the Vesper: slatted timber vault with two light lines, timber walls, green benches under wide windows, forest outside.' },
+  cabinvesper: { position: [14, VESPER.railY + 2.7, VESPER.trackZ[0]], target: [30, VESPER.railY + 2.25, VESPER.trackZ[0] - 0.25], fov: 74, intent: 'Inside the classic Vesper train: pale vault with two light lines, piped charcoal benches, champagne rails, a hairline of light down the floor, forest outside. The next train is the garden train in timber and green.' },
   cabinhalcyon: (() => {
     const [px, pz] = halcyonPoint(12, HALCYON.trackOffset), [tx, tz] = halcyonPoint(28, HALCYON.trackOffset - 0.3);
     return { position: [px, HALCYON.railY + 2.7, pz] as Vec3, target: [tx, HALCYON.railY + 2.1, tz] as Vec3, fov: 74, intent: 'Inside the Halcyon: dark panels, oxblood leather wing seats in pairs, table lamps, bronze ribs across a low coffered ceiling.' };
