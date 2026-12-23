@@ -4,16 +4,18 @@ import { shelterAmber } from '../../../lighting/looks';
 import { LEAVES } from '../../../metro/cavernShell';
 import { dayNight } from '../../../metro/dayNight';
 import { installSensingHalo } from '../halo';
+import type { MaterialLibrary } from '../../../core/types';
 import type { MetroMaterials } from '../materials';
+import { cavernLight, installSurface } from './surface';
 
 /**
- * The shell's one material: seamless cream-ivory plaster with a few fine joints. Light is part of it: `aGlow.x` is a surface that shines by itself (the wide bands
- * in the folds, the rim of the sky), `aGlow.y` the light those spill over the skin beside them. Near the rain vortex the pool throws rippling
- * water-light on it. Everything follows the station's day, golden hour and night, and the amber of a shelter drill.
+ * The shell's one material: wind-carved sandstone, laid down in thin beds of ochre, honey and umber that run level through every curve, cracked,
+ * streaked where water comes down it and furred with moss where things grow (`aGreen`). A few fine joints give it scale. Light is part of it:
+ * `aGlow.x` is a surface that shines by itself (the bands in the folds, the rim of the sky), `aGlow.y` the light those spill over the skin beside
+ * them. Near the rain vortex the pool throws rippling water-light on it. Everything follows the station's day, golden hour and night, and the
+ * amber of a shelter drill. All of it is laid out in the skin's resting place, so a hidden leaf carries its own piece of the wall.
  */
-const uTime = { value: 0 };
-/** Colour of the bands, of the light they spill, and of the pool (linear, HDR). Shared with the vortex and the terraces. */
-export const cavernLight = { uTime, uBand: { value: new THREE.Vector3() }, uSpill: { value: new THREE.Vector3() }, uPool: { value: new THREE.Vector3() }, uCaustic: { value: 0 } };
+export { cavernLight };
 
 const V = CAVERN_SHELL.vortex;
 export const CAUSTIC_GLSL = /* glsl */ `
@@ -63,23 +65,55 @@ float cvJoints(vec3 p, float u, vec3 n) {
   return j;
 }`;
 
-export function createShellMaterial(kit: MetroMaterials): { material: THREE.MeshStandardMaterial; update(realTimeSec: number): void } {
+export function createShellMaterial(lib: MaterialLibrary, kit: MetroMaterials): { material: THREE.MeshStandardMaterial; update(realTimeSec: number): void } {
   const mat = new THREE.MeshStandardMaterial({
-    name: 'metroDeepShell', color: new THREE.Color(0.69, 0.595, 0.455), vertexColors: true, roughness: 0.62, metalness: 0,
-    normalMap: kit.deep.honedLimestone.normalMap, normalScale: new THREE.Vector2(0.1, 0.1), envMapIntensity: 1,
+    name: 'metroDeepShell', color: new THREE.Color(1, 1, 1), vertexColors: true, roughness: 0.86, metalness: 0,
+    normalMap: kit.deep.honedLimestone.normalMap, normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 1.35,
   });
+  const cracks = { value: (lib.get('columnMarble') as THREE.MeshStandardMaterial).map }, rough = { value: kit.deep.strata.map };
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uCvTime: cavernLight.uTime, uBand: cavernLight.uBand, uSpill: cavernLight.uSpill, uPool: cavernLight.uPool, uCaustic: cavernLight.uCaustic });
+    Object.assign(sh.uniforms, { uCvTime: cavernLight.uTime, uBand: cavernLight.uBand, uSpill: cavernLight.uSpill, uPool: cavernLight.uPool, uCaustic: cavernLight.uCaustic, uCracks: cracks, uRough: rough });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aGlow;\nvarying vec2 vGlow;\nvarying vec3 vCvPos;\nvarying vec3 vCvRest;\nvarying float vCvU;\nvarying vec3 vCvNor;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\n  vGlow = aGlow;\n  vCvRest = position;\n  vCvU = uv.x * 6.0;\n  vCvPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vCvNor = mat3(modelMatrix) * objectNormal;');
+      .replace('#include <common>', '#include <common>\nattribute vec2 aGlow;\nattribute float aGreen;\nvarying vec3 vGlow;\nvarying vec3 vCvPos;\nvarying vec3 vCvRest;\nvarying float vCvU;\nvarying vec3 vCvNor;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vGlow = vec3(aGlow, aGreen);\n  vCvRest = position;\n  vCvU = uv.x * 6.0;\n  vCvPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vCvNor = mat3(modelMatrix) * objectNormal;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uCvTime;\nuniform vec3 uBand;\nuniform vec3 uSpill;\nuniform vec3 uPool;\nuniform float uCaustic;\nvarying vec2 vGlow;\nvarying vec3 vCvPos;\nvarying vec3 vCvRest;\nvarying float vCvU;\nvarying vec3 vCvNor;\n${CAUSTIC_GLSL}\n${JOINT_GLSL}`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= 1.0 - 0.6 * cvJoints(vCvRest, vCvU, vCvNor);')
+      .replace('#include <common>', `#include <common>\nuniform float uCvTime;\nuniform vec3 uBand;\nuniform vec3 uSpill;\nuniform vec3 uPool;\nuniform float uCaustic;\nuniform sampler2D uCracks;\nuniform sampler2D uRough;\nvarying vec3 vGlow;\nvarying vec3 vCvPos;\nvarying vec3 vCvRest;\nvarying float vCvU;\nvarying vec3 vCvNor;\n${CAUSTIC_GLSL}\n${JOINT_GLSL}`)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+  vec3 shW = cvWeights(normalize(vCvNor)), shP = vCvRest;
+  vec4 shA = cvNoise(shP, shW, vec2(0.021, 0.027)), shB = cvNoise(shP, shW, vec2(0.11, 0.13));
+  float shMoss, shH;
+  {
+    vec3 crack = cvTri(uCracks, shP, shW, 0.29).rgb, chip = cvTri(uRough, shP, shW, 0.43).rgb;
+    float grain = dot(crack, vec3(0.33)), lum = dot(chip, vec3(0.33)) * 12.0;
+    // beds: level layers bent a little, each its own tone
+    float bed = shP.y + 2.6 * (shA.r - 0.5) + 0.5 * (shB.g - 0.5);
+    float b1 = texture2D(uCvNoise, vec2(bed * 0.031, 0.13)).r, b2 = texture2D(uCvNoise, vec2(bed * 0.117, 0.61)).g, b3 = texture2D(uCvNoise, vec2(bed * 0.43, 0.87)).r;
+    vec3 stone = mix(vec3(0.35, 0.28, 0.19), vec3(0.5, 0.415, 0.295), smoothstep(0.25, 0.75, b1));
+    stone = mix(stone, vec3(0.25, 0.185, 0.12), smoothstep(0.58, 0.8, b2) * 0.75);
+    stone = mix(stone, vec3(0.56, 0.475, 0.345), smoothstep(0.6, 0.82, b3) * 0.5);
+    stone *= 0.78 + 0.5 * shA.g;
+    stone *= mix(vec3(1.0), mix(vec3(grain), crack, 0.45) * 1.8, 0.85) * (0.7 + 0.3 * min(lum, 1.6));
+    // water comes down the wall in dark tails
+    vec3 run = shP + (cvNoise(shP, shW, vec2(0.23, 0.31)).rgb - 0.5) * vec3(1.5, 0.0, 1.5); // it wanders on its way
+    float tail = cvNoise(run, shW, vec2(0.13, 0.0085)).r * 0.6 + cvNoise(run, shW, vec2(0.31, 0.021)).g * 0.4;
+    float wet = smoothstep(0.42, 0.84, tail + 0.1 * vGlow.z);
+    stone *= mix(vec3(1.0), vec3(0.5, 0.49, 0.46), wet * 0.75);
+    // moss: thick where the garden grows, creeping out along the damp and the cracks
+    float edge = vGlow.z * 1.15 + (shB.r - 0.5) * 0.9 + (shA.g - 0.5) * 0.5 + wet * 0.22 - (grain - 0.55) * 0.5 - 0.2 * vGlow.y;
+    shMoss = smoothstep(0.4, 0.72, edge);
+    float tuft = 0.0;
+    if (shMoss > 0.01) tuft = cvNoise(shP, shW, vec2(0.31, 0.34)).r * 0.36 + cvNoise(shP, shW, vec2(0.83, 0.77)).g * 0.34 + cvNoise(shP, shW, vec2(2.3, 2.1)).a * 0.3;
+    vec3 moss = mix(vec3(0.016, 0.03, 0.008), vec3(0.115, 0.15, 0.03), smoothstep(0.3, 0.75, tuft)) * (0.75 + 0.5 * shA.r);
+    diffuseColor.rgb *= mix(stone, moss, shMoss);
+    shH = mix(grain * 0.035 + lum * 0.012, tuft * 0.09, shMoss);
+    diffuseColor.rgb *= 1.0 - 0.55 * cvJoints(vCvRest, vCvU, vCvNor) * (1.0 - shMoss);
+  }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.97, shMoss);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = mix(normal, cvBump(-vViewPosition, normal, shH), 1.0 - smoothstep(14.0, 60.0, length(vViewPosition)) * 0.7);\n  normal = normalize(normal);')
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
   {
-    float own = vGlow.x * vGlow.x * (3.0 - 2.0 * vGlow.x);
-    totalEmissiveRadiance += uBand * own + diffuseColor.rgb * uSpill * vGlow.y * vGlow.y * (1.0 - own);
+    float own = vGlow.x * vGlow.x * (3.0 - 2.0 * vGlow.x) * (1.0 - 0.35 * shB.g);
+    totalEmissiveRadiance += uBand * own + diffuseColor.rgb * uSpill * vGlow.y * vGlow.y * (1.0 - own) * 1.7;
     diffuseColor.rgb *= 1.0 - 0.75 * own;
     vec3 q = vCvPos - vec3(${V.x.toFixed(2)}, ${V.waterY.toFixed(2)}, ${V.z.toFixed(2)});
     float r = length(q.xz);
@@ -97,6 +131,7 @@ export function createShellMaterial(kit: MetroMaterials): { material: THREE.Mesh
   }`);
   };
   mat.customProgramCacheKey = () => 'cavernShell';
+  installSurface(mat, 'shell', { dapple: 0.72, pool: 0, spill: 0 });
   installSensingHalo(mat);
 
   const mix3 = (out: THREE.Vector3, day: readonly number[], golden: readonly number[], night: readonly number[], amber: readonly number[]): void => {
@@ -105,10 +140,10 @@ export function createShellMaterial(kit: MetroMaterials): { material: THREE.Mesh
     out.set(f(0), f(1), f(2));
   };
   const update = (t: number): void => {
-    uTime.value = t;
-    mix3(cavernLight.uBand.value, [2.0, 1.56, 1.04], [2.3, 1.55, 0.85], [2.1, 1.1, 0.42], [1.7, 0.72, 0.17]);
-    mix3(cavernLight.uSpill.value, [0.5, 0.36, 0.21], [0.6, 0.4, 0.2], [0.85, 0.42, 0.15], [0.5, 0.2, 0.045]);
-    mix3(cavernLight.uPool.value, [0.95, 0.9, 0.74], [0.95, 0.74, 0.48], [1.1, 0.8, 0.46], [0.7, 0.32, 0.09]);
+    cavernLight.uTime.value = t;
+    mix3(cavernLight.uBand.value, [1.15, 0.78, 0.42], [1.55, 0.95, 0.45], [1.5, 0.7, 0.24], [1.7, 0.72, 0.17]);
+    mix3(cavernLight.uSpill.value, [0.62, 0.42, 0.22], [0.75, 0.47, 0.22], [1.25, 0.62, 0.22], [0.7, 0.28, 0.06]);
+    mix3(cavernLight.uPool.value, [0.8, 0.88, 0.76], [0.95, 0.74, 0.48], [1.1, 0.8, 0.46], [0.7, 0.32, 0.09]);
     cavernLight.uCaustic.value = 1.9 - 0.8 * Math.max(dayNight.state.night, shelterAmber.value); // by day it has the sky to compete with
   };
   update(0);

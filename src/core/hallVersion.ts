@@ -1,7 +1,8 @@
 /**
  * Which station this page load builds: `?hall=classic` is the 1910 original hall with the original Crossing cavern, `?hall=grand` (the
  * default, also for autostart and camera presets) the restored hall with the Living Cavern. Fixed for the life of the page: the start screen switches by reloading with the other value, so only one
- * hall is ever in memory. Geometry people can touch is the same in both; navigation does not read this. Dependency-free (layout.ts and the
+ * hall is ever in memory. Geometry people can touch is the same in both but for one walk: the canopy walk's west arm (CANOPY_WALK
+ * in layoutMetro.ts) exists only with the Living Cavern, for the eye and for navigation alike. Dependency-free (layout.ts and the
  * Node tests import it).
  */
 export const HALL_VERSIONS = ['classic', 'grand'] as const;

@@ -33,6 +33,8 @@ export class WalkBags {
   metal: THREE.BufferGeometry[] = [];
   glass: THREE.BufferGeometry[] = [];
   led: THREE.BufferGeometry[] = [];
+  /** Glass you walk on. */
+  deckGlass: THREE.BufferGeometry[] = [];
   private seed = 1;
   /** Deterministic per-element texture offset so neighbouring boards never repeat exactly. */
   rnd(): number {

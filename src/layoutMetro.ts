@@ -1638,14 +1638,14 @@ export const WATERFALL = {
 } as const;
 
 /**
- * The Living Cavern (user-approved 2026-12-23): one sculpted warm-white shell round the whole Crossing cavern. The section curves live in
- * src/metro/cavernShell.ts; here are the numbers other modules share. The hidden shelter panels keep the course grid of SHELL.
+ * The Living Cavern (user-approved 2026-12-23, overgrown 2026-12-24): one flowing sandstone shell round the whole Crossing cavern, swallowed by
+ * jungle. The section curves live in src/metro/cavernShell.ts, the banyan roots and the vortex cliff in src/metro/cavernRelief.ts; here are the numbers other modules share. The hidden shelter panels keep the course grid of SHELL.
  */
 export const CAVERN_SHELL = {
   /** Rain vortex: axis, still water level (a hand below the Crossing floor), pool radius, rim width, water radius at the halo ring. */
-  vortex: { x: -64.3, z: 74, waterY: -70.32, poolR: 5.5, rimW: 0.5, rTop: 3.1, ringY: -33.25 },
+  vortex: { x: -65.2, z: 74, waterY: -70.32, poolR: 6.4, rimW: 0.5, rTop: 4.4, ringY: -33.25 },
   /** Apse in the west end wall, behind the wall line and between the two tunnels: plan radius at the foot and higher up. */
-  apse: { rFoot: 7, rTop: 9.2, y: [-65.5, -50] as readonly [number, number] },
+  apse: { rFoot: 7.4, rTop: 9.6, y: [-65.5, -50] as readonly [number, number] },
   /** Opening in the shell round the live map (half width, bottom, top, corner radius) and the width of its lip. */
   map: { halfW: 18.75, y0: -40.7, y1: -34.25, r: 1.5, lip: 0.45 },
   /** Width of the soft lip round the tunnel mouths. */
@@ -1731,6 +1731,8 @@ export interface WalkPad {
   readonly open: ReadonlyArray<{ readonly side: 'n' | 's' | 'e' | 'w'; readonly c: number; readonly half: number }>;
 }
 
+/** The canopy walk's west arm belongs to the Living Cavern; the original cavern keeps its own walk. */
+const WEST_WALK = hallVersion === 'grand';
 /**
  * Canopy walk (user-approved 2026-11-23). Leaves the floating Meridian island through a gap in its SOUTH end balustrade
  * (x +-gapHalf, z = island.zMin), so no platform screen door is touched. South of the island (z 20..29, between the two
@@ -1740,6 +1742,10 @@ export interface WalkPad {
  * bridge (hangers at x = 12.22) through the east treetops to a viewing platform over the south nave arm at z 55.6..59.8.
  * Droplets (bottom >= -42, ring r 21..38 about (0, 74)) never come within 0.6 m of a walker's head (deck <= -44.4 there).
  * Hung from the buried sky on hairline stainless rods every ~4.6 m (like the bridge hangers). Width 2.0 m, rail line +-1.0.
+ *
+ * Living Cavern only (`?hall=grand`, user-approved 2026-12-24): from the same first pad a second arm mirrors the stair and the crossing to the WEST
+ * train, then leaves the straight and winds (`west.curve`, a spline, falling 1:12) through the treetops of the west transept, 22 m over the
+ * tracks and the Crossing floor, to a round lookout in the spray of the rain vortex. Its deck is glass between steel ribs.
  */
 export const CANOPY_WALK = {
   halfWidth: 1.0,
@@ -1754,12 +1760,22 @@ export const CANOPY_WALK = {
     { id: 'stair', kind: 'stair', axis: 'x', across: 25.8, from: 1.0, to: 8.4, yFrom: -46, yTo: -42.0 },
     { id: 'cross', kind: 'bridge', axis: 'x', across: 25.8, from: 8.4, to: 13.6, yFrom: -42.0, yTo: -42.0 },
     { id: 'walk', kind: 'ramp', axis: 'z', across: 14.6, from: 26.8, to: 55.6, yFrom: -42.0, yTo: -44.4 },
+    ...(WEST_WALK ? [
+      { id: 'stairW', kind: 'stair', axis: 'x', across: 25.8, from: -1.0, to: -8.4, yFrom: -46, yTo: -42.0 },
+      { id: 'crossW', kind: 'bridge', axis: 'x', across: 25.8, from: -8.4, to: -13.6, yFrom: -42.0, yTo: -42.0 },
+    ] as const : []),
   ] as readonly WalkSeg[],
   pads: [
-    { id: 'turnS', x: 0, z: 25.8, hx: 1, hz: 1, y: -46, open: [{ side: 'n', c: 0, half: 1 }, { side: 'e', c: 25.8, half: 1 }] },
+    { id: 'turnS', x: 0, z: 25.8, hx: 1, hz: 1, y: -46, open: [{ side: 'n', c: 0, half: 1 }, { side: 'e', c: 25.8, half: 1 }, ...(WEST_WALK ? [{ side: 'w', c: 25.8, half: 1 }] as const : [])] },
     { id: 'turnE', x: 14.6, z: 25.8, hx: 1, hz: 1, y: -42.0, open: [{ side: 'w', c: 25.8, half: 1 }, { side: 'n', c: 14.6, half: 1 }] },
     { id: 'view', x: 15.2, z: 57.7, hx: 2.1, hz: 2.1, y: -44.4, open: [{ side: 's', c: 14.6, half: 1 }] },
+    ...(WEST_WALK ? [{ id: 'turnW', x: -14.6, z: 25.8, hx: 1, hz: 1, y: -42.0, open: [{ side: 'e', c: 25.8, half: 1 }, { side: 'n', c: -14.6, half: 1 }] }] as const : []),
   ] as readonly WalkPad[],
+  /** The west arm's spline from the pad's edge, its fall, and the round lookout at its end. */
+  west: WEST_WALK ? {
+    curve: [[-14.6, 26.8], [-14.6, 32], [-14.6, 38], [-14.5, 44], [-15.0, 50], [-16.8, 56.2], [-21.4, 61.2], [-28, 62.3], [-35, 59.9], [-42, 59.2], [-48, 61.9], [-51.6, 66.8], [-52.8, 71.6]] as ReadonlyArray<readonly [number, number]>,
+    slope: 1 / 12.2, stationPitch: 0.6, lookoutR: 2.5,
+  } : null,
 } as const;
 
 /**

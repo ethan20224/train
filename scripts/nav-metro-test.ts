@@ -442,6 +442,21 @@ test('canopy walk: island south end -> stair -> bridge over the east train -> 1:
   assert.ok(maxStep(back) <= 0.35, `canopy back: max y step ${maxStep(back).toFixed(3)}`);
 });
 
+test('canopy walk, west arm: over the west train, winding down through the treetops to the lookout by the vortex, and all the way back', () => {
+  const plan = allWalkPlans()[0]!, path = plan.path!, e = path.endPad, start = at(0, 31, MERIDIAN.topY);
+  const route: Array<[number, number]> = [[0, 29.8], [0, 25.8], [-14.6, 25.8], ...path.stations.filter((_, i) => i % 2 === 0).map((q): [number, number] => [q.x, q.z]), [e.x, e.z]];
+  const trail = walkRoute('west out', start, route), end = trail[trail.length - 1]!;
+  near(end.y, e.y, 0.06, 'lookout height');
+  assert.ok(maxStep(trail) <= 0.35, `max y step ${maxStep(trail).toFixed(3)}`);
+  for (const p of trail) if (p.x < -8.9 && p.x > -12.2) assert.ok(p.y - 0.3 >= MERIDIAN.railY + METRO_TRAIN.height + 0.5, `deck over the train at x=${p.x.toFixed(2)} is too low (${p.y})`);
+  assert.ok(path.rails.every(([l, r]) => l !== 'none' && r !== 'none'), 'a side without a balustrade');
+  // the balustrades hold: straight at the rail from anywhere on the arm or the lookout, nobody gets past it
+  for (const q of path.stations.filter((_, i) => i % 5 === 0)) for (const s of [-1, 1]) { const p = walk(at(q.x, q.z, q.y), new Vector3(q.x - q.tz * s * 4, 0, q.z + q.tx * s * 4)); assert.ok(path.stations.some((w) => Math.hypot(w.x - p.x, w.z - p.z) < path.halfWidth) || Math.hypot(p.x - e.x, p.z - e.z) < e.r, `off the deck at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`); }
+  for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2, p = walk(at(e.x, e.z, e.y), new Vector3(e.x + Math.cos(a) * 6, 0, e.z + Math.sin(a) * 6)); assert.ok(Math.hypot(p.x - e.x, p.z - e.z) < e.r || path.stations.some((w) => Math.hypot(w.x - p.x, w.z - p.z) < path.halfWidth), 'off the lookout'); }
+  const back = walkRoute('west back', end, [...route].reverse().slice(1).concat([[0, 31]]));
+  near(back[back.length - 1]!.y, MERIDIAN.topY, 0.02, 'back on the island');
+});
+
 for (const side of [1, -1] as const) {
   test(`boardwalk ${side > 0 ? 'east' : 'west'}: Crossing floor -> stair -> footbridge over the Vesper track -> descent -> spline boardwalk -> belvedere, and back`, () => {
     const plan = boardwalkPlan(side);

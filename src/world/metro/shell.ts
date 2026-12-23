@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/types';
 import { CAVERN, CAVERN_SHELL, DISC, MAP_WALL, OCULUS, SHELL, VESPER } from '../../layoutMetro';
-import { LEAVES, LEDGES, OPENINGS, ROWS, STATIONS, WALLS, cutOutline, insetAt, rowsOf, shellPoint, skinInset, type LeafRect, type Ledge, type Opening, type P2 } from '../../metro/cavernShell';
+import { LEAVES, LEDGES, OPENINGS, ROWS, STATIONS, WALLS, cutOutline, greenAt, greenOnWall, insetAt, rowsOf, shellPoint, skinInset, type LeafRect, type Ledge, type Opening, type P2 } from '../../metro/cavernShell';
 import { GeoBag, v3 } from '../concourse/geo';
+import { brokenSlabs } from './cavern/banyan';
 import { createShellMaterial } from './cavern/shellMaterial';
 import type { MetroMaterials } from './materials';
 
@@ -39,18 +40,18 @@ export interface CavernShellBuild {
 /** A piece of the shell that can move: shut, it is exactly the wall. `out` = unit normal into the rock. */
 export interface HiddenLeaf { id: string; geometry: THREE.BufferGeometry; x0: number; x1: number; y0: number; y1: number; z: number; out: 1 | -1 }
 
-/** position, normal, uv, colour, own light, washed light, and the clip coordinates (a, y) while meshing. */
-interface Vert { p: THREE.Vector3; n: THREE.Vector3; u: number; v: number; c: readonly [number, number, number]; core: number; wash: number; a: number; y: number }
+/** position, normal, uv, colour, own light, washed light, growth, and the clip coordinates (a, y) while meshing. */
+export interface Vert { p: THREE.Vector3; n: THREE.Vector3; u: number; v: number; c: readonly [number, number, number]; core: number; wash: number; a: number; y: number; g?: number }
 
-class Skin {
-  private readonly pos: number[] = []; private readonly nor: number[] = []; private readonly uv: number[] = []; private readonly col: number[] = []; private readonly glow: number[] = [];
+export class Skin {
+  private readonly pos: number[] = []; private readonly nor: number[] = []; private readonly uv: number[] = []; private readonly col: number[] = []; private readonly glow: number[] = []; private readonly green: number[] = [];
   private readonly idx: number[] = [];
   private readonly ids = new Map<Vert, number>();
   id(q: Vert): number {
     let i = this.ids.get(q);
     if (i === undefined) {
       this.ids.set(q, (i = this.pos.length / 3));
-      this.pos.push(q.p.x, q.p.y, q.p.z); this.nor.push(q.n.x, q.n.y, q.n.z); this.uv.push(q.u / TILE, q.v / TILE); this.col.push(...q.c); this.glow.push(q.core, q.wash);
+      this.pos.push(q.p.x, q.p.y, q.p.z); this.nor.push(q.n.x, q.n.y, q.n.z); this.uv.push(q.u / TILE, q.v / TILE); this.col.push(...q.c); this.glow.push(q.core, q.wash); this.green.push(q.g ?? 0.3);
     }
     return i;
   }
@@ -64,7 +65,7 @@ class Skin {
   }
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
-    for (const [n, d, k] of [['position', this.pos, 3], ['normal', this.nor, 3], ['uv', this.uv, 2], ['color', this.col, 3], ['aGlow', this.glow, 2]] as const) g.setAttribute(n, new THREE.Float32BufferAttribute(d, k));
+    for (const [n, d, k] of [['position', this.pos, 3], ['normal', this.nor, 3], ['uv', this.uv, 2], ['color', this.col, 3], ['aGlow', this.glow, 2], ['aGreen', this.green, 1]] as const) g.setAttribute(n, new THREE.Float32BufferAttribute(d, k));
     g.setIndex(this.idx);
     g.computeBoundingSphere();
     return g;
@@ -90,7 +91,7 @@ function gridNormals(pts: readonly (readonly THREE.Vector3[])[], ringI: boolean)
 
 const mix = (a: Vert, b: Vert, t: number): Vert => {
   const f = (p: number, q: number): number => p + (q - p) * t;
-  return { p: a.p.clone().lerp(b.p, t), n: a.n.clone().lerp(b.n, t).normalize(), u: f(a.u, b.u), v: f(a.v, b.v), c: [f(a.c[0], b.c[0]), f(a.c[1], b.c[1]), f(a.c[2], b.c[2])], core: f(a.core, b.core), wash: f(a.wash, b.wash), a: f(a.a, b.a), y: f(a.y, b.y) };
+  return { p: a.p.clone().lerp(b.p, t), n: a.n.clone().lerp(b.n, t).normalize(), u: f(a.u, b.u), v: f(a.v, b.v), c: [f(a.c[0], b.c[0]), f(a.c[1], b.c[1]), f(a.c[2], b.c[2])], core: f(a.core, b.core), wash: f(a.wash, b.wash), g: f(a.g ?? 0.3, b.g ?? 0.3), a: f(a.a, b.a), y: f(a.y, b.y) };
 };
 /** Counter-clockwise convex outline in (a, y). */
 const ccw = (o: readonly P2[]): P2[] => { let s = 0; o.forEach((p, i) => { const q = o[(i + 1) % o.length]!; s += p[0] * q[1] - q[0] * p[1]; }); return s < 0 ? [...o].reverse() : [...o]; };
@@ -138,7 +139,7 @@ function skinOf(skin: Skin): void {
     return col.map((p, j): Vert => {
       const r = rows[j]!, foot = depthTone(p.y);
       const c = [0, 1, 2].map((q) => foot * (1 - r.soil) + SOIL[q]! * r.soil) as [number, number, number];
-      return { p, n: nor[i]![j]!, u: len[i]!, v: r.t, c, core: r.core, wash: r.wash, a: as[i]![j]!, y: p.y };
+      return { p, n: nor[i]![j]!, u: len[i]!, v: r.t, c, core: r.core, wash: r.wash, g: greenAt(i % n, p.y), a: as[i]![j]!, y: p.y };
     });
   });
   const holes = new Map<number, P2[][]>();
@@ -177,7 +178,7 @@ function ledgeOf(skin: Skin, l: Ledge): void {
   let u = 0;
   skin.sheet(pts.map((col, i) => {
     if (i > 0) u += col[BELLY]!.distanceTo(pts[i - 1]![BELLY]!);
-    return col.map((p, j): Vert => { const f = depthTone(p.y) * (j < BELLY ? 0.86 + (0.14 * j) / BELLY : 1), e = soil[j]!; return { p, n: nor[i]![j]!, u, v: j * 0.2, c: [f * (1 - e) + SOIL[0] * e, f * (1 - e) + SOIL[1] * e, f * (1 - e) + SOIL[2] * e], core: glow[j]!, wash: 0.25, a: 0, y: 0 }; });
+    return col.map((p, j): Vert => { const f = depthTone(p.y) * (j < BELLY ? 0.86 + (0.14 * j) / BELLY : 1), e = soil[j]!; return { p, n: nor[i]![j]!, u, v: j * 0.2, c: [f * (1 - e) + SOIL[0] * e, f * (1 - e) + SOIL[1] * e, f * (1 - e) + SOIL[2] * e], core: glow[j]!, wash: 0.25, g: 0.85, a: 0, y: 0 }; });
   }));
 }
 
@@ -237,7 +238,7 @@ function leafOf(l: LeafRect): HiddenLeaf {
   const NX = Math.max(1, Math.round((l.a1 - l.a0) / 1.0)), NY = 6, face: Vert[][] = [];
   for (let u = 0; u <= NX; u++) face.push(Array.from({ length: NY + 1 }, (_, v): Vert => {
     const a = l.a0 + ((l.a1 - l.a0) * u) / NX, y = l.y0 + ((l.y1 - l.y0) * v) / NY, f = depthTone(y);
-    return { p: wallPoint(l.wall, a, y, 0), n, u: a, v: y - CAVERN.baseFloorY, c: [f, f, f], core: 0, wash: washAt(a, y), a: 0, y: 0 };
+    return { p: wallPoint(l.wall, a, y, 0), n, u: a, v: y - CAVERN.baseFloorY, c: [f, f, f], core: 0, wash: washAt(a, y), g: greenOnWall(l.wall, a, y), a: 0, y: 0 };
   }));
   s.sheet(face);
   const o: P2[] = [[l.a0, l.y0], [l.a1, l.y0], [l.a1, l.y1], [l.a0, l.y1]], w = WALLS[l.wall]!;
@@ -255,7 +256,7 @@ function turned(skin: Skin, prof: ReadonlyArray<readonly [number, number, number
   const V = CAVERN_SHELL.vortex;
   const pts = Array.from({ length: segs + 1 }, (_, i) => { const a = -(i / segs) * Math.PI * 2; return prof.map(([r, y]) => v3(V.x + r * Math.cos(a), y, V.z + r * Math.sin(a))); });
   const nor = gridNormals(pts, true);
-  skin.sheet(pts.map((col, i) => col.map((p, j): Vert => ({ p, n: nor[i]![j]!, u: (i / segs) * prof[j]![0] * 6, v: j * 0.2, c: WHITE, core: prof[j]![2], wash: prof[j]![3], a: 0, y: 0 }))));
+  skin.sheet(pts.map((col, i) => col.map((p, j): Vert => ({ p, n: nor[i]![j]!, u: (i / segs) * prof[j]![0] * 6, v: j * 0.2, c: WHITE, core: prof[j]![2], wash: prof[j]![3], g: 0.62, a: 0, y: 0 }))));
 }
 
 export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials): CavernShellBuild {
@@ -267,14 +268,15 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials): Cav
   for (const o of OPENINGS) lipOf(skin, o);
   for (const l of LEDGES) ledgeOf(skin, l);
   for (const l of LEAVES) jambOf(skin, l);
+  brokenSlabs(skin);
 
   // ---- rain vortex: the pool's rim, its lit waterline, and the halo ring at the sky's edge that lets the water go
   const V = CAVERN_SHELL.vortex, W = V.waterY, R = V.poolR, rim = R + V.rimW;
-  turned(skin, [[rim - 0.1, yBase - 0.1, 0, 0], [rim, yBase + 0.4, 0, 0.1], [rim, W - 0.12, 0, 0.2], [rim - 0.03, W + 0.1, 0, 0.4], [rim - 0.13, W + 0.21, 0, 0.5], [R + 0.16, W + 0.21, 0.05, 0.6], [R + 0.05, W + 0.14, 0.5, 0.8], [R, W + 0.05, 1, 1], [R, W - 0.12, 1, 1]], 96);
+  turned(skin, [[rim - 0.1, yBase - 0.1, 0, 0], [rim, yBase + 0.4, 0, 0.1], [rim, W - 0.12, 0, 0.2], [rim - 0.03, W + 0.1, 0, 0.4], [rim - 0.13, W + 0.21, 0, 0.5], [R + 0.16, W + 0.21, 0.05, 0.6], [R + 0.05, W + 0.14, 0.1, 0.8], [R, W + 0.05, 0.4, 1], [R, W - 0.12, 0.6, 1]], 96);
   const ring: Array<readonly [number, number, number, number]> = [];
   for (let k = 0; k <= 18; k++) {
     const th = (k / 18) * Math.PI * 2, c = Math.cos(th), s = Math.sin(th); // from the outside, over the top, round to the outside again
-    ring.push([V.rTop + 0.5 + 0.46 * c, V.ringY + 0.42 * s, THREE.MathUtils.smoothstep(-s - 0.35 * c, 0.35, 0.95), 0.55 - 0.45 * s]);
+    ring.push([V.rTop + 0.5 + 0.46 * c, V.ringY + 0.42 * s, 0.42 * THREE.MathUtils.smoothstep(-s - 0.35 * c, 0.55, 1.05), 0.3 - 0.2 * s]);
   }
   turned(skin, ring, 80);
 
@@ -322,7 +324,7 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials): Cav
     }
   }
 
-  const shell = createShellMaterial(kit);
+  const shell = createShellMaterial(lib, kit);
   const linerMat = new THREE.MeshStandardMaterial({ name: 'metroDeepPortalLiner', color: 0x08090b, roughness: 0.92, metalness: 0 });
 
   const addMesh = (geo: THREE.BufferGeometry | null, mat: THREE.Material, name: string, noShadow = false): void => {
@@ -333,6 +335,7 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials): Cav
     group.add(m);
   };
   addMesh(skin.build(), shell.material, 'cavernShell');
+  group.children[group.children.length - 1]!.renderOrder = 1; // after the plants that cover most of it: what they hide is never shaded
   addMesh(stoneBag.merge(), kit.deepStone.dark, 'cavernBaseFloor');
   addMesh(linerBag.merge(), linerMat, 'cavernPortalLiners', true);
 

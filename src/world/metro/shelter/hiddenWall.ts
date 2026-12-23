@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hallVersion } from '../../../core/hallVersion';
 import { SHELTER } from '../../../layoutMetro';
 import type { HiddenLeaf } from '../shell';
 import { Bag, S, T, block, circle, pipe, plate, rect, rod, tint, turn, type Surf } from './bag';
@@ -63,7 +64,7 @@ export function buildHiddenWall(leaves: readonly HiddenLeaf[], limestone: THREE.
     let emblem: THREE.Mesh | null = null;
     if (kind !== 'visor') {
       const e = emblemGeometry(0.085);
-      const c = new Float32Array(e.getAttribute('position').count * 3).fill(0.5);
+      const c = new Float32Array(e.getAttribute('position').count * 3).fill(hallVersion === 'grand' ? 0.2 : 0.5); // cut deeper into the rough sandstone than into honed limestone
       e.setAttribute('color', new THREE.BufferAttribute(c, 3));
       emblem = new THREE.Mesh(e.applyMatrix4(T(xc, Q.y + 1.5, leaf.z - leaf.out * 0.0012, leaf.out > 0 ? Math.PI : 0)), engrave);
       emblem.name = `shelterEmblem_${leaf.id}`;

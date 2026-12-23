@@ -5,7 +5,10 @@ import { dayNight } from '../../metro/dayNight';
 import { buildLivingWalls } from './classicCavern/livingWalls';
 import { buildForestLife } from './forestLife';
 import { hallVersion } from '../../core/hallVersion';
+import { walkSamples } from '../../metro/walks';
 import { shellClearance } from '../../metro/cavernShell';
+import { foliageMaterial } from './cavern/foliage';
+import { gardenAtlas } from './cavern/foliageAtlas';
 import { GROUND, forestGroundY, hash2, vnoise } from '../../metro/forestGround';
 
 /**
@@ -66,6 +69,12 @@ export class Mesher {
   }
   tri(a: number, b: number, c: number): void { this.idx.push(a, b, c); }
   quad(a: number, b: number, c: number, d: number): void { this.idx.push(a, b, c, a, c, d); }
+  /** Takes another mesher's triangles in behind its own. */
+  append(o: Mesher): void {
+    const base = this.pos.length / 3;
+    for (const k of ['pos', 'nor', 'uv', 'col', 'wind'] as const) for (const v of o[k]) this[k].push(v);
+    for (const i of o.idx) this.idx.push(base + i);
+  }
   build(withNormals: boolean, withWind: boolean): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -332,8 +341,9 @@ function makeFoliageAtlas(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
 }
 
 let _atlas: THREE.CanvasTexture | null = null;
-/** The foliage atlas is painted once and shared by the forest and the shell's terraces (src/world/metro/cavern/terraces.ts). */
-export function sharedFoliageAtlas(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+/** The foliage atlas is painted once and shared by the forest, benches and planters (the Living Cavern has its own painting with the same cells, cavern/foliageAtlas.ts). */
+export function sharedFoliageAtlas(renderer: THREE.WebGLRenderer): THREE.Texture {
+  if (hallVersion === 'grand') return gardenAtlas(renderer).map;
   return (_atlas ??= makeFoliageAtlas(renderer));
 }
 
@@ -430,7 +440,7 @@ export function patchForest(mat: THREE.MeshStandardMaterial, key: string, opts: 
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * vec3(0.05, 0.065, 0.03);');
     }
     fs = fs.replace('#include <fog_fragment>', `#include <fog_fragment>
-  {
+  if (vForestWorld.y < ${FOREST.mist.yTop.toFixed(2)}) {
     float hF = smoothstep(${FOREST.mist.yTop.toFixed(2)}, ${(FOREST.mist.yBottom + 0.8).toFixed(2)}, vForestWorld.y);
     vec2 q = vForestWorld.xz;
     float n = fNoise(q * 0.055 + vec2(uForestTime * 0.011, uForestTime * 0.006)) * 0.62 + fNoise(q * 0.16 - vec2(uForestTime * 0.019, -uForestTime * 0.013)) * 0.38;
@@ -529,6 +539,7 @@ function buildTree(t: ForestTree, bark: Mesher, fol: Mesher): void {
   const leafCell = (): Cell => (rnd() < 0.5 ? CELL.leafA : CELL.leafB);
   const placeClump = (c: THREE.Vector3): void => {
     const size = FD.clumpSize[0] + rnd() * (FD.clumpSize[1] - FD.clumpSize[0]) * (t.kind === 'umbrella' ? 1.15 : 1);
+    if (hallVersion === 'grand' && overWalk(c, size * 0.5)) return;
     const lift = (c.y - (t.crownY - t.crownRV)) / Math.max(1, 2 * t.crownRV);
     const tone = 0.82 + rnd() * 0.3;
     const tint: RGB = [tone * (0.95 + lift * 0.12), tone * (1.0 + lift * 0.06), tone * 0.92];
@@ -592,6 +603,9 @@ function buildTree(t: ForestTree, bark: Mesher, fol: Mesher): void {
     }
   }
 }
+
+/** Leaves at p (half size r) would hang into the canopy walk (its west arm winds between the crowns). */
+const overWalk = (p: THREE.Vector3, r: number): boolean => walkSamples().air.some((w) => p.y + r > w.y - 0.3 && p.y - r < w.y + 2.5 && Math.hypot(w.x - p.x, w.z - p.z) < 1.15 + r);
 
 /** A low-limb clump at p (radius r) stays inside the cavern and clear of every clearance volume. */
 function crownFitsPoint(p: THREE.Vector3, r: number): boolean {
@@ -755,12 +769,12 @@ export function buildForest(renderer: THREE.WebGLRenderer, terraceFireflies: Rea
 
   const barkMat = new THREE.MeshStandardMaterial({ name: 'metroForestBark', map: barkTex, vertexColors: true, roughness: 0.92, metalness: 0 });
   const groundMat = new THREE.MeshStandardMaterial({ name: 'metroForestFloor', map: groundTex, vertexColors: true, roughness: 0.96, metalness: 0 });
-  const folMat = new THREE.MeshStandardMaterial({
+  const folMat = living ? foliageMaterial(renderer, 'metroForestFoliage', 'garden') : new THREE.MeshStandardMaterial({
     name: 'metroForestFoliage', map: atlas, vertexColors: true, roughness: 0.62, metalness: 0, alphaTest: 0.42, side: THREE.DoubleSide,
   });
   patchForest(barkMat, 'bark', { glow: true });
   patchForest(groundMat, 'ground', { glow: true });
-  patchForest(folMat, 'foliage', { wind: true, foliage: true });
+  if (!living) patchForest(folMat, 'foliage', { wind: true, foliage: true });
 
   const barkGeo = bark.build(false, false);
   const groundGeo = ground.build(false, false);

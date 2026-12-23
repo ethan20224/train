@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { CAVERN_SHELL } from '../../../layoutMetro';
 import { ARMS, LEDGES, STATIONS, beds, ledgeBeds, rockColumn, rockHeight, ROCK_ROWS, ROCK_STEPS, OPENINGS, skinInset, type Bed } from '../../../metro/cavernShell';
-import { CELL, Mesher, card, frond, mulberry32, patchForest, sharedFoliageAtlas, type Cell, type RGB } from '../forest';
-import { cavernLight } from './shellMaterial';
+import { CELL, Mesher, card, frond, mulberry32, type Cell, type RGB } from '../forest';
+import { foliageMaterial } from './foliage';
+import { cavernLight } from './surface';
 import { WF_GLSL } from './waterGlsl';
 
 /**
@@ -41,9 +42,9 @@ export function buildTerraces(renderer: THREE.WebGLRenderer): TerracesBuild {
   }
   const nearSpill = (b: Bed): boolean => spills.some((s) => s.station === b.station && (s.fold === b.fold || s.fold === b.fold + 1));
 
-  // ---- planting. The leaf clumps are painted green; colours above 1 turn the same clump into other foliage or blossom.
-  const GREENS: readonly RGB[] = [[0.9, 1, 0.75], [0.62, 0.74, 0.6], [1.45, 1.15, 0.6], [0.72, 0.92, 1.2], [1.15, 1.05, 0.7]];
-  const BLOOM: readonly RGB[] = [[11, 1, 8.5], [14, 3.8, 16], [14, 2.6, 3.5]];
+  // ---- planting. The leaf clumps are painted green; colours above 1 turn the same clump into fresh growth or golden foliage.
+  const GREENS: readonly RGB[] = [[1, 1.05, 0.85], [0.78, 0.9, 0.8], [1.35, 1.2, 0.7], [0.8, 1, 1.05], [1.2, 1.12, 0.75]];
+  const BLOOM: readonly RGB[] = [[1.5, 1.35, 0.7], [1.65, 1.2, 0.7], [1.35, 1.4, 0.75]];
   const soft = (x: number): number => { const i = Math.floor(x), fr = x - i, h = (k: number): number => { const v = Math.sin(k * 127.1) * 43758.5453; return v - Math.floor(v); }; return h(i) + (h(i + 1) - h(i)) * fr * fr * (3 - 2 * fr); };
   /** The kind of plant drifts along a bed, so neighbours match and ten metres on it is another garden. */
   const greenAt = (b: Bed, salt: number): RGB => { const v = soft(b.station * 0.23 + b.F * 3.7 + salt) * GREENS.length, g = GREENS[Math.min(GREENS.length - 1, Math.floor(v))]!, tone = 0.72 + rnd() * 0.4; return [g[0] * tone, g[1] * tone, g[2] * tone]; };
@@ -169,8 +170,7 @@ export function buildTerraces(renderer: THREE.WebGLRenderer): TerracesBuild {
     water.quad(c[0]!, c[1]!, c[2]!, c[3]!);
   }
 
-  const fol = new THREE.MeshStandardMaterial({ name: 'metroTerraceFoliage', map: sharedFoliageAtlas(renderer), vertexColors: true, roughness: 0.9, metalness: 0, envMapIntensity: 0.8, alphaTest: 0.42, side: THREE.DoubleSide });
-  patchForest(fol, 'foliage', { wind: true, foliage: true });
+  const fol = foliageMaterial(renderer, 'metroTerraceFoliage', 'garden');
   let triangles = 0;
   for (const [name, m] of Object.entries(parts)) {
     const g = m.build(true, true), mesh = new THREE.Mesh(g, fol);
