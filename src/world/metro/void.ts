@@ -11,6 +11,7 @@ import { GeoBag, boxMM, rng, sweep, v3, type Frame, type P2 } from '../concourse
 import { hdrFromKelvin, type MetroMaterials } from './materials';
 import { createStrata, type StrataPocket } from './strata';
 import { DOOR_CUT, LEAF_SPAN, grilleGeometry, leafBody, onLeaf, shutterGeometry, splitWall } from './ghostStation/wallCuts';
+import { guardRun } from './openingGuard';
 import { emblemGeometry } from './ghostStation/emblem';
 import { voidMaterial } from './threshold/glbParts';
 import { thresholdLightSources } from './threshold/thresholdLight';
@@ -35,8 +36,9 @@ const STRATA_GRID = { thetaSegs: 320, ySegs: 150 } as const;
 /** Linear albedo multiplier for the strata clone: the source rock texture is near-black, so it is lifted above 1 to read under ring light only. */
 const STRATA_ALBEDO = 5.6;
 
-/** Linear tint of the limestone on each landing (light balance, not stone colour). */
+/** Linear tint of the limestone on each landing (light balance, not stone colour), and of the guard kerbs standing there and on the Threshold. */
 const DECK_TINT = { L1: [1.62, 2.18, 2.25], L2: [1.42, 1.67, 1.5] } as const;
+const KERB_TINT = { L1: [1.5, 1.86, 1.98], L2: [1.4, 1.5, 1.55], threshold: [1.2, 1.24, 1.26] } as const;
 
 export interface VoidBuild {
   group: THREE.Group;
@@ -136,15 +138,6 @@ function slabGeo(pts: ReadonlyArray<readonly [number, number]>, holes: ReadonlyA
   return g;
 }
 
-/** A box along the horizontal segment (x0,z0)-(x1,z1): thickness `th` across, y from y0 to y1, `ext` longer at both ends. */
-function segBox(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, th: number, ext = 0): THREE.BufferGeometry {
-  const len = Math.hypot(x1 - x0, z1 - z0) + 2 * ext;
-  const g = new THREE.BoxGeometry(len, y1 - y0, th);
-  g.rotateY(-Math.atan2(z1 - z0, x1 - x0));
-  g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-  return g;
-}
-
 const subtract = (range: readonly [number, number], cuts: ReadonlyArray<readonly [number, number]>): Array<[number, number]> => {
   let out: Array<[number, number]> = [[range[0], range[1]]];
   for (const [c0, c1] of cuts) {
@@ -173,6 +166,8 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const brass = new GeoBag(lib, 'brass', kit.metersPerTile.brass);
   const glass = new GeoBag(lib, 'glass', 1);
   const deckStone = new GeoBag(lib, 'metroStonePale');
+  const kerbStone = new GeoBag(lib, 'metroStonePale');
+  const railBronze = new GeoBag(lib, 'brass', kit.metersPerTile.bronze);
   const limestone = new GeoBag(lib, 'wallStone', kit.metersPerTile.honedLimestone);
   const stoneBag = new GeoBag(lib, 'wallStone', kit.metersPerTile.carvedStone);
   const lights = new LightBag();
@@ -510,27 +505,13 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   // ---------------------------------------------------------------------------------------------
   // balustrades
   // ---------------------------------------------------------------------------------------------
-  const BA = D.balustrade;
-  /** Glass balustrade along a polyline at deck height y0 (posts at the ends and every <= postPitch). */
+  /** Guard along a polyline at deck height y0: pale stone kerb, clear glass, satin steel, bronze handrail (openingGuard.ts). */
   const railRun = (pts: ReadonlyArray<readonly [number, number]>, y0: number): void => {
-    for (let i = 0; i + 1 < pts.length; i++) {
-      const [x0, z0] = pts[i]!, [x1, z1] = pts[i + 1]!;
-      const len = Math.hypot(x1 - x0, z1 - z0);
-      const n = Math.max(1, Math.ceil(len / BA.postPitch));
-      const at = (k: number): [number, number] => [x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n];
-      for (let k = i === 0 ? 0 : 1; k <= n; k++) {
-        const [px, pz] = at(k);
-        stainless.add(boxMM(px - 0.025, y0, pz - 0.025, px + 0.025, y0 + BA.height, pz + 0.025));
-      }
-      for (let k = 0; k < n; k++) {
-        const [ax, az] = at(k), [bx, bz] = at(k + 1);
-        stainless.add(segBox(ax, az, bx, bz, y0 + BA.height - 0.045, y0 + BA.height, 0.05, 0.025));
-        stainless.add(segBox(ax, az, bx, bz, y0, y0 + BA.glassBottom, 0.06));
-        const gl = Math.hypot(bx - ax, bz - az);
-        const gx = (bx - ax) / gl, gz = (bz - az) / gl;
-        glass.add(segBox(ax + gx * 0.035, az + gz * 0.035, bx - gx * 0.035, bz - gz * 0.035, y0 + BA.glassBottom, y0 + BA.glassTop, 0.012));
-      }
-    }
+    const g = guardRun(pts, y0);
+    for (const k of g.kerb) kerbStone.add(k);
+    for (const k of g.steel) stainless.add(k);
+    for (const k of g.glass) glass.add(k);
+    for (const k of g.rail) railBronze.add(k);
   };
 
   // ---------------------------------------------------------------------------------------------
@@ -671,12 +652,12 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   const deckMat = voidMaterial(lib, 'metroStonePale', { voidLight: true, tag: 'landing' });
   // Vertex colour balances the stone to the Threshold's cream per landing: L1 sits in 2700 K ring light under a violet fill, L2 in cooler light.
   deckMat.vertexColors = true;
-  const deckGeo = deckStone.merge()!;
-  {
-    const p = deckGeo.getAttribute('position'), c = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) c.set(p.getY(i) > (LANDINGS.L1.y + LANDINGS.L2.y) / 2 ? DECK_TINT.L1 : DECK_TINT.L2, i * 3);
-    deckGeo.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  }
+  const tinted = (g: THREE.BufferGeometry, tint: { L1: readonly number[]; L2: readonly number[]; threshold?: readonly number[] }): THREE.BufferGeometry => {
+    const p = g.getAttribute('position'), c = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) c.set(p.getY(i) > (LANDINGS.L1.y + LANDINGS.L2.y) / 2 ? tint.L1 : p.getY(i) < THRESHOLD.y + 2 && tint.threshold ? tint.threshold : tint.L2, i * 3);
+    return g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  };
+  const deckGeo = mergeGeometries([tinted(deckStone.merge()!, DECK_TINT), tinted(kerbStone.merge()!, KERB_TINT)], false)!;
   // rails, lips and ribs: plain satin stainless that reflects the lit room (the brushed map reads as wood grain on these small box faces)
   const stainlessMat = kit.stainless.clone(); stainlessMat.color.set(0xb8c0c9); stainlessMat.roughnessMap = null; stainlessMat.roughness = 0.24;
   stainlessMat.envMapIntensity = 1.2; stainlessMat.userData.brushStretch = 0.5;
@@ -724,6 +705,9 @@ export function buildVoidShell(lib: MaterialLibrary, kit: MetroMaterials): VoidB
   mk(deckGeo, deckMat, 'metroVoidDecks');
   mk(plain(stainless), stainlessMat, 'metroVoidStainless');
   mk(plain(brass), brassMat, 'metroVoidBrass');
+  const railMat = kit.bronze.clone(); railMat.name = 'metroVoidHandrail'; railMat.color.set(0x7d6146); railMat.roughness = 0.32; railMat.envMapIntensity = 1.3;
+  installVoidLight(railMat, light, 'shell'); excludeDirectionalLight(railMat); tagThresholdEnv(railMat);
+  mk(plain(railBronze), railMat, 'metroVoidHandrail');
   mk(lights.merge(), stripMat, 'metroVoidLights');
   mk(plain(glass), kit.glass, 'metroVoidGlass', 2);
 

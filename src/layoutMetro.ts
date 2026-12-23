@@ -74,6 +74,12 @@ export const ESCALATOR_VIS = {
   flatEnd: 1.2,
   /** Steps beyond the combplate sink this far below the landing (smoothstep over sinkStart..sinkEnd metres past the end). */
   sink: 0.14, sinkStart: 0.3, sinkEnd: 0.65,
+  /**
+   * Lower end: the transition arc is still 0.12 m above the landing at the comb line, so over `combDipLen` metres the steps settle a little
+   * faster and run level, `combLift` above the landing, from the moment a tread's front edge meets the comb until its back edge has passed;
+   * then they sink under the comb plate over lowSinkStart..lowSinkEnd. The risers are `stepRiserLap` longer than the pitch to stay closed there.
+   */
+  combDipLen: 1.5, combLift: 0.004, lowSinkStart: 0.2, lowSinkEnd: 0.55, stepRiserLap: 0.07,
   /** Stainless truss: perpendicular depth 1.1 m, half-width, and its top below the step line. */
   trussDepth: 1.1, trussHalfWidth: 0.78, trussTop: -0.26,
   /** Balustrade base (skirt + deck), glass, handrail; offsets from the unit centre. */
@@ -151,6 +157,64 @@ export function escalatorUnits(): EscalatorUnit[] {
   }
   return out;
 }
+
+/**
+ * What stands at and between the escalator ends (src/world/metro/escalators.ts, src/metro/navData.ts). `d` is measured outward from the end
+ * plane of a flight, `v` is height above the landing.
+ */
+export const ESCALATOR_END = {
+  /** The handrail turnaround of the newel reaches this far past the end plane. */
+  reach: 0.635,
+  /** Satin deck closing the gap between two units: half width, thickness, height of its edge and of its crown above the step line, end past the end plane. */
+  deck: { half: 0.225, bottom: 0, edge: 0.052, crown: 0.06, end: 0.4 },
+  /** Anti-slide studs on that deck, one per panel: radius, height, clear run at each end. */
+  stud: { r: 0.042, h: 0.03, clear: 0.9 },
+  /** Glazed hoop between two newels: distance out, half width, height of its top, tube radius, corner radius. */
+  hoop: { d: 0.3, half: 0.272, top: 1.0, tubeR: 0.017, cornerR: 0.11 },
+  /** Direction marker on each newel foot: distance out, height of its centre, radius of the lit face, tilt of the face from the horizontal (rad). */
+  marker: { d: 0.305, v: 0.128, r: 0.05, tilt: 0.96 },
+} as const;
+
+/** One end of an escalator band (two units side by side). `out`: direction along `axis` from the flight onto the landing. */
+export interface EscalatorEnd {
+  readonly flight: FlightId; readonly end: 'upper' | 'lower'; readonly axis: 'x' | 'z'; readonly band: Band;
+  /** Level it stands on, and the axis coordinate of its end plane. */
+  readonly y: number; readonly at: number; readonly out: 1 | -1;
+}
+export function escalatorEnds(): EscalatorEnd[] {
+  return FLIGHTS.flatMap((f) => f.bands.flatMap((band): EscalatorEnd[] => {
+    const travel = (Math.sign(f.to - f.from) || 1) as 1 | -1;
+    return [
+      { flight: f.id, end: 'upper', axis: f.axis, band, y: f.yFrom, at: f.from, out: -travel as 1 | -1 },
+      { flight: f.id, end: 'lower', axis: f.axis, band, y: f.yTo, at: f.to, out: travel },
+    ];
+  }));
+}
+/**
+ * Floor closed to walking at the escalator ends of level `y`: newels, the deck and hoop between two units, everything but a lane in front of
+ * each unit, as wide as the ride's own corridor (so whoever fits the lane fits the ride). `pad` is the wall clearance added outside the newels (sides and front); the rects start 0.4 m inside the end plane
+ * so they overlap the footprint holes under the flights, which begin 0.3 m in.
+ */
+export function escalatorEndClosed(y: number, pad: number): Rect[] {
+  const w = ESCALATOR.unitWidth / 2, h = ESCALATOR.walkCorridorHalf;
+  return escalatorEnds().filter((e) => Math.abs(e.y - y) < 1e-6).flatMap((e) => {
+    const [a, b] = e.band, u0 = e.at - 0.4 * e.out, u1 = e.at + (ESCALATOR_END.reach + pad) * e.out;
+    const lo = Math.min(u0, u1), hi = Math.max(u0, u1);
+    return ([[a - pad, a + w - h], [a + w + h, b - w - h], [b - w + h, b + pad]] as const).map(([c0, c1]): Rect =>
+      (e.axis === 'z' ? { xMin: c0, xMax: c1, zMin: lo, zMax: hi } : { xMin: lo, xMax: hi, zMin: c0, zMax: c1 }));
+  });
+}
+/** The sign a walker sees at one end of a unit: 'go' where the steps run away from the landing, 'stop' where they arrive. */
+export const escalatorSign = (dir: 'down' | 'up', end: 'upper' | 'lower'): 'go' | 'stop' => ((dir === 'down') === (end === 'upper') ? 'go' : 'stop');
+
+/** Glazed guard round an escalator opening (src/world/metro/openingGuard.ts): stone kerb, clear glass, steel blades, one quality handrail. */
+export const OPENING_GUARD = {
+  kerbH: 0.1, kerbW: 0.11, railTop: 1.1, railW: 0.064, railH: 0.046,
+  /** Longest glass panel, and the gap at each blade. */
+  panelMax: 1.8, panelGap: 0.009,
+  /** Centre line outside an opening's edge, and the run past the mouth beside the newels. */
+  offset: 0.065, mouthRun: 0.45,
+} as const;
 
 export interface Landing { readonly y: number; readonly zMin: number; readonly zMax: number; readonly halfX: number }
 export const LANDINGS = {
@@ -584,6 +648,8 @@ export const OCULUS_DETAIL = {
   inlayR: [9.65, 9.72] as readonly [number, number],
   /** Throat stone curb width (outside the floor hole edge). */
   throatCurbWidth: 0.32,
+  /** Clear glass inside the throat balustrades: offset of its plane toward the opening, height of its top. */
+  throatGlass: { offset: 0.138, top: 1.02 },
   /** The oculus-side throat curbs stop short of the oculus curb ring: z limit of the inner long side, x start of the north end. */
   throatInnerCurbZMax: 68.7, throatNorthInnerX: 8.55,
   /** Carved dome: radial rib count and the y range it covers (spec §2.1). */
@@ -618,8 +684,6 @@ export const VOID_DETAIL = {
   stripPeak: 2.8,
   /** Landings: slender deck with a pale steel soffit; the warm cove strip sits `coveInset` in from each long edge. */
   deck: { topT: 0.06, depth: 0.5, girderT: 0.1, ribPitch: 2.0, ribDepth: 0.2, coveInset: 0.26, coveWidth: 0.12, wallOverlap: 0.15 },
-  /** Glass balustrade (total height 1.1 m, glass 0.9 m). */
-  balustrade: { height: 1.1, glassTop: 1.0, glassBottom: 0.1, postPitch: 2.4 },
   /** Threshold rim: stainless lip hangs this far below the deck top; the fascia reaches the underside of the deck. */
   rim: { lipDepth: 0.3, coveY: -31.58, fasciaBottom: THRESHOLD.y - (THRESHOLD.deckThickness - 0.1) },
 } as const;
@@ -978,23 +1042,13 @@ export const BRIDGE_GUARD = {
   kerbH: 0.1, kerbW: 0.09, railTop: 1.1, railW: 0.07, railH: 0.045,
   /** Glass line outside an escalator opening's edge. */
   offset: 0.05,
-  /** Glass between the two units at the F5 mouth stands this far outside the opening; the units' newels run `newel` past their ends. */
-  mouthInset: 0.03, newel: 0.4,
-  /** Half-width kept walkable in front of each unit at the F5 mouth (its corridor is ESCALATOR.walkCorridorHalf). */
-  mouthLaneHalf: 0.2,
+  /** The side runs carry on this far past the F5 mouth, beside the newels. */
+  mouthRun: 0.45,
   /** The low guard round the foot of F4 starts here (the truss itself closes the lower part). */
   f4From: 55.2,
   /** Handrail along the screen-door line: offset from the line to the rail centre, clear of a door edge, kerb offsets. */
   psd: { railD: 0.075, doorClear: 0.12, kerbD: [0.038, 0.084] as const, gateHalf: 0.56 },
 } as const;
-
-/** x ranges at the F5 mouth, per band, that are closed to walking: everything but a lane in front of each unit. `pad` widens the band's outer edges. */
-export function f5MouthClosed(pad = 0): Array<{ x0: number; x1: number; between: boolean }> {
-  const w = ESCALATOR.unitWidth / 2, h = BRIDGE_GUARD.mouthLaneHalf;
-  return MERIDIAN.f5OpeningX.flatMap(([a, b]) => [
-    { x0: a - pad, x1: a + w - h, between: false }, { x0: a + w + h, x1: b - w - h, between: true }, { x0: b - w + h, x1: b + pad, between: false },
-  ]);
-}
 
 /**
  * Underside of the Meridian bridge: a shallow vault of ribs (every `ribPitch`, a deep one every second) under the box girder, with one glazed
@@ -1325,8 +1379,8 @@ const KIT_CENTRE: Readonly<Record<KitPlatformId, { readonly planters: ReadonlyAr
   vesper: { planters: [[-43, 5.4], [-35.2, 5.4], [13, 5.4], [21, 5.4]], kiosk: [30.5, -1], lounge: [39.5, 1] },
   halcyon: { planters: [] },
 };
-/** End-of-platform kit, in metres along the platform from the centre: staff gate on the PSD line, system monitor in front of the last doors. */
-const KIT_END = { gateU: 43.3, gateD: 0.10, monitorU: 40.9, monitorD: 1.7 } as const;
+/** End-of-platform kit, in metres along the platform from the centre: staff gate on the PSD line, system monitor in front of the last doors. At Meridian's north end the monitors stand further back: the outer F5 units arrive in front of them. */
+const KIT_END = { gateU: 43.3, gateD: 0.10, monitorU: 40.9, monitorD: 1.7, f5MonitorU: 42.6 } as const;
 
 let kitItemsCache: readonly KitItem[] | null = null;
 /** Every kit object of the three platforms (data-driven: add rows to KIT_EDGE / KIT_CENTRE to extend). */
@@ -1342,7 +1396,7 @@ export function kitItems(): readonly KitItem[] {
       }
       for (const s of [1, -1] as const) {
         out.push({ kind: 'gate', platform: id, u: s * KIT_END.gateU, v: e * (f.psdHalf - KIT_END.gateD), face: (-e) as KitFace });
-        out.push({ kind: 'monitor', platform: id, u: s * KIT_END.monitorU, v: e * (f.psdHalf - KIT_END.monitorD), face: (s > 0 ? -2 : 2) as KitFace });
+        out.push({ kind: 'monitor', platform: id, u: s * (id === 'meridian' && s > 0 ? KIT_END.f5MonitorU : KIT_END.monitorU), v: e * (f.psdHalf - KIT_END.monitorD), face: (s > 0 ? -2 : 2) as KitFace });
       }
     }
     const c = KIT_CENTRE[id];

@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import {
-  BRIDGE_BELLY, BRIDGE_GUARD, CANOPY_WALK, CAVERN, DISC, ESCALATOR, MERIDIAN, OCULUS, PLATFORM_KIT_FRAMES, PSD, SKY, METRO_TRAIN,
-  bellyRibDrop, bellySkinY, bridgeSlotCentres, kitItems,
+  BRIDGE_BELLY, BRIDGE_GUARD, CANOPY_WALK, CAVERN, DISC, ESCALATOR_END, MERIDIAN, OCULUS, PLATFORM_KIT_FRAMES, PSD, SKY, METRO_TRAIN,
+  bellyRibDrop, bellySkinY, bridgeSlotCentres, escalatorEnds, kitItems,
 } from '../../layoutMetro';
 import { doorOffsets, trackOf } from '../../metro/tracks';
 import { formatTransomText } from '../../metro/choreography';
@@ -11,6 +11,7 @@ import { LINE_COLORS } from '../../metro/trainModel';
 import { GeoBag, Soup, arcFrames, boxMM, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { bellyLineMaterial, installBellyWash } from './bridgeLight';
 import { TERRAZZO, type MetroMaterials } from './materials';
+import { mitredRun } from './openingGuard';
 import { LIFT_DETAIL, filleted, guideSlots, meridianKerbGeo, planSlab, slotLiners, wellBalustrade, wellHole } from './megaLift';
 import { createPsdBank, type PsdController } from './psd';
 import { buildSlabTracks } from './track';
@@ -168,20 +169,6 @@ function buildHangerPrototype(height: number): THREE.BufferGeometry {
   for (const p of parts) p.dispose();
   merged.computeBoundingSphere();
   return merged;
-}
-
-/** Straight prism of a (lateral, up) profile between two plan points, its ends sheared by `m0` / `m1` (m along per m of lateral) for mitred corners. */
-function mitredRun(prof: readonly P2[], p0: readonly [number, number], p1: readonly [number, number], y: number, m0: number, m1: number, closed = true): THREE.BufferGeometry {
-  const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), tx = (p1[0] - p0[0]) / len, tz = (p1[1] - p0[1]) / len;
-  const a = v3(-tz, 0, tx), b = v3(0, 1, 0);
-  const g = sweep(prof, [{ o: v3(p0[0], y, p0[1]), a, b }, { o: v3(p1[0], y, p1[1]), a, b }], { closed, caps: closed, smooth: 50 });
-  const pos = g.getAttribute('position') as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const dx = pos.getX(i) - p0[0], dz = pos.getZ(i) - p0[1];
-    const u = dx * -tz + dz * tx, d = u * (dx * tx + dz * tz < len / 2 ? m0 : m1);
-    pos.setX(i, pos.getX(i) + tx * d); pos.setZ(i, pos.getZ(i) + tz * d);
-  }
-  return g;
 }
 
 /** Tapered rib across the bridge at `z`, over [x0, x1]: top edge on the skin, `wTop` wide there and `wBot` at its lower edge. */
@@ -483,12 +470,15 @@ export function buildMeridianBridge(lib: MaterialLibrary, kit: MetroMaterials, o
       });
     }
 
-    // F5 openings (x in ±[4.2, 7.8], z in [107.0, 113.6]): glass on E/S/W, and at the north mouth across the gap between the two units
+    // F5 openings (x in ±[4.2, 7.8], z in [107.0, 113.6]): glass on E/S/W, carried on beside the newels at the north mouth
     const [fz0, fz1] = MERIDIAN.f5OpeningZ, o = G.offset;
     for (const [xa, xb] of MERIDIAN.f5OpeningX) {
-      addGlassRun([[xa - o, fz1], [xa - o, fz0 - o], [xb + o, fz0 - o], [xb + o, fz1]]);
-      const mid = (xa + xb) / 2, hg = (xb - xa) / 2 - ESCALATOR.unitWidth + 0.02;
-      addGlassRun([[mid - hg, fz1 + G.mouthInset], [mid + hg, fz1 + G.mouthInset]]);
+      addGlassRun([[xa - o, fz1 + G.mouthRun], [xa - o, fz0 - o], [xb + o, fz0 - o], [xb + o, fz1 + G.mouthRun]]);
+    }
+    // The glazed hoops between the units (escalators.ts) wear the bridge's oak here: a grip sleeve on the top bar
+    for (const e of escalatorEnds().filter((q) => q.y === yTop)) {
+      const H = ESCALATOR_END.hoop, z = e.at + H.d * e.out, mid = (e.band[0] + e.band[1]) / 2, hs = H.half - H.cornerR - 0.01;
+      oak(mitredRun(filleted([[-0.03, H.top - 0.036, 0.015], [0.03, H.top - 0.036, 0.015], [0.03, H.top + 0.008, 0.019], [-0.03, H.top + 0.008, 0.019]], 4), [mid - hs, z], [mid + hs, z], yTop, 0, 0));
     }
     // Low guard behind and beside the foot of F4, where the truss comes down to head height
     for (const [xa, xb] of MERIDIAN.f5OpeningX) {

@@ -76,6 +76,7 @@ export const PRESET_NAMES = [
   'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'funtop', 'funmid', 'funbottom', 'funrail', 'funcabin', 'deep', 'train', 'trainmeridian', 'trainvesper', 'trainhalcyon', 'cabinmeridian', 'cabinvesper', 'cabinhalcyon', 'bridgesouth', 'bridgef5', 'belly', 'bellytrain', 'droplets', 'escalator', 'speedgates', 'tickethall', 'arrival', 'overlook', 'bench', 'newel', 'disc', 'midride', 'guidearm', 'mast', 'docked', 'validator', 'lifts', 'lift', 'twin', 'liftlobby', 'liftsky', 'liftroom', 'liftup', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'shelterslot', 'shelterslotsealed', 'shelterboard', 'shelterboardsealed', 'shelterlever', 'shelterblastopen', 'shelterblast', 'sheltertunnel', 'sheltertunnellanding', 'shelterlocker', 'shelterlockeropen', 'shelterlockermed', 'shelterdoor', 'sheltermess', 'sheltersleeping', 'shelterplant', 'shelteramberoff', 'shelteramber', 'sheltertrain',
   'bathsentry', 'bathsslot', 'baths', 'bathspool', 'bathstrain', 'bathssteam', 'bathshot', 'bathsplatform', 'bathsreserve',
+  'eschall', 'escmouth', 'escvoid', 'escinfill', 'escthreshold', 'escrim', 'escf5', 'escf5ends', 'escf5foot', 'escf6', 'escf6mouth', 'escf6foot',
   'pendulum', 'pendulumpegs', 'flapboard', 'flapboardclose', 'citymodel', 'cityclose', 'citytrains', 'centrepieces',
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
@@ -133,6 +134,22 @@ const SHELTER_PRESETS = {
   shelteramber: view([13.5, VESPER.topY + EYE, 70.2], [-24, -56, 80], 68, 'Crossing floor in a drill: everything warm amber.'),
   sheltertrain: view([13.4, VESPER.topY + EYE, 80.9], [9.3, VESPER.topY + 1.2, VESPER.trackZ[1]], 62, 'A last train parked with its doors open.'),
 } satisfies Partial<Record<PresetName, CameraPreset>>;
+const [L1E, THE, MDE, CRE, HCE] = [LANDINGS.L1.y, THRESHOLD.y, MERIDIAN.topY, VESPER.topY, HALCYON.topY].map((y) => y + EYE) as [number, number, number, number, number];
+/** Escalator openings, ends and the deck between two units (npm run escalator-shots). */
+const ESCALATOR_PRESETS = {
+  eschall: view([6.1, EYE + 0.15, 60.0], [10.3, 0.1, 66.2], 60, 'Hall throat: stone kerb, bronze balusters over clear glass, closed right round to the oculus ring.'),
+  escmouth: view([10.2, EYE + 0.05, 60.6], [10.2, -0.9, 65], 60, 'Hall mouth of F1: red on the arriving unit, green on the departing one, bronze hoop and deck between them.'),
+  escvoid: view([15.1, L1E - 0.1, 82.6], [12.0, L1E - 1.45, 79.3], 62, 'Landing L1: kerb, glass and bronze rail beside the F1 newels, the lower landings far below.'),
+  escinfill: view([10.2, L1E + 0.05, 82.2], [10.2, L1E - 0.75, 78.6], 58, 'Foot of F1: the satin deck with its studs climbing between the two balustrades.'),
+  escthreshold: view([2.6, THE, 82.9], [8, THE - 1.2, 79], 70, 'Threshold: the F4 mouth in the sky-hole rim, F3 arriving behind.'),
+  escrim: view([-3, THE - 0.1, 60.5], [1, THE - 1.3, 65], 65, 'Threshold: the guard round the sky hole.'),
+  escf5: view([2.0, MDE + 0.05, 116.4], [6.6, MDE - 1.35, 110.4], 62, 'Meridian: F5 opening, oak rail carried on beside the new newels.'),
+  escf5ends: view([4.7, MDE - 0.45, 115.2], [5.75, MDE - 1.5, 113.5], 55, 'F5 ends up close: green where you board, red where riders arrive.'),
+  escf5foot: view([8.9, CRE - 0.1, 69.0], [5.6, CRE - 1.1, 73], 62, 'Crossing: foot of F5.'),
+  escf6: view([-49.4, CRE + 0.1, 64.9], [-44.4, CRE - 1.5, 68.6], 66, 'Crossing: F6 opening, dark stone kerb, clear glass, satin rail, limestone reveal.'),
+  escf6mouth: view([-49.2, CRE - 0.05, 67.8], [-45, CRE - 1.9, 67.8], 60, 'F6 mouth straight on.'),
+  escf6foot: view([-23.3, HCE - 0.25, 65.6], [-27.2, HCE - 1.2, 68.0], 58, 'Halcyon: foot of F6.'),
+} satisfies Partial<Record<PresetName, CameraPreset>>;
 /** Camera in hall-local (s, y, t) of the Halcyon hall. */
 const bathsView = (p: Vec3, q: Vec3, fov: number, intent: string): CameraPreset => {
   const [px, pz] = halcyonPoint(p[0], p[2]), [tx, tz] = halcyonPoint(q[0], q[2]);
@@ -141,6 +158,7 @@ const bathsView = (p: Vec3, q: Vec3, fov: number, intent: string): CameraPreset 
 
 export const PRESETS: Record<PresetName, CameraPreset> = {
   ...SHELTER_PRESETS,
+  ...ESCALATOR_PRESETS,
   balcony: {
     position: startPos,
     target: [startPos[0] + startDir.x * 60, startPos[1] + startDir.y * 60, startPos[2] + startDir.z * 60],

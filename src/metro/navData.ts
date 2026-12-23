@@ -1,6 +1,6 @@
 import { PLAYER } from '../layout';
 import {
-  BRIDGE_GUARD, DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THRESHOLD_CENTREPIECES, THROAT, VESPER, cityFootprints, escalatorUnits, f5MouthClosed, fareBlockers,
+  BRIDGE_GUARD, DISC, ESCALATOR, F3_LOW_FOOTPRINT_Z0, FLIGHTS, ESCALATOR_BANDS, FUNICULAR, GLASS_FLOOR, HALCYON, LANDINGS, LIFTS, LIFT_SPINE, MERIDIAN, OCULUS, PSD, SPEED_GATES, THRESHOLD, THRESHOLD_CENTREPIECES, THROAT, VESPER, cityFootprints, escalatorEndClosed, escalatorUnits, fareBlockers,
 } from '../layoutMetro';
 import { boundsOf, circleShape, obbShape, rectShape, type Region, type Shape } from '../player/regions';
 import { bathsPlatformHole, bathsRegions } from '../world/metro/baths/plan';
@@ -21,10 +21,14 @@ const liftHoles = (): Shape[] => LIFTS.positions.flatMap(([x, z], i): Shape[] =>
 const bandHoles = (bands: readonly (readonly [number, number])[], zMin: number, zMax: number): Shape[] =>
   bands.map(([a, b]) => rectShape(a - C, b + C, zMin, zMax));
 
-/** Holes in the Grand Hall floor region: the oculus (to the curb) and the two F1 throats. */
+/** Newels and the deck between two units at every escalator end of level `y`: only a lane in front of each unit stays open. */
+const endHoles = (y: number): Shape[] => escalatorEndClosed(y, C).map((r) => rectShape(r.xMin, r.xMax, r.zMin, r.zMax));
+
+/** Holes in the Grand Hall floor region: the oculus (to the curb), the two F1 throats and the newels at their mouths. */
 export const HALL_HOLES: readonly Shape[] = [
   circleShape(cx, cz, OCULUS.curbOuterR + C),
   ...THROAT.bands.map(([a, b]) => rectShape(a - C, b + C, THROAT.zMin, THROAT.zMax + C)),
+  ...endHoles(0),
 ];
 
 /**
@@ -74,10 +78,10 @@ export function metroStaticRegions(): Region[] {
   const deep = obbShape(hx, hz, ux, uz, HALCYON.halfLength - C, HALCYON.halfWidth - PSD.inset - C);
   const fare = fareHoles();
   return [
-    landing(LANDINGS.L1),
-    landing(LANDINGS.L2),
-    { ...boundsOf(annulus), y: THRESHOLD.y, circle: annulus, holes: [circleShape(cx, cz, THRESHOLD.rInner + C), ...bandHoles(ESCALATOR_BANDS.outer, F3_LOW_FOOTPRINT_Z0, F3.to - 0.3), ...liftHoles(), ...fare, ...centrepieceHoles()] },
-    landing(LANDINGS.thresholdBridge, fare),
+    landing(LANDINGS.L1, endHoles(LANDINGS.L1.y)),
+    landing(LANDINGS.L2, endHoles(LANDINGS.L2.y)),
+    { ...boundsOf(annulus), y: THRESHOLD.y, circle: annulus, holes: [circleShape(cx, cz, THRESHOLD.rInner + C), ...bandHoles(ESCALATOR_BANDS.outer, F3_LOW_FOOTPRINT_Z0, F3.to - 0.3), ...endHoles(THRESHOLD.y), ...liftHoles(), ...fare, ...centrepieceHoles()] },
+    landing(LANDINGS.thresholdBridge, [...endHoles(THRESHOLD.y), ...fare]),
     // Funicular top station side landings outside the east Threshold drum wall (flush at -30; cabin bay cut out)
     {
       xMin: FUNICULAR.topStation.xMin, xMax: FUNICULAR.topStation.xMax - C,
@@ -94,10 +98,10 @@ export function metroStaticRegions(): Region[] {
       xMin: -doorX, xMax: doorX, zMin: isl.zMin + C, zMax: isl.zMax - C, y: MERIDIAN.topY,
       holes: [
         circleShape(cx, cz, DISC.wellR + C),
-        // F4: under the low truss, to the guard behind it. F5: the opening to its glass; at the mouth only a lane in front of each unit stays open.
+        // F4: under the low truss, to the guard behind it. F5: the opening to its glass.
         ...bandHoles(inner, MERIDIAN.f4FootprintZ[0] + 0.3, MERIDIAN.f4FootprintZ[1] + BRIDGE_GUARD.offset + C),
         ...bandHoles(inner, MERIDIAN.f5OpeningZ[0] - BRIDGE_GUARD.offset - C, MERIDIAN.f5OpeningZ[1] - 0.3),
-        ...f5MouthClosed(C).map((m) => rectShape(m.x0, m.x1, MERIDIAN.f5OpeningZ[1] - 0.3, MERIDIAN.f5OpeningZ[1] + (m.between ? BRIDGE_GUARD.newel : 0))),
+        ...endHoles(MERIDIAN.topY),
       ],
     },
     {
@@ -106,6 +110,7 @@ export function metroStaticRegions(): Region[] {
         circleShape(cx, cz, DISC.wellR + C),
         ...bandHoles(inner, VESPER.f5FootprintZ[0] + 0.3, VESPER.f5FootprintZ[1]),
         rectShape(VESPER.f6OpeningX[0], VESPER.f6OpeningX[1] + C, VESPER.f6OpeningZ[0] - C, VESPER.f6OpeningZ[1] + C),
+        ...endHoles(VESPER.topY),
         // Funicular bottom pit + under-incline headroom guard (< 2.3 m under rail/chassis)
         rectShape(FUNICULAR.underTrackGuardXMin - C, FUNICULAR.pit.xMax + C, FUNICULAR.pit.zMin - C, FUNICULAR.pit.zMax + C),
         ...liftHoles(),
@@ -113,7 +118,7 @@ export function metroStaticRegions(): Region[] {
         ...walkFloorHoles(),
       ],
     },
-    { ...boundsOf(deep), y: HALCYON.topY, obb: deep, holes: [...liftHoles(), rectShape(-60, -26.52, VESPER.f6OpeningZ[0] - C, VESPER.f6OpeningZ[1] + C), bathsPlatformHole()] },
+    { ...boundsOf(deep), y: HALCYON.topY, obb: deep, holes: [...liftHoles(), ...endHoles(HALCYON.topY), rectShape(-60, -26.52, VESPER.f6OpeningZ[0] - C, VESPER.f6OpeningZ[1] + C), bathsPlatformHole()] },
     ...escalatorRegions(),
     // Canopy walk off the Meridian island, forest boardwalks off the Crossing floor (src/metro/walks.ts)
     ...walkRegions(),

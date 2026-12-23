@@ -1,26 +1,30 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ESCALATOR, ESCALATOR_VIS as V, escalatorUnits, type EscalatorUnit } from '../../layoutMetro';
+import { ESCALATOR, ESCALATOR_END, ESCALATOR_VIS as V, THRESHOLD, escalatorSign, escalatorUnits, type EscalatorUnit } from '../../layoutMetro';
 import { escalators } from '../../metro/escalators';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
-import type { MaterialLibrary } from '../../core/types';
+import type { MaterialLibrary, MaterialName } from '../../core/types';
 import type { MetroAssets } from './assets';
 import { InstanceCuller } from './instanceCull';
 import type { MetroMaterialSet } from './materials';
+import { planSlab } from './megaLift';
 import { partsByMat, triCountOf, voidMaterial } from './threshold/glbParts';
 import { installSharedVoidLight } from './voidLight';
 import { tagThresholdEnv } from '../../lighting/looks';
 
 /**
  * Real escalators (spec §2.3, §4): satin stainless truss clad in joined panels, glass balustrades, black rubber handrail with a
- * newel loop, warm skirt line, champagne combplates, and one instanced step mesh per group whose steps ride the unit's path in
+ * newel turnaround, warm skirt line, and one instanced step mesh per group whose steps ride the unit's path in
  * the vertex shader (flat run, transition arc, 30 degree incline, transition arc, flat run; wrapped by the step pitch so they flow
  * without popping). Steps are die-cast graphite with fine longitudinal cleats and a thin champagne demarcation on the front and
  * side edges of each tread.
  *
- * Per group (void = F1..F4, deep = F5/F6) four draw calls: metal (truss, base, rail, newel, combplates; vertex-coloured, a plain
+ * Between the two units of a band the gap is closed by a satin deck with anti-slide studs and a glazed hoop at each end; every end carries
+ * a small lit direction marker. The ends themselves are the `esc:newel` GLB (buildEscalatorNewels).
+ *
+ * Per group (void = F1..F4, deep = F5/F6) five draw calls: metal (truss, base, rail, infill, hoops, marker pods; vertex-coloured, a plain
  * satin stainless with no brushed map so large faces never read as wood grain), glass, warm strip (skirt line and the soffit
- * fixture), steps. Phase per unit comes from `escalators.phase` (real time, shared Float32Array).
+ * fixture), markers, steps. Phase per unit comes from `escalators.phase` (real time, shared Float32Array).
  *
  * Local frame of a unit: x across, y up from the upper end level, z = u along the flight from the upper end towards the lower end.
  * The step path is flat beyond each end (hidden under the landing, sunk below it) so it can never poke through the decks.
@@ -28,16 +32,10 @@ import { tagThresholdEnv } from '../../lighting/looks';
 
 /** Micro-detail of the escalator builder (metres unless noted). Dimensions other modules depend on live in ESCALATOR_VIS. */
 const ESC_DETAIL = {
-  /** Combplate lip ramp: distance the lip fade starts inside the end plane. */
-  lipRampInset: 0.03,
-  /** Combplate: tooth pitch and width (fine teeth, the shader ridges share the pitch), plate top height. */
-  combPitch: 0.019, combToothW: 0.0105, plateTop: 0.008,
-  /** Combplate ridges (shader): groove darkening and roughness; ridges fade to their mean tone by screen derivative. */
-  ridgeDark: 0.25, ridgeRough: 0.6,
-  /** Glass runs this far past each incline end; newel pier gap to the glass; handrail runs this far past each end before the loop. */
+  /** Glass and base run this far past each incline end; the handrail runs this far past each end, to where the newel's turnaround takes over. */
   glassOverrun: 0.04, newelGap: 0.04, railOverrun: 0.26,
-  /** Handrail loop tube: radius (m), path samples, radial segments, arc samples. */
-  loopTubeR: 0.03, loopTubeSegs: 10, loopTubeRadial: 8, loopArcSteps: 8, rubberSides: 12,
+  /** Sides of the rubber's section. */
+  rubberSides: 12,
   /** Skirt strip: offset in front of the skirt face and half thickness. */
   stripOffset: 0.002, stripHalfT: 0.0015,
   /** Satin stainless of the metal group (no roughness map: brushed maps on big flat faces read as wood). */
@@ -46,8 +44,6 @@ const ESC_DETAIL = {
   stepRough: 0.55, stepMetal: 0.35, stepEnv: 0.45,
   /** The deep flights sit under the 7.0 deep sun and skylight: steps and demarcation are scaled down there so graphite stays graphite (void flights: 1). */
   deepStepTint: 0.55, deepDemarcTint: 0.7,
-  /** Newel pier: corner radius of its section, plan radius of the rounded nose (= its length), radius of the rounded top at the tip, slices of the nose. */
-  newelCornerR: 0.045, noseLen: 0.11, noseTopR: 0.035, noseSlices: 7,
   /** Base / skirt deck: edge radius. */
   baseR: 0.01,
   /** Truss cladding: shadow gap under the deck (height), edge radius, panel joint pitch along the flight, joint half width and proud height. */
@@ -74,6 +70,11 @@ const R = V.transitionR;
 const T = R * Math.tan(TH / 2);
 const E = V.flatEnd;
 
+/** The dip to the lower comb runs between these offsets from the lower end plane: done when the tread's front edge is at the comb. */
+const DIP1 = -V.stepTreadDepth / 2, DIP0 = DIP1 - V.combDipLen;
+/** What the arc is short of the landing there. */
+const DIP = R - Math.sqrt(R * R - (T - DIP1) ** 2) - V.combLift;
+
 interface Breaks { a0: number; a1: number; a2: number; a3: number; a4: number; run: number; drop: number }
 function breaks(linc: number): Breaks {
   const a0 = E - T, a1 = a0 + R * TH, a2 = a1 + linc - 2 * T, a3 = a2 + R * TH, a4 = a3 + E - T;
@@ -81,7 +82,7 @@ function breaks(linc: number): Breaks {
 }
 const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** Step top-centre position at chain parameter s (JS twin of the vertex shader). `sink` applies the below-landing dive at both ends. */
+/** Step top-centre position at chain parameter s (JS twin of the vertex shader). `sink` applies the dip to the lower comb and the below-landing dive at both ends. */
 export function pathAt(s: number, linc: number, sink = true): { u: number; v: number } {
   const b = breaks(linc);
   let u: number, v: number;
@@ -90,7 +91,10 @@ export function pathAt(s: number, linc: number, sink = true): { u: number; v: nu
   else if (s < b.a2) { const t = T + (s - b.a1); u = t * C; v = -t * S; }
   else if (s < b.a3) { const p = (s - b.a2) / R; u = b.run + T - R * Math.sin(TH - p); v = -b.drop + R - R * Math.cos(TH - p); }
   else { u = b.run + T + (s - b.a3); v = -b.drop; }
-  if (sink) v -= V.sink * smooth(V.sinkStart, V.sinkEnd, Math.max(-u, u - b.run));
+  if (sink) {
+    v = Math.max(v - DIP * smooth(b.run + DIP0, b.run + DIP1, u), V.combLift - b.drop);
+    v -= V.sink * (smooth(V.sinkStart, V.sinkEnd, -u) + smooth(V.lowSinkStart, V.lowSinkEnd, u - b.run));
+  }
   return { u, v };
 }
 /** Total chain length of the visible path. */
@@ -115,16 +119,14 @@ function samples(u0: number, u1: number, linc: number): Array<{ u: number; v: nu
 // --- mesh builder ---------------------------------------------------------------------------------------------------
 
 type RGB = readonly [number, number, number];
-/** Per-vertex shading kind of the metal group (`aKind`): plain satin, or combplate (fine shader ridges across the plate). */
-const KIND_PLAIN = 0, KIND_COMB = 1;
 class Bag {
-  readonly pos: number[] = []; readonly nrm: number[] = []; readonly uv: number[] = []; readonly col: number[] = []; readonly kind: number[] = [];
-  add(g: THREE.BufferGeometry, color: RGB, kind = KIND_PLAIN): void {
+  readonly pos: number[] = []; readonly nrm: number[] = []; readonly uv: number[] = []; readonly col: number[] = [];
+  add(g: THREE.BufferGeometry, color: RGB): void {
     const ng = g.index ? g.toNonIndexed() : g;
     const p = ng.getAttribute('position'), n = ng.getAttribute('normal'), uv = ng.getAttribute('uv');
     for (let i = 0; i < p.count; i++) {
       this.pos.push(p.getX(i), p.getY(i), p.getZ(i)); this.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
-      this.uv.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0); this.col.push(color[0], color[1], color[2]); this.kind.push(kind);
+      this.uv.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0); this.col.push(color[0], color[1], color[2]);
     }
   }
   geometry(): THREE.BufferGeometry | null {
@@ -134,7 +136,6 @@ class Bag {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.setAttribute('aKind', new THREE.Float32BufferAttribute(this.kind, 1));
     return g;
   }
 }
@@ -207,62 +208,6 @@ function sweep(path: Array<{ u: number; v: number }>, profile: Array<[number, nu
   return orient(g);
 }
 
-/**
- * Rounded newel nose: the pier section (x0..x1 across, yb..yt above `vEnd`) shrinks over `D.noseLen` along a quarter circle in plan, and its
- * top rolls over a radius `D.noseTopR` at the tip. Starts flush with the pier body at `u0`, grows toward `dir` (+1 / -1 along z), closed
- * by a flat tip. Smooth normals from the slice grid; winding follows the normals.
- */
-function newelNose(vEnd: number, u0: number, dir: 1 | -1, x0: number, x1: number, yb: number, yt: number): THREE.BufferGeometry {
-  const L = D.noseLen, Rq = D.noseTopR, N = D.noseSlices;
-  const rings: THREE.Vector3[][] = [];
-  for (let k = 0; k <= N; k++) {
-    const phi = (k / N) * (Math.PI / 2);
-    const adv = L * Math.sin(phi), ix = L * (1 - Math.cos(phi));
-    const e = L - adv;
-    const iy = e < Rq ? Rq - Math.sqrt(Math.max(0, Rq * Rq - (Rq - e) * (Rq - e))) : 0;
-    const w = x1 - x0 - 2 * ix, h = yt - iy - yb;
-    const r = Math.min(D.newelCornerR, 0.45 * Math.min(w, h));
-    rings.push(roundRect(x0 + ix, x1 - ix, yb, yt - iy, r, 6).map(([x, y]) => new THREE.Vector3(x, vEnd + y, u0 + dir * adv)));
-  }
-  const m = rings[0]!.length;
-  const centroid = new THREE.Vector3(); let cnt = 0;
-  for (const ring of rings) for (const p of ring) { centroid.add(p); cnt++; }
-  centroid.divideScalar(cnt);
-  const nm = rings.map((ring) => ring.map(() => new THREE.Vector3()));
-  // normals from the grid: ring tangent x advance tangent, signed outward against the solid's centroid
-  for (let k = 0; k <= N; k++) for (let i = 0; i < m; i++) {
-    const ring = rings[k]!, p = ring[i]!;
-    const tr = ring[(i + 1) % m]!.clone().sub(ring[(i + m - 1) % m]!);
-    const ta = rings[Math.min(N, k + 1)]![i]!.clone().sub(rings[Math.max(0, k - 1)]![i]!);
-    const nv = tr.cross(ta).normalize();
-    if (nv.dot(p.clone().sub(centroid)) < 0) nv.negate();
-    nm[k]![i] = nv;
-  }
-  const pos: number[] = [], nrm: number[] = [];
-  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, na: THREE.Vector3, nb: THREE.Vector3, nc: THREE.Vector3): void => {
-    const gn = b.clone().sub(a).cross(c.clone().sub(a));
-    const flip = gn.dot(na.clone().add(nb).add(nc)) < 0;
-    const [q, r, qn, rn] = flip ? [c, b, nc, nb] : [b, c, nb, nc];
-    for (const [p, nn] of [[a, na], [q, qn], [r, rn]] as const) { pos.push(p.x, p.y, p.z); nrm.push(nn.x, nn.y, nn.z); }
-  };
-  for (let k = 0; k < N; k++) for (let i = 0; i < m; i++) {
-    const j = (i + 1) % m;
-    tri(rings[k]![i]!, rings[k + 1]![i]!, rings[k + 1]![j]!, nm[k]![i]!, nm[k + 1]![i]!, nm[k + 1]![j]!);
-    tri(rings[k]![i]!, rings[k + 1]![j]!, rings[k]![j]!, nm[k]![i]!, nm[k + 1]![j]!, nm[k]![j]!);
-  }
-  const capAt = (k: number, nz: number): void => {
-    const ring = rings[k]!, c = new THREE.Vector3();
-    for (const p of ring) c.add(p);
-    c.divideScalar(m);
-    const nv = new THREE.Vector3(0, 0, nz);
-    for (let i = 0; i < m; i++) tri(c, ring[i]!, ring[(i + 1) % m]!, nv, nv, nv);
-  };
-  capAt(0, -dir); capAt(N, dir);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  return g;
-}
 /** Flip winding if the solid is inside out (signed volume < 0). Normals are authored outward already. */
 function orient(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const p = g.getAttribute('position') as THREE.BufferAttribute;
@@ -294,68 +239,18 @@ const roundRect = (x0: number, x1: number, y0: number, y1: number, r: number, n 
 const flat = (u0: number, u1: number, v = 0): Array<{ u: number; v: number }> => [{ u: u0, v }, { u: u1, v }];
 
 const STAINLESS: RGB = [1, 1, 1];
-/** Truss cladding and newel piers: warm-neutral satin stainless, a touch under the bright base colour so large faces never blow out or turn cool grey. */
+/** Truss cladding: warm-neutral satin stainless, a touch under the bright base colour so large faces never blow out or turn cool grey. */
 const TRUSS: RGB = [0.74, 0.76, 0.78];
-const NEWEL: RGB = [0.6, 0.63, 0.67];
-/** Champagne over the stainless base colour (0xcdd2d5 base, so about 0xcdbb98 in linear): satin pale-gold aluminium. */
-const CHAMPAGNE: RGB = [1.0, 0.9, 0.7];
+/** Satin bronze over the stainless base colour: the hoops of the hall and the void. */
+const BRONZE: RGB = [0.5, 0.33, 0.19];
 const RUBBER: RGB = [0.035, 0.035, 0.04];
 /** Flush panel joints, and the dark recess behind the shadow gap and the soffit fixture channel. */
 const JOINT: RGB = [0.1, 0.1, 0.11];
 const RECESS: RGB = [0.03, 0.03, 0.035];
 
-/** Combplate teeth: whole number across the step width so the teeth tile it exactly (the shader ridges use the same pitch). */
-const COMB_N = Math.round((2 * V.stepHalfWidth) / D.combPitch);
-const COMB_PITCH = (2 * V.stepHalfWidth) / COMB_N;
-
-/** Lip height of the bottom-end combplate at distance d beyond the end (0 at the outer edge). */
-const lipAt = (d: number): number => V.combLip * (1 - (d + D.lipRampInset) / (V.combBody + D.lipRampInset));
-
-/** Champagne combplate: body outside the end, fine teeth reaching into the steps. `end`: 0 top, 1 bottom (lipped, sloping to the landing at y = -H). */
-function combplate(linc: number, end: 0 | 1): THREE.BufferGeometry {
-  const hw = V.stepHalfWidth, b = breaks(linc), L = b.run, vOff = end === 1 ? -b.drop : 0;
-  const shape = new THREE.Shape();
-  // outline in (x, d): d = distance from the end plane, positive outward (away from the incline); teeth at negative d
-  const body = V.combBody, teeth = V.combTeeth;
-  const x0 = -hw;
-  shape.moveTo(x0, body); shape.lineTo(x0, 0);
-  for (let i = 0; i < COMB_N; i++) {
-    const xa = x0 + (i + 0.5) * COMB_PITCH - D.combToothW / 2;
-    shape.lineTo(xa, 0); shape.lineTo(xa, -teeth); shape.lineTo(xa + D.combToothW, -teeth); shape.lineTo(xa + D.combToothW, 0);
-  }
-  shape.lineTo(hw, 0); shape.lineTo(hw, body); shape.lineTo(x0, body);
-  const ex = new THREE.ExtrudeGeometry(shape, { depth: V.combThickness, bevelEnabled: false, curveSegments: 1 });
-  const g = ex.index ? ex.toNonIndexed() : ex;
-  const p = g.getAttribute('position') as THREE.BufferAttribute;
-  const uv = new Float32Array(p.count * 2);
-  // the underside lid (extrusion z = 0) sits on the landing and is never seen: flag its triangles to drop them
-  const underside: boolean[] = [];
-  for (let i = 0; i < p.count; i += 3) underside.push(p.getZ(i) === 0 && p.getZ(i + 1) === 0 && p.getZ(i + 2) === 0);
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), d = p.getY(i), t = p.getZ(i);
-    const u = end === 0 ? -d : L + d;
-    p.setXYZ(i, x, vOff + t - V.combThickness + D.plateTop + (end === 1 ? lipAt(d) : 0), u);
-    uv[i * 2] = x; uv[i * 2 + 1] = u;
-  }
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.computeVertexNormals();
-  const og = orient(g);
-  og.computeVertexNormals();
-  const keep: number[] = [];
-  underside.forEach((u, t) => { if (!u) keep.push(t * 3, t * 3 + 1, t * 3 + 2); });
-  const out = new THREE.BufferGeometry();
-  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) {
-    const a = og.getAttribute(name) as THREE.BufferAttribute;
-    const arr = new Float32Array(keep.length * size);
-    keep.forEach((src, i) => { for (let c = 0; c < size; c++) arr[i * size + c] = a.array[src * size + c]!; });
-    out.setAttribute(name, new THREE.Float32BufferAttribute(arr, size));
-  }
-  return out;
-}
-
 interface UnitGeo { metal: THREE.BufferGeometry; glass: THREE.BufferGeometry; strip: THREE.BufferGeometry }
-/** `glbEnds`: the flight's two ends (newel, handrail loop, combplate) come from the Blender `esc:newel` (buildEscalatorNewels) instead of this code. */
-function buildUnit(u: EscalatorUnit, glbEnds: boolean): UnitGeo {
+/** One unit between its ends; the ends themselves (newel, handrail turnaround, combplate) are the Blender `esc:newel` (buildEscalatorNewels). */
+function buildUnit(u: EscalatorUnit): UnitGeo {
   const H = Math.abs(u.yFrom - u.yTo);
   const linc = H / S;
   const run = breaks(linc).run;
@@ -385,32 +280,18 @@ function buildUnit(u: EscalatorUnit, glbEnds: boolean): UnitGeo {
   for (const sg of [-1, 1] as const) {
     const x = (a: number, b: number): [number, number] => (sg > 0 ? [a, b] : [-b, -a]);
     const [bx0, bx1] = x(V.skirtX, V.baseOuterX);
-    // base / skirt deck along the incline, butting against the newel piers (which are full height and carry the end)
+    // base / skirt deck along the incline, butting against the deck nose of the newels
     metal.add(sweep(samples(-D.newelGap, run + D.newelGap, linc), roundRect(bx0, bx1, V.baseBottom, V.baseTop, D.baseR, 1), 'round'), STAINLESS);
-    // newel piers: satin stainless, rounded section, the outer end a true rounded nose (v = 0 top, v = -H bottom)
-    if (!glbEnds) for (const [a, b, nose, vEnd] of [[-V.newelLength, -D.newelGap, -1, 0], [run + D.newelGap, run + V.newelLength, 1, -H]] as const) {
-      const top = V.railProfileBottom + 0.005;
-      const body = nose < 0 ? flat(a + D.noseLen, b, vEnd) : flat(a, b - D.noseLen, vEnd);
-      metal.add(sweep(body, roundRect(bx0, bx1, V.baseBottom, top, D.newelCornerR, 6), 'round'), NEWEL);
-      metal.add(newelNose(vEnd, nose < 0 ? a + D.noseLen : b - D.noseLen, nose < 0 ? -1 : 1, bx0, bx1, V.baseBottom, top), NEWEL);
-    }
     // glass
     const gx = V.glassX * sg;
     glass.add(sweep(samples(-D.glassOverrun, run + D.glassOverrun, linc), rect(gx - V.glassThickness / 2, gx + V.glassThickness / 2, V.baseTop, V.glassTop)), [1, 1, 1]);
-    // handrail: stainless profile + black rubber, ending over the newel pier where the rubber loops down into it
+    // handrail: stainless profile + black rubber, ending where the newel's turnaround takes over
     metal.add(sweep(samples(-D.railOverrun, run + D.railOverrun, linc), rect(gx - V.railProfileHalf, gx + V.railProfileHalf, V.railProfileBottom, V.railProfileTop)), STAINLESS);
     metal.add(sweep(samples(-D.railOverrun, run + D.railOverrun, linc), ellipse(gx, V.rubberCentreV, V.rubberHalfW, V.rubberHalfH, D.rubberSides), true), RUBBER);
-    if (!glbEnds) for (const [uEnd, dir, vEnd] of [[-D.railOverrun, -1, 0], [run + D.railOverrun, 1, -H]] as const) {
-      const pts: THREE.Vector3[] = [];
-      const r = V.handrailLoopR;
-      for (let i = 0; i <= D.loopArcSteps; i++) { const a = (i / D.loopArcSteps) * (Math.PI / 2); pts.push(new THREE.Vector3(gx, vEnd + V.rubberCentreV - r + r * Math.cos(a), uEnd + dir * r * Math.sin(a))); }
-      metal.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), D.loopTubeSegs, D.loopTubeR, D.loopTubeRadial, false), RUBBER);
-    }
     // warm skirt line on the inner face of the skirt, at step level
     const sx = V.skirtX * sg;
     strip.add(sweep(samples(0, run, linc), rect(sx - D.stripOffset * sg - D.stripHalfT, sx - D.stripOffset * sg + D.stripHalfT, V.stripV0, V.stripV1)), [1, 1, 1]);
   }
-  if (!glbEnds) for (const end of [0, 1] as const) metal.add(combplate(linc, end), CHAMPAGNE, KIND_COMB);
   return { metal: metal.geometry()!, glass: glass.geometry()!, strip: strip.geometry()! };
 }
 
@@ -421,12 +302,101 @@ function unitMatrix(u: EscalatorUnit): THREE.Matrix4 {
   return new THREE.Matrix4().makeTranslation(origin.x, origin.y, origin.z).multiply(new THREE.Matrix4().makeRotationY(phi));
 }
 
+// --- between two units, and the signs at the ends -----------------------------------------------------------------
+
+/** Lit colours of the direction markers (linear): soft emerald, deep red, warm white symbol. */
+const GO: RGB = [0.02, 0.36, 0.13], STOP: RGB = [0.52, 0.022, 0.014], SYMBOL: RGB = [1.0, 0.9, 0.74];
+/** Matching tint of the comb light line at the step entry (instance colour of the GLB's `metroEmit` line). */
+const COMB_GO = new THREE.Color(0.3, 1.25, 0.52), COMB_STOP = new THREE.Color(1.5, 0.2, 0.12);
+
+interface BandGeo { metal: THREE.BufferGeometry; glass: THREE.BufferGeometry }
+/**
+ * What fills the gap between the two units of a band, in the frame of a unit centred on the gap: a satin steel deck with a slight crown a
+ * finger below the balustrade decks, jointed with the truss panels, one anti-slide stud per panel, flat rounded ends lying on the landings
+ * between the newels, and a glazed hoop standing on each end.
+ */
+function buildInfill(u: EscalatorUnit): BandGeo {
+  const H = Math.abs(u.yFrom - u.yTo), linc = H / S, run = breaks(linc).run;
+  const { deck, stud, hoop } = ESCALATOR_END;
+  const metal = new Bag(), glass = new Bag();
+  const top = (lift: number): Array<[number, number]> => [[deck.half, deck.edge - 0.012 + lift], [deck.half - 0.012, deck.edge + lift], [0, deck.crown + lift], [-deck.half + 0.012, deck.edge + lift], [-deck.half, deck.edge - 0.012 + lift]];
+  metal.add(sweep(samples(0, run, linc), [[-deck.half, deck.bottom], [deck.half, deck.bottom], ...top(0)], 'round'), TRUSS);
+  const nJ = Math.max(1, Math.round(linc / D.jointPitch));
+  for (let j = 1; j < nJ; j++) {
+    const uj = (run * j) / nJ, vj = pathAt(sOfU(uj, linc), linc, false).v;
+    metal.add(sweep(flat(uj - D.jointHalfW, uj + D.jointHalfW, vj), [[-deck.half, 0.03], [deck.half, 0.03], ...top(D.jointProud)]), JOINT);
+  }
+  const dome = new THREE.LatheGeometry([[stud.r + 0.004, -0.004], [stud.r + 0.004, 0.003], [stud.r, 0.005], [stud.r * 0.94, stud.h * 0.5], [stud.r * 0.72, stud.h * 0.85], [stud.r * 0.4, stud.h * 0.98], [0, stud.h]].map(([r, h]) => new THREE.Vector2(r, h)), 16);
+  for (let j = 0; j < nJ; j++) {
+    const uj = (run * (j + 0.5)) / nJ;
+    if (uj < stud.clear || uj > run - stud.clear) continue;
+    const vj = pathAt(sOfU(uj, linc), linc, false).v;
+    metal.add(dome.clone().rotateX(TH).translate(0, vj + deck.crown - 0.002, uj), STAINLESS);
+  }
+  for (const end of ['upper', 'lower'] as const) {
+    const u0 = end === 'upper' ? 0 : run, out = end === 'upper' ? -1 : 1, v0 = end === 'upper' ? 0 : -H, level = end === 'upper' ? u.yFrom : u.yTo;
+    // flat end: same plan curve as the newels' deck noses beside it
+    const xc = 0.2, n = 2.3, side: Array<[number, number]> = [];
+    for (let i = 0; i <= 14; i++) { const a = (i / 14) * (Math.PI / 2); side.push([deck.half * Math.pow(Math.cos(a), 2 / n), xc + (deck.end - xc) * Math.pow(Math.sin(a), 2 / n)]); }
+    const outline = [[-deck.half, 0], [deck.half, 0], ...side, ...side.slice(0, -1).reverse().map(([x, d]) => [-x, d])] as Array<[number, number]>;
+    const plan = outline.map(([x, d]): [number, number] => [x, u0 + out * d]);
+    metal.add(planSlab(out > 0 ? plan : plan.reverse(), v0 + 0.001, v0 + deck.edge + 0.004, 0.009), TRUSS);
+    // hoop: one bent tube with clear glass inside, on two small collars
+    const z = u0 + out * hoop.d, yF = v0 + deck.edge, yT = v0 + hoop.top - hoop.tubeR, hw = hoop.half - hoop.tubeR, r = hoop.cornerR;
+    const line: THREE.Vector3[] = [];
+    const seg = (x0: number, y0: number, x1: number, y1: number, k: number): void => { for (let i = 0; i < k; i++) line.push(new THREE.Vector3(x0 + ((x1 - x0) * i) / k, y0 + ((y1 - y0) * i) / k, z)); };
+    const arc = (cx: number, a0: number): void => { for (let i = 0; i < 8; i++) { const a = a0 - ((i / 8) * Math.PI) / 2; line.push(new THREE.Vector3(cx + r * Math.cos(a), yT - r + r * Math.sin(a), z)); } };
+    seg(-hw, yF, -hw, yT - r, 6); arc(-hw + r, Math.PI); seg(-hw + r, yT, hw - r, yT, 5); arc(hw - r, Math.PI / 2); seg(hw, yT - r, hw, yF, 6); line.push(new THREE.Vector3(hw, yF, z));
+    const tint = level >= THRESHOLD.y - 1 ? BRONZE : STAINLESS;
+    metal.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line, false, 'centripetal'), 72, hoop.tubeR, 10, false), tint);
+    const collar = new THREE.LatheGeometry([[hoop.tubeR, 0.024], [0.026, 0.02], [0.031, 0.012], [0.031, 0]].map(([a, b]) => new THREE.Vector2(a, b)), 16);
+    for (const sx of [-hw, hw]) metal.add(collar.clone().translate(sx, yF + 0.002, z), tint);
+    const pane = new THREE.Shape(), ix = hw - 0.006, y0 = yF + 0.05, y1 = yT - 0.006, ir = r - 0.006;
+    pane.moveTo(-ix, y0); pane.lineTo(ix, y0); pane.lineTo(ix, y1 - ir); pane.absarc(ix - ir, y1 - ir, ir, 0, Math.PI / 2, false); pane.lineTo(-ix + ir, y1); pane.absarc(-ix + ir, y1 - ir, ir, Math.PI / 2, Math.PI, false); pane.closePath();
+    glass.add(new THREE.ExtrudeGeometry(pane, { depth: 0.01, bevelEnabled: false, curveSegments: 8 }).translate(0, 0, z - 0.005), [1, 1, 1]);
+  }
+  return { metal: metal.geometry()!, glass: glass.geometry()! };
+}
+
+/** Flat symbols of the markers on a unit disc facing +y, the top of the sign toward -z: an arrow, or the bar of a no-entry sign. */
+function symbolGeometry(kind: 'go' | 'stop'): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  if (kind === 'stop') { s.moveTo(-0.56, -0.13); s.lineTo(0.56, -0.13); s.lineTo(0.56, 0.13); s.lineTo(-0.56, 0.13); }
+  else { s.moveTo(-0.1, -0.58); s.lineTo(0.1, -0.58); s.lineTo(0.1, 0.2); s.lineTo(0.37, -0.07); s.lineTo(0.51, 0.07); s.lineTo(0, 0.58); s.lineTo(-0.51, 0.07); s.lineTo(-0.37, -0.07); s.lineTo(-0.1, 0.2); }
+  s.closePath();
+  return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2);
+}
+
+/**
+ * Direction markers of one unit, on the foot of all four newels under the handrail turnaround: a small turned steel pod tilted to the
+ * walker's eye with a lit face, a green arrow where the steps run away from the landing and a red no-entry where they arrive.
+ */
+function buildMarkers(u: EscalatorUnit): { metal: THREE.BufferGeometry; lit: THREE.BufferGeometry } {
+  const H = Math.abs(u.yFrom - u.yTo), run = breaks(H / S).run, K = ESCALATOR_END.marker, r = K.r;
+  const metal = new Bag(), lit = new Bag();
+  const pod = new THREE.LatheGeometry([[0, -0.085], [0.026, -0.085], [0.03, -0.05], [0.044, -0.026], [r + 0.009, -0.012], [r + 0.011, -0.002], [r + 0.009, 0.004], [r + 0.003, 0.006], [r, 0.002]].map(([a, b]) => new THREE.Vector2(a, b)), 28);
+  const face = new THREE.CircleGeometry(r, 28).rotateX(-Math.PI / 2);
+  for (const end of ['upper', 'lower'] as const) {
+    const kind = escalatorSign(u.dir, end), out = end === 'upper' ? -1 : 1;
+    const symbol = symbolGeometry(kind).scale(r, 1, r);
+    for (const sg of [-1, 1] as const) {
+      // local +z = outward (toward the walker), so the sign's top points at the steps
+      const m = new THREE.Matrix4().makeTranslation((sg * (V.skirtX + V.baseOuterX)) / 2, (end === 'upper' ? 0 : -H) + K.v, (end === 'upper' ? 0 : run) + out * K.d)
+        .multiply(new THREE.Matrix4().makeRotationY(out > 0 ? 0 : Math.PI)).multiply(new THREE.Matrix4().makeRotationX(K.tilt));
+      metal.add(pod.clone().applyMatrix4(m), STAINLESS);
+      lit.add(face.clone().translate(0, 0.0025, 0).applyMatrix4(m), kind === 'go' ? GO : STOP);
+      lit.add(symbol.clone().translate(0, 0.0035, 0).applyMatrix4(m), SYMBOL);
+    }
+  }
+  return { metal: metal.geometry()!, lit: lit.geometry()! };
+}
+
 // --- steps -------------------------------------------------------------------------------------------------------
 
 /** One step in the local frame (origin at the top centre of the tread, z = u downhill): graphite tread, darker riser, dark underbody. */
 function stepGeometry(): THREE.BufferGeometry {
   const bag = new Bag();
-  const hw = V.stepHalfWidth, d = V.stepTreadDepth / 2, th = V.stepThickness, rh = V.stepRiserHeight;
+  const hw = V.stepHalfWidth, d = V.stepTreadDepth / 2, th = V.stepThickness, rh = V.stepRiserHeight + V.stepRiserLap;
   /** Box faces in BoxGeometry order: 0 +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z. `skip` drops faces that are always buried against a neighbour. */
   const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, col: RGB, skip: readonly number[] = []): void => {
     const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
@@ -467,8 +437,8 @@ vec2 escPath(float s, float linc) {
   else if (s < a2) { float t = ES_T + (s - a1); p = vec2(t * ES_C, -t * ES_S); }
   else if (s < a3) { float q = (s - a2) / ES_R; p = vec2(run + ES_T - ES_R * sin(ES_TH - q), -drop + ES_R - ES_R * cos(ES_TH - q)); }
   else p = vec2(run + ES_T + (s - a3), -drop);
-  float d = max(-p.x, p.x - run);
-  p.y -= ES_SINK * smoothstep(${V.sinkStart.toFixed(3)}, ${V.sinkEnd.toFixed(3)}, d);
+  p.y = max(p.y - ${DIP.toFixed(5)} * smoothstep(run + ${DIP0.toFixed(3)}, run + ${DIP1.toFixed(3)}, p.x), ${V.combLift.toFixed(4)} - drop);
+  p.y -= ES_SINK * (smoothstep(${V.sinkStart.toFixed(3)}, ${V.sinkEnd.toFixed(3)}, -p.x) + smoothstep(${V.lowSinkStart.toFixed(3)}, ${V.lowSinkEnd.toFixed(3)}, p.x - run));
   return p;
 }
 float escLength(float linc) { return 2.0 * (ES_E - ES_T) + 2.0 * ES_R * ES_TH + linc - 2.0 * ES_T; }
@@ -550,34 +520,17 @@ void main() {`)
   return m;
 }
 
-/** Metal group: the kit's stainless without its brushed roughness map (plain satin), plus fine shader ridges on the combplates (`aKind`). */
+/** Metal group: the kit's stainless without its brushed roughness map (plain satin). */
 function metalMaterial(base: THREE.MeshStandardMaterial, name: string, voidLit: boolean): THREE.MeshStandardMaterial {
   const m = base.clone();
   m.name = name; m.vertexColors = true;
   m.roughnessMap = null; m.roughness = D.satinRough; m.metalness = 1;
-  const compile = (shader: { vertexShader: string; fragmentShader: string }): void => {
-    shader.vertexShader = shader.vertexShader
-      .replace('void main() {', 'attribute float aKind;\nvarying float vEscKind;\nvarying float vEscX;\nvoid main() {')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vEscKind = aKind;\n  vEscX = uv.x;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `varying float vEscKind;
-varying float vEscX;
-${GLSL_CLEAT}
-float gEscRidge;
-void main() {`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-  gEscRidge = escCleat((vEscX + ${f4(V.stepHalfWidth)}) / ${COMB_PITCH.toFixed(6)}) * step(0.5, vEscKind);
-  diffuseColor.rgb *= 1.0 - ${f4(D.ridgeDark)} * gEscRidge;`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-  roughnessFactor = mix(roughnessFactor, ${f4(D.ridgeRough)}, gEscRidge);`);
-  };
-  const prev = m.onBeforeCompile.bind(m);
-  m.onBeforeCompile = (shader, renderer) => { prev(shader, renderer); compile(shader as never); };
-  m.customProgramCacheKey = () => `escalatorMetal|${voidLit ? 'void' : 'deep'}`;
   if (voidLit) { installSharedVoidLight(m, 'escalatorMetal'); excludeDirectionalLight(m); m.userData.brushStretch = 0.5; tagThresholdEnv(m); }
   return m;
 }
 const ESCALATOR_COUNT = escalatorUnits().length;
+/** Flights lit by the deep world; the others hang in the void. */
+const DEEP_FLIGHTS: readonly string[] = ['F5', 'F6'];
 
 // --- groups ------------------------------------------------------------------------------------------------------
 
@@ -608,15 +561,23 @@ export function buildEscalators(kit: MetroMaterialSet & { deep: MetroMaterialSet
     uOff: { value: escalators.phase },
   };
 
+  const markerMat = new THREE.MeshBasicMaterial({ name: 'escalatorMarkers', vertexColors: true });
   const make = (ids: readonly string[], set: MetroMaterialSet, voidLit: boolean, tag: string): { group: THREE.Group; mats: THREE.MeshStandardMaterial[]; calls: number; tris: number } => {
     const sel = units.filter((u) => ids.includes(u.flight));
-    const metalParts: THREE.BufferGeometry[] = [], glassParts: THREE.BufferGeometry[] = [], stripParts: THREE.BufferGeometry[] = [];
+    const metalParts: THREE.BufferGeometry[] = [], glassParts: THREE.BufferGeometry[] = [], stripParts: THREE.BufferGeometry[] = [], markerParts: THREE.BufferGeometry[] = [];
     for (const u of sel) {
-      const g = buildUnit(u, voidLit);
+      const g = buildUnit(u);
       const mat = unitMatrix(u);
       for (const [list, geo] of [[metalParts, g.metal], [glassParts, g.glass], [stripParts, g.strip]] as const) { geo.applyMatrix4(mat); list.push(geo); }
+      const k = buildMarkers(u);
+      metalParts.push(k.metal.applyMatrix4(mat)); markerParts.push(k.lit.applyMatrix4(mat));
+      // the pair's second unit sits one unit width and the gap further across
+      const pair = sel.find((q) => q.flight === u.flight && q.across > u.across && q.across - u.across < 2 * ESCALATOR.unitWidth);
+      if (!pair) continue;
+      const mid = { ...u, across: (u.across + pair.across) / 2 }, fill = buildInfill(mid), fm = unitMatrix(mid);
+      metalParts.push(fill.metal.applyMatrix4(fm)); glassParts.push(fill.glass.applyMatrix4(fm));
     }
-    const metalGeo = mergeGeometries(metalParts, false)!, glassGeo = mergeGeometries(glassParts, false)!, stripGeo = mergeGeometries(stripParts, false)!;
+    const metalGeo = mergeGeometries(metalParts, false)!, glassGeo = mergeGeometries(glassParts, false)!, stripGeo = mergeGeometries(stripParts, false)!, markerGeo = mergeGeometries(markerParts, false)!;
 
     const metalMat = metalMaterial(set.stainless, `${tag}EscalatorMetal`, voidLit);
     const group = new THREE.Group();
@@ -630,6 +591,7 @@ export function buildEscalators(kit: MetroMaterialSet & { deep: MetroMaterialSet
     mk(metalGeo, metalMat, `${tag}EscalatorMetal`);
     mk(glassGeo, set.glass, `${tag}EscalatorGlass`, 2);
     mk(stripGeo, set.emissive.warmStrip, `${tag}EscalatorSkirtLight`);
+    mk(markerGeo, markerMat, `${tag}EscalatorMarkers`);
 
     // steps: one instanced mesh for every step of every unit in the group
     const base = stepGeometry();
@@ -658,13 +620,13 @@ export function buildEscalators(kit: MetroMaterialSet & { deep: MetroMaterialSet
     steps.name = `${tag}EscalatorSteps`; steps.userData.noShadow = true;
     group.add(steps);
     let tris = 0;
-    for (const g of [metalGeo, glassGeo, stripGeo]) tris += g.getAttribute('position').count / 3;
+    for (const g of [metalGeo, glassGeo, stripGeo, markerGeo]) tris += g.getAttribute('position').count / 3;
     tris += (base.getAttribute('position').count / 3) * aUnit.length;
-    return { group, mats: [metalMat, stepMat], calls: 4, tris };
+    return { group, mats: [metalMat, stepMat], calls: 5, tris };
   };
 
   const v = make(['F1', 'F2', 'F3', 'F4'], kit, true, 'metroVoid');
-  const d = make(['F5', 'F6'], kit.deep, false, 'metroDeep');
+  const d = make(DEEP_FLIGHTS, kit.deep, false, 'metroDeep');
   return {
     voidGroup: v.group, deepGroup: d.group,
     deepMaterials: [...new Set<THREE.MeshStandardMaterial>([...d.mats, kit.deep.glass, kit.deep.stainless, kit.deep.champagne])],
@@ -672,53 +634,71 @@ export function buildEscalators(kit: MetroMaterialSet & { deep: MetroMaterialSet
   };
 }
 
-/** Void flights F1 to F4 take their ends from the Blender newel (`esc:newel`: glass-balustrade ending, steel nose, handrail dive, comb). */
-const GLB_END_FLIGHTS: readonly string[] = ['F1', 'F2', 'F3', 'F4'];
+/** A library material cloned for the deep flights' newels: it takes the deep sun and the deep environment map; the shader hooks are kept. */
+function deepMaterial(lib: MaterialLibrary, name: string): THREE.MeshStandardMaterial {
+  const src = lib.get(name as MaterialName) as THREE.MeshStandardMaterial, c = src.clone();
+  c.name = `newelDeep:${name}`;
+  c.onBeforeCompile = src.onBeforeCompile; c.customProgramCacheKey = src.customProgramCacheKey;
+  return c;
+}
 
+export interface EscalatorNewels {
+  voidGroup: THREE.Group; deepGroup: THREE.Group;
+  deepMaterials: THREE.MeshStandardMaterial[];
+  cull(camera: THREE.PerspectiveCamera): void;
+  stats: { calls: number; triangles: number };
+}
 /**
- * One `esc:newel` per flight end, instanced per GLB material (satin steel, glass, comb light, lip + rubber
- * black glass: 4 draw calls). The node's origin is the unit centreline at the end plane at step-line height; +X runs along the flight
- * away from the steps (the top end is the same node turned 180 degrees about Y). Materials are keyed off `userData.mat`.
+ * Every escalator end is one `esc:newel` (glass-balustrade ending, steel nose, handrail dive, comb), instanced per GLB material (satin steel,
+ * glass, comb light, lip + rubber black glass: 4 draw calls in the void for F1 to F4, 4 in the deep for F5 and F6). The node's origin is the
+ * unit centreline at the end plane at step-line height; +X runs along the flight away from the steps (the top end is the same node turned
+ * 180 degrees about Y). Materials are keyed off `userData.mat`. The comb light takes the colour of the end's direction marker.
  */
-export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary): { group: THREE.Group; cull(camera: THREE.PerspectiveCamera): void; stats: { calls: number; triangles: number } } {
-  const group = new THREE.Group();
-  group.name = 'metroVoidEscalatorNewels';
-  const units = escalatorUnits().filter((u) => GLB_END_FLIGHTS.includes(u.flight));
-  const ends: THREE.Matrix4[] = [];
-  const T = new THREE.Matrix4(), Ry = new THREE.Matrix4();
-  for (const u of units) {
-    const H = Math.abs(u.yFrom - u.yTo), run = breaks(H / S).run, um = unitMatrix(u);
-    // top end: +X (away from the steps) = unit -z; bottom end: +X = unit +z
-    ends.push(um.clone().multiply(T.makeTranslation(0, 0, 0)).multiply(Ry.makeRotationY(Math.PI / 2)));
-    ends.push(um.clone().multiply(T.makeTranslation(0, -H, run)).multiply(Ry.makeRotationY(-Math.PI / 2)));
-  }
-  let calls = 0, triangles = 0;
-  const cullable: THREE.InstancedMesh[] = [], lights: THREE.InstancedMesh[] = [];
+export function buildEscalatorNewels(assets: MetroAssets, lib: MaterialLibrary): EscalatorNewels {
   // the body's brushed steel and the comb/rail satin steel share one material (satin): one draw call fewer
-  const groups = new Map<string, THREE.BufferGeometry[]>();
+  const byMat = new Map<string, THREE.BufferGeometry[]>();
   for (const p of partsByMat(assets.node('esc:newel'))) {
     const k = p.mat === 'metroSteelBrushed' ? 'metroSteelSatin' : p.mat;
-    groups.set(k, [...(groups.get(k) ?? []), p.geo]);
+    byMat.set(k, [...(byMat.get(k) ?? []), p.geo]);
   }
-  for (const [matName, geos] of groups) {
+  const parts = [...byMat].map(([mat, geos]) => {
     const geo = geos.length === 1 ? geos[0]! : mergeGeometries(geos, false);
-    if (!geo) throw new Error(`escalator newels: mergeGeometries failed for "${matName}"`);
-    const part = { mat: matName, geo };
-    const isEmit = part.mat === 'metroEmit';
-    if (isEmit) part.geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(part.geo.getAttribute('position').count * 3).fill(1), 3));
-    const mat = isEmit ? (lib.get('metroEmit') as THREE.MeshStandardMaterial) : voidMaterial(lib, part.mat, { tag: 'newel', thrEnv: true });
-    const mesh = new THREE.InstancedMesh(part.geo, mat, ends.length);
-    mesh.name = `escNewel:${part.mat}`;
-    ends.forEach((m, i) => mesh.setMatrixAt(i, m));
-    if (isEmit) for (let i = 0; i < ends.length; i++) mesh.setColorAt(i, new THREE.Color(1.8, 1.4, 0.97));
-    (isEmit ? lights : cullable).push(mesh);
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-    mesh.userData.noShadow = true;
-    mesh.renderOrder = mat.transparent ? 2 : 0;
-    group.add(mesh);
-    calls++; triangles += triCountOf(part.geo) * ends.length;
-  }
-  const culler = new InstanceCuller(cullable, ends, { followers: lights });
-  return { group, cull: (camera) => culler.update(camera), stats: { calls, triangles } };
+    if (!geo) throw new Error(`escalator newels: mergeGeometries failed for "${mat}"`);
+    if (mat === 'metroEmit') geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.getAttribute('position').count * 3).fill(1), 3));
+    return { mat, geo };
+  });
+  let calls = 0, triangles = 0;
+  const deepMaterials: THREE.MeshStandardMaterial[] = [];
+  const make = (deep: boolean): { group: THREE.Group; culler: InstanceCuller } => {
+    const group = new THREE.Group();
+    group.name = deep ? 'metroDeepEscalatorNewels' : 'metroVoidEscalatorNewels';
+    const ends: THREE.Matrix4[] = [], combs: THREE.Color[] = [];
+    for (const u of escalatorUnits().filter((q) => DEEP_FLIGHTS.includes(q.flight) === deep)) {
+      const H = Math.abs(u.yFrom - u.yTo), run = breaks(H / S).run;
+      // top end: +X (away from the steps) = unit -z; bottom end: +X = unit +z
+      ends.push(unitMatrix(u).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2)));
+      ends.push(unitMatrix(u).multiply(new THREE.Matrix4().makeTranslation(0, -H, run)).multiply(new THREE.Matrix4().makeRotationY(-Math.PI / 2)));
+      for (const end of ['upper', 'lower'] as const) combs.push(escalatorSign(u.dir, end) === 'go' ? COMB_GO : COMB_STOP);
+    }
+    const cullable: THREE.InstancedMesh[] = [], lights: THREE.InstancedMesh[] = [];
+    for (const part of parts) {
+      const isEmit = part.mat === 'metroEmit';
+      const mat = isEmit ? (lib.get('metroEmit') as THREE.MeshStandardMaterial) : deep ? deepMaterial(lib, part.mat) : voidMaterial(lib, part.mat, { tag: 'newel', thrEnv: true });
+      if (deep && !isEmit) deepMaterials.push(mat);
+      const mesh = new THREE.InstancedMesh(part.geo, mat, ends.length);
+      mesh.name = `${deep ? 'escNewelDeep' : 'escNewel'}:${part.mat}`;
+      ends.forEach((m, i) => mesh.setMatrixAt(i, m));
+      if (isEmit) combs.forEach((c, i) => mesh.setColorAt(i, c));
+      (isEmit ? lights : cullable).push(mesh);
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      mesh.userData.noShadow = true;
+      mesh.renderOrder = mat.transparent ? 2 : 0;
+      group.add(mesh);
+      calls++; triangles += triCountOf(part.geo) * ends.length;
+    }
+    return { group, culler: new InstanceCuller(cullable, ends, { followers: lights }) };
+  };
+  const v = make(false), d = make(true);
+  return { voidGroup: v.group, deepGroup: d.group, deepMaterials, cull: (camera) => { v.culler.update(camera); d.culler.update(camera); }, stats: { calls, triangles } };
 }

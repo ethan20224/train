@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ESCALATOR, ESCALATOR_VIS } from '../src/layoutMetro';
+import { ESCALATOR, ESCALATOR_END, ESCALATOR_VIS, escalatorEnds, escalatorSign, escalatorUnits } from '../src/layoutMetro';
 import { Escalators } from '../src/metro/escalators';
 import { pathAt, pathLength } from '../src/world/metro/escalators';
 
@@ -65,6 +65,48 @@ ok('pathAt: C0 and C1 continuous at the arc/incline joints, flat ends, ends reac
     const top = pathAt(0, linc, false), bot = pathAt(L, linc, false);
     assert.ok(Math.abs(top.v) < 1e-9 && Math.abs(bot.v + drop) < 1e-9, 'flat ends at the end levels');
     assert.ok(pathAt(0, linc).v < -ESCALATOR_VIS.sink + 1e-9, 'sunk at the far end');
+  }
+});
+
+ok('lower end: a tread runs level just above the landing while it passes the comb, then under the plate, and risers never open', () => {
+  const V = ESCALATOR_VIS;
+  for (const drop of [10, 12, 16, 24]) {
+    const linc = drop / Math.sin((ESCALATOR.angleDeg * Math.PI) / 180), run = linc * Math.cos((ESCALATOR.angleDeg * Math.PI) / 180), L = pathLength(linc);
+    let prev = pathAt(0, linc).v;
+    for (let s = 0; s <= L; s += 0.01) {
+      const p = pathAt(s, linc);
+      const d = p.u - run, h = p.v + drop, half = V.stepTreadDepth / 2;
+      if (d >= -half) assert.ok(h <= 0.006, `tread ${h.toFixed(3)} m above the landing at ${d.toFixed(2)}: it would ride over the comb plate`);
+      if (d <= half) assert.ok(h >= V.combLift - 1e-9, `tread under the floor at ${d.toFixed(2)}, still in front of the comb`);
+      if (d >= V.combBody - half + 0.05) assert.ok(h < 0, `tread sticks out past the comb plate at ${d.toFixed(2)}`);
+      if (p.u > 1) { assert.ok(p.v <= prev + 1e-9, 'steps only go down'); if (s + pitch <= L) assert.ok(p.v - pathAt(s + pitch, linc).v <= V.stepRiserHeight + V.stepRiserLap, `riser open at u ${p.u.toFixed(2)}`); }
+      prev = p.v;
+    }
+  }
+});
+
+ok('direction markers: green exactly where the steps run away from the landing, one of each colour at every end of a band', () => {
+  const units = escalatorUnits();
+  for (const u of units) for (const end of ['upper', 'lower'] as const) {
+    const at = end === 'upper' ? u.from : u.to, other = end === 'upper' ? u.to : u.from;
+    const away = Math.sign(other - at) === u.sign; // belt velocity points into the flight
+    assert.equal(escalatorSign(u.dir, end), away ? 'go' : 'stop', `${u.id} ${end}`);
+  }
+  assert.equal(escalatorEnds().length, 22);
+  for (const e of escalatorEnds()) {
+    const pair = units.filter((u) => u.flight === e.flight && u.across > e.band[0] && u.across < e.band[1]);
+    assert.deepEqual(pair.map((u) => escalatorSign(u.dir, e.end)).sort(), ['go', 'stop'], `${e.flight} ${e.end}`);
+  }
+});
+
+ok('between two units: the deck covers the gap to a finger, the hoop keeps hand clearance to both handrails', () => {
+  const V = ESCALATOR_VIS, E = ESCALATOR_END;
+  for (const e of escalatorEnds()) {
+    const centres = escalatorUnits().filter((u) => u.flight === e.flight && u.across > e.band[0] && u.across < e.band[1]).map((u) => u.across);
+    const half = Math.abs(centres[1]! - centres[0]!) / 2;
+    const slot = half - V.baseOuterX - E.deck.half, hand = half - V.glassX - V.rubberHalfW - E.hoop.half;
+    assert.ok(slot > 0 && slot <= 0.02, `slot beside the deck ${slot.toFixed(3)}`);
+    assert.ok(hand >= 0.06, `hand clearance ${hand.toFixed(3)}`);
   }
 });
 

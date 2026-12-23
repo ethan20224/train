@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import {
-  CAVERN, CROSSING, DISC, DOCK_RING, FUNICULAR, GANGWAY, GLASS_FLOOR, LIFTS, LIFT_SPINE, OCULUS, PSD, TRENCH, VESPER, liftShaftOutline,
+  CAVERN, CROSSING, DISC, DOCK_RING, FUNICULAR, GANGWAY, GLASS_FLOOR, LIFTS, LIFT_SPINE, OCULUS, OPENING_GUARD, PSD, TRENCH, VESPER, liftShaftOutline,
 } from '../../layoutMetro';
 import { trackOf } from '../../metro/tracks';
 import { formatTransomText } from '../../metro/choreography';
@@ -10,6 +10,7 @@ import { LINE_COLORS } from '../../metro/trainModel';
 import { GeoBag, boxMM, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import { GARDEN_TILE, type MetroMaterials } from './materials';
 import { LIFT_DETAIL, cradleGeos, dockingRingGeo, gangwaySillGeo, slotLiners, wellBalustrade, wellHole } from './megaLift';
+import { guardRun } from './openingGuard';
 import { outlineFrames } from './machine';
 import { createPsdBank, type PsdController } from './psd';
 import { buildSlabTracks } from './track';
@@ -489,7 +490,19 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
     // B. F6 escalator opening (x in [-46.7, -41.0], z in [66.0, 69.6]): open at WEST mouth (x = -46.7), guarded N/E/S
     const [fx0, fx1] = VESPER.f6OpeningX;
     const [fz0, fz1] = VESPER.f6OpeningZ;
-    addGlassRun([[fx0, fz0 - 0.05], [fx1 + 0.05, fz0 - 0.05], [fx1 + 0.05, fz1 + 0.05], [fx0, fz1 + 0.05]]);
+    // dark stone kerb (the floor bands' stone), clear glass, satin rail, carried on beside the newels at the mouth; the slab's cut edge is lined
+    // with the floor's limestone
+    {
+      const o = OPENING_GUARD.offset, xw = fx0 - OPENING_GUARD.mouthRun;
+      const g = guardRun([[xw, fz0 - o], [fx1 + o, fz0 - o], [fx1 + o, fz1 + o], [xw, fz1 + o]], yTop);
+      for (const k of g.kerb) darkBag.add(k);
+      for (const k of [...g.steel, ...g.rail]) stainlessBag.add(k);
+      balGlassGeos.push(...g.glass);
+      const t = 0.008, y0 = yTop - VESPER.slabThickness, y1 = yTop - CROSSING_DETAIL.stoneT;
+      paleBag.add(boxMM(fx0, y0, fz0, fx1, y1, fz0 + t));
+      paleBag.add(boxMM(fx0, y0, fz1 - t, fx1, y1, fz1));
+      paleBag.add(boxMM(fx1 - t, y0, fz0 + t, fx1, y1, fz1 - t));
+    }
 
     // C. West floor end (x = -57.94, guarding the 2.5 m drop into the water-wall trough)
     const zPsdN = fl.zMin + PSD.inset; // 64.35

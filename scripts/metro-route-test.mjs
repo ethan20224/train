@@ -65,13 +65,13 @@ await mark('disc ride');
 check(arrived.metro.zone === 'deep', 'zone is deep at the bottom');
 // Waypoints skirt the disc well (r 4.4), the F6 floor opening (x -46.7..-40.6, z 65.6..70), the lift tubes, the F5/F4
 // footprints, the F5 deck opening, the Vesper info pylon (27.4, 66.3) and the boardwalk stair (x 48..55, z < 67); escalators are
-// boarded at their correct ends (tol 0.1 = on the 0.3 m corridor).
+// boarded at their correct ends (tol 0.1 = on the 0.3 m corridor), and turns between flights are made clear of the newels (1.04 m past an end).
 const via = async (pts, tol = 0.5) => { for (const [x, z] of pts) await goto(x, z, { tol }); };
 await via([[0, 67], [-30, 72], [-50, 72]]);
 await goto(-50, 66.8, { tol: 0.1 });
-await goto(-25.2, 66.8, { tol: 0.4 });                                   // F6 down unit
+await goto(-24.3, 66.8, { tol: 0.4 });                                   // F6 down unit
 check((await state()).fy < -81.9, 'F6 down to Halcyon');
-await goto(-25.2, 68.8, { tol: 0.1 }); await goto(-50, 68.8);            // F6 up unit
+await goto(-24.3, 68.8, { tol: 0.1 }); await goto(-50, 68.8);            // F6 up unit
 check(Math.abs((await state()).fy + 70) < 0.01, 'F6 up to the Crossing floor');
 await mark('deep: F6 down/up');
 
@@ -185,20 +185,20 @@ await mark('funicular -70/-30');
 }
 await mark('Crossing 3m dwell');
 
-await goto(7.0, 71.4, { tol: 0.1 }); await goto(7.0, 114.3, { tol: 0.3 }); // F5 up to the Meridian island
+await goto(7.0, 70.5, { tol: 0.1 }); await goto(7.0, 115.3, { tol: 0.3 }); // F5 up to the Meridian island
 check(Math.abs((await state()).fy + 46) < 0.01, 'F5 up to the Meridian island');
 await mark('F5');
-await via([[1.0, 114.5], [6.5, 100], [6.5, 66], [2.0, 60], [2.0, 51]]);
-await goto(7.0, 51.0, { tol: 0.1 }); await goto(7.0, 80.5, { tol: 0.3 });  // F4 up through the sky
+await via([[2.4, 115.3], [2.6, 105.5], [6.5, 100], [6.5, 66], [2.0, 60], [2.0, 50.4]]);
+await goto(7.0, 50.4, { tol: 0.1 }); await goto(7.0, 81.4, { tol: 0.3 });  // F4 up through the sky
 check(Math.abs((await state()).fy + 30) < 0.01, 'F4 up to the Threshold');
 await mark('F4');
 await via([[6.5, 85.0], [7.25, 86.8]], 0.25);                             // out through a lane of the fare arc
 await goto(0, 93.0, { tol: 0.5 });                                        // Threshold north edge, facing north
 check((await state()).prompt === '', 'no surface prompt at the Threshold north edge');
 await goto(11.2, 84, { tol: 0.5 });
-await goto(11.2, 80.5, { tol: 0.1 }); await goto(11.2, 61.9, { tol: 0.3 }); // F3 up
-await goto(7.0, 61.9, { tol: 0.1 }); await goto(7.0, 80.5, { tol: 0.3 });   // F2 up
-await goto(11.2, 80.5, { tol: 0.1 }); await goto(11.2, 61.9, { tol: 0.3 }); // F1 up
+await goto(11.2, 81.4, { tol: 0.1 }); await goto(11.2, 60.9, { tol: 0.3 }); // F3 up
+await goto(7.0, 60.9, { tol: 0.1 }); await goto(7.0, 81.4, { tol: 0.3 });   // F2 up
+await goto(11.2, 81.4, { tol: 0.1 }); await goto(11.2, 60.9, { tol: 0.3 }); // F1 up
 await mark('F3/F2/F1');
 const top = await state();
 check(Math.abs(top.fy) < 0.01 && top.metro.zone === 'surface', 'back on the hall floor, zone surface');
