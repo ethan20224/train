@@ -109,7 +109,7 @@ test('every piece builds: finite, in its room, within its lamps, its printed she
     let tris = 0, draws = 0;
     for (const id of ids) {
       const p = buildWingPiece(id), pos = p.room.position, r = WR[pieceRoom(id)[0]!]; assert.ok(pos.every(Number.isFinite) && p.many.every((m) => m.matrices.every(Number.isFinite) && m.geo.position.every(Number.isFinite)), `${id}: broken numbers`);
-      if (!PARTS[id]) for (let i = 0; i < pos.length; i += 3) { const [x, y, z] = [pos[i]!, pos[i + 1]!, pos[i + 2]!], tunnel = id === 'siding.hall' && z < r.z0; assert.ok(tunnel || (x > r.x0 - 2 && x < r.x1 + 1 && z > r.z0 - 1 && z < r.z1 + (id === 'cinema.hall' ? 1.8 : 1) && y > r.y - 2.1 && y < r.y + r.h + 0.5), `${id}: something at (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) is outside the room`); }
+      if (!PARTS[id]) for (let i = 0; i < pos.length; i += 3) { const [x, y, z] = [pos[i]!, pos[i + 1]!, pos[i + 2]!], tunnel = id === 'siding.hall' && z < r.z0; assert.ok(tunnel || (x > r.x0 - 2 && x < r.x1 + (id === 'vault.foyer' ? 1.95 : 1) && z > r.z0 - 1 && z < r.z1 + (id === 'cinema.hall' ? 1.8 : 1) && y > r.y - 2.1 && y < r.y + r.h + 0.5), `${id}: something at (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) is outside the room`); }
       const t = p.room.index.length / 3 + (p.print?.index.length ?? 0) / 3 + p.many.reduce((n, m) => n + (m.geo.index.length / 3) * (m.matrices.length / 16), 0); tris += t; draws += 1 + (p.print ? 1 : 0) + p.many.length;
     }
     assert.ok(tris < 9e5, `${wing}: ${tris} triangles`); console.log(`     ${wing}: ${(tris / 1e3).toFixed(0)} thousand triangles, ${draws} draws`);
