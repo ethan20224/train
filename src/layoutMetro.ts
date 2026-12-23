@@ -1966,7 +1966,7 @@ export const WINGS = {
    */
   vaultDoor: { z: 42.4, y: 2.02, r: 1.75, leafR: 2.0, thick: 0.62, hinge: [104.02, 44.68], swing: 1.86, sillX: 104.9, ramp: 2.5, half: 0.85, post: [99.35, 39.35] },
   /** Raked floor of the picture house: `rows` steps of `pitch` from `back` toward the screen, each `rise` lower; seats either side of the middle aisle. */
-  cinema: { back: 34, rows: 8, pitch: 1.05, rise: 0.2, seats: 6, seatW: 0.56, aisle: 1.6, screen: { w: 8.6, h: 3.7, z: 18.05, y: 0.55 }, port: [90.7, 4.15, 35] },
+  cinema: { back: 34, rows: 8, pitch: 1.05, rise: 0.2, seats: 6, seatW: 0.56, aisle: 1.6, /** width, height, plane, and middle over the lobby's floor */ screen: { w: 8.6, h: 3.7, z: 18.05, y: 1.5 }, port: [90.7, 4.15, 35] },
   /** Library: height of the gallery's floor, its width, and the two stairs (x of their inner and outer sides, foot, head, end of the landing). */
   library: { y: 3.2, depth: 1.7, stairs: [[70.8, 72.05], [81.45, 82.7]], foot: 36.4, head: 30.8, land: 29.4, steps: 19 },
   /** Siding: arcade bay it hides behind; blast doors (x); platform edge, track centre, rail and bed below the platform; end of the tunnel that can be seen. */
