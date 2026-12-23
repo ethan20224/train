@@ -1,4 +1,4 @@
-import { SHELTER } from '../layoutMetro';
+import { OCULUS, SHELTER, SKY } from '../layoutMetro';
 import type { MetroAudioBus } from './metroAudio';
 
 /**
@@ -17,6 +17,13 @@ export interface ShelterSound {
   readonly bolts: number;
   readonly flaps: number;
   readonly pulls: number;
+  /** The seal (world/metro/shelter/seal): cap, hatches and tunnel door running; the sky iris running; closures home; wheels turned; small doors' bolts; lamps striking. */
+  readonly sealMove: number;
+  readonly irisMove: number;
+  readonly locks: number;
+  readonly wheels: number;
+  readonly clunks: number;
+  readonly strikes: number;
 }
 const G = SHELTER.gallery, Q = SHELTER.quarters;
 
@@ -31,7 +38,11 @@ export class ShelterAudio {
   private readonly board: PannerNode;
   private readonly leverAt: PannerNode;
   private readonly bolt: GainNode;
-  private seen = { bolts: 0, flaps: 0, pulls: 0 };
+  private readonly iris: GainNode;
+  private readonly irisWhine: GainNode;
+  private readonly seal: GainNode;
+  private readonly hand: GainNode;
+  private seen = { bolts: 0, flaps: 0, pulls: 0, locks: 0, wheels: 0, clunks: 0, strikes: 0 };
   private primed = false;
 
   constructor(private readonly bus: MetroAudioBus) {
@@ -68,6 +79,18 @@ export class ShelterAudio {
     this.board = pan(G.boardX, G.y + 1.4, (G.zMin + G.zMax) / 2, 3.2);
     this.leverAt = pan(G.lever.x, G.y + 0.8, G.lever.z, 2.4);
     this.bolt = gain(1); out(this.bolt, 1.4);
+
+    // the sky iris: twelve petals on their pins, a groan that comes and goes under a slow ratchet, heard from the hole itself
+    this.iris = gain(); this.iris.connect(pan(OCULUS.cx, SKY.y, OCULUS.cz, 26));
+    const groan = filter('bandpass', 92, 4.5); loop(bus.brown, 0.42).connect(groan).connect(this.iris);
+    const drift = ctx.createOscillator(), dg = gain(34); drift.frequency.value = 0.19; drift.connect(dg).connect(groan.frequency); drift.start(t);
+    for (const [f, v] of [[36.7, 0.22], [55.4, 0.09], [73.9, 0.05]] as const) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; const g = gain(v), lp = filter('lowpass', 210, 0.7); o.connect(lp).connect(g).connect(this.iris); o.start(t); }
+    const pawl = gain(0), pl = ctx.createOscillator(), pg = gain(0.5); pl.type = 'sawtooth'; pl.frequency.value = 2.3; pl.connect(pg).connect(pawl.gain); pl.start(t); // teeth going by
+    loop(bus.white, 0.6).connect(filter('bandpass', 1150, 5)).connect(pawl).connect(this.iris);
+    this.irisWhine = gain(); this.irisWhine.connect(this.iris); loop(bus.white, 0.21).connect(filter('bandpass', 2350, 18)).connect(this.irisWhine);
+    // cap, hatches, tunnel door: the same rollers as the blast doors, one size up
+    this.seal = gain(); out(this.seal, 1.0); loop(bus.brown, 0.38).connect(filter('lowpass', 95, 1.1)).connect(this.seal);
+    this.hand = gain(1); out(this.hand, 0.5);
   }
 
   /** A struck piece of steel: short noise burst through two resonances. */
@@ -92,10 +115,19 @@ export class ShelterAudio {
     set(this.panel.gain, 0.8 * s.panelMove, 0.12);
     set(this.fan.gain, 0.34 * s.fans01 * s.fans01, 0.6);
     set(this.fanHum.frequency, 28 + 64 * s.fans01, 0.8);
-    if (!this.primed) { this.seen = { bolts: s.bolts, flaps: s.flaps, pulls: s.pulls }; this.primed = true; return; }
+    set(this.iris.gain, 1.5 * s.irisMove * deep, 0.35);
+    set(this.irisWhine.gain, 0.12 * s.irisMove, 1.2);
+    set(this.seal.gain, 0.75 * s.sealMove * Math.max(0.35, deep), 0.25);
+    const now2 = { bolts: s.bolts, flaps: s.flaps, pulls: s.pulls, locks: s.locks, wheels: s.wheels, clunks: s.clunks, strikes: s.strikes };
+    if (!this.primed) { this.seen = now2; this.primed = true; return; }
     for (let i = this.seen.bolts; i < Math.min(s.bolts, this.seen.bolts + 3); i++) { this.strike(this.bolt, 0.5 * deep, 96, 1.1); this.strike(this.bolt, 0.16 * deep, 410, 0.5, 0.07); }
     for (let i = this.seen.flaps; i < s.flaps; i++) { this.strike(this.board, 0.5, 1900, 0.05); this.strike(this.board, 0.28, 760, 0.09, 0.018); }
     for (let i = this.seen.pulls; i < s.pulls; i++) { this.strike(this.leverAt, 0.35, 1300, 0.08); this.strike(this.leverAt, 1.0, 240, 0.4, 0.62); this.strike(this.leverAt, 0.4, 880, 0.2, 0.63); }
-    this.seen = { bolts: s.bolts, flaps: s.flaps, pulls: s.pulls };
+    // a closure home: tons of plate meeting, the shaft answering
+    for (let i = this.seen.locks; i < Math.min(s.locks, this.seen.locks + 2); i++) { const v = Math.max(0.35, deep); this.strike(this.bolt, 1.1 * v, 46, 2.6); this.strike(this.bolt, 0.4 * v, 132, 1.7, 0.03); this.strike(this.bolt, 0.12 * v, 690, 0.8, 0.09); this.strike(this.bolt, 0.3 * v, 58, 1.8, 0.62); }
+    for (let i = this.seen.wheels; i < s.wheels; i++) for (let k = 0; k < 7; k++) this.strike(this.hand, 0.1 + 0.05 * (k % 2), 1500 - 60 * k, 0.05, 0.06 + k * 0.145); // spokes and thread
+    for (let i = this.seen.clunks; i < s.clunks; i++) { this.strike(this.hand, 0.9, 190, 0.34); this.strike(this.hand, 0.5, 610, 0.16, 0.035); this.strike(this.hand, 0.35, 88, 0.5, 0.05); }
+    for (let i = this.seen.strikes; i < Math.min(s.strikes, this.seen.strikes + 2); i++) { this.strike(this.bolt, 0.13 * deep, 2100, 0.05); this.strike(this.bolt, 0.16 * deep, 118, 0.3, 0.01); }
+    this.seen = now2;
   }
 }

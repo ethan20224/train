@@ -13,7 +13,7 @@ import { PrintSheet, drawEmblem, quad, text, wear } from './print';
  */
 export const BOARD = { w: 3.3, h: 1.94, flapSec: 0.42 } as const;
 const ZONES = [
-  { name: 'TUNNELS', off: 'OPEN', on: 'SEALED' }, { name: 'DOORS', off: 'HIDDEN', on: 'OPEN' }, { name: 'LOCKERS', off: 'SHUT', on: 'OPEN' },
+  { name: 'HALL', off: 'OPEN', on: 'SEALED' }, { name: 'SKY', off: 'DAYLIGHT', on: 'SEALED' }, { name: 'TUNNELS', off: 'OPEN', on: 'SEALED' }, { name: 'DOORS', off: 'HIDDEN', on: 'OPEN' }, { name: 'LOCKERS', off: 'SHUT', on: 'OPEN' },
   { name: 'QUARTERS', off: 'AT REST', on: 'READY' }, { name: 'BATHS', off: 'BATHING', on: 'RESERVE' },
 ] as const;
 const INK = '#17120d', CREAM = '#eadfc0', AMBER = '#e3a03c', FLAP = '#14110f';
@@ -42,7 +42,7 @@ export function buildBoard(rig: Rig, renderer: THREE.WebGLRenderer): Board {
   const X = 0.42;
   for (const [x0, y0, x1, y1] of [[-W / 2 + F, H / 2 - F - 0.012, W / 2 - F, H / 2 - F], [-W / 2 + F, -H / 2 + F, W / 2 - F, -H / 2 + F + 0.012], [-W / 2 + F, -H / 2 + F, -W / 2 + F + 0.012, H / 2 - F], [W / 2 - F - 0.012, -H / 2 + F, W / 2 - F, H / 2 - F], [X - 0.006, -H / 2 + F, X + 0.006, H / 2 - 0.34]] as const) b.add(block(x0, y0, -0.002, x1, y1, 0.012, 0.004), S.brass);
 
-  const rows = ZONES.map((_, i) => 0.475 - i * 0.283), lineY = [0.42, -0.06, -0.54];
+  const PITCH = 0.2085, rows = ZONES.map((_, i) => 0.519 - i * PITCH), lineY = [0.42, -0.06, -0.54];
   // printed enamel face
   sheet.put(W - 2 * F, H - 2 * F, 410, T(0, 0, 0.0012), (g, w, h) => {
     const k = w / (W - 2 * F), px = (x: number): number => w / 2 + x * k, py = (y: number): number => h / 2 - y * k;
@@ -55,8 +55,8 @@ export function buildBoard(rig: Rig, renderer: THREE.WebGLRenderer): Board {
     text(g, 'AND TUNNEL MOUTHS', px((X + W / 2 - F) / 2), py(H / 2 - F - 0.19), 0.04 * k, INK, { spacing: 0.26, weight: 500 });
     g.beginPath(); g.moveTo(px(-W / 2 + F + 0.06), py(H / 2 - 0.345)); g.lineTo(px(W / 2 - F - 0.06), py(H / 2 - 0.345)); g.stroke();
     ZONES.forEach((z, i) => {
-      text(g, z.name, px(-W / 2 + F + 0.2), py(rows[i]!), 0.088 * k, INK, { align: 'left', spacing: 0.1 });
-      if (i) { g.lineWidth = 1.5; g.beginPath(); g.moveTo(px(-W / 2 + F + 0.06), py(rows[i]! + 0.1415)); g.lineTo(px(X - 0.05), py(rows[i]! + 0.1415)); g.stroke(); }
+      text(g, z.name, px(-W / 2 + F + 0.2), py(rows[i]!), 0.08 * k, INK, { align: 'left', spacing: 0.1 });
+      if (i) { g.lineWidth = 1.5; g.beginPath(); g.moveTo(px(-W / 2 + F + 0.06), py(rows[i]! + PITCH / 2)); g.lineTo(px(X - 0.05), py(rows[i]! + PITCH / 2)); g.stroke(); }
     });
     (['meridian', 'vesper', 'halcyon'] as const).forEach((l, i) => {
       const c = new THREE.Color().setRGB(...(LINE_COLORS[l] as unknown as [number, number, number])).getStyle(), y = lineY[i]!, x0 = X + 0.13, x1 = W / 2 - F - 0.13;
@@ -70,7 +70,7 @@ export function buildBoard(rig: Rig, renderer: THREE.WebGLRenderer): Board {
 
   // flaps: [centre x, y, width, half height, off, on]
   const P = 420, spec = [
-    ...ZONES.map((z, i) => ({ x: -0.18, y: rows[i]!, w: 0.96, h: 0.108, off: z.off, on: z.on })),
+    ...ZONES.map((z, i) => ({ x: -0.18, y: rows[i]!, w: 0.9, h: 0.066, off: z.off, on: z.on })),
     ...lineY.map((y) => ({ x: (X + W / 2 - F) / 2, y, w: 0.56, h: 0.082, off: 'RUNNING', on: 'PARKED' })),
   ];
   const flapMat = rig.print(sheet.texture);
@@ -137,14 +137,14 @@ export function buildBoard(rig: Rig, renderer: THREE.WebGLRenderer): Board {
 
   const targets = (): number[] => {
     const s = shelter.state, on = (v: number): number => (v >= 0.999 ? 1 : 0);
-    return [on(s.blastDoors01), on(s.hiddenDoors01), on(s.lockers01), on(s.cots01), on(s.bathsReserve01), shelter.parked.meridian, shelter.parked.vesper, shelter.parked.halcyon];
+    return [on(s.hallCap01), on(Math.min(s.skyIris01, s.hatches01)), on(Math.min(s.blastDoors01, s.tunnelDoor01)), on(s.hiddenDoors01), on(s.lockers01), on(s.cots01), on(s.bathsReserve01), shelter.parked.meridian, shelter.parked.vesper, shelter.parked.halcyon];
   };
   const c = new THREE.Color(), m4 = new THREE.Matrix4();
   let lastBlast = -1;
   const pose = (): void => {
     const s = shelter.state;
     movers.forEach((m) => { const p = m.p; m.mesh.rotation.x = Math.PI * (p * p); }); // falls, does not glide
-    const run = [s.blastDoors01, s.hiddenDoors01, s.lockers01, s.cots01, s.bathsReserve01];
+    const run = [s.hallCap01, (s.skyIris01 + s.hatches01) / 2, (s.blastDoors01 + s.tunnelDoor01) / 2, s.hiddenDoors01, s.lockers01, s.cots01, s.bathsReserve01];
     run.forEach((v, i) => { const k = v >= 0.999 ? 1 : v > 0.001 ? 0.35 : 0; jewels.setColorAt(i, c.setRGB(0.09 + 3.6 * k, 0.03 + 1.5 * k, 0.012 + 0.28 * k)); });
     jewels.instanceColor!.needsUpdate = true;
     if (s.blastDoors01 !== lastBlast) {

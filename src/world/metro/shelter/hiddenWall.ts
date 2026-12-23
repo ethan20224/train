@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hallVersion } from '../../../core/hallVersion';
-import { SHELTER } from '../../../layoutMetro';
+import { CAVERN, SEAL, SHELTER } from '../../../layoutMetro';
 import type { HiddenLeaf } from '../shell';
 import { Bag, S, T, block, circle, pipe, plate, rect, rod, tint, turn, type Surf } from './bag';
 import { emblemGeometry } from './emblem';
@@ -18,7 +18,7 @@ const Q = SHELTER.quarters;
 export interface HiddenWall {
   group: THREE.Group;
   deepMaterials: THREE.Material[];
-  update(door01: number, visor01: number, lockers01: number, amber01: number, camera: THREE.Vector3): void;
+  update(door01: number, stair01: number, visor01: number, lockers01: number, amber01: number, camera: THREE.Vector3): void;
 }
 
 export function buildHiddenWall(leaves: readonly HiddenLeaf[], limestone: THREE.MeshStandardMaterial, steel: THREE.MeshStandardMaterial, env: THREE.Texture): HiddenWall {
@@ -32,7 +32,7 @@ export function buildHiddenWall(leaves: readonly HiddenLeaf[], limestone: THREE.
   const deepMesh = (b: Bag, name: string): THREE.Mesh => { const g = b.geometry(); g.deleteAttribute('aSurf'); const m = new THREE.Mesh(g, steel); m.name = name; m.userData.noShadow = true; return m; };
 
   const parts = leaves.map((leaf) => {
-    const w = leaf.x1 - leaf.x0, h = leaf.y1 - leaf.y0, xc = (leaf.x0 + leaf.x1) / 2, kind = leaf.id === 'door' || leaf.id === 'visor' ? leaf.id : 'locker';
+    const w = leaf.x1 - leaf.x0, h = leaf.y1 - leaf.y0, xc = (leaf.x0 + leaf.x1) / 2, kind = leaf.id === 'door' || leaf.id === 'visor' || leaf.id === 'stair' ? leaf.id : 'locker', way = kind === 'door' || kind === 'stair';
     const move = new THREE.Group();
     move.name = `shelterLeaf_${leaf.id}`;
     const stone = new THREE.Mesh(leaf.geometry, limestone);
@@ -53,7 +53,7 @@ export function buildHiddenWall(leaves: readonly HiddenLeaf[], limestone: THREE.
     // (narrow on the side where the next leaf is a light slot away)
     const near = (x: number): boolean => leaves.some((l) => l !== leaf && l.z === leaf.z && (Math.abs(l.x0 - x) < 0.3 || Math.abs(l.x1 - x) < 0.3));
     const [mw0, mw1] = [near(leaf.x0) ? 0.055 : 0.7, near(leaf.x1) ? 0.055 : 0.7], [mL, mR] = leaf.out < 0 ? [mw1, mw0] : [mw0, mw1], o = 0.03, m = 0.7;
-    const fixed = new Bag(), sill = kind === 'door' ? Q.y - leaf.y0 : 0.1;
+    const fixed = new Bag(), floorY = kind === 'stair' ? SEAL.stair.yFoot : Q.y, sill = way ? floorY - leaf.y0 : 0.1;
     if (kind !== 'visor') {
       fixed.add(plate(rect(-w / 2 - mL, 0.004, w / 2 + mR, h + m), 0.02, 0, [rect(-w / 2 + o, sill, w / 2 - o, h - o)]), tint(S.satin, 0.22), T(0, 0, FLANGE));
       const J = 0.05; // jamb trim, one clean satin line
@@ -94,29 +94,30 @@ export function buildHiddenWall(leaves: readonly HiddenLeaf[], limestone: THREE.
       cm.userData.noShadow = true;
       frame.add(rack, cm);
     }
-    if (kind === 'door') {
-      const len = Q.tongueTo - (leaf.z - FLANGE) + 0.25, t = new Bag(), hw = Q.doorHalf - 0.1;
+    if (way) {
+      const len = Q.tongueTo - (CAVERN.transept.zMin - FLANGE) + 0.25, t = new Bag(), hw = Q.doorHalf - 0.1;
       t.add(block(-hw, -0.03, 0, hw, 0, len, 0.006), S.satin);
       for (let i = 0; i < 26; i++) t.add(block(-hw + 0.09, -0.002, 0.06 + i * ((len - 0.1) / 26), hw - 0.09, 0.0025, 0.075 + i * ((len - 0.1) / 26), 0.001), tint(S.satin, 0.45)); // anti-slip ribs
       for (const s of [-1, 1]) t.add(block(s * (hw - 0.03) - 0.03, -0.1, 0.03, s * (hw - 0.03) + 0.03, -0.02, len - 0.03, 0.006), tint(S.satin, 0.55));
       tongue = deepMesh(t, 'shelterTongue');
       frame.add(tongue);
       tongue.userData.len = len;
-      tongue.position.y = Q.y - leaf.y0;
+      tongue.position.y = floorY - leaf.y0;
     }
-    return { leaf, kind, w, h, move, frame, emblem, rack, rig, tongue };
+    return { leaf, kind, way, w, h, move, frame, emblem, rack, rig, tongue };
   });
+  const firstLocker = parts.findIndex((p) => p.kind === 'locker');
   // everything behind the stone is drawn only while its leaf is off the wall, but compiled with the rest at boot
   for (const p of parts) p.frame.traverse((o) => { o.userData.warmupVisible = true; });
 
   return {
     group, deepMaterials: [engrave],
-    update(door01, visor01, lockers01, amber01, camera) {
+    update(door01, stair01, visor01, lockers01, amber01, camera) {
       parts.forEach((p, i) => {
-        let t = p.kind === 'door' ? door01 : p.kind === 'visor' ? visor01 : lockers01;
-        if (p.kind === 'locker') { const k = (i - 2) * 0.06; t = Math.min(1, Math.max(0, (t - k) / 0.8)); } // one after another
+        let t = p.kind === 'door' ? door01 : p.kind === 'stair' ? stair01 : p.kind === 'visor' ? visor01 : lockers01;
+        if (p.kind === 'locker') { const k = (i - firstLocker) * 0.06; t = Math.min(1, Math.max(0, (t - k) / 0.8)); } // one after another
         const sink = smooth(0, 0.18, t) * SINK * p.leaf.out, run = smooth(0.18, 0.8, t);
-        p.move.position.set(p.kind === 'door' ? -run * (p.w + 0.02) : 0, p.kind === 'door' ? 0 : run * (p.h + 0.02), sink);
+        p.move.position.set(p.way ? run * p.leaf.out * (p.w + 0.02) : 0, p.way ? 0 : run * (p.h + 0.02), sink);
         p.frame.visible = t > 0;
         if (p.emblem) p.emblem.visible = Math.abs(camera.y - Q.y) < 9 && Math.hypot(camera.x - (p.leaf.x0 + p.leaf.x1) / 2, camera.z - p.leaf.z) < 26;
         if (p.rack) p.rack.position.z = 0.62 - 0.4 * smooth(0.62, 1, t);

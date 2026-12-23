@@ -16,10 +16,15 @@ export type Shape = RectShape | CircleShape | ObbShape;
 
 export interface Ramp { readonly axis: 'x' | 'z'; readonly from: number; readonly to: number; readonly yFrom: number; readonly yTo: number }
 
+/** A stair winding about (cx, cz): azimuths `from` < `to` (radians from +x toward +z, any number of turns up), ground rising evenly between them. */
+export interface Helix { readonly cx: number; readonly cz: number; readonly from: number; readonly to: number; readonly yFrom: number; readonly yTo: number }
+
 export interface Region extends Rect {
   /** Ground height (ramps: see `ramp`). */
   readonly y: number;
   readonly ramp?: Ramp;
+  /** Sector of a winding stair: limits the region to its azimuths (less than one turn) and gives the ground. */
+  readonly helix?: Helix;
   /** Ticket-gate lane corridor: walkable only while the lanes are open. */
   readonly gate?: boolean;
   readonly circle?: CircleShape;
@@ -28,8 +33,8 @@ export interface Region extends Rect {
   /** Connector: walkable only while this returns true (a player already standing in it is never trapped). */
   readonly when?: () => boolean;
   /**
-   * With `when`: keep it open for someone already standing in it only if they are not ALSO standing on ungated ground
-   * there (a door threshold overlapping the platform edge: whoever is on the platform strip is not trapped, so a shut
+   * With `when`: keep it open for someone already standing in it only if they are not ALSO standing on ground
+   * that is open there (a door threshold overlapping the platform edge: whoever is on the platform strip is not trapped, so a shut
    * door stays shut for them).
    */
   readonly strict?: boolean;
@@ -70,16 +75,21 @@ export function boundsOf(s: Shape): Rect {
   return { xMin: s.cx - ex, xMax: s.cx + ex, zMin: s.cz - ez, zMax: s.cz + ez };
 }
 
+/** Azimuth of (x, z) past the start of a helix, 0 .. 2 pi. */
+const turned = (h: Helix, x: number, z: number): number => { const t = (Math.atan2(z - h.cz, x - h.cx) - h.from) % (Math.PI * 2); return t < 0 ? t + Math.PI * 2 : t; };
+
 export function inRegion(r: Region, x: number, z: number): boolean {
   if (x < r.xMin || x > r.xMax || z < r.zMin || z > r.zMax) return false;
   if (r.circle && !inShape(r.circle, x, z)) return false;
   if (r.obb && !inShape(r.obb, x, z)) return false;
+  if (r.helix && turned(r.helix, x, z) > r.helix.to - r.helix.from) return false;
   if (r.holes) for (const h of r.holes) if (inShape(h, x, z)) return false;
   return true;
 }
 
 export function groundY(r: Region, x: number, z: number): number {
-  const ramp = r.ramp;
+  const ramp = r.ramp, h = r.helix;
+  if (h) return h.yFrom + (h.yTo - h.yFrom) * Math.min(1, turned(h, x, z) / (h.to - h.from));
   if (!ramp) return r.y;
   const c = ramp.axis === 'x' ? x : z;
   const t = Math.min(1, Math.max(0, (c - ramp.from) / (ramp.to - ramp.from)));

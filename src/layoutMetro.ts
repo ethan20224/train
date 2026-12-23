@@ -1849,9 +1849,11 @@ export const SHELTER = {
   hidden: {
     courses: [0, 2] as readonly [number, number],
     door: { xMin: 26.5, xMax: 28.24 },
+    /** Foot of the escape stair, on the north transept wall: the mirror image of `door` (x -> -x, z -> 148 - z). */
+    stair: { xMin: 26.5, xMax: 28.24 },
     lockers: [
       { xMin: 28.36, xMax: 29.8, south: true, north: true }, { xMin: 38.3, xMax: 40.24, south: true, north: true },
-      { xMin: 40.36, xMax: 41.8, south: true, north: true }, { xMin: 26.5, xMax: 28.24, south: false, north: true },
+      { xMin: 40.36, xMax: 41.8, south: true, north: true },
     ] as ReadonlyArray<{ readonly xMin: number; readonly xMax: number; readonly south: boolean; readonly north: boolean }>,
   },
   /** The way in from the garden: finished floor one low step above the boardwalk deck, hidden door, lobby in the thickness of the wall; and the air plant. */
@@ -1907,6 +1909,46 @@ export const SHELTER = {
   },
   /** Blast doors: two leaves in the portal reveal, depth range from the wall plane; `lap` = how far each leaf stays in its pocket when shut. */
   blast: { d0: 0.07, d1: 0.25, lap: 0.12, stagger: 0.42 },
+} as const;
+
+/**
+ * The seal (spec 7.10): the closures that make the shelter a bunker, and the hand-worked ways through them. In line of defence: a cap under the hall
+ * floor, an iris of armoured petals across the sky hole with its cuffs round flight F4 and the four masts, hatches in the sky's other openings,
+ * a blast door in the old service way, and an escape stair in the rock beside the shaft. Shut they are seen, open they lie in the slabs and the rock.
+ */
+const STAIR_OFF = 26.4;
+export const SEAL = {
+  /**
+   * Camera-shutter petals. `edgeR`: radius of every petal's inner edge (open, it lies on the rim of the hole); they turn on pins at `pinR` by `turn`,
+   * which carries that edge through the axis. The pins lean by `lean` (toward the axis, along the circle), so petals ride over one another; as they close the pins lean on to `seat`: the shut iris hangs in a cone, each petal bedded down on the next.
+   */
+  iris: { petals: 12, edgeR: 10.07, pinR: 10.9, y: -30.68, lean: [(8 * Math.PI) / 180, (3 * Math.PI) / 180] as const, seat: [(13.5 * Math.PI) / 180, (-1 * Math.PI) / 180] as const, rim: 10.62, lap: 0.55, thick: 0.17 },
+  /** Armoured cuff round one band of F4 where it goes through the iris: outer x range (mirrored), z from the axis, y range of its walls when seated, and the skirt that telescopes out below them. */
+  cuff: { x: [3.86, 8.14] as const, z: [-1.35, 7.3] as const, y: [-32.86, -30.91] as const, wall: 0.18, slide: 10.4, drop: 0.88, skirt: 0.42 },
+  /** Sleeve that runs down each mast from its crown. */
+  collar: { r: 0.39, y: -31.88, half: 0.78 },
+  /** Cap in the thickness of the hall floor: top and underside, radius, clear radius round the glass sleeve of the Sinking Floor; `halfX` is where the two halves are cut off beside the F1 throats. */
+  cap: { top: -0.68, bottom: -1.2, r: 9.02, inner: 3.8, halfX: 8.3, slide: 9.35 },
+  /** Hatch leaves lie on the sky's own thickness. */
+  hatch: { yBottom: -31.96, yTop: -31.72 },
+  /** Blast door across the old service way: z of its middle, thickness, half of the walkway closed on either side of it. */
+  tunnel: { z: 160.25, thick: 0.34, band: 0.62 },
+  /**
+   * Escape stair: a round shaft in the rock at the north-west corner of the crossing. At the top a passage runs straight to a door in the Threshold's wall
+   * (azimuth 135 degrees, between two ribs); at the foot a lobby behind the stone of the north transept wall.
+   */
+  stair: {
+    cx: OCULUS.cx - STAIR_OFF, cz: OCULUS.cz + STAIR_OFF, rInner: 1.35, rOuter: 3.1, wall: 3.2,
+    /** The foot is one low step above the west boardwalk's deck there. */
+    yFoot: -71.09, yTop: THRESHOLD.y, turns: 7,
+    azimuth: (135 * Math.PI) / 180, passage: { half: 0.95, height: 2.35 }, lobby: { xMin: -28.32, xMax: -26.42, zMin: 94.2, height: 2.5 },
+    /** Doorway in the Threshold wall. */
+    door: { half: 0.56, height: 2.12 },
+  },
+  /** Every wicket: clear width and height of the way through, sill over the floor. */
+  wicket: { w: 0.86, h: 1.86, sill: 0.1 },
+  /** Work lamps hang on a grid of `pitch` metres (lamps at x = 7 + 14 k, z = z0 + 7 + 14 k): heights over the Meridian bridge, under it, and over the Crossing beside it. */
+  lamps: { pitch: 14, z0: 60, yBridge: -40, yUnder: -55, yFloor: -57 },
 } as const;
 
 /** Depth zones (camera eye y). */

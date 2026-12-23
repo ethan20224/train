@@ -77,6 +77,7 @@ function hiddenRects(courseYs: readonly number[]): Array<Omit<HiddenLeaf, 'geome
   return [
     { id: 'visor', x0: slot.xMin, x1: slot.xMax, y0: courseYs[slot.course]!, y1: courseYs[slot.course + 1]!, z: CAVERN.nave.zMax, out: 1 },
     { id: 'door', x0: h.door.xMin, x1: h.door.xMax, y0, y1, z: S, out: -1 },
+    { id: 'stair', x0: -h.stair.xMax, x1: -h.stair.xMin, y0, y1, z: N, out: 1 },
     ...h.lockers.flatMap((l, i): Array<Omit<HiddenLeaf, 'geometry'>> => [
       ...(l.south ? [{ id: `locker${i}s`, x0: l.xMin, x1: l.xMax, y0, y1, z: S, out: -1 as const }] : []),
       ...(l.north ? [{ id: `locker${i}n`, x0: -l.xMax, x1: -l.xMin, y0, y1, z: N, out: 1 as const }] : []),

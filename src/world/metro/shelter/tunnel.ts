@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { SHELTER } from '../../../layoutMetro';
+import { SEAL, SHELTER } from '../../../layoutMetro';
 import { sweep, v3, type Frame, type P2 } from '../../concourse/geo';
 import { Bag, PAT, S, T, block, pipe, plate, rect, rod, tint, turn, type Surf } from './bag';
 import { shelter } from './control';
-import { OIL, createRig, type Lamp, type Rig } from './light';
+import { AMBER, OIL, createRig, type Lamp, type Rig } from './light';
 import { FLIGHTS_OLD, LANDINGS_OLD, type Flight, type Landing } from './plan';
 import { PrintSheet, drawEmblem, text, wear } from './print';
 
@@ -35,6 +35,7 @@ export function buildTunnel(renderer: THREE.WebGLRenderer, env: THREE.Texture): 
   const group = new THREE.Group();
   group.name = 'shelterTunnel';
   const rigs: Rig[] = [];
+  let entry: Rig | null = null;
   const prints = new PrintSheet(1024, renderer);
 
   // lamps in walking order: landing 0, flight 0, landing 1, ... ; flights hang theirs on the wall opposite the handrail
@@ -67,7 +68,8 @@ export function buildTunnel(renderer: THREE.WebGLRenderer, env: THREE.Texture): 
     b.add(block(M[0] - 1.3, Y - 0.12, z0, M[0] + 1.3, Y, n.z - L + 0.02, 0.004), S.tread);
     b.add(sweep(PROFILE, frames('z', M[0], [[z1 + 0.1, Y], [n.z - L, Y]])), S.brick, undefined, 'keep');
     furniture(b, { axis: 'z', across: M[0], from: z1 + 0.2, to: n.z - L, yFrom: Y, yTo: Y }, false);
-    piece('entry', 0, b);
+    // the amber lamps over the blast door (seal/tunnelDoor.ts) light the brick on either side of it
+    entry = piece('entry', 0, b, [-1, 1].map((s): Lamp => ({ a: [M[0], M[1] + W.crown - 0.2, SEAL.tunnel.z + s * (SEAL.tunnel.thick / 2 + 0.32)], color: AMBER, power: 7, reach: 6 })));
   }
   // ---- flights
   FLIGHTS_OLD.forEach((f, i) => {
@@ -127,7 +129,7 @@ export function buildTunnel(renderer: THREE.WebGLRenderer, env: THREE.Texture): 
   piece('deepWayShut', 10, shut);
   const shutMesh = group.children[group.children.length - 1]!;
 
-  return { group, rigs, update: () => { capMesh.visible = !shelter.ghostLink; shutMesh.visible = !shelter.built; } };
+  return { group, rigs, update: () => { capMesh.visible = !shelter.ghostLink; shutMesh.visible = !shelter.built; const a = Math.max(shelter.state.lamps01, shelter.state.tunnelDoor01 > 0 ? 0.55 : 0); entry?.set(2, a); entry?.set(3, a); } };
 }
 
 /** Handrail, conduit and stiffening rings of a run. */

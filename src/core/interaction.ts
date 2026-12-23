@@ -6,6 +6,8 @@ import {
   type LiftSnapshot, type LiftStop,
 } from '../metro/lifts';
 import { LEVER_AT, SHELTER_TIMING, shelter } from '../world/metro/shelter/control';
+import { WICKET_TIMING, type Wicket } from '../world/metro/shelter/seal/state';
+import type { WicketId } from '../world/metro/shelter/seal/plan';
 import { DOOR_TIMING, EMBLEM_AT, shelterDoor } from '../world/metro/ghostStation/doorState';
 import type { AudioEngine } from './types';
 import { ticketRequired } from '../player/navigation';
@@ -27,7 +29,8 @@ export type Target =
   | { kind: 'switch' }
   | { kind: 'liftCall'; lift: number; stop: LiftStop }
   | { kind: 'liftFloor'; lift: number; stop: LiftStop; current: boolean }
-  | { kind: 'shelterDoor' };
+  | { kind: 'shelterDoor' }
+  | { kind: 'wicket'; id: WicketId };
 
 interface V3 {
   x: number;
@@ -62,6 +65,7 @@ export function findTarget(
   liftState: readonly LiftSnapshot[] = lifts.snapshots(),
   door: { ready: boolean; shut: boolean; distance(feet: V3): number } = shelterDoor,
   shelterLever: { ready: boolean; leverDistance(feet: V3): number } = shelter,
+  wickets: Readonly<Record<WicketId, Wicket>> = shelter.seal.wickets,
 ): Target | null {
   // Metro targets (capsule lift floor buttons inside a docked cabin, and call buttons outside closed landing doors)
   for (let i = 0; i < liftState.length; i++) {
@@ -108,6 +112,11 @@ export function findTarget(
 
   // the shelter lever in the command gallery
   if (shelterLever.ready && shelterLever.leverDistance(feet) < SHELTER_TIMING.reach && viewDot(eye, fwd, LEVER_AT.x, LEVER_AT.y, LEVER_AT.z) > 0.82) return { kind: 'switch' };
+  // the hand-wheels of the small doors in the seal
+  for (const id of Object.keys(wickets) as WicketId[]) {
+    const w = wickets[id], at = w.wheel();
+    if (w.usable && w.distance(feet) < WICKET_TIMING.reach && viewDot(eye, fwd, at.x, at.y, at.z) > 0.8) return { kind: 'wicket', id };
+  }
   // the hidden shelter door on landing L1: only for someone close who is looking straight at its emblem
   if (door.ready && door.shut && door.distance(feet) < DOOR_TIMING.reach && viewDot(eye, fwd, EMBLEM_AT.x, EMBLEM_AT.y, EMBLEM_AT.z) > 0.93) return { kind: 'shelterDoor' };
 
@@ -190,8 +199,11 @@ export class Interaction {
       case 'switch':
         ui.setPrompt(shelter.engaged ? 'Return the lever: open the station' : 'Pull the lever: seal the station', true);
         break;
+      case 'wicket':
+        ui.setPrompt('Turn the wheel', true);
+        break;
       case 'liftCall':
-        ui.setPrompt('Call lift', true);
+        ui.setPrompt(this.target.stop === 0 && lifts.topShut ? 'Lift held: the station is sealed' : 'Call lift', !(this.target.stop === 0 && lifts.topShut));
         break;
       case 'liftFloor':
         ui.setPrompt(LIFT_STOP_LABELS[this.target.stop]!, !this.target.current);
@@ -231,6 +243,7 @@ export class Interaction {
       return lifts.sendTo(t.lift, t.stop) ? 'liftFloor' : null;
     }
     if (t.kind === 'switch') return shelter.toggle() ? 'switch' : null;
+    if (t.kind === 'wicket') return shelter.seal.wickets[t.id].press(this.d.feet) ? 'wicket' : null;
     if (t.kind === 'shelterDoor') return shelterDoor.press() ? 'shelterDoor' : null;
     return null; // the gate hint is information only
   }

@@ -4,6 +4,7 @@ import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
 import { hallVersion } from '../core/hallVersion';
 import { DISC, METRO_TRAIN, OCULUS, PORTALS, VESPER, ZONES } from '../layoutMetro';
 import { disc } from '../metro/disc';
+import { lifts } from '../metro/lifts';
 import { onMetroFrame } from '../metro/runtime';
 import { createTimetable, type TrainState } from '../metro/timetable';
 import { TRACKS, trackOf, type LineId } from '../metro/tracks';
@@ -43,12 +44,13 @@ import { makeOakTexture } from './metro/walkKit';
 import { buildWalks } from './metro/walks';
 import { buildShelter } from './metro/shelter';
 import { shelter as shelterState } from './metro/shelter/control';
+import { installWorkLight } from './metro/shelter/seal/lamps';
 import type { DrillPhase } from '../metro/drill';
 import { cullStaticMesh, type InstanceCuller } from './metro/instanceCull';
 import { mergeStaticMeshes } from './metro/mergeStatic';
 
 /** Disc height held for a preset's composition. */
-const STAGED_DISC_Y: Partial<Record<PresetName, number>> = { midride: -13, guidearm: -13, mast: -25.9, docked: -70, discglassaway: -70, discsleeve: -9.2, discsleeveside: -9.6, discslot: -4.6, capsule: -16.2, capsuledeep: -40.5, capsulefloor: -13 };
+const STAGED_DISC_Y: Partial<Record<PresetName, number>> = { midride: -13, guidearm: -13, mast: -25.9, docked: -70, discglassaway: -70, discsleeve: -9.2, discsleeveside: -9.6, discslot: -4.6, sealiris: -70, sealabove: -70, sealhall: -70, sealhatches: -70, shelterslotsealed: -70, shelteramber: -70, sheltertrain: -70, capsule: -16.2, capsuledeep: -40.5, capsulefloor: -13 };
 /** Doors and clamps of the hall enclosure [0..1] held for a preset (otherwise: shut and released whenever the disc is staged away). */
 const STAGED_HALL_DOORS: Partial<Record<PresetName, readonly [number, number]>> = { discdrive: [0.42, 1] };
 const CLAMP_SOUND_AT = new THREE.Vector3(OCULUS.cx, DISC.topY + 0.3, OCULUS.cz - 3);
@@ -59,6 +61,7 @@ const STAGED_SHELTER: Partial<Record<PresetName, readonly [DrillPhase, boolean]>
   shelterslotsealed: ['sealed', true], shelterboardsealed: ['sealed', true],
   shelterblast: ['sealed', false], shelterlockeropen: ['sealed', false], shelterlockermed: ['sealed', false], shelterdoor: ['sealed', false], shelterdrill: ['sealed', false],
   shelteramber: ['sealed', false], sheltertrain: ['sealed', false],
+  sealiris: ['sealed', false], sealabove: ['sealed', false], sealhall: ['sealed', false], sealhatches: ['sealed', false], sealtunnel: ['sealed', false], sealfoot: ['sealed', false],
 };
 
 /** Presets that show a train: the timetable is run forward until this holds. */
@@ -107,7 +110,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   const funicularView = buildFunicularView(ctx.materials, kit);
   const timetable = createTimetable({ seed: 42 });
   ctx.audio.setMetroTrainsProvider?.(() => timetable.trains());
-  const shelter = buildShelter(ctx.renderer, kit, cavern.shell, timetable);
+  const shelter = buildShelter(ctx.renderer, kit, cavern.shell, timetable, () => impostors.deepImpostor);
   ctx.audio.setShelterProvider?.(shelter.sound);
   const trainsView = createTrainsView({ oak });
   const droplets = buildDroplets(kit);
@@ -244,8 +247,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     updateSensingHalo(dt, feet);
     shelter.frame(dt, ctx.camera);
     // shut in by rock, nothing of the cavern or the shaft can be seen: they are not drawn (the cavern's shadows are asked for again on the way out)
-    if (shelter.refuge.enclosed && deepGroup.visible) { deepGroup.visible = voidGroup.visible = false; cavernOff = true; }
-    else if (cavernOff && !shelter.refuge.enclosed) { cavernOff = false; voidGroup.visible = true; if (ctx.camera.position.y < ZONES.switchY) { deepGroup.visible = true; ctx.renderer.shadowMap.needsUpdate = true; } }
+    if (shelter.enclosed && deepGroup.visible) { deepGroup.visible = voidGroup.visible = false; cavernOff = true; }
+    else if (cavernOff && !shelter.enclosed) { cavernOff = false; voidGroup.visible = true; if (ctx.camera.position.y < ZONES.switchY) { deepGroup.visible = true; ctx.renderer.shadowMap.needsUpdate = true; } }
     baths.update(dt, ctx.camera, timetable.trains());
   });
 
@@ -253,13 +256,14 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   for (const m of forest.deepMaterials) installBridgeFlicker(m as THREE.MeshStandardMaterial, m.name !== 'metroForestFloor');
   for (const m of crossing.flickerMaterials) installBridgeFlicker(m);
 
-  root.add(voidGroup, ghost.object, deepGroup, shelter.old, impostors.deepImpostor, impostors.surfaceImpostor);
+  root.add(voidGroup, ghost.object, deepGroup, shelter.old, shelter.seal.group, impostors.deepImpostor, impostors.surfaceImpostor);
   root.userData.deepMaterials = [
     ...kit.deepList, ...cavern.deepMaterials, ...sky.deepMaterials, ...meridian.deepMaterials,
     ...crossing.deepMaterials, ...halcyon.deepMaterials, ...portals.deepMaterials,
     ...liftsView.deepMaterials, ...funicularView.deepMaterials,
     ...sinking.wellDeepMaterials, ...megaLift.deepMaterials, ...esc.deepMaterials, ...newels.deepMaterials, ...trainsView.pbrMaterials, ...droplets.deepMaterials, ...mapWall.deepMaterials, ...forest.deepMaterials, ...stream.deepMaterials, ...walks.deepMaterials, ...infoScreens.deepMaterials, ...platformKit.deepMaterials, ...shelter.deepMaterials,
   ];
+  for (const m of root.userData.deepMaterials as THREE.Material[]) installWorkLight(m); // the drill's hanging lamps light the whole cavern
   root.userData.bothZoneMaterials = [...liftsView.bothZoneMaterials, ...funicularView.bothZoneMaterials, ...megaLift.bothZoneMaterials];
   const voidMats = new Set<THREE.MeshStandardMaterial>();
   voidGroup.traverse((o) => {
@@ -304,6 +308,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     const drillStill = STAGED_SHELTER[preset];
     if (drillStill) {
       shelter.stage(...drillStill);
+      if (drillStill[0] === 'sealed') lifts.stageForPreset('sealed');
       const ts = timetable.trains();
       trainsView.update(ts, ctx.camera.position);
       syncPsds(ts, 0, true);
@@ -326,7 +331,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   return {
     name: 'metro',
     object: root,
-    finalize: async () => { await ghost.prepare(); await shelter.refuge.prepare(ctx.camera); },
+    finalize: async () => { await ghost.prepare(); await shelter.refuge.prepare(ctx.camera); await shelter.seal.prepare(ctx.camera); },
     update(f: FrameInfo): void {
       ghost.update(f.camera, f.dt);
       for (const part of [newels, fixtures, threshold, funicularView, droplets]) part.cull(f.camera);

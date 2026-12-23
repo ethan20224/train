@@ -199,6 +199,8 @@ const STAGED: Readonly<Record<string, readonly [StagedCabin, StagedCabin]>> = {
   liftlobby: [{ y: -44, to: 0 }, { y: -30, to: 0, docked: 0 }],
   liftsky: [{ y: -36.2, to: 1 }, { y: -44.6, to: 0 }],
   liftroom: [{ y: -33, to: 0 }, { y: -52, to: 0 }],
+  /** Any still of the sealed station (world/metro.ts). */
+  sealed: [{ y: -70, to: 1, docked: 1 }, { y: -82, to: 2, docked: 2 }],
   liftup: [{ y: -59, to: 1 }, { y: -48, to: 1 }],
 };
 
@@ -207,6 +209,9 @@ export class LiftsController {
   private readonly cabins: Cabin[];
   private readonly allRegions: Region[];
   private frozen = false;
+  /** Shelter drill: the tubes are shut at the sky. No cabin goes up to the Threshold, and one standing there comes down. */
+  topShut = false;
+  private readonly topWait = [0, 0];
 
   constructor(opts: { seed?: number; initialStops?: readonly [LiftStop, LiftStop] } = {}) {
     this.rnd = prng(opts.seed ?? 7);
@@ -337,7 +342,7 @@ export class LiftsController {
   /** Exterior call button: summon lift `liftIdx` to `stopIdx` and open doors on arrival. */
   call(liftIdx: number, stopIdx: LiftStop): boolean {
     const c = this.cabins[liftIdx];
-    if (!c || this.frozen) return false;
+    if (!c || this.frozen || (this.topShut && stopIdx === 0)) return false;
     c.isGhost = false;
     if (c.docked === stopIdx) {
       if (c.state === 'open' || c.state === 'opening') return false;
@@ -378,7 +383,7 @@ export class LiftsController {
   /** Interior floor button: send docked lift `liftIdx` to `stopIdx`. No-op if already at `stopIdx` or moving. */
   sendTo(liftIdx: number, stopIdx: LiftStop): boolean {
     const c = this.cabins[liftIdx];
-    if (!c || this.frozen) return false;
+    if (!c || this.frozen || (this.topShut && stopIdx === 0)) return false;
     if (c.docked === null || c.docked === stopIdx) return false;
     c.isGhost = false;
     c.pendingStop = stopIdx;
@@ -420,6 +425,7 @@ export class LiftsController {
 
   private pickGhostDestination(c: Cabin, playerY: number): LiftStop {
     const cur = c.docked ?? c.targetStop;
+    if (this.topShut) return cur === 1 ? 2 : 1;
     const others = ([0, 1, 2] as const).filter((s) => s !== cur) as [LiftStop, LiftStop];
     const [a, b] = others;
     const da = Math.abs(LIFT_STOPS[a]! - playerY);
@@ -430,6 +436,18 @@ export class LiftsController {
     const nearer = da < db ? a : b;
     const farther = da < db ? b : a;
     return r < 2 / 3 ? nearer : farther;
+  }
+
+  /** While the top is shut: calls to it are dropped, and a cabin standing there leaves (someone aboard gets a few seconds to step out first). */
+  private bringDown(i: number, c: Cabin, dt: number, occupied: boolean): void {
+    if (c.queuedStop === 0) c.queuedStop = null;
+    if (c.pendingStop === 0) c.pendingStop = null;
+    this.topWait[i] = c.docked === 0 && occupied ? this.topWait[i]! + dt : 0;
+    if (c.docked !== 0 || c.pendingStop !== null || (occupied && this.topWait[i]! < 6)) return;
+    c.pendingStop = 1;
+    c.openOnArrival = occupied;
+    if (c.state === 'idle') this.beginMove(c, 1);
+    else if (c.state !== 'closing') c.state = 'closing';
   }
 
   update(dt: number, p: { x: number; y: number; z: number }): void {
@@ -445,6 +463,7 @@ export class LiftsController {
       const prevY = c.y;
       const playerInside = inAny[i]!;
       const playerInOther = inAny[1 - i]!;
+      if (this.topShut) this.bringDown(i, c, safeDt, playerInside || (c.docked === 0 && this.isPlayerInDoorway(i, 0, p)));
 
       if (c.state === 'opening') {
         c.doorPhase = Math.min(1, c.doorPhase + safeDt / LIFT_KINEMATICS.doorSeconds);

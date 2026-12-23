@@ -7,6 +7,8 @@ import { bathsPlatformHole, bathsRegions } from '../world/metro/baths/plan';
 import { HALL_PIER_END_Z } from './disc';
 import { escalators } from './escalators';
 import { walkFloorHoles, walkRegions } from './walks';
+import { shelter } from '../world/metro/shelter/control';
+import { f4CutZ, sealRegions } from '../world/metro/shelter/seal/plan';
 import { shelterRegions } from '../world/metro/shelter/plan';
 import { ghostStationRegions } from '../world/metro/ghostStation/plan';
 
@@ -61,18 +63,22 @@ function lookout(): Region {
 function escalatorRegions(): Region[] {
   const h = ESCALATOR.walkCorridorHalf;
   const ext = ESCALATOR.endOverlap;
-  return escalatorUnits().map((u): Region => {
+  return escalatorUnits().flatMap((u): Region[] => {
     const lo = Math.min(u.from, u.to) - ext;
     const hi = Math.max(u.from, u.to) + ext;
     const rect = u.axis === 'z'
       ? { xMin: u.across - h, xMax: u.across + h, zMin: lo, zMax: hi }
       : { xMin: lo, xMax: hi, zMin: u.across - h, zMax: u.across + h };
-    return {
+    const all: Region = {
       ...rect,
       y: u.yTo,
       ramp: { axis: u.axis, from: u.from, to: u.to, yFrom: u.yFrom, yTo: u.yTo },
       conveyor: { axis: u.axis, speed: () => escalators.velocity(u.id) },
     };
+    if (u.flight !== 'F4') return [all];
+    // where the iris of the sky cuts this flight, it is a way through only while the sky is open (the drill waits for whoever stands there)
+    const [z0, z1] = f4CutZ(u.from, u.yFrom);
+    return [{ ...all, zMax: z0 }, { ...all, zMin: z0 - 0.02, zMax: z1 + 0.02, strict: true, when: () => shelter.skyOpen }, { ...all, zMin: z1 }];
   });
 }
 
@@ -137,6 +143,8 @@ export function metroStaticRegions(): Region[] {
     ...walkRegions(),
     // Shelter: old service tunnel, command gallery, living quarters (their doors are dynamic: src/metro/runtime.ts)
     ...shelterRegions(),
+    // The seal: escape stair, its passage and lobby, the service way either side of its blast door (doors are dynamic: src/metro/runtime.ts)
+    ...sealRegions(),
     // Ghost Station behind the void wall at L1 (its door is dynamic: src/metro/runtime.ts)
     ...ghostStationRegions(),
     // The Baths: stair and bridge off the Halcyon island, passage, hall, terrace, hot chamber (src/world/metro/baths/plan.ts)

@@ -78,6 +78,8 @@ export class FunicularMover {
   private armed = true;
   private frozen = false;
   readonly carry = { x: 0, y: 0, z: 0 };
+  /** Shelter drill: the end it is called to and kept at (null = normal service). */
+  hold: FunicularEnd | null = null;
   private readonly floorRegion: MutableRectRegion;
   private readonly allRegions: Region[];
 
@@ -187,13 +189,15 @@ export class FunicularMover {
     if (this.state === 'docked') {
       const cur = this.docked!;
       const other: FunicularEnd = cur === 'top' ? 'bottom' : 'top';
-      const on = this.onCabin(p);
+      const on = this.onCabin(p), held = this.hold;
       if (!on) this.armed = true;
-      this.occupiedFor = on && this.armed ? this.occupiedFor + safeDt : 0;
+      this.occupiedFor = on && (this.armed || held) ? this.occupiedFor + safeDt : 0;
       this.doorPhase = 1;
       this.doorOpen01 = 1;
       this.signedSpeed = 0;
-      if (this.occupiedFor >= FUNICULAR.departDelay) {
+      if (held) {
+        if (cur !== held && (!on || this.occupiedFor >= (this.armed ? FUNICULAR.departDelay : 6))) this.startClosingTo(held);
+      } else if (this.occupiedFor >= FUNICULAR.departDelay) {
         this.startClosingTo(other);
       } else if (!on && this.nearStation(other, p)) {
         this.startClosingTo(other);

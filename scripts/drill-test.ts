@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { METRO_TRAIN } from '../src/layoutMetro';
 import { TRACKS, type LineId } from '../src/metro/tracks';
 import { createTimetable, TIMING, type MetroEvent, type Timetable, type TrainState } from '../src/metro/timetable';
-import { createDrill, DRILL, type Drill, type DrillState } from '../src/metro/drill';
+import { createDrill, DRILL, DRILL_STAGES, type Drill, type DrillState } from '../src/metro/drill';
 
 let passed = 0;
 const test = (n: string, fn: () => void): void => { fn(); passed++; console.log(`ok   ${n}`); };
@@ -153,7 +153,7 @@ test('fork carries the drill flags; forecast during a drill: parked tracks 0, em
 });
 
 // ---- station drill state machine ----
-const RAMPS = ['amber01', 'blastDoors01', 'hiddenDoors01', 'lockers01', 'cots01', 'bathsReserve01'] as const;
+const RAMPS = ['amber01', 'hallCap01', 'skyIris01', 'hatches01', 'tunnelDoor01', 'lamps01', 'air01', 'blastDoors01', 'hiddenDoors01', 'lockers01', 'cots01', 'bathsReserve01'] as const;
 const setup = (seed = 42, start = 100): { tt: Timetable; d: Drill } => { const tt = at(seed, start); return { tt, d: createDrill(tt) }; };
 /** Step both until the drill reaches `phase`, checking invariants every tick. */
 const until = (tt: Timetable, d: Drill, phase: DrillState['phase'], max = 400, each?: (s: DrillState) => void): DrillState => {
@@ -183,7 +183,11 @@ test('machine: forward then reverse phase order with monotone values; blast door
     const watch = (dir: 1 | -1) => (s: DrillState): void => {
       if (s.phase !== seq[seq.length - 1]) seq.push(s.phase);
       for (const k of RAMPS) assert.ok((s[k] - prev[k]) * dir >= -1e-9, `${k} not monotone in ${s.phase}`);
-      // staging: blast doors lead, then hidden doors / lockers, then cots
+      // staging: from the top down, hall, sky, tunnels; then light and air
+      if (s.skyIris01 > 0) assert.equal(s.hallCap01, 1);
+      if (s.tunnelDoor01 > 0 || s.blastDoors01 > 0) assert.ok(s.skyIris01 === 1 && s.hatches01 === 1);
+      if (s.lamps01 > 0 || s.air01 > 0) assert.equal(s.blastDoors01, 1);
+      // blast doors lead, then hidden doors / lockers, then cots
       if (s.hiddenDoors01 > 0 || s.lockers01 > 0) assert.equal(s.blastDoors01, 1);
       if (s.cots01 > 0) assert.ok(s.hiddenDoors01 === 1 && s.lockers01 === 1);
       prev = s;
@@ -204,7 +208,7 @@ test('machine: forward then reverse phase order with monotone values; blast door
 });
 
 test('machine: horn, trainsIn capped at 60 s, sealing once the mouths are clear; amber starts with the horn and never idles', () => {
-  assert.equal(DRILL.horn, 6); assert.equal(DRILL.trainsInCap, 60); assert.equal(DRILL.seal, 20);
+  assert.equal(DRILL.horn, 6); assert.equal(DRILL.trainsInCap, 60); assert.equal(DRILL.seal, 38);
   // a stub timetable that never parks anything and never clears
   let clear = false;
   const stub = { setDrill: () => {}, trains: () => [], drillState: () => ({ on: true, parked: { meridian: null, vesper: null, halcyon: null }, mouthsClear: clear }) };
@@ -219,7 +223,7 @@ test('machine: horn, trainsIn capped at 60 s, sealing once the mouths are clear;
   step(19.7); assert.equal(d.state().phase, 'trainsIn');
   step(0.5); assert.equal(d.state().phase, 'sealing');
   step(30); assert.equal(d.state().phase, 'sealing', 'waits for the mouths'); assert.equal(d.state().blastDoors01, 0); assert.equal(d.state().amber01, 1);
-  clear = true; step(DRILL.seal - 0.2); assert.equal(d.state().phase, 'sealing');
+  clear = true; step(DRILL.seal - DRILL_STAGES.blastDoors01[0] - 0.2); assert.equal(d.state().phase, 'sealing');
   step(0.4); assert.equal(d.state().phase, 'sealed');
 });
 

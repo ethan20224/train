@@ -1,4 +1,4 @@
-import { ESCALATOR, ESCALATOR_VIS, escalatorUnits, type EscalatorUnit } from '../layoutMetro';
+import { ESCALATOR, ESCALATOR_VIS, escalatorUnits, type EscalatorUnit, type FlightId } from '../layoutMetro';
 
 /** Escalator speeds with proximity sensing. Velocity is signed along the unit's axis. */
 export class Escalators {
@@ -8,6 +8,8 @@ export class Escalators {
   readonly phase = new Float32Array(escalatorUnits().length);
   protected readonly travel = new Float64Array(this.phase.length);
   protected readonly index = new Map(this.units.map((u, i) => [u.id, i] as const));
+  /** Flight brought to a stand (F4 while the sky is sealed). */
+  held: FlightId | null = null;
   speed(id: string): number {
     const i = this.index.get(id);
     return i === undefined ? 0 : (this.speeds[i] ?? 0);
@@ -16,7 +18,7 @@ export class Escalators {
   update(dt: number, p: { x: number; y: number; z: number }): void {
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i]!;
-      const want = distToUnit(u, p) <= ESCALATOR.senseRadius ? ESCALATOR.activeSpeed : ESCALATOR.idleSpeed;
+      const want = u.flight === this.held ? 0 : distToUnit(u, p) <= ESCALATOR.senseRadius ? ESCALATOR.activeSpeed : ESCALATOR.idleSpeed;
       const s = this.speeds[i] ?? ESCALATOR.idleSpeed;
       const step = ESCALATOR.accel * dt;
       const next = s < want ? Math.min(want, s + step) : Math.max(want, s - step);

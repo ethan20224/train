@@ -30,6 +30,8 @@ export class DiscMover {
   /** A rider who arrived must step off and on again to ride back: departure by occupancy needs `armed`. */
   private armed = true;
   readonly carry = { x: 0, y: 0, z: 0 };
+  /** Shelter drill: the end it is called to and kept at (null = normal service). Whoever is aboard may step off first. */
+  hold: DiscEnd | null = null;
   private cache: Region[] = [];
   /** Doors of car and landing at each end (0 shut, 1 open, linear in time), and the hall's clamps (0 released, 1 locked). */
   private readonly doors: Record<DiscEnd, number> = { top: 1, bottom: 0 };
@@ -92,10 +94,12 @@ export class DiscMover {
     const prevY = this.y;
     if (this.docked) {
       const other: DiscEnd = this.docked === 'top' ? 'bottom' : 'top';
-      const on = this.onDisc(p);
+      const on = this.onDisc(p), held = this.hold;
       if (!on) this.armed = true;
-      this.occupiedFor = on && this.armed ? this.occupiedFor + dt : 0;
-      if (this.occupiedFor >= DISC.departDelay) this.depart(other, true);
+      this.occupiedFor = on && (this.armed || held) ? this.occupiedFor + dt : 0;
+      if (held) {
+        if (this.docked !== held && (!on || this.occupiedFor >= (this.armed ? DISC.departDelay : 6))) this.depart(held, on);
+      } else if (this.occupiedFor >= DISC.departDelay) this.depart(other, true);
       else if (!on && this.nearGate(other, p)) this.depart(other, false);
     } else if (this.leaving && (this.inDoorway(this.leaving, p) || (this.byRider && !this.onDisc(p)))) {
       this.docked = this.leaving;

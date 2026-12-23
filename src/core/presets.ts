@@ -76,6 +76,7 @@ export const PRESET_NAMES = [
   'shelterslot', 'shelterslotsealed', 'shelterboard', 'shelterboardsealed', 'shelterlever', 'shelterblastopen', 'shelterblast', 'sheltertunnel', 'sheltertunnellanding', 'shelterlocker', 'shelterlockeropen', 'shelterlockermed', 'shelterdoor', 'shelterdrill',
   'shelterairlock', 'shelterstreet', 'sheltercommand', 'sheltercommandwide', 'shelterradio', 'sheltercanteen', 'shelterkitchen', 'shelterstores', 'shelterdorm', 'shelterfamilies', 'shelterschool', 'shelterquiet', 'sheltergym', 'shelterinfirmary', 'shelterwash', 'shelterlaundry', 'sheltergenerator', 'shelterplant', 'sheltertanks', 'sheltergarden', 'shelterworkshop', 'shelterdeepway', 'shelteramberoff', 'shelteramber', 'sheltertrain',
   'bathsentry', 'bathsslot', 'baths', 'bathspool', 'bathstrain', 'bathssteam', 'bathshot', 'bathsplatform', 'bathsreserve',
+  'sealiris', 'sealabove', 'sealhall', 'sealhatches', 'sealtunnel', 'sealfoot', 'sealstair', 'sealdoor',
   'eschall', 'escmouth', 'escvoid', 'escinfill', 'escthreshold', 'escrim', 'escf5', 'escf5ends', 'escf5foot', 'escf6', 'escf6mouth', 'escf6foot',
   'wellglass', 'dischall', 'discglass', 'discglassaway', 'discdrive', 'dischoist', 'discclamp', 'discsleeve', 'discsleeveside', 'discslot',
   'timebridge', 'timebridgeview', 'esccasing', 'esclink', 'escthroat', 'escf6slot', 'escf6edge',
@@ -118,6 +119,14 @@ const deckEye = -71.8 + EYE;
 const view = (position: Vec3, target: Vec3, fov: number, intent: string): CameraPreset => ({ position, target, fov, intent });
 /** The shelter (spec 7.10). Trains, doors and light are run to the state named in world/metro.ts STAGED_SHELTER. */
 const SHELTER_PRESETS = {
+  sealiris: view([9, -40.4, 53], [0, -32, 76], 52, 'The sky iris shut over flight F4 and the masts, amber on its seams.'),
+  sealabove: view([6, THRESHOLD.y + EYE, 64.5], [0, -32, 76], 75, 'The shut iris from the Threshold: twelve petals, the cuffs round both bands of F4.'),
+  sealhall: view([0, 3.4, 60], [0, -1, 74], 70, 'The cap under the hall floor, round the glass of the Sinking Floor.'),
+  sealhatches: view([-8, -43, 84], [-17, -32, 77], 60, 'Hatches clamped on both lift tubes.'),
+  sealtunnel: view([10.0, -8.4, 158.7], [10.2, -8.95, 160.2], 86, 'The blast door of the old service way with its hand-worked wicket.'),
+  sealfoot: view([-28.6, -69.55, 90.6], [-27.4, -70, 95], 66, 'Behind the stone of the north wall: the foot of the escape stair.'),
+  sealstair: view([-24.2, -54.2, 100.2], [-27.5, -62, 101], 84, 'Down the escape stair.'),
+  sealdoor: view([-10.4, THRESHOLD.y + EYE, 84.6], [-14.3, -28.9, 88.3], 60, 'The door of the escape stair in the wall of the Threshold.'),
   shelterslot: view([-1.4, SG_EYE, SG.zMin + 1.15], [0.6, -50, 74], 66, 'Command gallery, at the slot: the whole nave in daylight, bridge below, map wall at the far end.'),
   shelterslotsealed: view([-1.4, SG_EYE, SG.zMin + 1.15], [0.6, -50, 74], 66, 'The same view sealed: amber, last trains parked, the far mouths shut.'),
   shelterboard: view([1.2, SG_EYE - 0.1, 131.3], [SG.boardX, SG.y + 1.28, 130.3], 60, 'Command gallery looking east: slot on the left, lever, status board filling the end wall.'),
