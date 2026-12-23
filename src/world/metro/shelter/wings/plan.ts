@@ -32,7 +32,7 @@ export const RACKS = { x: [109.4, 112.9, 116.4, 119.9, 123.4], w: 1.4, z0: 33.7,
 export const SEEDS = { x: [109.6, 112.7, 115.8], w: 1.1, z0: 45.0, z1: 51.0 } as const;
 export const RECORDS = { x: [119.6, 122.6, 125.6, 128.6], w: 0.95, z0: 45.0, z1: 51.0 } as const;
 /** Statuary: x, z, radius of the plinth. */
-export const PLINTHS: ReadonlyArray<readonly [number, number, number]> = [[127.4, 38.9, 0.55], [130.4, 40.6, 0.5], [127.2, 35.6, 0.6], [130.6, 36.6, 0.55], [131.0, 42.4, 0.75]];
+export const PLINTHS: ReadonlyArray<readonly [number, number, number]> = [[127.4, 38.9, 0.55], [129.9, 39.7, 0.5], [127.2, 35.6, 0.6], [130.6, 36.6, 0.55], [131.0, 42.4, 0.75]];
 export const TABLE: Foot = f(117.4, 122.2, 41.75, 43.05);
 
 // ---- picture house -----------------------------------------------------------------------------------------------------------------------
@@ -82,7 +82,7 @@ export function wingRegions(): Region[] {
   }
   // the vault: nobody stands where its door swings; the way in over the gangway exists while it is down
   out.push(inside(WR.foyer, [circleShape(D.hinge[0], D.hinge[1], 4.3 + R), round([D.post[0], D.post[1], 0.2])]));
-  const deck = D.half - C, dz = { zMin: D.z - deck, zMax: D.z + deck }, open = { when: wingState.vaultOpen }, foot = D.sillX - D.ramp;
+  const deck = D.half - C, dz = { zMin: D.z - deck, zMax: D.z + deck }, open = { when: (): boolean => wingState.vaultOpen(), strict: true }, foot = D.sillX - D.ramp;
   out.push({ xMin: 98.6, xMax: foot + 0.05, ...dz, y: Y, ...open }, { xMin: foot - 0.05, xMax: D.sillX + 0.05, ...dz, y: V.y, ramp: { axis: 'x', from: foot, to: D.sillX, yFrom: Y, yTo: V.y }, ...open }, { xMin: D.sillX - 0.05, xMax: V.x0 + C + 0.05, ...dz, y: V.y, ...open });
   out.push(inside(V, [...across(RACKS.x, RACKS.w, RACKS.z0 - 1, RACKS.z1), ...across(SEEDS.x, SEEDS.w, SEEDS.z0, SEEDS.z1 + 1), ...across(RECORDS.x, RECORDS.w, RECORDS.z0, RECORDS.z1 + 1), TABLE].map(hole).concat(PLINTHS.map(round))));
   // the picture house: lobby, back of the hall, three aisles down, the floor before the stage
@@ -102,8 +102,8 @@ export function wingRegions(): Region[] {
   const Q = ARM.lockers, rows = [f(Q.x0, Q.x1, A.z0, A.z0 + Q.depth), f(Q.x0, Q.x1, 48.75 - Q.depth, 48.75 + Q.depth), f(Q.x0, Q.x1, 53 - Q.depth, 53 + Q.depth), f(Q.x0, Q.x1, A.z1 - Q.depth, A.z1)];
   out.push(inside({ ...A, x1: ARM.cage }, [...rows, ARM.desk, ARM.bench, ARM.stores, ARM.radios].map(hole)));
   // the siding: blast doors, passage, platform
-  out.push({ xMin: P.x1 - C - 0.05, xMax: P.x1 + 0.4 + 1.3, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y, when: () => wingState.built.siding }, { xMin: SD.doorX + 0.1, xMax: P.x1 + 0.4, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y, when: () => wingState.built.siding });
-  out.push({ xMin: SD.doorX - 0.75, xMax: SD.doorX + 0.45, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y, when: wingState.sidingOpen }, { xMin: P.x0 - C - 0.05, xMax: SD.doorX - 0.55, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y });
+  out.push({ xMin: P.x1 - 0.1, xMax: P.x1 + 0.4 + 1.3, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y, when: () => wingState.built.siding }, { xMin: SD.doorX + 0.6, xMax: P.x1 + 0.4, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y });
+  out.push({ xMin: SD.doorX - 0.75, xMax: SD.doorX + 0.75, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y, when: (): boolean => wingState.sidingOpen(), strict: true }, { xMin: P.x0 - C - 0.05, xMax: SD.doorX - 0.6, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y });
   out.push({ xMin: SD.edge + PLAYER.platformEdgeInset, xMax: S.x1 - C, zMin: S.z0 + C, zMax: S.z1 - C, y: S.y, holes: [CART, TRUNKS, ...BENCH_S].map(hole) });
   return out;
 }
