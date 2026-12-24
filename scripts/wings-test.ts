@@ -12,7 +12,7 @@ import { groundY, inRegion } from '../src/player/regions';
 import { shelter } from '../src/world/metro/shelter/control';
 import { ROOMS, VILLAGE } from '../src/world/metro/shelter/plan';
 import { CX, CZ, bayPoint } from '../src/world/metro/shelter/tower/plan';
-import { ARM, BLOCKS, FRONT_Y, GAPS, LB, LIB, RACKS, RECORDS, SD, SEEDS, VD, WR, wingPlace, wingRegions } from '../src/world/metro/shelter/wings/plan';
+import { ARM, BLOCKS, FRONT_Y, GAPS, LB, LIB, RACKS, RECORDS, SD, SEEDS, VD, WR, wingPlace, wingRegions, wingState } from '../src/world/metro/shelter/wings/plan';
 import { WING_TIMING, wingDoors } from '../src/world/metro/shelter/wings/state';
 
 let passed = 0;
@@ -111,6 +111,19 @@ test('every spot of floor in the wings leads back to the street or the garden, s
   const near = (i: number, j: number, y: number): Array<readonly [number, number, number]> => regs.filter((r) => inRegion(r, i * S, j * S)).map((r) => groundY(r, i * S, j * S)).filter((h) => Math.abs(h - y) < 0.35).map((h) => [i, j, h] as const);
   for (const [x, z, y] of [[70, 42.4, F], [15, CZ, G]] as const) { const first = near(Math.round(x / S), Math.round(z / S), y)[0]!; assert.ok(first, 'no way in'); const stack = [first]; seen.add(key(...first)); while (stack.length) { const [i, j, h] = stack.pop()!; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) for (const n of near(i + a, j + b, h)) { const k = key(...n); if (!seen.has(k)) { seen.add(k); stack.push(n); } } } }
   const lost = [...all].filter(([k]) => !seen.has(k)).map(([, [i, j, y]]) => `(${(i * S).toFixed(1)}, ${y.toFixed(1)}, ${(j * S).toFixed(1)})`); assert.deepEqual(lost.slice(0, 12), [], `${lost.length} spots cut off`); console.log(`     ${(all.size * S * S).toFixed(0)} m2 of open floor`); wingDoors.reset();
+});
+
+test('wing shutters: a wing that is still being built cannot be walked into; once built its door opens', () => {
+  wingState.built.library = false; wingState.built.vault = false;
+  try {
+    let p = walk(at(76.75, 41.8, F), [76.75, 36]);
+    assert.ok(p.z > 40.7, `walked through the library shutter to z ${p.z.toFixed(2)}`);
+    p = walk(at(95.6, 42.4, F), [100, 42.4]);
+    assert.ok(p.x < 96.1, `walked through the foyer shutter to x ${p.x.toFixed(2)}`);
+    wingState.built.library = true; wingState.built.vault = true;
+    go(at(76.75, 41.8, F), 76.75, 37.6, F, 'into the library');
+    go(at(95.6, 42.4, F), 98.4, 42.4, F, 'into the foyer');
+  } finally { wingState.built.library = true; wingState.built.vault = true; }
 });
 
 test('the camera knows which room it is in', () => { for (const r of Object.values(WR)) assert.equal(wingPlace({ x: (r.x0 + r.x1) / 2, y: r.y + 1.6, z: (r.z0 + r.z1) / 2 }), r.id); assert.equal(wingPlace({ x: 60, y: F + 1.6, z: 42 }), null); assert.equal(wingPlace({ x: CX, y: G + 1.6, z: CZ }), null); assert.ok(LIB.shelf > 0); });

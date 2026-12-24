@@ -6,7 +6,7 @@ import { crownBottomLimit, crownTopLimit, planForest, type ForestTree } from '..
 import { dayNight } from '../../metro/dayNight';
 import { buildLivingWalls } from './classicCavern/livingWalls';
 import { buildForestLife } from './forestLife';
-import { hallVersion } from '../../core/hallVersion';
+import { hallVersion, type HallVersion } from '../../core/hallVersion';
 import { walkSamples } from '../../metro/walks';
 import { shellClearance } from '../../metro/cavernShell';
 import { foliageMaterial } from './cavern/foliage';
@@ -766,14 +766,14 @@ function forestShapes(): ForestShapes {
 
   return { bark: bark.build(false, false), ground: ground.build(false, false), foliage: fol.build(true, true), trees: plan.trees.length };
 }
-/** The forest's part of the farm (core/farm). */
-export const FOREST_JOBS = { 'forest/shapes': forestShapes, 'forest/bark': () => detailPixels('bark'), 'forest/ground': () => detailPixels('ground') };
-export type ForestJob = keyof typeof FOREST_JOBS;
+/** The forest's part of the farm (core/farm). The shapes differ by hall (1910 has the living walls; the Living Cavern does not), so each hall keeps its own. */
+export type ForestJob = 'forest/bark' | 'forest/ground' | `forest/shapes/${HallVersion}`;
+export const FOREST_JOBS = { [`forest/shapes/${hallVersion}`]: forestShapes, 'forest/bark': () => detailPixels('bark'), 'forest/ground': () => detailPixels('ground') } as Record<ForestJob, () => unknown>;
 
 export function buildForest(renderer: THREE.WebGLRenderer, terraceFireflies: ReadonlyArray<readonly [number, number, number]> = []): ForestBuild {
   const group = new THREE.Group();
   group.name = 'metroForest';
-  const living = hallVersion === 'grand', { bark: barkGeo, ground: groundGeo, foliage: folGeo, trees } = farmed('forest/shapes', forestShapes);
+  const living = hallVersion === 'grand', { bark: barkGeo, ground: groundGeo, foliage: folGeo, trees } = farmed(`forest/shapes/${hallVersion}`, forestShapes);
   const barkTex = makeDetail(renderer, 'bark');
   const groundTex = makeDetail(renderer, 'ground');
   const atlas = sharedFoliageAtlas(renderer);

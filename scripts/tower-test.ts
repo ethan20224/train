@@ -7,7 +7,7 @@ import { findTarget } from '../src/core/interaction';
 import { metroDynamicRegions, updateMetroRuntime } from '../src/metro/runtime';
 import { carryAt, heightAt, resolve, setDynamicRegions } from '../src/player/navigation';
 import { groundY, inRegion } from '../src/player/regions';
-import { CAPACITY, CX, CZ, DOOR, FLOORS, GALLERY, GARDEN, HOME, STAIRS, bayDir, bayKind, bayPoint, bridgeBay, floorY, homeNo, openBays, towerPlace, towerRegions } from '../src/world/metro/shelter/tower/plan';
+import { CAPACITY, CX, CZ, DOOR, FLOORS, GALLERY, GARDEN, HOME, STAIRS, bayDir, bayKind, bayPoint, bridgeBay, floorY, homeNo, openBays, towerPlace, towerRegions, towerState } from '../src/world/metro/shelter/tower/plan';
 import { TOWER_STOPS, callButton, doorAngle, floorButton, towerLift } from '../src/world/metro/shelter/tower/lift';
 import { VILLAGE } from '../src/world/metro/shelter/plan';
 
@@ -93,6 +93,16 @@ test('lift: called with E at every landing, doors open only when it stands there
   }
   run(25, FAR); assert.equal(towerLift.state, 'idle');
 });
+test('the tower shutter: the way in stays a wall while the tower is being built, then opens', () => {
+  towerState.built = false;
+  try {
+    const p = walk(at(CX, 29.6, W.topY), [CX, CZ + 13]);
+    assert.ok(p.z > CZ + W.wall + 0.17, `walked through the tower shutter to z ${p.z.toFixed(2)}`);
+  } finally { towerState.built = true; }
+  const q = go(at(CX, 29.6, W.topY), [CX, CZ + R0], W.topY, 'onto the top ring');
+  assert.ok(Math.hypot(q.x - CX, q.z - CZ) > W.rail, 'on the ring');
+});
+
 test('lift: the doors never shut on somebody in them, and a call from another floor is kept', () => {
   const s = towerLift.docked!, a = doorAngle(s), d = new Vector3(CX + Math.sin(a) * 1.85, floorY(s), CZ + Math.cos(a) * 1.85); towerLift.call(s); run(2, d); run(20, d); assert.equal(towerLift.state, 'open');
   const t = (s + 5) % TOWER_STOPS; towerLift.sendTo(t); run(3, d); assert.equal(towerLift.docked, s); run(1, FAR); run(0.5, FAR); towerLift.call(2); run(60, FAR); assert.equal(towerLift.docked, 2, 'the last call was forgotten');

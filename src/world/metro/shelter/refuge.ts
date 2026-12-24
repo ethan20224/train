@@ -190,7 +190,10 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     for (const [id, p] of pieces) p.group.visible = p.group === shown || (state === 'ready' && (id.startsWith('way') ? (place === 'way' || (id === 'way0' && stair) || ((id === 'way6' || id === 'way5') && seen.has('way'))) : seen.has(id as Node)));
   };
   const inView = (r: WingRoom): boolean => seen.has(r);
-  const near = (p: THREE.Vector3): boolean => shelter.state.phase !== 'idle' || shelter.door01 > 0 || placeOf(p) !== null || (p.z > 128.5 && p.z < 170 && p.y < -11.5 && p.y > -60 && p.x > -10 && p.x < 14);
+  /** On the way in: the Ghost Station, its old service tunnel, the gallery, or inside the refuge. It starts building as soon as the Ghost Station is entered, so the bulkhead in the Deep Way is open by the time anybody reaches it. */
+  const near = (p: THREE.Vector3): boolean => shelter.state.phase !== 'idle' || shelter.door01 > 0 || placeOf(p) !== null
+    || (p.z > 128.5 && p.z < 170 && p.y < -6 && p.y > -60 && p.x > -10 && p.x < 14)
+    || (p.z > 94 && p.z < 155 && p.y > -14 && p.y < -4 && p.x > 2 && p.x < 17);
 
   shelter.built = false;
   return {

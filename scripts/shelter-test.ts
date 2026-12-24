@@ -69,6 +69,8 @@ test('service way: from the mouth down every flight to the gallery and back; sta
 test('ghost link: the iron door stays a wall until the director joins the two, then is a way through', () => {
   updateMetroRuntime(DT, FAR);
   assert.equal(heightAt(M[0], M[2] - 1, M[1]), null);
+  const shut = walk(at(M[0], 154.1, M[1]), [M[0], M[2] + 3]);
+  assert.ok(shut.z < 154.3, `walked through the shut iron door from the platform to z ${shut.z.toFixed(2)}`);
   shelter.setGhostLink(true);
   let p = at(M[0], M[2] - 3.2, M[1]);
   p = walk(p, [M[0], M[2] + 3]); arrive(p, M[0], M[2] + 3, M[1], 'through the iron door');
@@ -166,6 +168,22 @@ test('Deep Way: from the gallery down to the main street and back up, no steeper
       assert.ok(y - 0.45 > b.bedY + PORTAL.h || y + D.crown + 0.3 < b.bedY, `Deep Way meets a ${b.line} bore at (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)})`);
     }
   }
+});
+
+test('Deep Way mouth: the bulkhead is a wall until the refuge is built, then opens; nobody caught in it is trapped', () => {
+  shelter.built = false;
+  try {
+    const landing = at(-4.3, 134.3, G.y);
+    let p = walk(landing, [-4.3, 141]);
+    assert.ok(p.z < 135.5, `walked through the shut bulkhead to z ${p.z.toFixed(2)}`);
+    assert.equal(heightAt(-4.3, 137, G.y), null, 'beyond the shut bulkhead is not walkable');
+    // someone caught between the landing and the far pad when the bulkhead shuts can still walk back to the landing and the gallery
+    p = walk(new Vector3(-4.3, G.y, 137), [-4.3, 134.3]);
+    assert.ok(Math.hypot(p.x + 4.3, p.z - 134.3) < 0.1 && Math.abs(p.y - G.y) < 0.05, `trapped in the shut bulkhead: (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
+    p = walk(p, [G.door.x, 131.2]); arrive(p, G.door.x, 131.2, G.y, 'back to the gallery');
+    shelter.built = true;
+    p = walk(landing, [-4.3, 141]); arrive(p, -4.3, 141, G.y, 'through the open mouth');
+  } finally { shelter.built = true; }
 });
 
 test('refuge: rooms and tunnels keep rock between them, the cavern, the lockers and the Halcyon hall', () => {

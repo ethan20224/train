@@ -78,7 +78,9 @@ export function towerRegions(): Region[] {
   out.push({ xMin: A.x0 - C - 0.05, xMax: W.well.x1 + C + 0.05, zMin: A.z0 + J, zMax: A.z1 - J, y: p1[4], ramp: { axis: 'x', from: W.well.x1, to: A.x0, yFrom: F, yTo: p1[4] } });
   for (const [x, z, hx, hz, y] of T.pads) out.push({ xMin: x - hx + C, xMax: x + hx - C, zMin: z - hz + C - 0.05, zMax: z + hz - C + 0.05, y });
   T.flights.forEach(([z0, z1], i) => out.push({ xMin: CX - T.half + C, xMax: CX + T.half - C, zMin: z1 - C - 0.05, zMax: z0 + C + 0.05, y: i ? W.topY : p2[4], ramp: { axis: 'z', from: z0, to: z1, yFrom: i ? p2[4] : p1[4], yTo: i ? W.topY : p2[4] } }));
-  out.push({ xMin: CX - T.half + C, xMax: CX + T.half - C, zMin: CZ + GALLERY.r1 - 0.3, zMax: T.end + 0.05, y: W.topY, when: () => towerState.built });
+  // the passage: the shutter stands at the tower wall, so only the stretch between it and the ring waits for the tower; the stair tunnel runs up to the shutter
+  out.push({ xMin: CX - T.half + C, xMax: CX + T.half - C, zMin: CZ + GALLERY.r1 - 0.3, zMax: CZ + W.wall + 0.37, y: W.topY, when: () => towerState.built, strict: true });
+  out.push({ xMin: CX - T.half + C, xMax: CX + T.half - C, zMin: CZ + W.wall + 0.27, zMax: T.end + 0.05, y: W.topY });
   for (const k of FLOORS) {
     const y = floorY(k), [bx, bz] = bayDir(bridgeBay(k)), at = (r: number): [number, number] => [CX + bx * r, CZ + bz * r];
     out.push(ring(GALLERY.r0, GALLERY.r1, y), ring(W.lift.tubeR + C, W.lift.ringR - C, y), obb(at(W.lift.tubeR + C), at(GALLERY.r0 + 0.1), W.bridgeHalf - C, y));

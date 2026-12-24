@@ -77,7 +77,7 @@ export function wingRegions(): Region[] {
   const out: Region[] = [], Y = WR.east.y, V = WR.vault, L = WR.library, A = WR.armoury, S = WR.siding, P = WR.passage, D = VD;
   out.push(inside(WR.east));
   for (const g of GAPS) {
-    const u0 = g.at - g.w / 2 + J, u1 = g.at + g.w / 2 - J, v0 = g.p0 - C - 0.05, v1 = g.p1 + C + 0.05, w = gapWing(g), when = w && !(g.a === 'cinema' || g.a === 'siding') ? { when: () => wingState.built[w] } : {};
+    const u0 = g.at - g.w / 2 + J, u1 = g.at + g.w / 2 - J, v0 = g.p0 - C - 0.05, v1 = g.p1 + C + 0.05, w = gapWing(g), when = w && !(g.a === 'cinema' || g.a === 'siding') ? { when: () => wingState.built[w], strict: true } : {};
     out.push(g.axis === 'x' ? { xMin: v0, xMax: v1, zMin: u0, zMax: u1, y: g.y, ...when } : { xMin: u0, xMax: u1, zMin: v0, zMax: v1, y: g.y, ...when });
   }
   // the vault: nobody stands where its door swings; the way in over the gangway exists while it is down
@@ -102,7 +102,7 @@ export function wingRegions(): Region[] {
   const Q = ARM.lockers, rows = [f(Q.x0, Q.x1, A.z0, A.z0 + Q.depth), f(Q.x0, Q.x1, 48.75 - Q.depth, 48.75 + Q.depth), f(Q.x0, Q.x1, 53 - Q.depth, 53 + Q.depth), f(Q.x0, Q.x1, A.z1 - Q.depth, A.z1)];
   out.push(inside({ ...A, x1: ARM.cage }, [...rows, ARM.desk, ARM.bench, ARM.stores, ARM.radios].map(hole)));
   // the siding: blast doors, passage, platform
-  out.push({ xMin: P.x1 - 0.1, xMax: P.x1 + 0.4 + 1.3, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y, when: () => wingState.built.siding }, { xMin: SD.doorX + 0.6, xMax: P.x1 + 0.4, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y });
+  out.push({ xMin: P.x1 - 0.1, xMax: P.x1 + 0.4 + 1.3, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y, when: () => wingState.built.siding, strict: true }, { xMin: SD.doorX + 0.6, xMax: P.x1 + 0.4, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y });
   out.push({ xMin: SD.doorX - 0.75, xMax: SD.doorX + 0.75, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y, when: (): boolean => wingState.sidingOpen(), strict: true }, { xMin: P.x0 - C - 0.05, xMax: SD.doorX - 0.6, zMin: P.z0 + C, zMax: P.z1 - C, y: P.y });
   out.push({ xMin: SD.edge + PLAYER.platformEdgeInset, xMax: S.x1 - C, zMin: S.z0 + C, zMax: S.z1 - C, y: S.y, holes: [CART, TRUNKS, ...BENCH_S].map(hole) });
   return out;

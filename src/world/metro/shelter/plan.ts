@@ -119,7 +119,7 @@ function wayRegions(): Region[] {
   for (const [i, r] of RUNS.entries()) {
     const lo = Math.min(r.from, r.to) - C - 0.05, hi = Math.max(r.from, r.to) + C + 0.05, flat = r.yFrom === r.yTo;
     out.push({
-      ...(i === 0 ? { when: () => shelter.built } : {}), // a bulkhead stands in the first opening until the rooms beyond exist
+      ...(i === 0 ? { when: () => shelter.built, strict: true } : {}), // a bulkhead stands in the first opening until the rooms beyond exist
       ...(r.axis === 'x' ? { xMin: lo, xMax: hi, zMin: r.across - h, zMax: r.across + h } : { xMin: r.across - h, xMax: r.across + h, zMin: lo, zMax: hi }),
       y: r.yTo, ...(flat ? {} : { ramp: { axis: r.axis, from: r.from, to: r.to, yFrom: r.yFrom, yTo: r.yTo } }),
     });

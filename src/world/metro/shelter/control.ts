@@ -56,7 +56,7 @@ export class Shelter {
       // lobby door and the steel tongue over the boardwalk kerb; strict, so nobody on the deck keeps a shut door walkable
       { xMin: Q.doorX - Q.doorHalf + C, xMax: Q.doorX + Q.doorHalf - C, zMin: Q.lobby.zMax - C - 0.05, zMax: Q.tongueTo + C, y: Q.y, strict: true, when: () => this.door01 >= SHELTER_TIMING.passable },
       // through the Ghost Station's iron door: opened by setGhostLink when the two are joined
-      { xMin: M[0] - (SHELTER.mouthHalf - C), xMax: M[0] + (SHELTER.mouthHalf - C), zMin: M[2] - 3.45, zMax: M[2] + 0.5, y: M[1], when: () => this.linked },
+      { xMin: M[0] - (SHELTER.mouthHalf - C), xMax: M[0] + (SHELTER.mouthHalf - C), zMin: M[2] - 3.45, zMax: M[2] + 0.5, y: M[1], when: () => this.linked, strict: true },
       ...this.seal.regions(),
     ];
   }
