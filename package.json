@@ -40,7 +40,7 @@
     "shelter-test": "tsx scripts/shelter-test.ts && tsx scripts/shelter-classic-test.ts",
     "tower-test": "tsx scripts/tower-test.ts && tsx scripts/tower-classic-test.ts",
     "tower-sheet": "node scripts/tower-sheet.mjs",
-    "seal-test": "tsx scripts/seal-test.ts",
+    "seal-test": "tsx scripts/seal-test.ts && tsx scripts/seal-classic-test.ts",
     "ghost-station-test": "tsx scripts/ghost-station-test.ts",
     "baths-test": "tsx scripts/baths-test.ts",
     "disc-glass-test": "tsx scripts/disc-glass-test.ts",

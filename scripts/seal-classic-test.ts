@@ -1,0 +1,4 @@
+// The seal checks (seal-test.ts) on Classic's plan: `?hall=classic` has to be in place before anything reads core/hallVersion.ts.
+(globalThis as { location?: { search: string } }).location = { search: '?hall=classic' };
+await import('./seal-test');
+export {};

@@ -1,3 +1,4 @@
+// Both versions: seal-test.ts runs on the Restored station's plan, seal-classic-test.ts runs the same checks on Classic's.
 // The seal (spec 7.10): the iris really closes and really opens, every closure waits for what is in its way, every hand-worked door is a wall when
 // shut and a way through when open, and every walking route works while the station is sealed. Nobody is trapped anywhere.
 import assert from 'node:assert/strict';
@@ -18,7 +19,7 @@ import { shelter } from '../src/world/metro/shelter/control';
 import { AXIS_AT, petalLocal, petalMatrix, petalPoint, taper } from '../src/world/metro/shelter/seal/irisPlan';
 import { FOOT_ARC, FOOT_DOOR_Z, STAIR, STEP, STEPS, TOP_ARC, TOP_DOOR_R, WICKETS, F4_CUT, passageAt, stairY, type WicketId } from '../src/world/metro/shelter/seal/plan';
 import { WICKET_TIMING } from '../src/world/metro/shelter/seal/state';
-import { DOORS, LANDINGS_OLD } from '../src/world/metro/shelter/plan';
+import { LANDINGS_OLD, VILLAGE } from '../src/world/metro/shelter/plan';
 
 let passed = 0;
 const test = (n: string, fn: () => void): void => { fn(); passed++; console.log(`ok   ${n}`); };
@@ -217,9 +218,11 @@ test('sealed: Ghost Station, through the tunnel door by its wicket, to the galle
   run(9, p); assert.ok(seal.wickets.tunnel.shut);
 });
 test('sealed: from the gallery down the Deep Way, through the refuge and out into the cavern, and back', () => {
-  const way: readonly Stop[] = [[G.door.x, 131.2, G.y], [-4.3, 134.3, G.y], [-4.3, 141, G.y], [66.4, 141, -56], [66.4, 42.4, Q.y], [61, 42.4, Q.y], [Q.doorX, 42.4, Q.y], [Q.doorX, 50.6, Q.y], [Q.doorX, deckE.z, deckE.y]];
+  // the Restored refuge has a square on the main street: round its tree and fountain, and past the head of the tower's stairs
+  const square: readonly Stop[] = VILLAGE ? [[46.2, 43.0, Q.y], [45.3, 43.75, Q.y], [38.2, 43.75, Q.y], [36.6, 42.3, Q.y]] : [];
+  const way: readonly Stop[] = [[G.door.x, 131.2, G.y], [-4.3, 134.3, G.y], [-4.3, 141, G.y], [66.4, 141, -56], [66.4, 42.4, Q.y], [61, 42.4, Q.y], ...square, [Q.doorX, 42.4, Q.y], [Q.doorX, 50.6, Q.y], [Q.doorX, deckE.z, deckE.y]];
   let p = route(at(G.lever.x, 130.9, G.y), way, 'gallery to cavern');
-  p = route(p, [...way].reverse().slice(1), 'cavern to gallery'); void DOORS;
+  p = route(p, [...way].reverse().slice(1), 'cavern to gallery');
 });
 /** Up or down the stair along its middle. */
 const stair = (dir: 1 | -1): Stop[] => {
@@ -274,4 +277,4 @@ test('a rider on F4 or on the Sinking Floor holds the closures back', () => {
   shelter.toggle(); run(150, on); assert.equal(shelter.state.skyIris01, 0, 'the iris closed on a rider'); assert.equal(shelter.state.hallCap01, 1);
   until('sealed'); shelter.toggle(); until('idle');
 });
-console.log(`\n${passed} seal checks passed`);
+console.log(`\n${passed} seal checks passed (${VILLAGE ? 'Restored' : 'Classic'})`);
