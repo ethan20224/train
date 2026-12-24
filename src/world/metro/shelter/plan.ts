@@ -4,6 +4,7 @@ import { hallVersion } from '../../../core/hallVersion';
 import { circleShape, rectShape, type Region, type Shape } from '../../../player/regions';
 import { shelter } from './control';
 import { towerRegions, wellHole } from './tower/plan';
+import { wingRegions } from './wings/plan';
 
 /** Walkable plan and furniture footprints of the shelter (pure: navigation, tests and the builders read the same numbers). */
 const C = PLAYER.wallClearance, R = PLAYER.radius;
@@ -161,6 +162,6 @@ export function shelterRegions(): Region[] {
     xMin: G.xMin + C, xMax: G.boardX - 0.35 - C, zMin: G.zMin + 0.32, zMax: G.zMax - C, y: G.y,
     holes: [rectShape(G.lever.x - G.lever.r - R, G.lever.x + G.lever.r + R, G.zMin, G.lever.z + G.lever.r + 0.12), hole(CABINETS), hole(CHART_DESK), ...STOOLS.map(([x, z]) => circleShape(x, z, 0.17 + R))],
   });
-  out.push(...wayRegions(), ...refugeRegions(), ...towerRegions());
+  out.push(...wayRegions(), ...refugeRegions(), ...towerRegions(), ...wingRegions());
   return out;
 }

@@ -77,7 +77,7 @@ function room(k: Kit): void {
   const y = 2.22, z = -2.35; k.rod([0, y + 0.16, z], [0, H, z], 0.005, S.rubber, 5); if (HOME_STYLE) k.turn([[0.21, 0], [0.18, 0.19]], { c: [0.96, 0.7, 0.42], r: 0.85, m: 0, e: 0.9 }, 0, y, z, 28); else k.turn([[0.2, 0], [0.19, 0.012], [0.06, 0.09], [0.03, 0.16]], S.enamelGreen, 0, y, z, 26); k.add(new THREE.SphereGeometry(0.04, 12, 8), { c: [1, 0.72, 0.42], r: 0.4, m: 0, e: 9 }, 0, y + 0.05, z);
 }
 
-const SHELLS: readonly Shell[] = ['shut', 'ajar', 'openFar', 'openNear', 'commons', 'arrival', 'stairs', 'arcade'];
+const SHELLS: readonly Shell[] = ['shut', 'ajar', 'openFar', 'openNear', 'commons', 'arrival', 'stairs', 'arcade', 'siding'];
 type Build = readonly [number, (k: Kit) => void];
 const BUILD: Readonly<Record<string, Build>> = {
   ...Object.fromEntries(SHELLS.map((s): [string, Build] => [`m.${s}`, [128, (k) => bayWall(k, s)]])),

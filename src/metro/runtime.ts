@@ -5,6 +5,7 @@ import { funicular } from './funicular';
 import { lifts } from './lifts';
 import { shelter } from '../world/metro/shelter/control';
 import { towerLift } from '../world/metro/shelter/tower/lift';
+import { wingDoors } from '../world/metro/shelter/wings/state';
 import { shelterDoor } from '../world/metro/ghostStation/doorState';
 
 const movers = { disc, lifts, funicular, escalators };
@@ -28,6 +29,7 @@ export function updateMetroRuntime(dt: number, feet: { x: number; y: number; z: 
   funicular.update(dt, feet);
   shelter.update(dt, feet);
   towerLift.update(dt, feet);
+  wingDoors.update(dt, feet);
   shelter.holdMovers(movers, feet);
   shelterDoor.update(dt, feet);
   syncDynamicRegions();

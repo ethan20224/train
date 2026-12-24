@@ -32,6 +32,7 @@ export function refugePlan(here?: RoomId): Draw {
       g.fillStyle = r.id === here ? '#e7b443' : tone[r.id] ?? '#6f7a63'; g.fillRect(X(r.x0), Z(r.z0), (r.x1 - r.x0) * s, (r.z1 - r.z0) * s);
       const n = names[r.id]; if (n) text(g, n, X((r.x0 + r.x1) / 2), Z((r.z0 + r.z1) / 2), h * 0.0165, r.id === here ? '#2a1c08' : '#f0e6c8', { max: (r.x1 - r.x0) * s * 0.9, spacing: 0.04 });
     }
+    ['EAST, PAST THE DEEP WAY DOOR:', 'LIBRARY   PICTURE HOUSE', 'U.S. ARMY GARRISON   CITY VAULT', 'DOWN, BY THE CANTEEN: DORM TOWER', 'AT ITS FOOT: EVACUATION SIDING'].forEach((t, i) => text(g, t, X(46.8), Z(-7.2 + i * 1.5), h * 0.0145, i === 0 || i === 3 ? '#e7b443' : '#e6d8b2', { align: 'left', spacing: 0.05, max: 17 * s }));
     text(g, 'TO THE GARDEN', X(27.4), Z(54), h * 0.016, '#e6d8b2', {}); text(g, 'DEEP WAY, TO THE GALLERY', X(56), Z(46.6 + 7.4), h * 0.016, '#e6d8b2', {});
   };
 }

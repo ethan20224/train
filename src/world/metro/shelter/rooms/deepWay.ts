@@ -8,12 +8,14 @@ import { drawEmblem, text, wear } from '../print';
 import { HORN, WATER, enamel, framed } from './entrance';
 import { TUNGSTEN, Kit, crayon, sheetOfPaper, type P3 } from './kit';
 import { bucket, folded, lantern, tray, wool } from './props';
+import { GAPS } from '../wings/plan';
 import { reveal } from './shell';
 
 /**
  * The Deep Way: a horseshoe of board-marked concrete driven round the cavern, stairs over the Meridian bores, a long barrow ramp, a level
  * stretch with seats, and a last stair into the refuge. Built in seven pieces, each lit by its own lamps and those just beyond its ends.
  */
+const EAST = GAPS.find((g) => g.a === 'way')!;
 const D = SHELTER.deepWay, STEPS = 32, L = D.pad;
 const arch = (g = 0, seg = 18, foot = 0): P2[] => { const h = D.half - g, p: P2[] = [[-h, foot], [-h, D.spring]]; for (let i = 1; i < seg; i++) { const a = Math.PI - (Math.PI * i) / seg; p.push([h * Math.cos(a), D.spring + (D.crown - g - D.spring) * Math.sin(a)]); } return [...p, [h, D.spring], [h, foot]]; };
 const frames = (r: Flight, pts: ReadonlyArray<readonly [number, number]>): Frame[] => pts.map(([s, y]) => (r.axis === 'x' ? { o: v3(s, y, r.across), a: v3(0, 0, 1), b: v3(0, 1, 0) } : { o: v3(r.across, y, s), a: v3(1, 0, 0), b: v3(0, 1, 0) }));
@@ -21,7 +23,7 @@ const frames = (r: Flight, pts: ReadonlyArray<readonly [number, number]>): Frame
 const PIECES: ReadonlyArray<{ runs: readonly number[]; pads: readonly number[] }> = [
   { runs: [0, 1], pads: [0] }, { runs: [2, 3], pads: [] }, { runs: [4, 5], pads: [] }, { runs: [6, 7], pads: [1] }, { runs: [8], pads: [] }, { runs: [9], pads: [] }, { runs: [10], pads: [2] },
 ];
-const PAD_OPEN = ['se', 'ws', 'nw'] as const;
+const PAD_OPEN = ['se', 'ws', 'nwe'] as const;
 export const WAY_IDS = PIECES.map((_, i) => `way${i}`);
 
 /** Cage lamps on the wall opposite the handrail, about every 6.6 m. */
@@ -30,7 +32,7 @@ const FITS: readonly Fit[] = RUNS.flatMap((r, i): Fit[] => {
   const len = Math.abs(r.to - r.from), n = Math.max(len < 4 ? 0 : 1, Math.round(len / 6.6)), sg = Math.sign(r.to - r.from);
   return Array.from({ length: n }, (_, q): Fit => { const t = (q + 0.5) / n, s = r.from + sg * len * t, y = r.yFrom + (r.yTo - r.yFrom) * t + 1.92, o = D.half - 0.02; return { run: i, at: r.axis === 'x' ? [s, y, r.across + o] : [r.across + o, y, s], out: r.axis === 'x' ? [0, 0, -1] : [-1, 0, 0] }; });
 });
-const PAD_FITS: readonly Fit[] = D.pads.map(([x, z, y], i): Fit => (i === 0 ? { run: -1, at: [x - L + 0.02, y + 2.15, z], out: [1, 0, 0] } : { run: -1, at: i === 1 ? [x + L - 0.02, y + 2.15, z] : [x + L - 0.02, y + 2.15, z], out: [-1, 0, 0] }));
+const PAD_FITS: readonly Fit[] = D.pads.map(([x, z, y], i): Fit => (i === 0 ? { run: -1, at: [x - L + 0.02, y + 2.15, z], out: [1, 0, 0] } : i === 1 ? { run: -1, at: [x + L - 0.02, y + 2.15, z], out: [-1, 0, 0] } : { run: -1, at: [x, y + 2.4, z - L + 0.02], out: [0, 0, 1] }));
 
 export function buildWay(i: number): Kit {
   const k = new Kit(`way${i}`, i === 5 || i === 0 ? 1024 : 512, 71 + i), piece = PIECES[i]!;
@@ -81,9 +83,11 @@ function pad(k: Kit, i: number): void {
   for (const s of ['n', 's', 'w', 'e'] as const) { // n = low z here, as in the rooms
     const side = s === 'n' ? 's' : s === 's' ? 'n' : s, isOpen = open.includes(i === 2 ? (s === 's' ? 'n' : s) : s === 'n' ? 's' : s === 's' ? 'n' : s), [m, ry] = s === 'n' ? [[x, z - L], 0] as const : s === 's' ? [[x, z + L], Math.PI] as const : s === 'w' ? [[x - L, z], Math.PI / 2] as const : [[x + L, z], -Math.PI / 2] as const;
     void side; const f = T(m[0], y, m[1], ry), rectDoor = door && s === 'w', shape = new THREE.Shape([[-L, 0], [L, 0], [L, H], [-L, H]].map(([a, b]) => new THREE.Vector2(a, b)));
-    if (isOpen) shape.holes.push(new THREE.Path((rectDoor ? [[-D.door.w / 2, 0], [D.door.w / 2, 0], [D.door.w / 2, D.door.h], [-D.door.w / 2, D.door.h]] as P2[] : arch(0)).map(([a, b]) => new THREE.Vector2(a, b))));
+    const east = door && s === 'e'; // on into East Street (wings/)
+    if (isOpen) shape.holes.push(new THREE.Path((rectDoor ? [[-D.door.w / 2, 0], [D.door.w / 2, 0], [D.door.w / 2, D.door.h], [-D.door.w / 2, D.door.h]] as P2[] : east ? [[-EAST.w / 2, 0], [EAST.w / 2, 0], [EAST.w / 2, EAST.h], [-EAST.w / 2, EAST.h]] as P2[] : arch(0)).map(([a, b]) => new THREE.Vector2(a, b))));
     k.bag.add(new THREE.ShapeGeometry(shape), S.concrete, f);
     if (rectDoor) reveal(k, f, { u: 0, w: D.door.w, h: D.door.h, sill: 0, kind: 'blast', depth: (D.pads[2]![0] - D.pad - ROOMS.spine.x1) / 2 }, S.concrete);
+    if (east) reveal(k, f, { u: 0, w: EAST.w, h: EAST.h, sill: 0, kind: 'blast', depth: (EAST.p1 - EAST.p0) / 2 }, S.concrete);
   }
   for (const a of [-1, 1]) for (const b of [-1, 1]) k.bag.add(cut(x + a * (L - 0.09) - 0.1, y, z + b * (L - 0.09) - 0.1, x + a * (L - 0.09) + 0.1, y + H, z + b * (L - 0.09) + 0.1, 0.02), tint(S.concrete, 1.08));
   k.at(x, y + 0.002, z, 0, () => { k.box(-0.24, 0, -0.24, 0.24, 0.008, 0.24, S.oldIron, 0.002); for (let q = 0; q < 6; q++) k.box(-0.2, 0.006, -0.19 + q * 0.07, 0.2, 0.012, -0.16 + q * 0.07, tint(S.oldIron, 0.3), 0.001); });
@@ -103,5 +107,5 @@ function level(k: Kit): void {
 }
 function foot(k: Kit): void {
   const [x, z, y] = D.pads[2]!; k.at(x, y, z - L, 0, () => { k.print(1.9, 0.5, 260, painted('MAIN STREET', '← COMMAND  CANTEEN  BUNKS'), 0, 1.7, 0.006, 0, 0, 0, undefined, { r: 0.85 }); });
-  k.print(1.15, 0.24, 300, enamel('THE REFUGE'), x - L + 0.05, y + 2.62, z, Math.PI / 2, 0, 0, undefined, { r: 0.28 }); void tray;
+  k.print(1.15, 0.24, 300, enamel('THE REFUGE'), x - L + 0.05, y + 2.62, z, Math.PI / 2, 0, 0, undefined, { r: 0.28 }); k.print(1.5, 0.3, 300, enamel('EAST STREET', 'VAULT  LIBRARY  PICTURES  GARRISON'), x + L - 0.05, y + 2.62, z, -Math.PI / 2, 0, 0, undefined, { r: 0.28 }); void tray;
 }

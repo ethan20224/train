@@ -1,5 +1,5 @@
 import { PLAYER } from '../../../../layout';
-import { SHELTER, TOWER as W } from '../../../../layoutMetro';
+import { SHELTER, TOWER as W, WINGS } from '../../../../layoutMetro';
 import { boundsOf, circleShape, obbShape, rectShape, type Region, type Shape } from '../../../../player/regions';
 
 /** Plan of the dorm tower (pure: navigation, tests and the builders read the same numbers). Heights are world, bays count from north toward +x. */
@@ -23,12 +23,12 @@ export function bayPoint(b: number, x: number, z: number): [number, number] {
 /** The bay a floor's bridge (and the lift's door there) points at. */
 export const bridgeBay = (k: number): number => (W.bridgeFrom + W.bridgeStep * (W.floors - k)) % W.bays;
 
-export type BayKind = 'shut' | 'ajar' | 'open' | 'commons' | 'arrival' | 'stairs' | 'wash' | 'arcade';
+export type BayKind = 'shut' | 'ajar' | 'open' | 'commons' | 'arrival' | 'stairs' | 'wash' | 'arcade' | 'siding';
 /** Homes whose door stands wide open and can be walked into: two a floor. */
 export const openBays = (k: number): readonly [number, number] => { const a = [26, 3, 11, 18, 24, 5, 13, 20, 27, 10, 16][k % 11]!, b = (a + 13 + (k % 3)) % W.bays, ok = (n: number): number => (n === W.stairBay || n === W.washBay || n === W.commonsBay ? n + 1 : n); return [ok(a), ok(b)]; };
 export function bayKind(k: number, b: number): BayKind {
   if (b === W.stairBay) return 'stairs';
-  if (k === 0) return 'arcade';
+  if (k === 0) return b === WINGS.siding.bay ? 'siding' : 'arcade'; // the blast doors of the evacuation train (wings/)
   if (b === W.commonsBay) return k === W.floors ? 'arrival' : 'commons';
   if (b === W.washBay) return 'wash';
   if (openBays(k).includes(b)) return 'open';

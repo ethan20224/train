@@ -33,7 +33,7 @@ import {
   flagshipDeckY,
   type Vec3,
 } from '../layout';
-import { TOWER, BATHS, BOARDWALK, CAVERN_SHELL, FUNICULAR_RAIL_LEN, FUNICULAR_TRAVEL, HALL_VALIDATOR, STREAM, funicularPose, funicularRail, halcyonPoint } from '../layoutMetro';
+import { TOWER, WINGS, BATHS, BOARDWALK, CAVERN_SHELL, FUNICULAR_RAIL_LEN, FUNICULAR_TRAVEL, HALL_VALIDATOR, STREAM, funicularPose, funicularRail, halcyonPoint } from '../layoutMetro';
 import { boardwalkPlan } from '../metro/walks';
 import { bayPoint, floorY } from '../world/metro/shelter/tower/plan';
 import { LAB } from '../flagship/lab/labRoom';
@@ -77,6 +77,7 @@ export const PRESET_NAMES = [
   'shelterslot', 'shelterslotsealed', 'shelterboard', 'shelterboardsealed', 'shelterlever', 'shelterblastopen', 'shelterblast', 'sheltertunnel', 'sheltertunnellanding', 'shelterlocker', 'shelterlockeropen', 'shelterlockermed', 'shelterdoor', 'shelterdrill',
   'shelterairlock', 'shelterstreet', 'sheltercommand', 'sheltercommandwide', 'shelterradio', 'sheltertouch', 'shelterwelcome', 'sheltervillage', 'sheltersquare', 'sheltercrossstreet', 'shelterchalk', 'shelterwindow', 'sheltercanteen', 'shelterkitchen', 'shelterstores', 'shelterdorm', 'shelterfamilies', 'shelterschool', 'shelterquiet', 'sheltergym', 'shelterinfirmary', 'shelterwash', 'shelterlaundry', 'sheltergenerator', 'shelterplant', 'sheltertanks', 'sheltergarden', 'shelterworkshop', 'shelterdeepway', 'shelteramberoff', 'shelteramber', 'sheltertrain',
   'towerdoor', 'towertunnel', 'towerreveal', 'towerbalcony', 'towergallery', 'towerlift', 'towercabin', 'towerroom', 'towerup', 'towergarden', 'towerpool', 'towerplaque', 'towercapacity', 'towerfallout', 'towerfalloutclassic',
+  'wingstreet', 'wingvaultdoor', 'wingvaultopen', 'wingvaultaisles', 'wingvaultseeds', 'wingvaulttable', 'wingcinema', 'wingbeam', 'winglobby', 'winglibrary', 'winggallery', 'wingsiding', 'wingsidingdrill', 'wingtrainnose', 'wingsidingdoors', 'wingarmoury', 'winglockers', 'wingcage', 'wingdirectory',
   'bathsentry', 'bathsslot', 'baths', 'bathspool', 'bathstrain', 'bathssteam', 'bathshot', 'bathsplatform', 'bathsreserve',
   'sealiris', 'sealabove', 'sealhall', 'sealhatches', 'sealtunnel', 'sealfoot', 'sealstair', 'sealdoor',
   'eschall', 'escmouth', 'escvoid', 'escinfill', 'escthreshold', 'escrim', 'escf5', 'escf5ends', 'escf5foot', 'escf6', 'escf6mouth', 'escf6foot',
@@ -138,6 +139,29 @@ const TOWER_PRESETS = {
   towerfallout: view([27.9, SQ_EYE - 0.1, 22.0], [27.86, SQ.y + 1.32, 20.42], 52, 'War room (Restored): the fallout clock.'),
   towerfalloutclassic: view([29.75, SQ_EYE, 28.5], [29.62, SQ.y + 1.7, 26.6], 56, 'Command centre (Classic): the fallout board.'),
 } as const satisfies Partial<Record<PresetName, CameraPreset>>;
+/** The four wings: street level and the vault's raised floor for the first ones, the foot of the tower for the siding. */
+const WE = SQ_EYE, WV = SQ.y + 0.5 + EYE, WG = TOWER.gardenY, WZ = TOWER.axis[1];
+const WING_PRESETS = {
+  wingstreet: view([69.6, WE, 42.9], [97, SQ.y + 1.7, 42.3], 66, 'East Street from the Deep Way\u2019s foot: library, picture house, garrison, and the vault door closing the view.'),
+  wingvaultdoor: view([97.6, WE, 41.2], [104.4, SQ.y + 2.15, 42.7], 76, 'The Vault of the City, shut: a round steel leaf four metres across.'),
+  wingvaultopen: view([97.7, WE, 40.3], [104.9, SQ.y + 1.9, 43.2], 80, 'The same door standing open: bolts drawn, gangway down, the aisles beyond.'),
+  wingvaultaisles: view([107.6, WV + 0.1, 43.5], [123, SQ.y + 1.75, 40.9], 76, 'In the vault: rows of crated pictures, the long table, the market clock at the end.'),
+  wingvaultseeds: view([114.3, WV, 43.6], [114.3, SQ.y + 1.6, 51], 74, 'The seed bank: steel drawers in cold blue light.'),
+  wingvaulttable: view([123.9, WV, 43.7], [117.6, SQ.y + 1.3, 41.6], 74, 'The reading table under its green lamps, records behind.'),
+  wingcinema: view([90.75, SQ.y - 0.25 + EYE, 32.2], [90.7, SQ.y + 1.1, 18], 80, 'The picture house from the middle aisle, a film running.'),
+  wingbeam: view([86.6, SQ.y - 1.4 + EYE, 21.0], [90.4, SQ.y + 2.35, 31], 80, 'From beside the stage, looking back: the beam from the booth with the dust in it.'),
+  winglobby: view([95.2, WE, 38.9], [87.2, SQ.y + 1.15, 37.6], 78, 'The picture house\u2019s lobby.'),
+  winglibrary: view([77.6, WE, 39.0], [76.4, SQ.y + 2.7, 26], 86, 'The library from its door: two storeys, the stairs either side, the fire.'),
+  winggallery: view([82.95, SQ.y + WINGS.library.y + EYE, 38.6], [73.0, SQ.y + 2.7, 27.5], 82, 'On the library\u2019s gallery: shelves, a ladder on its rail, the tables below.'),
+  wingsiding: view([5.4, WG + EYE, WZ - 10.2], [-3.4, WG + 1.25, WZ + 3.0], 76, 'The evacuation siding, asleep.'),
+  wingsidingdrill: view([5.4, WG + EYE, WZ - 10.2], [-3.4, WG + 1.25, WZ + 3.0], 76, 'The same in a drill: lamps on in the cars.'),
+  wingtrainnose: view([2.2, WG + EYE, WZ - 17.3], [-2.9, WG + 0.95, WZ - 11.5], 74, 'The nose of CD-7 at the tunnel\u2019s mouth, headlights burning.'),
+  wingsidingdoors: view([18.6, WG + EYE, WZ + 1.7], [13.2, WG + 1.35, WZ - 0.1], 62, 'The blast doors under the arcade of the tower\u2019s garden.'),
+  wingarmoury: view([74.2, WE, 46.3], [74.6, SQ.y + 1.5, 56], 80, 'The armoury from its door: sign-out desk, flag, insignia.'),
+  winglockers: view([78.0, WE, 51.9], [88, SQ.y + 1.2, 50.3], 74, 'Between the lockers: names over every one.'),
+  wingcage: view([87.75, WE, 47.6], [92.4, SQ.y + 1.05, 52.6], 78, 'The mesh cage at the end of the aisles, its gate locked.'),
+  wingdirectory: view([24.2, SQ_EYE, 42.35], [21.6, SQ.y + 2.02, 42.35], 56, 'Welcome hall: the directory, with the tower and the new wings on it.'),
+} satisfies Partial<Record<PresetName, CameraPreset>>;
 /** The shelter (spec 7.10). Trains, doors and light are run to the state named in world/metro.ts STAGED_SHELTER. */
 const SHELTER_PRESETS = {
   sealiris: view([9, -40.4, 53], [0, -32, 76], 52, 'The sky iris shut over flight F4 and the masts, amber on its seams.'),
@@ -225,7 +249,7 @@ const bathsView = (p: Vec3, q: Vec3, fov: number, intent: string): CameraPreset 
 };
 
 export const PRESETS: Record<PresetName, CameraPreset> = {
-  ...SHELTER_PRESETS, ...TOWER_PRESETS,
+  ...SHELTER_PRESETS, ...TOWER_PRESETS, ...WING_PRESETS,
   ...ESCALATOR_PRESETS,
   balcony: {
     position: startPos,

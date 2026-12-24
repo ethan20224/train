@@ -15,6 +15,8 @@ import { RADIO, VILLAGE } from './plan';
 import { createRefuge, type Refuge } from './refuge';
 import { buildSeal, type SealView } from './seal';
 import { buildTunnel } from './tunnel';
+import { SD, WR } from './wings/plan';
+import { wingDoors } from './wings/state';
 
 /**
  * The shelter (spec 7.10), wired: the drill on simulation time, the doors people meet on real time (control.ts), and everything seen or heard
@@ -69,6 +71,8 @@ export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials,
   const tune = async (): Promise<AudioBuffer> => (await import('./lodge/tune')).renderTune();
   const totals = { bolts: 0, flaps: 0, pulls: 0 };
   let blastMove = 0, panelMove = 0, prev = shelter.state, wasEngaged = false, prevDoor = 0, shut = 0, radio = 0;
+  /** Under the middle car of the evacuation train: where its engine is heard. */
+  const engine = [SD.track, WR.siding.y - 0.4, (WR.siding.z0 + WR.siding.z1) / 2] as const;
   const clack = (): void => { totals.flaps++; };
   const syncParked = (): void => {
     const s = timetable.drillState(), ts = timetable.trains();
@@ -116,10 +120,10 @@ export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials,
         radio = at && shelter.built ? near * near * (3 - 2 * near) * (at === 'spine' ? 1 : at === 'cross' ? 0.6 : 0.22) : 0;
       }
     },
-    sound: () => ({ ...(VILLAGE ? { radio: { at: RADIO, level: radio, tune } } : {}), horn01: shelter.state.horn01, blastMove, panelMove, fans01: Math.max(shelter.state.lockers01, 0.8 * shelter.state.air01), ...totals, ...seal.sound() }),
+    sound: () => ({ ...(VILLAGE ? { radio: { at: RADIO, level: radio, tune } } : {}), engine: { at: engine, level: refuge.place === 'siding' || refuge.place === 'passage' ? wingDoors.train01 : refuge.place === 'tower' ? 0.25 * wingDoors.train01 : 0 }, horn01: shelter.state.horn01, blastMove, panelMove, fans01: Math.max(shelter.state.lockers01, 0.8 * shelter.state.air01), ...totals, ...seal.sound() }),
     stage(phase, inGallery) {
       shelter.seal.force(true);
-      if (phase !== 'idle') {
+      if (phase !== 'idle' && shelter.state.phase !== phase) { // staged twice, the lever would go back up
         shelter.toggle();
         for (let i = 0; i < 9000 && shelter.state.phase !== phase; i++) { timetable.update(0.05); this.step(0.05); }
       }

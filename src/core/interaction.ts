@@ -9,6 +9,7 @@ import { LEVER_AT, SHELTER_TIMING, shelter } from '../world/metro/shelter/contro
 import { stopLabel, towerLift } from '../world/metro/shelter/tower/lift';
 import { WICKET_TIMING, type Wicket } from '../world/metro/shelter/seal/state';
 import type { WicketId } from '../world/metro/shelter/seal/plan';
+import { wingDoors } from '../world/metro/shelter/wings/state';
 import { DOOR_TIMING, EMBLEM_AT, shelterDoor } from '../world/metro/ghostStation/doorState';
 import type { AudioEngine } from './types';
 import { ticketRequired } from '../player/navigation';
@@ -33,7 +34,9 @@ export type Target =
   | { kind: 'shelterDoor' }
   | { kind: 'towerCall'; stop: number }
   | { kind: 'towerFloor'; stop: number; current: boolean }
-  | { kind: 'wicket'; id: WicketId };
+  | { kind: 'wicket'; id: WicketId }
+  | { kind: 'vaultDoor' }
+  | { kind: 'sidingDoor' };
 
 interface V3 {
   x: number;
@@ -117,6 +120,10 @@ export function findTarget(
   const tower = towerLift.aim(feet, eye, fwd);
   if (tower === 'riding') return null;
   if (tower) return tower.kind === 'call' ? { kind: 'towerCall', stop: tower.stop } : { kind: 'towerFloor', stop: tower.stop, current: tower.current };
+
+  // the round door of the city vault, the blast doors of the evacuation siding
+  const wing = wingDoors.aim(feet, eye, fwd);
+  if (wing) return { kind: wing === 'vault' ? 'vaultDoor' : 'sidingDoor' };
 
   // the shelter lever in the command gallery
   if (shelterLever.ready && shelterLever.leverDistance(feet) < SHELTER_TIMING.reach && viewDot(eye, fwd, LEVER_AT.x, LEVER_AT.y, LEVER_AT.z) > 0.82) return { kind: 'switch' };
@@ -225,6 +232,12 @@ export class Interaction {
       case 'towerFloor':
         ui.setPrompt(stopLabel(this.target.stop), !this.target.current);
         break;
+      case 'vaultDoor':
+        ui.setPrompt(wingDoors.vaultWanted ? 'Close the vault' : 'Open the vault', true);
+        break;
+      case 'sidingDoor':
+        ui.setPrompt(wingDoors.sidingOpen ? 'Close the blast doors' : 'Open the blast doors', true);
+        break;
     }
   }
 
@@ -258,6 +271,8 @@ export class Interaction {
     }
     if (t.kind === 'towerCall') return towerLift.call(t.stop) ? 'towerCall' : null;
     if (t.kind === 'towerFloor') return !t.current && towerLift.sendTo(t.stop) ? 'towerFloor' : null;
+    if (t.kind === 'vaultDoor') return wingDoors.work('vault', this.d.feet) ? 'vaultDoor' : null;
+    if (t.kind === 'sidingDoor') return wingDoors.work('siding', this.d.feet) ? 'sidingDoor' : null;
     if (t.kind === 'switch') return shelter.toggle() ? 'switch' : null;
     if (t.kind === 'wicket') return shelter.seal.wickets[t.id].press(this.d.feet) ? 'wicket' : null;
     if (t.kind === 'shelterDoor') return shelterDoor.press() ? 'shelterDoor' : null;
