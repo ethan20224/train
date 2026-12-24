@@ -110,6 +110,8 @@ export class Bag {
     return this;
   }
   get size(): number { return this.parts.length; }
+  /** Rewrites the uv of everything collected so far. */
+  eachUv(f: (u: number, v: number) => readonly [number, number]): void { for (const g of this.parts) { const t = g.getAttribute('uv'); for (let i = 0; i < t.count; i++) t.setXY(i, ...f(t.getX(i), t.getY(i))); } }
   /** Put back what `geometry` gave. */
   take(g: THREE.BufferGeometry): void { this.parts.push(g); }
   /** `n` placed copies of `g` (matrices and colours as for an InstancedMesh) written straight into this mesh: fewer draws for small groups. */
@@ -133,7 +135,7 @@ export class Bag {
 /** Block with eased edges, from corner to corner. */
 export function block(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r = 0.012): THREE.BufferGeometry {
   const w = Math.abs(x1 - x0), h = Math.abs(y1 - y0), d = Math.abs(z1 - z0);
-  return markEdges(new RoundedBoxGeometry(w, h, d, r > 0.03 ? 4 : r > 0.014 ? 2 : 1, Math.min(r, w / 2.01, h / 2.01, d / 2.01))).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  return markEdges(new RoundedBoxGeometry(w, h, d, r > 0.03 ? 3 : 1, Math.min(r, w / 2.01, h / 2.01, d / 2.01))).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
 }
 /** Block with a narrow bevel on every edge that takes the normals of the faces beside it, so light rolls over it as over a rounded one: a third of the triangles of `block`. */
 export function cut(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r = 0.006): THREE.BufferGeometry {

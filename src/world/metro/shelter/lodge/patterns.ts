@@ -79,15 +79,15 @@ vec3 shMore(int id, vec2 uv, vec3 c) {
   float near = smoothstep(0.02, 0.004, px), grime = 1.0 - smoothstep(0.12, 0.62, shAo), walked = smoothstep(0.5, 0.95, shAo) * smoothstep(0.34, 0.6, shG.r);
   if (id == 20 || id == 21) { // waxed oak boards 0.15 m wide, butted at random, along u (20) or v (21)
     vec2 q = id == 20 ? uv : uv.yx; float row = floor(q.y / 0.15), off = 2.2 * shHash(vec2(row, 7.0)), col = floor((q.x + off) / 2.2), h = shHash(vec2(row, col * 3.0 + 1.0)), h2 = shHash(vec2(row + 9.0, col));
-    float fy = fract(q.y / 0.15) * 0.15, fx = fract((q.x + off) / 2.2) * 2.2, e = min(min(fy, 0.15 - fy), min(fx, 2.2 - fx)), gap = smoothstep(0.0014 + px, 0.0, e) * smoothstep(0.075, 0.02, px);
+    float fy = fract(q.y / 0.15) * 0.15, fx = fract((q.x + off) / 2.2) * 2.2, e = min(min(fy, 0.15 - fy), min(fx, 2.2 - fx)), gap = smoothstep(0.0011 + px * 0.7, 0.0, e) * smoothstep(0.075, 0.02, px);
     c = shWood(q, h, c, id == 21); vec2 s = near * vec2(0.34 * shEase(fx, 2.2, 0.004), 0.42 * shEase(fy, 0.15, 0.005) + 0.016 * (h - 0.5) + 0.02 * (0.5 - fy / 0.15) * h2); shSl += id == 20 ? s : s.yx;
-    c *= (1.0 - 0.72 * gap) * (0.92 + 0.16 * shG.r) * (1.0 - 0.34 * grime); c *= 1.0 + 0.1 * walked; shRough += 0.35 * gap - 0.06 * walked + 0.2 * shG.g * walked + 0.2 * grime;
+    c *= (1.0 - 0.6 * gap) * (0.92 + 0.16 * shG.r) * (1.0 - 0.34 * grime); c *= 1.0 + 0.1 * walked; shRough += 0.35 * gap - 0.06 * walked + 0.2 * shG.g * walked + 0.2 * grime;
   } else if (id == 22) { // herringbone parquet, blocks 0.09 x 0.54: every one its own cut of oak, eased on four sides, set a hair out of true
     vec2 p = uv / 0.09; float i = floor(p.x), j = floor(p.y), k = mod(i - j, 12.0), lx, ly; vec2 b, g; bool side = k >= 6.0;
     if (!side) { lx = p.x - (i - k); ly = fract(p.y); b = vec2(i - k, j); g = uv; } else { float m = 11.0 - k; lx = p.y - (j - m); ly = fract(p.x); b = vec2(i, j - m + 0.5); g = uv.yx; }
-    float fx = lx * 0.09, fy = ly * 0.09, e = min(min(fy, 0.09 - fy), min(fx, 0.54 - fx)), h = shHash(b), h2 = shHash(b + 31.0), gap = smoothstep(0.0012 + px, 0.0, e) * smoothstep(0.045, 0.012, px);
+    float fx = lx * 0.09, fy = ly * 0.09, e = min(min(fy, 0.09 - fy), min(fx, 0.54 - fx)), h = shHash(b), h2 = shHash(b + 31.0), gap = smoothstep(0.001 + px * 0.7, 0.0, e) * smoothstep(0.045, 0.012, px);
     c = shWood(g, h, c * (0.86 + 0.3 * h2), side); c = mix(c, c * vec3(0.62, 0.55, 0.5), 0.7 * step(0.9, h2)); vec2 s = near * vec2(0.4 * shEase(fx, 0.54, 0.0045) + 0.022 * (h - 0.5), 0.45 * shEase(fy, 0.09, 0.0045) + 0.03 * (h2 - 0.5)); shSl += side ? s.yx : s;
-    c *= (1.0 - 0.72 * gap) * (0.92 + 0.16 * shG.r) * (1.0 - 0.36 * grime); c *= 1.0 + 0.1 * walked; shRough += 0.3 * gap + 0.1 * (h - 0.5) - 0.05 * walked + 0.22 * shG.g * walked + 0.2 * grime;
+    c *= (1.0 - 0.6 * gap) * (0.92 + 0.16 * shG.r) * (1.0 - 0.36 * grime); c *= 1.0 + 0.1 * walked; shRough += 0.3 * gap + 0.1 * (h - 0.5) - 0.05 * walked + 0.22 * shG.g * walked + 0.2 * grime;
   } else if (id == 23 || id == 26) { // matchboard: upright boards 0.095 m with a bead between; oak (23) or painted (26)
     float b = floor(uv.x / 0.095), x = fract(uv.x / 0.095) * 0.095, e = min(x, 0.095 - x), h = shHash(vec2(b, 5.0)), k = smoothstep(0.03, 0.008, px);
     if (id == 23) c = shWood(uv.yx, h, c, true); else { float t = shLay(${TEX.paint}, uv.yx + vec2(h * 3.0, 0.0), 1.0, 1.3, 0.5, true); c *= t * (0.92 + 0.14 * h) * (0.9 + 0.2 * shG.r); }

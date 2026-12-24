@@ -40,7 +40,7 @@ export class Lodge extends Kit {
   /** Soft round pool of light on a wall or table: a card in the room's printed sheet, no lamp. Facing +z. */
   glow(w: number, h: number, x: number, y: number, z: number, k = 1, c: P3 = LAMP, rx = 0, ry = 0): void {
     let a = this.areas.get('glow');
-    if (!a) { a = this.sheet.area(64, 64, (g) => { for (let i = 0; i < 64; i++) for (let j = 0; j < 64; j++) { const d = Math.min(1, Math.hypot(i - 31.5, j - 31.5) / 31); g.fillStyle = `rgba(255,255,255,${(0.62 * (1 - d) ** 2.2).toFixed(3)})`; g.fillRect(i, j, 1, 1); } }); this.areas.set('glow', a); }
+    if (!a) { a = this.sheet.area(64, 64, (g) => { for (let i = 0; i < 64; i++) for (let j = 0; j < 64; j++) { const d = Math.min(1, Math.hypot(i - 31.5, j - 31.5) / 31); g.fillStyle = `rgba(255,255,255,${(0.62 * (1 - d) ** 2.2).toFixed(3)})`; g.fillRect(i, j, 1, 1); } }, true); this.areas.set('glow', a); }
     this.sheet.bag.add(quad(w, h, a), { c: [c[0] * 0.12, c[1] * 0.12, c[2] * 0.12], r: 1, m: 0, e: 8 * k }, this.m.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0, 'YXZ')), new THREE.Vector3(1, 1, 1))), 'keep');
   }
   /** Run `fn` in the current frame turned by `r`. */
@@ -72,9 +72,9 @@ export function lanternHead(k: Lodge, s = 1): void {
   k.many(`lanternHead${s}`, (b) => {
     // cast roof in two tiers over a vent, four panes in a bevelled frame, a drop finial; the panes glow round the bulb
     const f = (g: THREE.BufferGeometry, c: Surf, y = 0): void => { b.add(g.scale(s, s, s), c, T(0, y * s, 0)); }, four = (pts: ReadonlyArray<readonly [number, number]>): THREE.BufferGeometry => { const g = turn(pts, 4).rotateY(Math.PI / 4).toNonIndexed(); g.computeVertexNormals(); return g; };
-    f(new THREE.TorusGeometry(0.014, 0.0035, 6, 16), G.iron, 0.004); f(turn([[0, -0.012], [0.011, -0.014], [0.016, -0.024], [0.009, -0.036], [0.022, -0.044], [0.026, -0.05]], 14), G.iron);
+    f(new THREE.TorusGeometry(0.014, 0.0035, 4, 10), G.iron, 0.004); f(turn([[0, -0.012], [0.011, -0.014], [0.016, -0.024], [0.009, -0.036], [0.022, -0.044], [0.026, -0.05]], 8), G.iron);
     f(four([[0.034, -0.05], [0.036, -0.056], [0.034, -0.066]]), G.iron); f(four([[0.03, -0.064], [0.06, -0.078], [0.128, -0.112], [0.135, -0.118], [0.133, -0.125], [0.1, -0.125]]), G.iron); f(four([[0.112, -0.124], [0.112, -0.136], [0.1, -0.138]]), G.iron);
-    f(four([[0.064, -0.098], [0.0975, 0.1]]), { c: [1, 0.74, 0.42], r: 0.16, m: 0, e: 2.5, p: PAT.lit }, -0.236); f(four([[0.056, -0.33], [0.076, -0.332], [0.079, -0.338], [0.076, -0.346], [0.05, -0.352], [0.02, -0.366]]), G.iron); f(turn([[0, -0.396], [0.008, -0.391], [0.0105, -0.382], [0.006, -0.373], [0.014, -0.364]], 12), G.iron);
+    f(four([[0.064, -0.098], [0.0975, 0.1]]), { c: [1, 0.74, 0.42], r: 0.16, m: 0, e: 2.5, p: PAT.lit }, -0.236); f(four([[0.056, -0.33], [0.076, -0.332], [0.079, -0.338], [0.076, -0.346], [0.05, -0.352], [0.02, -0.366]]), G.iron); f(turn([[0, -0.396], [0.008, -0.391], [0.0105, -0.382], [0.006, -0.373], [0.014, -0.364]], 8), G.iron);
     for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2 + Math.PI / 4, c = Math.cos(a), n = Math.sin(a), g = (t: number): number => 0.103 - 0.037 * t; f(rod([g(0) * n, -0.136, g(0) * c], [g(1) * n, -0.334, g(1) * c], 0.0068, 8), G.iron); const a2 = a + Math.PI / 2; for (const t of [0.34]) f(rod([g(t) * n, -0.136 - 0.198 * t, g(t) * c], [g(t) * Math.sin(a2), -0.136 - 0.198 * t, g(t) * Math.cos(a2)], 0.0032, 6), G.iron); }
   }, 0, 0, 0);
 }

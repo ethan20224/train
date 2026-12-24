@@ -12,7 +12,7 @@ export const wool = (i: number): Surf => WOOL[((i % WOOL.length) + WOOL.length) 
 // ---- cloth ---------------------------------------------------------------------------------------------------------------------
 /** Hanging cloth, top edge at the origin height, x from 0 to w, folds along it. `hem` paints a band near the foot. */
 export function drape(k: Kit, w: number, h: number, folds: number, depth: number, s: Surf, o: { seed?: number; hem?: Surf; flare?: number } = {}): void {
-  const nx = Math.max(10, Math.round(folds * 11)), q = o.seed ?? 1, at = (i: number, v: number): THREE.Vector3 => { // pinched in pleats at the rail, fuller and freer to the foot
+  const nx = Math.max(10, Math.round(folds * 9)), q = o.seed ?? 1, at = (i: number, v: number): THREE.Vector3 => { // pinched in pleats at the rail, fuller and freer to the foot
     const u = i / nx, ph = u * folds * Math.PI * 2 + 0.7 * Math.sin(u * 9 + q) + v * 0.5 * Math.sin(q * 3 + u * 5) + 0.25 * Math.sin(v * 5 + u * 11 + q), s1 = Math.sin(ph), full = Math.sign(s1) * Math.abs(s1) ** (0.62 + 0.3 * v), top = Math.exp(-v * h * 14);
     return new THREE.Vector3(u * w + 0.34 * depth * Math.cos(ph) * (0.7 + 0.5 * v) + (o.flare ?? 0) * v * v * (u - 0.5), -v * h - 0.008 * Math.sin(ph * 2 + q) * v, depth * (0.5 + 0.5 * v) * (1 - 0.35 * top) * full + 0.16 * depth * Math.sin(ph * 2.3 + q * 2 + v * 2) * (1 - top) + 0.06 * depth * Math.sin(ph * 5.1 + v * 9));
   };
@@ -23,7 +23,7 @@ export function drape(k: Kit, w: number, h: number, folds: number, depth: number
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(id); g.computeVertexNormals();
     k.add(g, c, 0, 0, 0, 0, 0, 0, 'keep');
   };
-  if (o.hem) { strip(0, 0.8, 8, s); strip(0.8, 0.88, 1, o.hem); strip(0.88, 1, 1, s); } else strip(0, 1, 10, s);
+  if (o.hem) { strip(0, 0.8, 6, s); strip(0.8, 0.88, 1, o.hem); strip(0.88, 1, 1, s); } else strip(0, 1, 8, s);
 }
 /** Curtain on a rail: x 0..w, partly drawn: cloth gathers in the first `closed` share. */
 export function curtain(k: Kit, w: number, h: number, closed: number, s: Surf, o: { seed?: number; hem?: Surf; from?: 'l' | 'r' } = {}): void {
@@ -57,7 +57,7 @@ type C3 = P3;
 const LABELS: readonly C3[] = [[0.3, 0.07, 0.04], [0.1, 0.15, 0.075], [0.46, 0.32, 0.12], [0.075, 0.115, 0.16], [0.52, 0.46, 0.35], [0.27, 0.155, 0.075]];
 export const label = (i: number): C3 => LABELS[((i % LABELS.length) + LABELS.length) % LABELS.length]!;
 /** Tin: the instance colour is its paper label (the metal ends are dark enough not to mind). */
-export const tin = (k: Kit, x: number, y: number, z: number, c: C3, s = 1): void => k.many('tin', (b) => { b.add(turn([[0.038, 0], [0.038, 0.012]], 12), { c: [0.6, 0.6, 0.6], r: 0.4, m: 0.7 }); b.add(turn([[0.038, 0.012], [0.038, 0.066]], 12), { c: [1, 1, 1], r: 0.55, m: 0 }); b.add(turn([[0.038, 0.066], [0.038, 0.106]], 12), { c: [1.35, 1.45, 1.5], r: 0.55, m: 0 }); b.add(turn([[0.038, 0.106], [0.0385, 0.11], [0.034, 0.1085], [0, 0.108]], 12), { c: [0.5, 0.5, 0.5], r: 0.4, m: 0.6 }); }, x, y, z, x * 37, (() => { const q = 0.78 + 0.4 * Math.abs(Math.sin(x * 71 + y * 13 + z * 29)); return [c[0] * q, c[1] * q, c[2] * q] as const; })(), 0, 0, [s, s, s]);
+export const tin = (k: Kit, x: number, y: number, z: number, c: C3, s = 1): void => k.many('tin', (b) => { b.add(turn([[0.038, 0], [0.038, 0.066]], 10), { c: [1, 1, 1], r: 0.55, m: 0 }); b.add(turn([[0.038, 0.066], [0.038, 0.106]], 10), { c: [1.35, 1.45, 1.5], r: 0.55, m: 0 }); b.add(turn([[0.038, 0.106], [0.0385, 0.1095], [0, 0.108]], 10), { c: [0.5, 0.5, 0.5], r: 0.4, m: 0.6 }); }, x, y, z, x * 37, (() => { const q = 0.78 + 0.4 * Math.abs(Math.sin(x * 71 + y * 13 + z * 29)); return [c[0] * q, c[1] * q, c[2] * q] as const; })(), 0, 0, [s, s, s]);
 export const jar = (k: Kit, x: number, y: number, z: number, c: C3, s = 1): void => { k.many('jar', (b) => b.add(turn([[0.042, 0], [0.047, 0.01], [0.047, 0.095], [0.036, 0.12]], 12), { c: [1, 1, 1], r: 0.12, m: 0 }), x, y, z, 0, c, 0, 0, [s, s, s]); k.many('jarLid', (b) => b.add(turn([[0.041, 0.12], [0.041, 0.14], [0, 0.142]], 12), S.brass), x, y, z, 0, [1, 1, 1], 0, 0, [s, s, s]); };
 export const bottle = (k: Kit, x: number, y: number, z: number, c: C3, s = 1): void => k.many('bottle', (b) => { b.add(turn([[0, 0], [0.034, 0], [0.037, 0.006], [0.037, 0.13], [0.03, 0.16], [0.0125, 0.19], [0.0125, 0.225], [0.016, 0.228], [0.016, 0.238], [0, 0.24]], 14), { c: [1, 1, 1], r: 0.1, m: 0 }); b.add(turn([[0.0375, 0.045], [0.0377, 0.047], [0.0377, 0.103], [0.0375, 0.105]], 14), { c: [3, 3, 2.6], r: 0.8, m: 0 }); }, x, y, z, x * 31, c, 0, 0, [s, s, s]);
 export const mug = (k: Kit, x: number, y: number, z: number, c: C3, ry = 0): void => k.many('mug', (b) => { b.add(turn([[0, 0], [0.036, 0], [0.04, 0.005], [0.04, 0.083], [0.037, 0.085], [0.036, 0.012], [0, 0.01]], 16), { c: [1, 1, 1], r: 0.24, m: 0 }); b.add(new THREE.TorusGeometry(0.024, 0.0045, 5, 10, Math.PI).rotateZ(-Math.PI / 2).translate(0.039, 0.044, 0), { c: [1, 1, 1], r: 0.24, m: 0 }); b.add(turn([[0.0404, 0.079], [0.0404, 0.0865], [0.0365, 0.0868]], 16), { c: [0.05, 0.06, 0.1], r: 0.3, m: 0 }); }, x, y, z, ry, c);
@@ -69,12 +69,12 @@ export function books(k: Kit, x0: number, x1: number, y: number, z: number, seed
   while (x < x1 - 0.02) {
     const w = 0.018 + 0.026 * Math.abs(Math.sin(i * 12.7)), h = 0.17 + 0.09 * Math.abs(Math.sin(i * 7.3)), c = wool(Math.floor(Math.abs(Math.sin(i * 3.9)) * 8)).c, lean = i % 9 === 8 ? 0.2 : 0;
     const kind = i % 3; k.many(`book${kind}`, (b) => { // cloth, leather with raised bands, paper: hollow back rounded, pages set in from the boards
-      const skin = kind === 1 ? PAT.leather : PAT.cloth, back: P2[] = Array.from({ length: 9 }, (_, q): P2 => { const a = (Math.PI * q) / 8; return [0.5 - 0.5 * Math.cos(a), -0.012 * Math.sin(a) - 0.001]; });
+      const skin = kind === 1 ? PAT.leather : PAT.cloth, back: P2[] = Array.from({ length: 6 }, (_, q): P2 => { const a = (Math.PI * q) / 5; return [0.5 - 0.5 * Math.cos(a), -0.012 * Math.sin(a) - 0.001]; });
       const g = new THREE.ExtrudeGeometry(new THREE.Shape([...back.map(([u, v]) => new THREE.Vector2(u, v)), new THREE.Vector2(1, 0.008), new THREE.Vector2(0, 0.008)]), { depth: 1, bevelEnabled: false }).rotateX(-Math.PI / 2); b.add(g, { c: [1, 1, 1], r: kind === 1 ? 0.5 : 0.8, m: 0, p: skin });
-      for (const [u0, u1] of [[0, 0.09], [0.91, 1]] as const) b.add(cut(u0, 0, -0.145, u1, 1, -0.004, 0.02), { c: [1, 1, 1], r: 0.75, m: 0, p: skin }); b.add(cut(0.09, 0.022, -0.139, 0.91, 0.978, -0.006, 0.004), { c: [1.7, 1.55, 1.2], r: 0.9, m: 0, p: PAT.paper });
+      for (const [u0, u1] of [[0, 0.09], [0.91, 1]] as const) b.add(new THREE.BoxGeometry(u1 - u0, 1, 0.141).translate((u0 + u1) / 2, 0.5, -0.0745), { c: [1, 1, 1], r: 0.75, m: 0, p: skin }); b.add(new THREE.BoxGeometry(0.82, 0.956, 0.133).translate(0.5, 0.5, -0.0725), { c: [1.7, 1.55, 1.2], r: 0.9, m: 0, p: PAT.paper });
       const bar = (v0: number, v1: number, c: Surf, o: number): void => { const a: P2[] = back.map(([u, v]): P2 => [u, v - o]), pos: number[] = []; for (let q = 0; q + 1 < a.length; q++) { const [p0, p1] = [a[q]!, a[q + 1]!]; for (const [p, v] of [[p0, v0], [p1, v0], [p1, v1], [p0, v0], [p1, v1], [p0, v1]] as const) pos.push(p[0], v, -p[1]); } const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); f.computeVertexNormals(); b.add(f, c); };
       const gold: Surf = { c: [1.9, 1.5, 0.8], r: 0.35, m: 0.6 }, ink: Surf = { c: [0.25, 0.22, 0.2], r: 0.8, m: 0 };
-      if (kind === 1) for (const v of [0.14, 0.34, 0.66, 0.86]) { bar(v, v + 0.018, { c: [0.8, 0.8, 0.8], r: 0.45, m: 0, p: PAT.leather }, 0.0022); bar(v - 0.012, v - 0.006, gold, 0.0006); } if (kind !== 2) for (const [a, c] of [[0.72, 0.78], [0.5, 0.52], [0.08, 0.1]] as const) bar(a, c, gold, 0.0006); else { bar(0.6, 0.86, { c: [1.6, 1.5, 1.25], r: 0.85, m: 0, p: PAT.paper }, 0.0006); for (const v of [0.79, 0.74, 0.69]) bar(v, v + 0.022, ink, 0.001); }
+      if (kind === 1) for (const v of [0.14, 0.34, 0.66, 0.86]) { bar(v, v + 0.018, { c: [0.8, 0.8, 0.8], r: 0.45, m: 0, p: PAT.leather }, 0.0022); } if (kind !== 2) for (const [a, c] of [[0.72, 0.78], [0.5, 0.52], [0.08, 0.1]] as const) bar(a, c, gold, 0.0006); else { bar(0.6, 0.86, { c: [1.6, 1.5, 1.25], r: 0.85, m: 0, p: PAT.paper }, 0.0006); for (const v of [0.79, 0.74, 0.69]) bar(v, v + 0.022, ink, 0.001); }
     }, x, y, z - 0.012 * Math.abs(Math.sin(i * 5.1)), 0, [c[0] * 1.1, c[1] * 1.1, c[2] * 1.1], 0, -lean, [w, h, 0.82 + 0.18 * Math.abs(Math.sin(i * 9.1))]);
     x += w + 0.0015 + (lean ? 0.05 : 0); i++;
   }
@@ -207,7 +207,7 @@ export function bunk(k: Kit, l: number, d: number, o: BunkLook, name: string): v
   for (const x of [l * 0.12, l * 0.3]) k.box(x - 0.016, 0, d - 0.018, x + 0.016, tiers[1] + 0.05, d + 0.014, S.pineV); for (let i = 0; i < 4; i++) k.rod([l * 0.12, 0.28 + i * 0.28, d - 0.002], [l * 0.3, 0.28 + i * 0.28, d - 0.002], 0.014, p);
   tiers.forEach((y, t) => {
     const c = wool(q * 3 + t * 5 + 1), c2 = wool(q + t * 2 + 4);
-    k.add(cushion(0.06, y - 0.03, 0.045, l - 0.06, y + 0.1, d - 0.05, 0.045, 0.008, q), S.linen);
+    k.add(block(0.06, y - 0.03, 0.045, l - 0.06, y + 0.1, d - 0.05, 0.045), S.linen);
     k.add(cushion(0.62, y + 0.0, 0.04, l - 0.055, y + 0.122 + 0.012 * Math.sin(q), d - 0.042, 0.05, 0.014, q + t), c); k.add(cushion(0.55, y + 0.02, 0.042, 0.76, y + 0.137, d - 0.044, 0.05, 0.01, q + 3), tint(S.linen, 1.05));
     for (const x of [0.95, 1.05, l - 0.3]) k.box(x, y + 0.02, 0.038, x + 0.035, y + 0.128 + 0.012 * Math.sin(q), d - 0.0395, c2, 0.004);
     pillow(k, 0.32, y + 0.09, d * 0.48, 0.42, d * 0.62, S.linen, Math.PI / 2 * 0 + 0.06 * Math.sin(q * 7 + t));
@@ -233,8 +233,8 @@ export const NOTE: readonly Draw[] = [
 ];
 
 // ---- plants --------------------------------------------------------------------------------------------------------------------
-const leafGeo = (l: number, w: number, bend: number, up: number): THREE.BufferGeometry => {
-  const g = new THREE.PlaneGeometry(w, l, 2, 3).translate(0, l / 2, 0), p = g.getAttribute('position');
+const leafGeo = (l: number, w: number, bend: number, up: number, rows = 3): THREE.BufferGeometry => {
+  const g = new THREE.PlaneGeometry(w, l, 2, rows).translate(0, l / 2, 0), p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) { const v = p.getY(i) / l, u = p.getX(i), k = Math.sin(Math.PI * Math.min(1, 0.12 + v * 0.9)) ** 0.8; const a = up - bend * v; p.setXYZ(i, u * k, l * v * Math.sin(up - bend * v * 0.5), l * v * Math.cos(up - bend * v * 0.5) - Math.abs(u) * 0.25 * Math.cos(a)); }
   g.computeVertexNormals(); return g;
 };
@@ -251,7 +251,7 @@ export function plant(k: Kit, x: number, y: number, z: number, s: number, kind =
   });
 }
 /** Lettuce head: `c` tints it (red leaf, endive, basil). */
-export const lettuce = (k: Kit, x: number, y: number, z: number, s: number, c: P3, ry: number): void => k.many('lettuce', (b) => { for (let i = 0; i < 11; i++) { const t = i / 11; b.add(leafGeo(0.15 - 0.05 * t, 0.12 - 0.03 * t, 1.1 - 0.9 * t, 0.65 + 0.75 * t), { ...S.leaf, c: [0.15 + 0.12 * t, 0.36 + 0.16 * t, 0.05 + 0.03 * t] }, T(0, 0, 0, i * 2.4)); } }, x, y, z, ry, c, 0, 0, [s, s, s]);
+export const lettuce = (k: Kit, x: number, y: number, z: number, s: number, c: P3, ry: number): void => k.many('lettuce', (b) => { for (let i = 0; i < 11; i++) { const t = i / 11; b.add(leafGeo(0.15 - 0.05 * t, 0.12 - 0.03 * t, 1.1 - 0.9 * t, 0.65 + 0.75 * t, 2), { ...S.leaf, c: [0.15 + 0.12 * t, 0.36 + 0.16 * t, 0.05 + 0.03 * t] }, T(0, 0, 0, i * 2.4)); } }, x, y, z, ry, c, 0, 0, [s, s, s]);
 /** Tomato vine up a string, 0.62 m at s = 1. */
 export const vine = (k: Kit, x: number, y: number, z: number, s: number, ry: number): void => k.many('vine', (b) => {
   b.add(rod([0, 0, 0], [0.01, 0.62, 0], 0.005, 5), { c: [0.12, 0.2, 0.04], r: 0.8, m: 0 });

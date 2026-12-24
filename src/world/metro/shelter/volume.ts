@@ -13,7 +13,7 @@ export interface LightVolume {
   gain: number;
   data: Uint8Array;
 }
-const CELLS = 90000, MIN = 0.1, MAX = 0.16;
+const CELLS = 90000, MIN = 0.1, MAX = 0.16, MOST = 260000;
 
 interface Scene { solid: Float32Array; red: Float32Array; green: Float32Array; blue: Float32Array }
 /** Adds a mesh to the grid by its area: a wall fills a cell, a cord does not. */
@@ -39,7 +39,7 @@ export function bakeVolume(p: PackedPiece): LightVolume | null {
   if (!p.lamps.length || !p.room.index.length) return null;
   const P = p.room.position, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) { const v = P[i + k]!; if (v < lo[k]!) lo[k] = v; if (v > hi[k]!) hi[k] = v; }
-  const ext = lo.map((v, i) => hi[i]! - v), h = Math.min(MAX, Math.max(MIN, Math.cbrt((ext[0]! * ext[1]! * ext[2]!) / CELLS)));
+  const ext = lo.map((v, i) => hi[i]! - v), box = ext[0]! * ext[1]! * ext[2]!, h = Math.max(Math.cbrt(box / MOST), Math.min(MAX, Math.max(MIN, Math.cbrt(box / CELLS)))); // small rooms finely, halls no finer than they can be paid for
   const n = ext.map((v) => Math.min(480, Math.ceil(v / h) + 2)) as unknown as [number, number, number], [nx, ny, nz] = n, o = lo.map((v, i) => v - (n[i]! * h - ext[i]!) / 2) as unknown as [number, number, number], N = nx * ny * nz;
   const s: Scene = { solid: new Float32Array(N), red: new Float32Array(N), green: new Float32Array(N), blue: new Float32Array(N) };
   voxelise(p.room, null, null, n, o, h, s);
@@ -126,5 +126,5 @@ float shSeen(int i) { return i < 12 ? shLamps[i / 4][i - 4 * (i / 4)] : 1.0; }
 /** Bounce light on a surface facing n. */
 vec3 shBounce(vec3 n, float near) {
   if (uShVd.w < 0.5) return uShAmb * (0.12 + near) * (0.8 + 0.2 * n.y);
-  return uShAmb * (0.2 + 0.55 * near) * shAo * mix(shAo, 1.0, 0.4) * (0.85 + 0.15 * n.y) + shBack * max(0.25, 1.0 + 1.5 * dot(n, shFrom)) * 5.5; }
+  return uShAmb * (0.32 + 0.6 * near) * mix(shAo, 1.0, 0.12) * mix(shAo, 1.0, 0.5) * (0.85 + 0.15 * n.y) + shBack * max(0.25, 1.0 + 1.5 * dot(n, shFrom)) * 5.5; }
 float shShine() { return uShVd.w < 0.5 ? 1.0 : clamp(0.15 + 0.95 * shAo, 0.0, 1.0); }`;

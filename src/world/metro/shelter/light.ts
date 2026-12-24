@@ -164,7 +164,7 @@ vec3 shPattern(int id, vec2 uv, vec3 c) {
   } else if (id == 63) { // unglazed clay
     c *= shLay(${TEX.clay}, uv, 1.0, 0.7, 0.3, false); c = mix(c, vec3(0.42, 0.37, 0.3), 0.25 * smoothstep(0.55, 0.72, shG.r));
   } else if (id == 64) { // a woven rug: the picture is printed, the pile is real. Laid out in the room's own metres
-    vec2 q = vShPos.xz; shDx = dFdx(q); shDy = dFdy(q); shG = shTex(${TEX.grunge}, q); float t = shLay(${TEX.pile}, q, 1.0, 1.1, 0.0, false); c *= mix(1.0, t, 0.85) * (0.86 + 0.28 * shG.r) * (1.0 - 0.3 * grime); c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * 1.15, 0.22 * smoothstep(0.55, 0.95, shAo) * shG.b * 1.6);
+    vec2 q = vShPos.xz; shDx = dFdx(q); shDy = dFdy(q); shG = shTex(${TEX.grunge}, q); float t = shLay(${TEX.pile}, q, 1.0, 1.1, 0.0, false); c *= mix(1.0, t, 0.8) * (1.0 + 0.3 * shG.r) * (1.0 - 0.2 * grime); c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * 1.15, 0.22 * smoothstep(0.55, 0.95, shAo) * shG.b * 1.6);
   } else if (id == 65) { // painted sign: gold leaf stands proud of the ground and shines, the ground is brushed enamel
     float l = dot(c, vec3(0.3, 0.6, 0.1)), au = smoothstep(0.16, 0.34, l) * smoothstep(1.2, 1.6, c.r / max(c.b, 0.02)); vec2 q = vec2(vShPos.x + vShPos.z, vShPos.y); shDx = dFdx(q); shDy = dFdy(q); shG = shTex(${TEX.grunge}, q);
     float t = shLay(${TEX.paint}, q, 1.0, 0.8, 0.4, false); c = mix(c * t, mix(vec3(0.86, 0.6, 0.25), vec3(1.0, 0.77, 0.4), smoothstep(0.4, 0.8, l)) * (0.85 + 0.3 * shG.r), au); shMetal = 0.5 * au; shRough += -0.1 * au + 0.16 * (shG.b - 0.5); shH += 0.0011 * au * smoothstep(0.006, 0.001, length(abs(shDx) + abs(shDy)));

@@ -36,7 +36,7 @@ export class Kit {
   readonly rnd: () => number;
   protected m = new THREE.Matrix4();
   protected readonly areas = new Map<string, readonly [number, number, number, number]>();
-  constructor(readonly name: string, sheetSize: number, seed: number) { this.sheet = new PrintSheet(sheetSize); this.rnd = rng(seed); }
+  constructor(readonly name: string, sheetSize: number, seed: number) { this.sheet = new PrintSheet(sheetSize, undefined, true); this.rnd = rng(seed); }
 
   /** Run `fn` in the frame at (x, y, z) turned by `ry`. */
   at(x: number, y: number, z: number, ry: number, fn: () => void): void { const keep = this.m; this.m = keep.clone().multiply(T(x, y, z, ry)); fn(); this.m = keep; }
@@ -71,7 +71,7 @@ export class Kit {
   }
   private readonly later: Array<() => void> = [];
   /** Shadows go into the sheet last: they lie over rugs and paint, and prints do not write depth. */
-  finish(): void { for (const f of this.later) f(); this.later.length = 0; }
+  finish(): void { for (const f of this.later) f(); this.later.length = 0; this.sheet.resolve(); }
   private blob(x0: number, x1: number, z0: number, z1: number, k: number, y: number, spread: number): void {
     this.flat(x1 - x0 + 2 * spread, z1 - z0 + 2 * spread, 1, () => undefined, (x0 + x1) / 2, y, (z0 + z1) / 2, 0, `shade${k > 0.6 ? 1 : 0}`, { c: [0, 0, 0], r: 1 });
   }
@@ -82,7 +82,7 @@ export class Kit {
         const e = (v: number): number => { const t = Math.min(1, Math.min(v + 0.5, 47.5 - v) / 13); return t * t * (3 - 2 * t); };
         g.fillStyle = `rgba(0,0,0,${(k * e(i) * e(j)).toFixed(3)})`; g.fillRect(i, j, 1, 1);
       }
-    }));
+    }, true));
   }
   /** Stencilled paint on a wall. */
   stencil(s: string, w: number, h: number, x: number, y: number, z: number, ry = 0, color = '#d8c9a4', age = 0.7): void {
