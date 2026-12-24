@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SHELTER } from '../../../../layoutMetro';
 import { rng, type P2 } from '../../../concourse/geo';
-import { Bag, S, T, cut, face, pipe, plate, rod, solid, tint, turn, type Surf } from '../bag';
+import { Bag, PAT, S, T, cut, face, pipe, plate, rod, solid, tint, turn, type Surf } from '../bag';
 import type { Lamp } from '../light';
 import type { RoomId } from '../plan';
 import { PrintSheet, SANS, quad, text, wear } from '../print';
@@ -21,6 +21,8 @@ interface Inst { geo: Bag; mats: number[]; cols: number[] }
 /** What a variant of a room (lodge/) leaves out of the shared builder, because it brings its own. */
 export type Own = 'chairs' | 'trays' | 'rug' | 'plan' | 'desk lamps' | 'north wall' | 'south wall' | 'bed curtains';
 const NOTHING: ReadonlySet<Own> = new Set();
+/** Drawings that are something else than ink on paper: woven rugs, signs in gold leaf. */
+export const RUGS = new WeakSet<Draw>(), GILT = new WeakSet<Draw>();
 export class Kit {
   own: ReadonlySet<Own> = NOTHING;
   /** Finishes and openings a variant puts in place of the ones `shell` is given. */
@@ -59,7 +61,7 @@ export class Kit {
   print(w: number, h: number, ppm: number, draw: Draw, x: number, y: number, z: number, ry = 0, rx = 0, rz = 0, name?: string, s: Partial<Surf> = {}): void {
     let a = name ? this.areas.get(name) : undefined;
     if (!a) { a = this.sheet.area(w * ppm, h * ppm, draw); if (name) this.areas.set(name, a); }
-    this.sheet.bag.add(quad(w, h, a), { c: [1, 1, 1], r: 0.75, m: 0, ...s }, this.m.clone().multiply(T(x, y, z, ry, rx, rz)), 'keep');
+    this.sheet.bag.add(quad(w, h, a), { c: [1, 1, 1], r: RUGS.has(draw) ? 0.97 : GILT.has(draw) ? 0.42 : 0.75, m: 0, p: RUGS.has(draw) ? PAT.rug : GILT.has(draw) ? PAT.gilt : s.r === undefined && s.e === undefined ? PAT.paper : 0, ...s }, this.m.clone().multiply(T(x, y, z, ry, rx, rz)), 'keep');
   }
   /** Same on the floor or a table top: its top edge points to -z. */
   flat(w: number, h: number, ppm: number, draw: Draw, x: number, y: number, z: number, ry = 0, name?: string, s: Partial<Surf> = {}): void { this.print(w, h, ppm, draw, x, y, z, ry, -Math.PI / 2, 0, name, s); }
@@ -187,7 +189,7 @@ export function crayon(i: number): Draw {
 }
 /** Flat-woven rug: bands and stepped diamonds, worn along the middle. */
 export function rug(a: string, b: string, c: string, d: string): Draw {
-  return (g, w, h) => {
+  const draw: Draw = (g, w, h) => {
     g.fillStyle = a; g.fillRect(0, 0, w, h); const n = 7;
     for (const y of [0, 1]) for (const [k, col, t] of [[0.045, b, 0.04], [0.11, d, 0.016], [0.15, c, 0.05], [0.225, d, 0.016]] as const) { g.fillStyle = col; g.fillRect(0, y ? h * (1 - k - t) : h * k, w, h * t); }
     const s = w / n;
@@ -196,6 +198,7 @@ export function rug(a: string, b: string, c: string, d: string): Draw {
     for (let i = 0; i < 60; i++) { const y = h * (0.2 + 0.6 * Math.abs(Math.sin(i * 7.7))), x = w * Math.abs(Math.sin(i * 3.1)); g.fillStyle = 'rgba(205,185,150,0.055)'; g.beginPath(); g.ellipse(x, y, w * 0.12, h * 0.06, 0, 0, 7); g.fill(); }
     g.globalCompositeOperation = 'destination-out'; for (let x = 0; x < w; x += 3) for (const y of [0, h - h * 0.03]) g.fillRect(x, y, 1.6, h * 0.03);
   };
+  RUGS.add(draw); return draw;
 }
 export const RUG_RED = rug('#6d2a1c', '#c8b283', '#2d3a44', '#1f1712'), RUG_BLUE = rug('#2b3d4c', '#c9b58a', '#7b3322', '#171b20'), RUG_GREEN = rug('#3b4a34', '#cdbb8d', '#8a4a24', '#1b1d16');
 export const dim = (s: Surf, k: number): Surf => tint(s, k);

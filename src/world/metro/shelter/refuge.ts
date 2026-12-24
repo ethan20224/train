@@ -4,6 +4,7 @@ import { dayNight } from '../../../metro/dayNight';
 import { buildAir, updateAir } from './air';
 import { shelter } from './control';
 import { createRig, type Rig } from './light';
+import { drawSurfaces } from './pbr';
 import { LODGE, skyLight, updateSky } from './lodge/patterns';
 import { COTS, DOORS, FAN, ROOMS, VILLAGE, type Door, type RoomId } from './plan';
 import type { PackedGeo, PackedPiece } from './rooms';
@@ -87,7 +88,7 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
   let unpack: ((p: PackedGeo) => THREE.BufferGeometry) | null = null;
 
   const install = (p: PackedPiece): Piece => {
-    const program = (speck.material.customProgramCacheKey as () => string)(), g = new THREE.Group(), rig = createRig(`shelterRefuge_${p.id}`, p.lamps, { ...more, env, envGain: p.mood?.env ?? 0.9, program, ambient: p.mood?.ambient ?? WARM_AMBIENT, haze: p.mood?.haze ?? HAZE });
+    const program = (speck.material.customProgramCacheKey as () => string)(), g = new THREE.Group(), rig = createRig(`shelterRefuge_${p.id}`, p.lamps, { ...more, env, envGain: p.mood?.env ?? 0.9, program, ambient: p.mood?.ambient ?? WARM_AMBIENT, haze: p.mood?.haze ?? HAZE, volume: p.volume ?? null });
     const mesh = (geo: PackedGeo, m: THREE.Material, n: string): void => { const o = new THREE.Mesh(unpack!(geo), m); o.name = n; g.add(o); };
     mesh(p.room, rig.material, `shelterRoom_${p.id}`);
     if (p.print && p.sheet) {
@@ -104,12 +105,12 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
   };
   const drop = (): void => {
     tower.drop(); wings.drop(); ticket++; worker?.terminate(); worker = null; queue = []; state = 'none'; arrived = false; shelter.built = false; cots = null; rotor = null;
-    for (const p of pieces.values()) { p.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh && !(o as THREE.Points).isPoints) return; m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; if (mat.isMeshStandardMaterial) { if (mat.map) { (mat.map.image as Partial<ImageBitmap>).close?.(); mat.map.dispose(); } mat.dispose(); } (m as THREE.InstancedMesh).isInstancedMesh && (m as THREE.InstancedMesh).dispose(); }); p.group.removeFromParent(); }
+    for (const p of pieces.values()) { p.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh && !(o as THREE.Points).isPoints) return; m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; if (mat.isMeshStandardMaterial) { if (mat.map) { (mat.map.image as Partial<ImageBitmap>).close?.(); mat.map.dispose(); } mat.dispose(); } (m as THREE.InstancedMesh).isInstancedMesh && (m as THREE.InstancedMesh).dispose(); }); p.rig.dispose(); p.group.removeFromParent(); }
     pieces.clear();
   };
   const here = async (mine: number, pause: boolean): Promise<void> => { // no worker: the same work, a piece at a time
     const r = await builders();
-    for (const id of r.PIECE_IDS) { if (mine !== ticket) return; queue.push(r.packPiece(r.buildPiece(id))); if (pause) await new Promise((go) => setTimeout(go, 30)); }
+    for (const id of r.PIECE_IDS) { if (mine !== ticket) return; queue.push(r.light(r.packPiece(r.buildPiece(id)))); if (pause) await new Promise((go) => setTimeout(go, 30)); }
     arrived = true;
   };
   const load = async (now = false): Promise<void> => {
@@ -197,6 +198,7 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     get enclosed() { return enclosed; },
     get place() { return place; },
     update(dt, camera, viewHeight) {
+      if (camera.position.y < -12) drawSurfaces(renderer, 1); // on the way down: a layer a frame
       if (near(camera.position)) { alone = 0; if (state === 'none') void load(); } else if (state !== 'none' && (alone += dt) > KEEP) drop();
       if (shown) { shown.traverse((o) => { o.frustumCulled = true; }); shown = null; }
       const p = queue.shift();
@@ -207,6 +209,7 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
       tower.update(dt, camera, state === 'ready' && place !== null, seen.has('tower')); wings.update(dt, camera, state === 'ready' && place !== null, inView);
     },
     async prepare(camera) {
+      if (camera.position.y < -12) drawSurfaces(renderer);
       if (!near(camera.position)) return;
       await load(true);
       for (let p = queue.shift(); p; p = queue.shift()) pieces.set(p.id, install(p));

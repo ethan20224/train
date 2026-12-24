@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { S, block, rod, tint, turn, type Surf } from '../bag';
+import { PAT, S, T, block, rod, tint, turn, type Surf } from '../bag';
 import { DOORS, ROOMS, type RoomId } from '../plan';
 import { quad, text } from '../print';
-import { Kit, type Draw, type Own, type P3 } from '../rooms/kit';
+import { GILT, Kit, type Draw, type Own, type P3 } from '../rooms/kit';
 import { drape } from '../rooms/props';
 import { onWall, sideOf, type Hole, type Openings, type Side } from '../rooms/shell';
 import { DRESS, G, LAMP, atHome, type Dress, type WindowAt } from './finish';
@@ -56,7 +56,7 @@ export class Lodge extends Kit {
 export function sconce(k: Lodge, x: number, y: number, power = 0, reach = 4): void {
   k.at(x, y, 0, 0, () => {
     k.turn([[0, 0], [0.05, 0], [0.055, 0.008], [0.03, 0.016], [0, 0.02]], G.brass, 0, -0.1, 0, 18, Math.PI / 2); k.pipe([[0, -0.1, 0.01], [0, -0.13, 0.08], [0, -0.1, 0.13], [0, -0.02, 0.13]], 0.007, G.brass, 0.04);
-    k.add(turn([[0.088, -0.03], [0.056, 0.13]], 20), { c: [1, 0.74, 0.44], r: 0.8, m: 0, e: 1.5 }, 0, 0, 0.13); for (const [r, v] of [[0.0885, -0.03], [0.0565, 0.13]] as const) k.add(new THREE.TorusGeometry(r, 0.003, 5, 20).rotateX(Math.PI / 2), G.brass, 0, v, 0.13);
+    k.add(turn([[0.088, -0.08], [0.056, 0.08]], 28), { c: [1, 0.74, 0.44], r: 0.8, m: 0, e: 2.3, p: PAT.lit }, 0, 0.05, 0.13); k.turn([[0.0545, 0.128], [0.086, -0.028]], { c: [1, 0.8, 0.52], r: 0.9, m: 0, e: 1.2 }, 0, 0, 0.13, 28); k.add(new THREE.SphereGeometry(0.024, 14, 10), { c: [1, 0.72, 0.42], r: 0.4, m: 0, e: 9 }, 0, 0.03, 0.13); for (const q of [-1, 1]) k.rod([0, 0.128, 0.13], [q * 0.055, 0.128, 0.13], 0.0018, G.brass, 5); for (const [r, v] of [[0.0885, -0.03], [0.0565, 0.13]] as const) k.add(new THREE.TorusGeometry(r, 0.003, 5, 20).rotateX(Math.PI / 2), G.brass, 0, v, 0.13);
     k.glow(1.5, 1.9, 0, 0.1, 0.014, 0.62); if (power > 0) k.lamp(0, 0.05, 0.26, power, { reach, color: LAMP });
   });
 }
@@ -70,10 +70,12 @@ export function streetLamp(k: Lodge, x: number, y: number, power = 0, reach = 6)
 /** Four-sided glass lantern hanging from the origin. */
 export function lanternHead(k: Lodge, s = 1): void {
   k.many(`lanternHead${s}`, (b) => {
-    const f = (g: THREE.BufferGeometry, c: Surf): void => { b.add(g.scale(s, s, s), c); };
-    f(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 6).translate(0, -0.02, 0), G.iron); f(new THREE.CylinderGeometry(0.03, 0.13, 0.08, 4, 1).rotateY(Math.PI / 4).translate(0, -0.085, 0), G.iron);
-    f(new THREE.CylinderGeometry(0.1, 0.066, 0.2, 4, 1, true).rotateY(Math.PI / 4).translate(0, -0.225, 0), { c: [1, 0.72, 0.4], r: 0.2, m: 0, e: 1.9 }); f(new THREE.CylinderGeometry(0.075, 0.06, 0.025, 4).rotateY(Math.PI / 4).translate(0, -0.335, 0), G.iron);
-    for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2 + Math.PI / 4; f(rod([0.1 * Math.sin(a), -0.125, 0.1 * Math.cos(a)], [0.066 * Math.sin(a), -0.325, 0.066 * Math.cos(a)], 0.006, 4), G.iron); }
+    // cast roof in two tiers over a vent, four panes in a bevelled frame, a drop finial; the panes glow round the bulb
+    const f = (g: THREE.BufferGeometry, c: Surf, y = 0): void => { b.add(g.scale(s, s, s), c, T(0, y * s, 0)); }, four = (pts: ReadonlyArray<readonly [number, number]>): THREE.BufferGeometry => { const g = turn(pts, 4).rotateY(Math.PI / 4).toNonIndexed(); g.computeVertexNormals(); return g; };
+    f(new THREE.TorusGeometry(0.014, 0.0035, 6, 16), G.iron, 0.004); f(turn([[0, -0.012], [0.011, -0.014], [0.016, -0.024], [0.009, -0.036], [0.022, -0.044], [0.026, -0.05]], 14), G.iron);
+    f(four([[0.034, -0.05], [0.036, -0.056], [0.034, -0.066]]), G.iron); f(four([[0.03, -0.064], [0.06, -0.078], [0.128, -0.112], [0.135, -0.118], [0.133, -0.125], [0.1, -0.125]]), G.iron); f(four([[0.112, -0.124], [0.112, -0.136], [0.1, -0.138]]), G.iron);
+    f(four([[0.064, -0.098], [0.0975, 0.1]]), { c: [1, 0.74, 0.42], r: 0.16, m: 0, e: 2.5, p: PAT.lit }, -0.236); f(four([[0.056, -0.33], [0.076, -0.332], [0.079, -0.338], [0.076, -0.346], [0.05, -0.352], [0.02, -0.366]]), G.iron); f(turn([[0, -0.396], [0.008, -0.391], [0.0105, -0.382], [0.006, -0.373], [0.014, -0.364]], 12), G.iron);
+    for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2 + Math.PI / 4, c = Math.cos(a), n = Math.sin(a), g = (t: number): number => 0.103 - 0.037 * t; f(rod([g(0) * n, -0.136, g(0) * c], [g(1) * n, -0.334, g(1) * c], 0.0068, 8), G.iron); const a2 = a + Math.PI / 2; for (const t of [0.34]) f(rod([g(t) * n, -0.136 - 0.198 * t, g(t) * c], [g(t) * Math.sin(a2), -0.136 - 0.198 * t, g(t) * Math.cos(a2)], 0.0032, 6), G.iron); }
   }, 0, 0, 0);
 }
 /** Linen drum or woven dome hung over a table; the shade itself is lit through. (x, y, z) is the rim, world height. */
@@ -83,7 +85,7 @@ export function pendant(k: Lodge, x: number, y: number, z: number, top: number, 
     k.rod([px, y + r * 0.7, pz], [px, top, pz], 0.005, S.rubber, 5); k.turn([[0.05, 0], [0.05, -0.018], [0.012, -0.05]], G.brass, px, top, pz, 14);
     if (shade === 'brass') { k.turn([[0.03, r * 0.85], [0.06, r * 0.76], [r * 0.72, r * 0.48], [r * 0.96, r * 0.12], [r, 0]], G.brass, px, y, pz, 28); k.turn([[r * 0.98, 0.002], [r * 0.9, r * 0.12], [r * 0.66, r * 0.44], [0.05, r * 0.7]], { c: [0.95, 0.74, 0.48], r: 0.6, m: 0, e: 0.8 }, px, y, pz, 28); }
     else if (shade === 'dome') { k.turn([[0.04, r * 0.95], [r * 0.5, r * 0.84], [r * 0.86, r * 0.5], [r, 0]], { c: [0.72, 0.42, 0.17], r: 0.8, m: 0, p: MORE.knit, e: 0.32 }, px, y, pz, 26); for (let i = 0; i < 5; i++) { const a = [0.1, 0.32, 0.54, 0.74, 0.9][i]!, q = r * Math.cos(Math.asin(a)); k.add(new THREE.TorusGeometry(q, 0.005, 4, 26).rotateX(Math.PI / 2), G.oakS, px, y + a * r, pz); } }
-    else { k.turn([[r, 0], [r * 0.86, r * 0.95]], { c: [0.96, 0.7, 0.42], r: 0.85, m: 0, e: 0.72 }, px, y, pz, 30); for (const [q, v] of [[r, 0], [r * 0.86, r * 0.95]] as const) k.add(new THREE.TorusGeometry(q, 0.005, 5, 30).rotateX(Math.PI / 2), G.brass, px, y + v, pz); }
+    else { k.add(turn([[r, -r * 0.4], [r * 0.86, r * 0.55]], 40), { c: [0.96, 0.7, 0.42], r: 0.85, m: 0, e: 1.25, p: PAT.lit }, px, y + r * 0.4, pz); k.turn([[r * 0.85, r * 0.94], [r * 0.985, 0.004]], { c: [1, 0.78, 0.5], r: 0.9, m: 0, e: 0.85 }, px, y, pz, 40); for (let q = 0; q < 3; q++) k.rod([px, y + r * 0.9, pz], [px + r * 0.86 * Math.cos(q * 2.094), y + r * 0.93, pz + r * 0.86 * Math.sin(q * 2.094)], 0.0025, G.brass, 5); k.turn([[0.016, r * 0.42], [0.018, r * 0.5], [0.014, r * 0.7], [0.006, r * 0.74]], G.brass, px, y, pz, 14); for (const [q, v] of [[r, 0], [r * 0.86, r * 0.95]] as const) k.add(new THREE.TorusGeometry(q, 0.005, 5, 30).rotateX(Math.PI / 2), G.brass, px, y + v, pz); }
     k.add(new THREE.SphereGeometry(0.036, 12, 8), { c: LAMP, r: 0.4, m: 0, e: 8 }, px, y + r * 0.3, pz);
   };
   one(x, z); if (o.to) one(o.to[0], o.to[2]);
@@ -159,10 +161,10 @@ function drapeValance(w: number, h: number): THREE.BufferGeometry {
 }
 
 /** Painted board: ground, a fine line, letters. */
-export const signboard = (s: string, sub = '', o: { bg?: string; fg?: string; serif?: boolean } = {}): Draw => (g, w, h) => {
+export const signboard = (s: string, sub = '', o: { bg?: string; fg?: string; serif?: boolean } = {}): Draw => { const draw: Draw = (g, w, h) => {
   const bg = o.bg ?? '#23392b', fg = o.fg ?? '#ecd9a6'; g.fillStyle = bg; g.fillRect(0, 0, w, h); for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(${i % 2 ? '255,240,200' : '0,0,0'},0.03)`; g.fillRect(0, h * ((i * 0.377) % 1), w, h * 0.05); }
   g.strokeStyle = fg; g.lineWidth = Math.max(1.5, h * 0.018); g.strokeRect(h * 0.08, h * 0.08, w - h * 0.16, h * 0.84);
   if (o.serif === false) { text(g, s, w / 2, h * (sub ? 0.42 : 0.52), h * (sub ? 0.4 : 0.5), fg, { spacing: 0.12, max: w * 0.84 }); }
   else { let px = h * (sub ? 0.5 : 0.62); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 ${px}px "Baskerville", "Hoefler Text", Georgia, serif`; const m = g.measureText(s).width; if (m > w * 0.84) { px *= (w * 0.84) / m; g.font = `700 ${px}px "Baskerville", "Hoefler Text", Georgia, serif`; } g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillText(s, w / 2 + h * 0.02, h * (sub ? 0.43 : 0.53) + h * 0.022); g.fillStyle = fg; g.fillText(s, w / 2, h * (sub ? 0.43 : 0.53)); }
   if (sub) text(g, sub, w / 2, h * 0.78, h * 0.15, fg, { spacing: 0.14, weight: 500, max: w * 0.82 });
-};
+}; GILT.add(draw); return draw; };

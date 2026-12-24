@@ -21,7 +21,7 @@ const HOME: Partial<Record<RoomId, readonly [number, (k: Lodge) => void]>> = {
 /** The folding cots of the main street, shut, are the panelling of the welcome hall: oak backs in an oak frame. */
 const stowed = (s: Surf): Surf => (s === S.canvas ? { ...G.oak, r: 0.5 } : s === S.satin ? G.oakS : s === S.leather ? G.brass : s === S.blanket ? G.plaidGreen : s);
 const KITS: readonly RoomKit[] = ROOM_KITS.map(([id, size, fn]): RoomKit => { const h = HOME[id]; return h ? [id, h[0], h[1] as (k: Kit) => void] : [id, size, fn]; });
-export { PIECE_IDS, buffersOf, unpackGeo, type PackedGeo, type PackedPiece } from '../rooms';
+export { PIECE_IDS, buffersOf, light, unpackGeo, type PackedGeo, type PackedPiece } from '../rooms';
 export const buildPiece = (id: string): Kit => build(id, KITS, HOME[id as RoomId] ? (n, s, q) => new Lodge(n, s, q) : id === 'cot' ? (n, s, q) => { const k = new Kit(n, s, q); k.bag.finish = stowed; return k; } : undefined, HOME[id as RoomId] ? LODGE.lamps : undefined);
 /** Small groups of repeated things go into the room's mesh: about half the draws. */
 export const packPiece = (k: Kit): PackedPiece => pack(k, 2600);

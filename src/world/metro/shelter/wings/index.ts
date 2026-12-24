@@ -52,7 +52,7 @@ export function createWings(renderer: THREE.WebGLRenderer, env: THREE.Texture): 
   const ink = (p: PackedPiece, rig: Rig): THREE.MeshStandardMaterial => { const t = new THREE.Texture(p.sheet as TexImageSource as HTMLCanvasElement); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.flipY = !(typeof ImageBitmap !== 'undefined' && p.sheet instanceof ImageBitmap); t.needsUpdate = true; renderer.initTexture(t); const m = rig.print(t); m.depthWrite = false; return m; };
   const install = (w: Wing, p: PackedPiece): THREE.Group => {
     const host = PARTS[p.id]?.host, own = host ? w.pieces.get(host)! : null, g = new THREE.Group(); g.name = `wing_${p.id}`;
-    const rig = own?.rig ?? createRig(`wing_${p.id}`, p.lamps, { ...more, env, envGain: p.mood?.env ?? 0.9, ambient: p.mood?.ambient ?? [1.85, 1.28, 0.78], haze: p.mood?.haze ?? [0.034, 0.022, 0.012, 0.011] });
+    const rig = own?.rig ?? createRig(`wing_${p.id}`, p.lamps, { ...more, env, envGain: p.mood?.env ?? 0.9, ambient: p.mood?.ambient ?? [1.85, 1.28, 0.78], haze: p.mood?.haze ?? [0.034, 0.022, 0.012, 0.011], volume: p.volume ?? null });
     const lit = p.many.some((m) => m.name.startsWith('lit')) ? litMaterial() : null;
     if (p.room.index.length) g.add(new THREE.Mesh(unpack!(p.room), rig.material)); if (p.print && p.sheet) g.add(new THREE.Mesh(unpack!(p.print), ink(p, rig)));
     for (const m of p.many) { const n = m.matrices.length / 16, o = new THREE.InstancedMesh(unpack!(m.geo), lit && m.name.startsWith('lit') ? lit : rig.material, n); o.instanceMatrix = new THREE.InstancedBufferAttribute(m.matrices, 16); o.instanceColor = new THREE.InstancedBufferAttribute(m.colors, 3); o.name = m.name; o.computeBoundingSphere(); g.add(o); }
@@ -63,10 +63,10 @@ export function createWings(renderer: THREE.WebGLRenderer, env: THREE.Texture): 
   };
   const clear = (w: Wing): void => {
     w.ticket++; w.worker?.terminate(); w.worker = null; w.queue = []; w.arrived = false; w.state = 'none'; wingState.built[w.id] = false; w.shut!.visible = true;
-    for (const p of w.pieces.values()) { for (const o of [...film.objects, ...film.beams]) if (o.parent === p.group) o.removeFromParent(); p.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; if (mat.map) { (mat.map.image as Partial<ImageBitmap>).close?.(); mat.map.dispose(); } mat.dispose(); if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose(); }); p.group.removeFromParent(); }
+    for (const p of w.pieces.values()) { for (const o of [...film.objects, ...film.beams]) if (o.parent === p.group) o.removeFromParent(); p.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; if (mat.map) { (mat.map.image as Partial<ImageBitmap>).close?.(); mat.map.dispose(); } mat.dispose(); if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose(); }); p.rig.dispose(); p.group.removeFromParent(); }
     w.pieces.clear(); if (w.id === 'vault') wheel = null;
   };
-  const here = async (w: Wing, mine: number, pause: boolean): Promise<void> => { const b = await import('./build'); for (const id of WING_PIECES[w.id]) { if (mine !== w.ticket) return; w.queue.push(b.buildWingPiece(id)); if (pause) await new Promise((go) => setTimeout(go, 30)); } w.arrived = true; };
+  const here = async (w: Wing, mine: number, pause: boolean): Promise<void> => { const b = await import('./build'), { light } = await import('../rooms'); for (const id of WING_PIECES[w.id]) { if (mine !== w.ticket) return; w.queue.push(light(b.buildWingPiece(id))); if (pause) await new Promise((go) => setTimeout(go, 30)); } w.arrived = true; };
   const load = async (w: Wing, now = false): Promise<void> => {
     w.state = 'loading'; const mine = ++w.ticket; unpack ??= (await import('../rooms')).unpackGeo; if (mine !== w.ticket) return; if (now) return here(w, mine, false);
     try {

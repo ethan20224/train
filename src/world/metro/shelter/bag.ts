@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import type { P2 } from '../../concourse/geo';
 
 /** Procedural surface patterns of the shelter material (light.ts evaluates them; uv is in metres). */
-export const PAT = { plain: 0, brick: 1, stone: 2, brushed: 3, paint: 4, tread: 5, lino: 6, cloth: 7, slab: 8, board: 9, gloss: 10, screed: 11, plank: 12, plankV: 13, tile: 14, chipped: 15, leaf: 16 } as const;
+export const PAT = { plain: 0, brick: 1, stone: 2, brushed: 3, paint: 4, tread: 5, lino: 6, cloth: 7, slab: 8, board: 9, gloss: 10, screed: 11, plank: 12, plankV: 13, tile: 14, chipped: 15, leaf: 16, wood: 17, leather: 18, wool: 19, zinc: 60, grit: 61, glaze: 62, clay: 63, rug: 64, gilt: 65, paper: 66, velvet: 67, lit: 68 } as const;
 export interface Surf { readonly c: readonly [number, number, number]; readonly r: number; readonly m: number; readonly p?: number; /** emitted radiance as a multiple of the colour */ readonly e?: number }
 
 /** Finishes. 1940s: enamel, bakelite, brass, riveted steel, brick. The refuge: board-formed concrete, chipped gloss paint, timber, wool. Linear colours. */
@@ -12,28 +12,28 @@ export const S = {
   brick: { c: [0.3, 0.135, 0.08], r: 0.9, m: 0, p: PAT.brick },
   brickDark: { c: [0.17, 0.088, 0.06], r: 0.92, m: 0, p: PAT.brick },
   tread: { c: [0.26, 0.225, 0.18], r: 0.78, m: 0, p: PAT.tread },
-  oldIron: { c: [0.1, 0.088, 0.078], r: 0.5, m: 0.6 },
-  rust: { c: [0.17, 0.072, 0.034], r: 0.85, m: 0.25 },
+  oldIron: { c: [0.1, 0.088, 0.078], r: 0.5, m: 0.6, p: PAT.zinc },
+  rust: { c: [0.17, 0.072, 0.034], r: 0.85, m: 0.25, p: PAT.grit },
   brass: { c: [0.72, 0.47, 0.18], r: 0.27, m: 1, p: PAT.brushed },
-  bakelite: { c: [0.032, 0.014, 0.009], r: 0.2, m: 0 },
-  bakeliteBlack: { c: [0.011, 0.01, 0.01], r: 0.22, m: 0 },
+  bakelite: { c: [0.032, 0.014, 0.009], r: 0.2, m: 0, p: PAT.glaze },
+  bakeliteBlack: { c: [0.011, 0.01, 0.01], r: 0.22, m: 0, p: PAT.glaze },
   enamelCream: { c: [0.66, 0.58, 0.42], r: 0.24, m: 0, p: PAT.paint },
   enamelGreen: { c: [0.085, 0.165, 0.115], r: 0.3, m: 0, p: PAT.paint },
-  enamelRed: { c: [0.42, 0.035, 0.018], r: 0.25, m: 0 },
+  enamelRed: { c: [0.42, 0.035, 0.018], r: 0.25, m: 0, p: PAT.paint },
   greySteel: { c: [0.25, 0.26, 0.235], r: 0.4, m: 0.15, p: PAT.paint },
   lino: { c: [0.2, 0.075, 0.042], r: 0.26, m: 0, p: PAT.lino },
-  leather: { c: [0.075, 0.03, 0.015], r: 0.48, m: 0 },
-  paper: { c: [0.62, 0.55, 0.4], r: 0.85, m: 0 },
+  leather: { c: [0.075, 0.03, 0.015], r: 0.48, m: 0, p: PAT.leather },
+  paper: { c: [0.62, 0.55, 0.4], r: 0.85, m: 0, p: PAT.paper },
   stone: { c: [0.76, 0.66, 0.51], r: 0.58, m: 0, p: PAT.stone },
   slab: { c: [0.6, 0.52, 0.41], r: 0.32, m: 0, p: PAT.slab },
   ceiling: { c: [0.8, 0.74, 0.64], r: 0.85, m: 0, p: PAT.stone },
   satin: { c: [0.56, 0.55, 0.53], r: 0.34, m: 1, p: PAT.brushed },
   darkSteel: { c: [0.12, 0.12, 0.122], r: 0.4, m: 0.9, p: PAT.brushed },
-  oak: { c: [0.46, 0.3, 0.16], r: 0.5, m: 0, p: PAT.paint },
+  oak: { c: [0.46, 0.3, 0.16], r: 0.5, m: 0, p: PAT.wood },
   linen: { c: [0.72, 0.68, 0.58], r: 0.92, m: 0, p: PAT.cloth },
-  blanket: { c: [0.16, 0.2, 0.17], r: 0.96, m: 0, p: PAT.cloth },
+  blanket: { c: [0.16, 0.2, 0.17], r: 0.96, m: 0, p: PAT.wool },
   canvas: { c: [0.4, 0.31, 0.18], r: 0.94, m: 0, p: PAT.cloth },
-  rubber: { c: [0.02, 0.02, 0.021], r: 0.75, m: 0 },
+  rubber: { c: [0.02, 0.02, 0.021], r: 0.75, m: 0, p: PAT.leather },
   water: { c: [0.36, 0.55, 0.6], r: 0.1, m: 0 },
   medRed: { c: [0.55, 0.03, 0.02], r: 0.4, m: 0 },
   led: { c: [1, 0.76, 0.5], r: 0.6, m: 0, e: 3.2 },
@@ -50,28 +50,33 @@ export const S = {
   olive: { c: [0.105, 0.115, 0.06], r: 0.5, m: 0, p: PAT.chipped },
   machine: { c: [0.12, 0.17, 0.15], r: 0.42, m: 0, p: PAT.chipped },
   greyPaint: { c: [0.21, 0.215, 0.2], r: 0.46, m: 0, p: PAT.chipped },
-  galv: { c: [0.36, 0.365, 0.36], r: 0.46, m: 0.75 },
+  galv: { c: [0.36, 0.365, 0.36], r: 0.46, m: 0.75, p: PAT.zinc },
   copper: { c: [0.72, 0.33, 0.18], r: 0.3, m: 1, p: PAT.brushed },
   timber: { c: [0.33, 0.195, 0.095], r: 0.62, m: 0, p: PAT.plank },
   timberV: { c: [0.33, 0.195, 0.095], r: 0.62, m: 0, p: PAT.plankV },
   pine: { c: [0.5, 0.33, 0.165], r: 0.66, m: 0, p: PAT.plank },
   pineV: { c: [0.5, 0.33, 0.165], r: 0.66, m: 0, p: PAT.plankV },
   walnut: { c: [0.13, 0.06, 0.03], r: 0.3, m: 0, p: PAT.plank },
-  wool: { c: [0.4, 0.12, 0.06], r: 0.96, m: 0, p: PAT.cloth },
+  wool: { c: [0.4, 0.12, 0.06], r: 0.96, m: 0, p: PAT.wool },
   sacking: { c: [0.36, 0.27, 0.16], r: 0.96, m: 0, p: PAT.cloth },
-  china: { c: [0.7, 0.67, 0.59], r: 0.2, m: 0 },
+  china: { c: [0.7, 0.67, 0.59], r: 0.2, m: 0, p: PAT.glaze },
   leaf: { c: [0.09, 0.2, 0.035], r: 0.5, m: 0, p: PAT.leaf },
-  soil: { c: [0.04, 0.026, 0.017], r: 0.98, m: 0 },
-  clay: { c: [0.42, 0.17, 0.085], r: 0.85, m: 0 },
+  soil: { c: [0.04, 0.026, 0.017], r: 0.98, m: 0, p: PAT.grit },
+  clay: { c: [0.42, 0.17, 0.085], r: 0.85, m: 0, p: PAT.clay },
 } as const satisfies Record<string, Surf>;
 
 export const tint = (s: Surf, k: number): Surf => ({ ...s, c: [s.c[0] * k, s.c[1] * k, s.c[2] * k] });
-/** Timber for round or standing pieces: planks would ring a leg. */
-export const solid = (s: Surf): Surf => (s.p === PAT.plank || s.p === PAT.plankV ? { ...s, p: PAT.paint } : s);
+/** Timber for round or standing pieces: planks would ring a leg. The grain follows the piece. */
+export const solid = (s: Surf): Surf => (s.p === PAT.plank || s.p === PAT.plankV || s.p === 20 || s.p === 21 ? { ...s, p: PAT.wood } : s);
 export const T = (x: number, y: number, z: number, ry = 0, rx = 0, rz = 0): THREE.Matrix4 =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), new THREE.Vector3(1, 1, 1));
 
-/** Collects parts of one room into one mesh: position, normal, uv (metres), colour and (roughness, metalness, pattern, emission). */
+/** Axis a part is longest along. */
+function along(g: THREE.BufferGeometry): number { g.computeBoundingBox(); const b = g.boundingBox!, d = [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z]; return d[1]! > d[0]! * 1.02 && d[1]! >= d[2]! ? 1 : d[2]! > d[0]! * 1.02 ? 2 : 0; }
+/** Marks the eased edges of a block (`aEdge`): that is where varnish rubs through and paint chips. */
+function markEdges(g: THREE.BufferGeometry): THREE.BufferGeometry { const n = g.getAttribute('normal'), e = new Float32Array(n.count); for (let i = 0; i < n.count; i++) e[i] = Math.max(Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i))) < 0.995 ? 1 : 0; g.setAttribute('aEdge', new THREE.BufferAttribute(e, 1)); return g; }
+
+/** Collects parts of one room into one mesh: position, normal, uv (metres), colour and (roughness, metalness, pattern, emission). The pattern carries 0.3 more on eased edges. */
 export class Bag {
   private readonly parts: THREE.BufferGeometry[] = [];
   /** Swaps finishes on the way in: the Restored refuge builds some rooms from the same parts in its own materials (lodge/). */
@@ -80,20 +85,24 @@ export class Bag {
   add(g: THREE.BufferGeometry, s: Surf, m?: THREE.Matrix4, uv: 'box' | 'keep' = 'box'): this {
     if (this.finish) s = this.finish(s);
     const geo = g.index ? g.toNonIndexed() : g.clone();
-    for (const n of Object.keys(geo.attributes)) if (n !== 'position' && n !== 'normal' && n !== 'uv') geo.deleteAttribute(n);
+    for (const n of Object.keys(geo.attributes)) if (n !== 'position' && n !== 'normal' && n !== 'uv' && n !== 'aEdge') geo.deleteAttribute(n);
     if (!geo.getAttribute('normal')) geo.computeVertexNormals();
     const p = geo.getAttribute('position'), n = geo.getAttribute('normal'), count = p.count;
     if (uv === 'box' || !geo.getAttribute('uv')) {
-      const t = new Float32Array(count * 2);
-      for (let i = 0; i < count; i++) {
+      const t = new Float32Array(count * 2), grain = s.p === PAT.wood || s.p === PAT.brushed || s.p === PAT.leather ? along(geo) : -1, off = grain < 0 ? 0 : ((this.parts.length * 0.6180339887) % 1) * 8;
+      if (grain >= 0) for (let i = 0; i < count; i++) { // a part cut to size: u along its length, whichever way it stands
+        const k = i - (i % 3), q = [p.getX(i), p.getY(i), p.getZ(i)], a = [Math.abs(n.getX(k)), Math.abs(n.getY(k)), Math.abs(n.getZ(k))], j = (grain + 1) % 3, l = (grain + 2) % 3;
+        if (a[grain]! > a[j]! && a[grain]! > a[l]!) { t[i * 2] = q[j]! + off; t[i * 2 + 1] = q[l]!; } else { t[i * 2] = q[grain]! + off; t[i * 2 + 1] = (a[j]! > a[l]! ? q[l]! : q[j]! + 0.31) + off * 0.7; }
+      } else for (let i = 0; i < count; i++) {
         const k = i - (i % 3), ax = Math.abs(n.getX(k)), ay = Math.abs(n.getY(k)), az = Math.abs(n.getZ(k));
         const [u, v] = ay > ax && ay > az ? [p.getX(i), p.getZ(i)] : ax > az ? [p.getZ(i), p.getY(i)] : [p.getX(i), p.getY(i)];
         t[i * 2] = u; t[i * 2 + 1] = v;
       }
       geo.setAttribute('uv', new THREE.BufferAttribute(t, 2));
     }
-    const col = new Float32Array(count * 3), surf = new Float32Array(count * 4);
-    for (let i = 0; i < count; i++) { col.set(s.c, i * 3); surf.set([s.r, s.m, s.p ?? 0, s.e ?? 0], i * 4); }
+    const col = new Float32Array(count * 3), surf = new Float32Array(count * 4), edge = geo.getAttribute('aEdge') as THREE.BufferAttribute | undefined;
+    for (let i = 0; i < count; i++) { col.set(s.c, i * 3); surf.set([s.r, s.m, (s.p ?? 0) + (edge && s.p && edge.getX(i) > 0.5 ? 0.3 : 0), s.e ?? 0], i * 4); }
+    if (edge) geo.deleteAttribute('aEdge');
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('aSurf', new THREE.BufferAttribute(surf, 4));
     if (m) geo.applyMatrix4(m);
@@ -124,27 +133,26 @@ export class Bag {
 /** Block with eased edges, from corner to corner. */
 export function block(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r = 0.012): THREE.BufferGeometry {
   const w = Math.abs(x1 - x0), h = Math.abs(y1 - y0), d = Math.abs(z1 - z0);
-  return new RoundedBoxGeometry(w, h, d, r > 0.03 ? 3 : 1, Math.min(r, w / 2.01, h / 2.01, d / 2.01)).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  return markEdges(new RoundedBoxGeometry(w, h, d, r > 0.03 ? 4 : r > 0.014 ? 2 : 1, Math.min(r, w / 2.01, h / 2.01, d / 2.01))).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
 }
-/** Block with a small flat chamfer on every edge: a third of the triangles of `block`, for the many plain pieces. */
+/** Block with a narrow bevel on every edge that takes the normals of the faces beside it, so light rolls over it as over a rounded one: a third of the triangles of `block`. */
 export function cut(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r = 0.006): THREE.BufferGeometry {
-  const lo = [Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)], hi = [Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)], c = Math.min(r, ...lo.map((v, i) => (hi[i]! - v) / 2.01)), out: number[] = [];
+  const lo = [Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)], hi = [Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)], c = Math.min(r, ...lo.map((v, i) => (hi[i]! - v) / 2.01)), out: number[] = [], nor: number[] = [], edge: number[] = [];
   /** Corner `s` (three signs) as it lies on the face of `axis`. */
   const at = (s: readonly number[], axis: number): number[] => [0, 1, 2].map((i) => (s[i]! > 0 ? hi[i]! - (i === axis ? 0 : c) : lo[i]! + (i === axis ? 0 : c)));
-  const quad = (a: number[], b: number[], d: number[], e: number[], n: readonly number[]): void => {
+  const quad = (a: number[], b: number[], d: number[], e: number[], n: readonly number[], ns: readonly (readonly number[])[] = [n, n, n, n], on = 0): void => {
     const u = b.map((v, i) => v - a[i]!), w = d.map((v, i) => v - a[i]!), f = (u[1]! * w[2]! - u[2]! * w[1]!) * n[0]! + (u[2]! * w[0]! - u[0]! * w[2]!) * n[1]! + (u[0]! * w[1]! - u[1]! * w[0]!) * n[2]!;
-    for (const p of f > 0 ? [a, b, d, a, d, e] : [a, d, b, a, e, d]) out.push(...p);
+    const P = [a, b, d, e]; for (const i of f > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { out.push(...P[i]!); nor.push(...ns[i]!); edge.push(on); }
   };
   for (let k = 0; k < 3; k++) {
     const i = (k + 1) % 3, j = (k + 2) % 3;
     const sg = (a: number, b: number, d: number): number[] => { const v = [0, 0, 0]; v[k] = a; v[i] = b; v[j] = d; return v; };
     for (const s of [-1, 1]) quad(at(sg(s, -1, -1), k), at(sg(s, 1, -1), k), at(sg(s, 1, 1), k), at(sg(s, -1, 1), k), sg(s, 0, 0));
-    for (const a of [-1, 1]) for (const b of [-1, 1]) quad(at(sg(-1, a, b), i), at(sg(1, a, b), i), at(sg(1, a, b), j), at(sg(-1, a, b), j), sg(0, a, b)); // edges along k
+    for (const a of [-1, 1]) for (const b of [-1, 1]) quad(at(sg(-1, a, b), i), at(sg(1, a, b), i), at(sg(1, a, b), j), at(sg(-1, a, b), j), sg(0, a, b), [sg(0, a, 0), sg(0, a, 0), sg(0, 0, b), sg(0, 0, b)], 1); // edges along k
   }
-  for (const a of [-1, 1]) for (const b of [-1, 1]) for (const d of [-1, 1]) { const s = [a, b, d], p = [at(s, 0), at(s, 1), at(s, 2)]; for (const q of a * b * d > 0 ? p : [p[0]!, p[2]!, p[1]!]) out.push(...q); }
+  for (const a of [-1, 1]) for (const b of [-1, 1]) for (const d of [-1, 1]) { const s = [a, b, d]; for (const i of a * b * d > 0 ? [0, 1, 2] : [0, 2, 1]) { out.push(...at(s, i)); nor.push(...s.map((v, q) => (q === i ? v : 0))); edge.push(1); } }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
-  g.computeVertexNormals();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 1));
   return g;
 }
 /** Cylinder between two points. */

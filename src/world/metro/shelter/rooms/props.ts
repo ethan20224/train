@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { P2 } from '../../../concourse/geo';
-import { S, T, block, cut, plate, rivet, rod, solid, tint, turn, type Surf } from '../bag';
+import { PAT, S, T, block, cut, plate, rivet, rod, solid, tint, turn, type Surf } from '../bag';
 import { text } from '../print';
+import { GARMENT_OF, cushion, garment, pillowGeometry } from './cloth';
 import { type Draw, type Kit, type P3 } from './kit';
 
 /** Furniture and belongings of the refuge. Each stands at the origin of the current frame: back at z = 0 for things against a wall, else centred; +z front. */
@@ -11,9 +12,9 @@ export const wool = (i: number): Surf => WOOL[((i % WOOL.length) + WOOL.length) 
 // ---- cloth ---------------------------------------------------------------------------------------------------------------------
 /** Hanging cloth, top edge at the origin height, x from 0 to w, folds along it. `hem` paints a band near the foot. */
 export function drape(k: Kit, w: number, h: number, folds: number, depth: number, s: Surf, o: { seed?: number; hem?: Surf; flare?: number } = {}): void {
-  const nx = Math.max(6, Math.round(folds * 7)), q = o.seed ?? 1, at = (i: number, v: number): THREE.Vector3 => {
-    const u = i / nx, ph = u * folds * Math.PI * 2 + 0.7 * Math.sin(u * 9 + q) + v * 0.5 * Math.sin(q * 3 + u * 5);
-    return new THREE.Vector3(u * w + 0.25 * depth * Math.cos(ph) + (o.flare ?? 0) * v * v * (u - 0.5), -v * h - 0.008 * Math.sin(ph * 2 + q), depth * (0.45 + 0.55 * v) * Math.sin(ph) + 0.12 * depth * Math.sin(ph * 2.3 + q * 2));
+  const nx = Math.max(10, Math.round(folds * 11)), q = o.seed ?? 1, at = (i: number, v: number): THREE.Vector3 => { // pinched in pleats at the rail, fuller and freer to the foot
+    const u = i / nx, ph = u * folds * Math.PI * 2 + 0.7 * Math.sin(u * 9 + q) + v * 0.5 * Math.sin(q * 3 + u * 5) + 0.25 * Math.sin(v * 5 + u * 11 + q), s1 = Math.sin(ph), full = Math.sign(s1) * Math.abs(s1) ** (0.62 + 0.3 * v), top = Math.exp(-v * h * 14);
+    return new THREE.Vector3(u * w + 0.34 * depth * Math.cos(ph) * (0.7 + 0.5 * v) + (o.flare ?? 0) * v * v * (u - 0.5), -v * h - 0.008 * Math.sin(ph * 2 + q) * v, depth * (0.5 + 0.5 * v) * (1 - 0.35 * top) * full + 0.16 * depth * Math.sin(ph * 2.3 + q * 2 + v * 2) * (1 - top) + 0.06 * depth * Math.sin(ph * 5.1 + v * 9));
   };
   const strip = (v0: number, v1: number, n: number, c: Surf): void => {
     const g = new THREE.BufferGeometry(), pos: number[] = [], uv: number[] = [], id: number[] = [];
@@ -22,7 +23,7 @@ export function drape(k: Kit, w: number, h: number, folds: number, depth: number
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(id); g.computeVertexNormals();
     k.add(g, c, 0, 0, 0, 0, 0, 0, 'keep');
   };
-  if (o.hem) { strip(0, 0.8, 5, s); strip(0.8, 0.88, 1, o.hem); strip(0.88, 1, 1, s); } else strip(0, 1, 6, s);
+  if (o.hem) { strip(0, 0.8, 8, s); strip(0.8, 0.88, 1, o.hem); strip(0.88, 1, 1, s); } else strip(0, 1, 10, s);
 }
 /** Curtain on a rail: x 0..w, partly drawn: cloth gathers in the first `closed` share. */
 export function curtain(k: Kit, w: number, h: number, closed: number, s: Surf, o: { seed?: number; hem?: Surf; from?: 'l' | 'r' } = {}): void {
@@ -32,23 +33,17 @@ export function curtain(k: Kit, w: number, h: number, closed: number, s: Surf, o
 }
 /** Folded blanket or towel, w x d, n layers. */
 export function folded(k: Kit, x: number, y: number, z: number, w: number, d: number, n: number, s: Surf, ry = 0): void {
-  for (let i = 0; i < n; i++) k.add(block(-w / 2, 0.001, -d / 2, w / 2, 0.034, d / 2, 0.015), i % 2 ? tint(s, 1.12) : s, x, y + i * 0.033, z, ry + 0.02 * Math.sin(i * 5 + x * 9));
+  for (let i = 0; i < n; i++) k.add(cushion(-w / 2 + 0.004 * (i % 2), 0.001, -d / 2, w / 2, 0.036, d / 2 - 0.006 * (i % 2), 0.017, 0.003, i + x), i % 2 ? tint(s, 1.12) : s, x, y + i * 0.033, z, ry + 0.02 * Math.sin(i * 5 + x * 9));
 }
 export function pillow(k: Kit, x: number, y: number, z: number, w = 0.5, d = 0.32, s: Surf = S.linen, ry = 0, rx = 0): void {
-  const g = new THREE.SphereGeometry(1, 14, 8), p = g.getAttribute('position');
-  for (let i = 0; i < p.count; i++) { const a = p.getX(i), b = p.getY(i), c = p.getZ(i), e = (v: number): number => Math.sign(v) * Math.abs(v) ** 0.55; p.setXYZ(i, e(a) * w / 2, b * 0.062 + 0.055, e(c) * d / 2); }
-  g.computeVertexNormals(); k.add(g, s, x, y, z, ry, rx);
+  k.add(pillowGeometry(w, d, x * 13 + y * 7 + z), s, x, y, z, ry, rx, 0, 'keep');
 }
 /** A coat, overall or apron on a hook. */
 export function coat(k: Kit, x: number, y: number, z: number, s: Surf, len = 0.95, w = 0.42): void {
   k.at(x, y, z, 0, () => {
     k.rod([0, 0.03, 0], [0, 0.0, 0.05], 0.006, S.brass, 6);
-    const g = new THREE.CylinderGeometry(0.07, 0.2, len, 14, 6, false), p = g.getAttribute('position');
-    for (let i = 0; i < p.count; i++) { const t = 0.5 - p.getY(i) / len, a = Math.atan2(p.getZ(i), p.getX(i)), r = Math.hypot(p.getX(i), p.getZ(i)) * (1 + 0.09 * t * Math.sin(a * 6 + x * 20)); p.setXYZ(i, r * Math.cos(a) * (w / 0.4) * (t < 0.1 ? 0.8 : 1.12 - 0.2 * t), p.getY(i), r * Math.sin(a) * 0.42); }
-    g.computeVertexNormals(); k.add(g, s, 0, -len / 2 - 0.02, 0.075);
-    k.box(-0.012, -len * 0.92, 0.075 + 0.07, 0.016, -0.12, 0.075 + 0.082 + 0.0, tint(s, 0.72), 0.004); for (let i = 0; i < 4; i++) k.turn([[0.011, 0], [0.01, 0.006], [0, 0.007]], S.bakelite, 0.03, -0.18 - i * len * 0.17, 0.142 + i * 0.006, 8, Math.PI / 2);
-    for (const q of [-1, 1]) k.pipe([[q * 0.13, -0.08, 0.08], [q * 0.21, -0.3, 0.09], [q * 0.2, -0.62, 0.11]], 0.045, tint(s, 0.9), 0.1, 8);
-    k.add(new THREE.TorusGeometry(0.06, 0.02, 6, 14).scale(1.2, 0.8, 1).rotateX(1.2), tint(s, 0.8), 0, -0.04, 0.07);
+    const kind = GARMENT_OF(s, x * 1.7 + len * 3), n = Math.abs(Math.round(x * 5.1 + z * 3)) % 2; // two of each hang differently
+    k.many(`coat_${kind}${n}_${s.p ?? 0}`, (b) => garment(b, kind, { ...s, c: [1, 1, 1] }, n * 2.3 + kind.length), 0, -0.012, 0.0, 0.05 * Math.sin(x * 23), s.c, 0, 0.012 * Math.sin(x * 31), [w / 0.44, len, 1]);
   });
 }
 export function boots(k: Kit, x: number, y: number, z: number, ry: number, s: Surf = S.leather, k2 = 1): void {
@@ -73,7 +68,14 @@ export function books(k: Kit, x0: number, x1: number, y: number, z: number, seed
   let x = x0, i = seed;
   while (x < x1 - 0.02) {
     const w = 0.018 + 0.026 * Math.abs(Math.sin(i * 12.7)), h = 0.17 + 0.09 * Math.abs(Math.sin(i * 7.3)), c = wool(Math.floor(Math.abs(Math.sin(i * 3.9)) * 8)).c, lean = i % 9 === 8 ? 0.2 : 0;
-    k.many('book', (b) => { b.add(cut(0, 0, -0.14, 1, 1, 0, 0.02), { c: [1, 1, 1], r: 0.7, m: 0, p: 7 }); b.add(cut(0.12, 0.02, -0.142, 0.88, 0.985, -0.01, 0.01), { c: [1.7, 1.55, 1.2], r: 0.9, m: 0 }); }, x, y, z, 0, [c[0] * 1.1, c[1] * 1.1, c[2] * 1.1], 0, -lean, [w, h, 1]);
+    const kind = i % 3; k.many(`book${kind}`, (b) => { // cloth, leather with raised bands, paper: hollow back rounded, pages set in from the boards
+      const skin = kind === 1 ? PAT.leather : PAT.cloth, back: P2[] = Array.from({ length: 9 }, (_, q): P2 => { const a = (Math.PI * q) / 8; return [0.5 - 0.5 * Math.cos(a), -0.012 * Math.sin(a) - 0.001]; });
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape([...back.map(([u, v]) => new THREE.Vector2(u, v)), new THREE.Vector2(1, 0.008), new THREE.Vector2(0, 0.008)]), { depth: 1, bevelEnabled: false }).rotateX(-Math.PI / 2); b.add(g, { c: [1, 1, 1], r: kind === 1 ? 0.5 : 0.8, m: 0, p: skin });
+      for (const [u0, u1] of [[0, 0.09], [0.91, 1]] as const) b.add(cut(u0, 0, -0.145, u1, 1, -0.004, 0.02), { c: [1, 1, 1], r: 0.75, m: 0, p: skin }); b.add(cut(0.09, 0.022, -0.139, 0.91, 0.978, -0.006, 0.004), { c: [1.7, 1.55, 1.2], r: 0.9, m: 0, p: PAT.paper });
+      const bar = (v0: number, v1: number, c: Surf, o: number): void => { const a: P2[] = back.map(([u, v]): P2 => [u, v - o]), pos: number[] = []; for (let q = 0; q + 1 < a.length; q++) { const [p0, p1] = [a[q]!, a[q + 1]!]; for (const [p, v] of [[p0, v0], [p1, v0], [p1, v1], [p0, v0], [p1, v1], [p0, v1]] as const) pos.push(p[0], v, -p[1]); } const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); f.computeVertexNormals(); b.add(f, c); };
+      const gold: Surf = { c: [1.9, 1.5, 0.8], r: 0.35, m: 0.6 }, ink: Surf = { c: [0.25, 0.22, 0.2], r: 0.8, m: 0 };
+      if (kind === 1) for (const v of [0.14, 0.34, 0.66, 0.86]) { bar(v, v + 0.018, { c: [0.8, 0.8, 0.8], r: 0.45, m: 0, p: PAT.leather }, 0.0022); bar(v - 0.012, v - 0.006, gold, 0.0006); } if (kind !== 2) for (const [a, c] of [[0.72, 0.78], [0.5, 0.52], [0.08, 0.1]] as const) bar(a, c, gold, 0.0006); else { bar(0.6, 0.86, { c: [1.6, 1.5, 1.25], r: 0.85, m: 0, p: PAT.paper }, 0.0006); for (const v of [0.79, 0.74, 0.69]) bar(v, v + 0.022, ink, 0.001); }
+    }, x, y, z - 0.012 * Math.abs(Math.sin(i * 5.1)), 0, [c[0] * 1.1, c[1] * 1.1, c[2] * 1.1], 0, -lean, [w, h, 0.82 + 0.18 * Math.abs(Math.sin(i * 9.1))]);
     x += w + 0.0015 + (lean ? 0.05 : 0); i++;
   }
 }
@@ -164,14 +166,16 @@ export function bench(k: Kit, w: number, d = 0.32, h = 0.45, s: Surf = S.timber,
   for (let i = 0; i < n; i++) { const x = -w / 2 + 0.18 + ((w - 0.36) * i) / (n - 1); k.add(plate([[-d / 2 + 0.02, 0], [-d / 2 + 0.07, 0], [0, 0.1], [d / 2 - 0.07, 0], [d / 2 - 0.02, 0], [d / 2 - 0.05, h - 0.04], [-d / 2 + 0.05, h - 0.04]], 0.034, 0.004), s, x - 0.017, 0, 0, Math.PI / 2); }
   k.box(-w / 2 + 0.18, h - 0.14, -0.015, w / 2 - 0.18, h - 0.07, 0.015, s);
 }
+/** Cord sewn into the front seam of a cushion. */
+const piping = (k: Kit, x0: number, x1: number, y: number, z: number, s: Surf): void => k.rod([x0 + 0.03, y, z], [x1 - 0.03, y, z], 0.0045, s, 6);
 /** Deep armchair or sofa of width w, loose cushions, throw over one arm. */
 export function sofa(k: Kit, w: number, s: Surf, thrown?: Surf): void {
   k.shade(-w / 2, w / 2, 0.02, 0.86);
   k.add(block(-w / 2 + 0.05, 0.1, 0.06, w / 2 - 0.05, 0.32, 0.84, 0.03), s);
-  k.add(block(-w / 2 + 0.05, 0.1, 0.0, w / 2 - 0.05, 0.86, 0.2, 0.07), s);
-  for (const q of [-1, 1]) { k.add(block(q > 0 ? w / 2 - 0.17 : -w / 2, 0.08, 0.02, q > 0 ? w / 2 : -w / 2 + 0.17, 0.58, 0.84, 0.065), s); for (const z of [0.1, 0.76]) k.add(turn([[0.018, 0], [0.026, 0.1]], 10), S.walnut, q * (w / 2 - 0.1), 0, z); }
+  k.add(cushion(-w / 2 + 0.05, 0.1, 0.0, w / 2 - 0.05, 0.86, 0.2, 0.075, 0.012, w), s);
+  for (const q of [-1, 1]) { k.add(cushion(q > 0 ? w / 2 - 0.17 : -w / 2, 0.08, 0.02, q > 0 ? w / 2 : -w / 2 + 0.17, 0.58, 0.84, 0.075, 0.012, q), s); for (const z of [0.1, 0.76]) k.add(turn([[0.018, 0], [0.026, 0.1]], 10), S.walnut, q * (w / 2 - 0.1), 0, z); }
   const n = Math.max(1, Math.round((w - 0.34) / 0.62)), cw = (w - 0.36) / n;
-  for (let i = 0; i < n; i++) { const x = -w / 2 + 0.18 + cw * i; k.add(block(x + 0.004, 0.3, 0.17, x + cw - 0.004, 0.45, 0.85, 0.055), tint(s, 1.12)); k.add(block(-cw / 2 + 0.006, 0, -0.07, cw / 2 - 0.006, 0.42, 0.07, 0.06), tint(s, 1.06), x + cw / 2, 0.43, 0.24, 0, -0.16); }
+  for (let i = 0; i < n; i++) { const x = -w / 2 + 0.18 + cw * i; k.add(cushion(x + 0.004, 0.3, 0.17, x + cw - 0.004, 0.44, 0.85, 0.052, 0.026, i + w), tint(s, 1.12)); piping(k, x + 0.012, x + cw - 0.012, 0.432, 0.838, tint(s, 0.7)); k.add(cushion(-cw / 2 + 0.006, 0, -0.06, cw / 2 - 0.006, 0.42, 0.06, 0.055, 0.03, i * 3 + w), tint(s, 1.06), x + cw / 2, 0.43, 0.24, 0, -0.16); }
   if (thrown) { k.at(-w / 2 + 0.085, 0.595, 0.24, 0, () => { k.add(block(-0.1, -0.02, 0, 0.1, 0.0, 0.42, 0.01), thrown); }); k.at(-w / 2 - 0.012, 0.585, 0.66, Math.PI / 2, () => drape(k, 0.42, 0.42, 1.6, 0.01, thrown, { seed: w })); }
 }
 /** Steel rack: posts and `n` shelves from y0; returns nothing, `level` gives a shelf height. */
@@ -203,8 +207,8 @@ export function bunk(k: Kit, l: number, d: number, o: BunkLook, name: string): v
   for (const x of [l * 0.12, l * 0.3]) k.box(x - 0.016, 0, d - 0.018, x + 0.016, tiers[1] + 0.05, d + 0.014, S.pineV); for (let i = 0; i < 4; i++) k.rod([l * 0.12, 0.28 + i * 0.28, d - 0.002], [l * 0.3, 0.28 + i * 0.28, d - 0.002], 0.014, p);
   tiers.forEach((y, t) => {
     const c = wool(q * 3 + t * 5 + 1), c2 = wool(q + t * 2 + 4);
-    k.add(block(0.06, y - 0.03, 0.045, l - 0.06, y + 0.1, d - 0.05, 0.045), S.linen);
-    k.add(block(0.62, y + 0.0, 0.04, l - 0.055, y + 0.125 + 0.012 * Math.sin(q), d - 0.042, 0.05), c); k.add(block(0.55, y + 0.02, 0.042, 0.76, y + 0.135, d - 0.044, 0.04), tint(S.linen, 1.05));
+    k.add(cushion(0.06, y - 0.03, 0.045, l - 0.06, y + 0.1, d - 0.05, 0.045, 0.008, q), S.linen);
+    k.add(cushion(0.62, y + 0.0, 0.04, l - 0.055, y + 0.122 + 0.012 * Math.sin(q), d - 0.042, 0.05, 0.014, q + t), c); k.add(cushion(0.55, y + 0.02, 0.042, 0.76, y + 0.137, d - 0.044, 0.05, 0.01, q + 3), tint(S.linen, 1.05));
     for (const x of [0.95, 1.05, l - 0.3]) k.box(x, y + 0.02, 0.038, x + 0.035, y + 0.128 + 0.012 * Math.sin(q), d - 0.0395, c2, 0.004);
     pillow(k, 0.32, y + 0.09, d * 0.48, 0.42, d * 0.62, S.linen, Math.PI / 2 * 0 + 0.06 * Math.sin(q * 7 + t));
     if ((q + t) % 3 === 0) folded(k, l - 0.32, y + 0.13, d * 0.45, 0.4, 0.5, 2, c2, 0.1);
