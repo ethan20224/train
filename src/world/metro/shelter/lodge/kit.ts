@@ -96,7 +96,7 @@ export function banker(k: Lodge, x: number, y: number, z: number, ry = 0, power 
   k.at(x, y, z, ry, () => {
     k.many('banker', (b) => {
       b.add(turn([[0, 0], [0.085, 0], [0.09, 0.01], [0.06, 0.022], [0.022, 0.034], [0.011, 0.05], [0.0095, 0.2], [0.016, 0.21], [0.0095, 0.22], [0.0095, 0.33]], 22), G.brass); for (const q of [-1, 1]) b.add(rod([0, 0.325, 0], [q * 0.12, 0.315, 0.02], 0.006, 6), G.brass);
-      const shade = new THREE.CylinderGeometry(0.075, 0.075, 0.27, 20, 1, true, -Math.PI * 0.62, Math.PI * 1.02).rotateZ(Math.PI / 2).scale(1, 0.86, 1.12); b.add(shade, { c: [0.022, 0.26, 0.085], r: 0.12, m: 0, e: 0.95 }, new THREE.Matrix4().makeRotationX(0.32).setPosition(0, 0.31, 0.02));
+      const shade = new THREE.CylinderGeometry(0.075, 0.075, 0.27, 20, 1, true, -Math.PI * 0.62, Math.PI * 1.02).rotateZ(Math.PI / 2).scale(1, 0.86, 1.12); b.add(shade, { c: [0.018, 0.2, 0.066], r: 0.1, m: 0, e: 0.75, p: PAT.lit }, new THREE.Matrix4().makeRotationX(0.32).setPosition(0, 0.31, 0.02));
       b.add(rod([-0.09, 0.3, 0.025], [0.09, 0.3, 0.025], 0.015, 8), { c: LAMP, r: 0.5, m: 0, e: 7 }); for (const q of [-1, 1]) b.add(new THREE.SphereGeometry(0.014, 8, 6), G.brass, new THREE.Matrix4().setPosition(q * 0.145, 0.315, 0.02));
       b.add(rod([0.05, 0.29, 0.05], [0.05, 0.2, 0.055], 0.0015, 4), G.brass); b.add(new THREE.SphereGeometry(0.006, 6, 5), G.brass, new THREE.Matrix4().setPosition(0.05, 0.198, 0.055));
     }, 0, 0, 0);

@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import type { P2 } from '../../concourse/geo';
 
 /** Procedural surface patterns of the shelter material (light.ts evaluates them; uv is in metres). */
-export const PAT = { plain: 0, brick: 1, stone: 2, brushed: 3, paint: 4, tread: 5, lino: 6, cloth: 7, slab: 8, board: 9, gloss: 10, screed: 11, plank: 12, plankV: 13, tile: 14, chipped: 15, leaf: 16, wood: 17, leather: 18, wool: 19, zinc: 60, grit: 61, glaze: 62, clay: 63, rug: 64, gilt: 65, paper: 66, velvet: 67, lit: 68 } as const;
+export const PAT = { plain: 0, brick: 1, stone: 2, brushed: 3, paint: 4, tread: 5, lino: 6, cloth: 7, slab: 8, board: 9, gloss: 10, screed: 11, plank: 12, plankV: 13, tile: 14, chipped: 15, leaf: 16, wood: 17, leather: 18, wool: 19, zinc: 60, grit: 61, glaze: 62, clay: 63, rug: 64, gilt: 65, paper: 66, velvet: 67, lit: 68, pile: 69 } as const;
 export interface Surf { readonly c: readonly [number, number, number]; readonly r: number; readonly m: number; readonly p?: number; /** emitted radiance as a multiple of the colour */ readonly e?: number }
 
 /** Finishes. 1940s: enamel, bakelite, brass, riveted steel, brick. The refuge: board-formed concrete, chipped gloss paint, timber, wool. Linear colours. */
@@ -84,6 +84,7 @@ export class Bag {
   /** `uv`: 'box' projects metres from the part's own coordinates before `m`; 'keep' uses the geometry's uv, already in metres. */
   add(g: THREE.BufferGeometry, s: Surf, m?: THREE.Matrix4, uv: 'box' | 'keep' = 'box'): this {
     if (this.finish) s = this.finish(s);
+    if (s.p === undefined && !s.e && uv === 'box') s = { ...s, p: s.m > 0.5 ? PAT.zinc : s.r < 0.36 ? PAT.glaze : s.r < 0.9 ? PAT.paint : PAT.wool }; // nothing is quite plain
     const geo = g.index ? g.toNonIndexed() : g.clone();
     for (const n of Object.keys(geo.attributes)) if (n !== 'position' && n !== 'normal' && n !== 'uv' && n !== 'aEdge') geo.deleteAttribute(n);
     if (!geo.getAttribute('normal')) geo.computeVertexNormals();

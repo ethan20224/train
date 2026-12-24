@@ -174,6 +174,8 @@ vec3 shPattern(int id, vec2 uv, vec3 c) {
     float t = shLay(${TEX.wool}, uv, 1.6, 0.45, 0.1, false), rim = 1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal))); c *= mix(1.0, t, 0.5) * (0.62 + 0.5 * shG.r) * (1.0 - 0.15 * grime); c += (c * 1.9 + 0.012) * pow(rim, 2.2) * (0.7 + 0.6 * shG.b);
   } else if (id == 68) { // a shade or pane with a lamp behind it: brightest where it is looked through to the bulb, cloth that shows its weave
     float face = abs(dot(normalize(vViewPosition), normalize(vNormal))), t = shLay(${TEX.linen}, uv, 1.0, 0.5, 0.1, false); shLit = (0.3 + 1.0 * face * face) * (0.55 + 0.75 * exp(-uv.y * uv.y * 90.0)) * mix(1.0, t, 0.35); c *= 0.8;
+  } else if (id == 69) { // broadloom: cut pile, brushed about by feet
+    c *= mix(1.0, shLay(${TEX.pile}, uv, 1.2, 1.0, 0.0, false), 0.85) * (0.74 + 0.6 * shG.r) * (1.0 - 0.25 * grime); c = mix(c, c * 1.25, smoothstep(0.35, 0.7, shG.g));
   }${more ? ' else if (id >= 20) c = shMore(id, uv, c);' : ''}
   return c;
 }`;
@@ -212,7 +214,7 @@ diffuseColor.rgb = shPattern(int(vSurf.z + 0.1), ${o.more?.uv ?? 'vShUv'}, diffu
 }`);
     f = put(f, '#include <emissivemap_fragment>', o.more ? 'totalEmissiveRadiance += vColor.rgb * vSurf.w * shLit + shGlow;' : 'totalEmissiveRadiance += vColor.rgb * vSurf.w * shLit;');
     f = put(f, '#include <lights_fragment_begin>', lightsBegin(max, o.more), true);
-    f = put(f, '#include <lights_fragment_maps>', o.more?.maps ?? '#include <lights_fragment_maps>\n#if defined( USE_ENVMAP )\n  iblIrradiance = vec3(0.0); radiance *= (0.22 + 1.1 * shNear) * shShine();\n#endif', true);
+    f = put(f, '#include <lights_fragment_maps>', o.more?.maps ?? '#include <lights_fragment_maps>\n#if defined( USE_ENVMAP )\n  iblIrradiance = vec3(0.0); radiance *= (0.34 + 1.15 * shNear) * shShine();\n#endif', true);
     f = put(f, '#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, uShHaze.rgb, 1.0 - exp(-length(vViewPosition) * uShHaze.w));\n#include <opaque_fragment>', true);
     s.fragmentShader = f;
   };

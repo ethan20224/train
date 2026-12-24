@@ -56,11 +56,16 @@ export function bakeVolume(p: PackedPiece): LightVolume | null {
   const inside = new Uint8Array(N), todo: number[] = []; for (const l of p.lamps) for (const e of [l.a, l.b ?? l.a]) { const c = e.map((v, i) => Math.min(n[i]! - 1, Math.max(0, Math.floor((v - o[i]!) / h)))); todo.push(c[0]! + nx * (c[1]! + ny * c[2]!)); }
   const seeds = new Set(todo);
   while (todo.length) { const i = todo.pop()!; if (inside[i]) continue; inside[i] = 1; if (pass[i]! < 0.35 && !seeds.has(i)) continue; const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny)); if (x > 0) todo.push(i - 1); if (x < nx - 1) todo.push(i + 1); if (y > 0) todo.push(i - nx); if (y < ny - 1) todo.push(i + nx); if (z > 0) todo.push(i - nx * ny); if (z < nz - 1) todo.push(i + nx * ny); }
+  // the shader only looks beside surfaces: there every cell is worked out, in the open one in eight, for whatever moves through it
+  let shell = new Uint8Array(N); for (let i = 0; i < N; i++) shell[i] = pass[i]! < 0.92 ? 1 : 0;
+  for (const [st, len] of [[1, nx], [nx, ny], [nx * ny, nz]] as const) { const out = shell.slice(); for (let i = 0; i < N; i++) if (shell[i]) { const c = Math.floor(i / st) % len; for (const q of [-2, -1, 1, 2]) if (c + q >= 0 && c + q < len) out[i + q * st] = 1; } shell = out; }
+  const work = new Uint8Array(N); for (let z = 0, i = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, i++) if (inside[i] && (shell[i] || !((x | y | z) & 1))) work[i] = 1;
+  const fill = (g: Float32Array): void => { for (let z = 0, i = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, i++) if (inside[i] && !work[i]) g[i] = g[(x & ~1) + nx * ((y & ~1) + ny * (z & ~1))]!; };
   const L = p.lamps, seen = L.map(() => new Float32Array(N)), lit = [new Float32Array(N), new Float32Array(N), new Float32Array(N)], sky = new Float32Array(N);
   L.forEach((l, li) => {
     const a = l.a, b = l.b ?? l.a, line = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) > 0.05, out = seen[li]!, reach = l.reach, soft = 0.07 / h;
     for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
-      const i = x + nx * (y + ny * z); if (!inside[i]) continue; const px = o[0] + (x + 0.5) * h, py = o[1] + (y + 0.5) * h, pz = o[2] + (z + 0.5) * h;
+      const i = x + nx * (y + ny * z); if (!work[i]) continue; const px = o[0] + (x + 0.5) * h, py = o[1] + (y + 0.5) * h, pz = o[2] + (z + 0.5) * h;
       let u = 0; if (line) { const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const; u = Math.min(1, Math.max(0, ((px - a[0]) * ab[0] + (py - a[1]) * ab[1] + (pz - a[2]) * ab[2]) / (ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2))); }
       const gx = a[0] + (b[0] - a[0]) * u, gy = a[1] + (b[1] - a[1]) * u, gz = a[2] + (b[2] - a[2]) * u, d2 = (gx - px) ** 2 + (gy - py) ** 2 + (gz - pz) ** 2, w0 = Math.max(0, 1 - d2 / (reach * reach)); if (w0 <= 0) { out[i] = 1; continue; }
       const X = x + 0.5, Y = y + 0.5, Z = z + 0.5, tx = (gx - o[0]) / h, ty = (gy - o[1]) / h, tz = (gz - o[2]) / h; let v: number;
@@ -74,7 +79,7 @@ export function bakeVolume(p: PackedPiece): LightVolume | null {
   // solid cells are seen from beside them: they take the light of the air next to them
   const near = [1, -1, nx, -nx, nx * ny, -nx * ny], far = Math.max(6, Math.round(2.6 / h)), rim = 1.1 / h, half: Float32Array[] = Array.from({ length: 8 }, () => new Float32Array(N)); let top = 1e-3;
   for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
-    const i = x + nx * (y + ny * z); if (!inside[i] || pass[i]! < 0.35) continue;
+    const i = x + nx * (y + ny * z); if (!work[i] || pass[i]! < 0.35) continue;
     let open = 0, r = 0, g = 0, b = 0, sk = 0, dx = 0, dy = 0, dz = 0, all = 0;
     for (const d of DIRS) {
       let t = 1, shut = 0;
@@ -88,7 +93,7 @@ export function bakeVolume(p: PackedPiece): LightVolume | null {
     }
     const k = 1 / DIRS.length; half[0]![i] = r * k; half[1]![i] = g * k; half[2]![i] = b * k; half[3]![i] = Math.min(1, (open * k) * 1.55); if (all > 0) { half[4]![i] = dx / all; half[5]![i] = dy / all; half[6]![i] = dz / all; } half[7]![i] = sk * k; top = Math.max(top, r * k, g * k, b * k, sk * k);
   }
-  for (const grid of [...half, ...seen]) { // spread from air into the solid beside it, twice
+  for (const grid of [...half, ...seen]) { fill(grid); // spread from air into the solid beside it, twice
     for (let turn = 0; turn < 2; turn++) { const src = grid.slice(); for (let i = 0; i < N; i++) if (pass[i]! < 0.35 && (turn === 0 || src[i] === -1)) { let v = 0, c = 0; for (const q of near) { const j = i + q; if (j < 0 || j >= N || (turn === 0 ? pass[j]! < 0.35 : src[j] === -1)) continue; v += src[j]!; c++; } grid[i] = c ? v / c : -1; } }
     for (let i = 0; i < N; i++) if (grid[i] === -1) grid[i] = 0;
   }
