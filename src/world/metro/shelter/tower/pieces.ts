@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TOWER as W } from '../../../../layoutMetro';
 import { rng } from '../../../concourse/geo';
-import { S, rod, type Surf } from '../bag';
+import { PAT, S, rod, turn, type Surf } from '../bag';
 import { G } from '../lodge/finish';
 import { signboard, type Lodge } from '../lodge/kit';
 import { oakBunk } from '../lodge/props';
@@ -74,7 +74,7 @@ function room(k: Kit): void {
   // far end: a chest with the family's things, their pictures over it
   k.at(0, 0, z1 + 0.02, 0, () => { k.box(-0.6, 0.02, 0, 0.6, 0.74, 0.42, HOME_STYLE ? G.oak : S.timber, 0.012); for (const y of [0.18, 0.42, 0.64]) { k.box(-0.56, y - 0.09, 0.42, 0.56, y + 0.09, 0.432, HOME_STYLE ? G.oakS : S.timber, 0.006); for (const x of [-0.3, 0.3]) k.turn([[0.014, 0], [0.018, 0.018], [0, 0.024]], FIN.metal, x, y, 0.432, 10, Math.PI / 2); } plant(k, -0.42, 0.74, 0.2, 0.42, 0); mug(k, 0.1, 0.74, 0.28, [0.45, 0.1, 0.06], 1); folded(k, 0.38, 0.74, 0.22, 0.34, 0.26, 3, wool(3)); for (let i = 0; i < 4; i++) k.print(0.36, 0.27, 260, crayon(i * 2), -0.62 + i * 0.41, 1.62 + 0.1 * Math.sin(i * 4), 0.008, 0, 0, 0.05 * Math.sin(i * 5)); });
   // the lamp the shader shines from (plan: 2.35 behind the wall)
-  const y = 2.22, z = -2.35; k.rod([0, y + 0.16, z], [0, H, z], 0.005, S.rubber, 5); if (HOME_STYLE) k.turn([[0.21, 0], [0.18, 0.19]], { c: [0.96, 0.7, 0.42], r: 0.85, m: 0, e: 0.9 }, 0, y, z, 28); else k.turn([[0.2, 0], [0.19, 0.012], [0.06, 0.09], [0.03, 0.16]], S.enamelGreen, 0, y, z, 26); k.add(new THREE.SphereGeometry(0.04, 12, 8), { c: [1, 0.72, 0.42], r: 0.4, m: 0, e: 9 }, 0, y + 0.05, z);
+  const y = 2.22, z = -2.35; k.rod([0, y + 0.16, z], [0, H, z], 0.005, S.rubber, 5); if (HOME_STYLE) { k.add(turn([[0.21, -0.08], [0.18, 0.11]], 36), { c: [0.96, 0.7, 0.42], r: 0.85, m: 0, e: 1.5, p: PAT.lit }, 0, y + 0.08, z); for (const [r, v] of [[0.21, 0], [0.18, 0.19]] as const) k.add(new THREE.TorusGeometry(r, 0.004, 5, 36).rotateX(Math.PI / 2), G.brass, 0, y + v, z); } else k.turn([[0.2, 0], [0.19, 0.012], [0.06, 0.09], [0.03, 0.16]], S.enamelGreen, 0, y, z, 26); k.add(new THREE.SphereGeometry(0.04, 12, 8), { c: [1, 0.72, 0.42], r: 0.4, m: 0, e: 9 }, 0, y + 0.05, z);
 }
 
 const SHELLS: readonly Shell[] = ['shut', 'ajar', 'openFar', 'openNear', 'commons', 'arrival', 'stairs', 'arcade', 'siding'];

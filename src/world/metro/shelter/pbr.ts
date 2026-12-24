@@ -124,7 +124,7 @@ export function drawSurfaces(renderer: THREE.WebGLRenderer, n = COUNT): void {
     return;
   }
   if (!target) {
-    target = new THREE.WebGLArrayRenderTarget(SIZE, SIZE, COUNT, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
+    target = new THREE.WebGLArrayRenderTarget(SIZE, SIZE, COUNT, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()) });
     target.texture.name = 'shelterSurfaces';
   }
   const was = renderer.getRenderTarget(), auto = renderer.autoClear, xr = renderer.info.autoReset; renderer.autoClear = false; renderer.info.autoReset = false;

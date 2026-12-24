@@ -21,7 +21,7 @@ if (mode === 'shoot') {
   for (const [, name, , cam] of want) {
     await page.evaluate((n) => { const c = window.__meridian.camera; c.position.set(n[0], n[1], n[2]); c.up.set(0, 1, 0); c.lookAt(n[3], n[4], n[5]); c.fov = n[6]; c.updateProjectionMatrix(); }, typeof cam === 'string' ? at[cam] : cam);
     const busy = () => { const s = window.__meridian.scene.getObjectByName('metro').userData.getShelterState().refuge; return s.built && (!/^(tower|foyer|vault|cinema|library|armoury|siding)/.test(s.place ?? '') || (s.place === 'tower' ? s.tower.built : s.wings.drawn.some((d) => d.startsWith({ foyer: 'vault', passage: 'siding' }[s.place] ?? s.place)))); };
-    await page.waitForFunction(busy, undefined, { timeout: 60000 }).catch(() => console.log(`${name}: not all built`)); await page.waitForTimeout(3500);
+    await page.waitForFunction(busy, undefined, { timeout: 150000 }).catch(() => console.log(`${name}: not all built`)); await page.waitForTimeout(3500);
     const m = await page.evaluate(() => { const w = window.__meridian; return { fps: w.fps, calls: w.drawCalls, tris: w.triangles, heap: performance.memory?.usedJSHeapSize ?? 0, tex: w.renderer?.info?.memory?.textures ?? 0 }; });
     await page.screenshot({ path: path.join(dir, `${name}.png`) }); console.log(`${when} ${hall} ${name.padEnd(10)} fps ${m.fps.toFixed(0).padStart(3)}  calls ${m.calls}  triangles ${m.tris.toLocaleString('en-US')}  heap ${(m.heap / 1e6).toFixed(0)} MB  textures ${m.tex}`);
   }

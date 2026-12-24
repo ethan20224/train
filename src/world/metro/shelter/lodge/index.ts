@@ -24,4 +24,4 @@ const KITS: readonly RoomKit[] = ROOM_KITS.map(([id, size, fn]): RoomKit => { co
 export { PIECE_IDS, buffersOf, light, unpackGeo, type PackedGeo, type PackedPiece } from '../rooms';
 export const buildPiece = (id: string): Kit => build(id, KITS, HOME[id as RoomId] ? (n, s, q) => new Lodge(n, s, q) : id === 'cot' ? (n, s, q) => { const k = new Kit(n, s, q); k.bag.finish = stowed; return k; } : undefined, HOME[id as RoomId] ? LODGE.lamps : undefined);
 /** Small groups of repeated things go into the room's mesh: about half the draws. */
-export const packPiece = (k: Kit): PackedPiece => pack(k, 2600);
+export const packPiece = (k: Kit): PackedPiece => pack(k, 4400);
