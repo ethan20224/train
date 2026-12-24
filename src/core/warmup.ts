@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BuildContext } from './types';
 
 /**
  * Shader preparation at boot. A program is keyed by the material, the output it is drawn into and whether it has an environment map, so a
@@ -48,31 +49,49 @@ function samples(root: THREE.Object3D, pick: (m: THREE.Material) => boolean): TH
   return out;
 }
 
+/** `compile` walks what it is given and nothing else: a stand-in root hands it the picked objects, their world stays as it is. */
+function compile(renderer: THREE.WebGLRenderer, objects: readonly THREE.Object3D[], camera: THREE.Camera, scene: THREE.Scene): void {
+  if (!objects.length) return;
+  const stand = new THREE.Object3D(), glass = new Set<THREE.Material>(), mats = (o: THREE.Object3D): THREE.Material[] => [(o as THREE.Mesh).material].flat();
+  let list = objects;
+  stand.traverse = (fn) => { for (const o of list) fn(o); };
+  stand.traverseVisible = () => undefined;
+  renderer.compile(stand, camera, scene);
+  // the AO's glass mask draws double-sided glass in one pass (core/glassMask.ts)
+  for (const o of objects) for (const m of mats(o)) if (m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass) glass.add(m);
+  if (!glass.size) return;
+  for (const m of glass) m.forceSinglePass = true;
+  list = objects.filter((o) => mats(o).some((m) => glass.has(m)));
+  renderer.compile(stand, camera, scene);
+  for (const m of glass) m.forceSinglePass = false;
+}
+
 /**
  * Hands the driver every program the materials below `root` need to be drawn into the current render target with the lights and environment
  * of `scene`: both passes of double-sided glass, and the single pass of the AO's glass mask. Returns at once (see `programsReady`).
  */
 export function startPrograms(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene, pick: (m: THREE.Material) => boolean = () => true): void {
-  const list = samples(root, pick), glass = new Set<THREE.Material>();
-  for (const o of list) for (const m of [(o as THREE.Mesh).material].flat()) if (m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass) glass.add(m);
-  // `compile` only walks what it is given: a stand-in root hands it the picked objects, their world stays as it is
-  const compile = (objects: readonly THREE.Object3D[]): void => {
-    if (!objects.length) return;
-    const stand = new THREE.Object3D();
-    stand.traverse = (fn) => { for (const o of objects) fn(o); };
-    stand.traverseVisible = () => undefined;
-    renderer.compile(stand, camera, scene);
-  };
-  compile(list);
-  for (const m of glass) m.forceSinglePass = true;
-  compile(list.filter((o) => [(o as THREE.Mesh).material].flat().some((m) => glass.has(m))));
-  for (const m of glass) m.forceSinglePass = false;
+  compile(renderer, samples(root, pick), camera, scene);
+}
+/** The same in small helpings, for while the station is running. */
+export function programSteps(ctx: BuildContext, roots: readonly THREE.Object3D[]): Array<() => void> {
+  const all = roots.flatMap((r) => samples(r, () => true)), out: Array<() => void> = [];
+  for (let i = 0; i < all.length; i += 2) out.push(() => {
+    const prev = ctx.renderer.getRenderTarget();
+    ctx.renderer.setRenderTarget(ctx.frameTarget);
+    compile(ctx.renderer, all.slice(i, i + 2), ctx.camera, ctx.scene);
+    ctx.renderer.setRenderTarget(prev);
+  });
+  return out;
+}
+/** Tells whether the driver is still linking what was handed to it before this call. A question to the driver costs time: it asks about each program only until it is there. */
+export function programsPending(renderer: THREE.WebGLRenderer): () => boolean {
+  const left = [...(renderer.info.programs ?? [])] as unknown as Array<{ isReady(): boolean; program?: WebGLProgram }>;
+  return () => { while (left.length && (left[0]!.program === undefined || left[0]!.isReady())) left.shift(); return left.length > 0; };
 }
 
 /** Resolves when the driver has linked every program handed to it so far. The main thread stays free meanwhile. */
 export async function programsReady(renderer: THREE.WebGLRenderer): Promise<void> {
-  // `isReady` is a call into the driver: ask about one program until it is there, not about all of them every time
-  for (const p of [...(renderer.info.programs ?? [])] as unknown as Array<{ isReady(): boolean; program?: WebGLProgram }>) {
-    while (p.program !== undefined && !p.isReady()) await new Promise((r) => setTimeout(r, 4));
-  }
+  const pending = programsPending(renderer);
+  while (pending()) await new Promise((r) => setTimeout(r, 4));
 }

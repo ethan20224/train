@@ -4,6 +4,7 @@ import type { PostFX } from '../core/postfx';
 import { blackEnv, programsReady, startPrograms } from '../core/warmup';
 import { Airlock, lookFactor, sunWeights, type Zone } from '../core/zones';
 import { DEEP_LOOK, DEEP_SUN, THRESHOLD, VOID_LOOK } from '../layoutMetro';
+import { envsKept, keptEnv, keptSh, noteEnv, noteSh, type EnvName } from './envStore';
 import { setDeepSunDirection, setSunMode } from './lighting';
 import { dayNight } from '../metro/dayNight';
 import { skyDynamic } from '../world/metro/sky';
@@ -373,7 +374,7 @@ export class DepthLook {
    * deep (deep state + deep sun, two bounces) -> deep materials + SH; void (surface state, from the void) -> void materials.
    * Then compiles every metro program up front for PostFX's linear HDR input buffer so no first-use shader compile hitches mid-descent.
    */
-  async captureMetro(): Promise<void> {
+  async captureMetro(warmOtherZone = true): Promise<void> {
     const { renderer, scene, camera, metroRoot } = this.d;
     // Materials shared with the hall (library instances such as floorMarble) must never take a metro env map.
     const hallMats = hallMaterials(scene, metroRoot);
@@ -396,18 +397,32 @@ export class DepthLook {
     const deepMats = pick('deepMaterials').filter(notThr);
     const voidMats = pick('voidMaterials').filter(notThr);
     const bothMats = pick('bothZoneMaterials', true).filter(notThr);
+    const take = (name: EnvName, mats: readonly THREE.MeshStandardMaterial[]): THREE.Texture | null => {
+      const t = keptEnv(name);
+      for (const m of mats) { m.envMap = t; m.needsUpdate = true; }
+      return t;
+    };
     const pmrem = new THREE.PMREMGenerator(renderer);
-    try {
+    if (envsKept()) { // as an earlier visit captured them
+      this.deepEnvTex = take('deep', deepMats);
+      this.deepSH = keptSh('deep');
+      this.voidEnvTex = take('void', voidMats);
+      take('threshold', thrMats);
+      this.update(camera.position.y);
+    } else try {
       const deepRes = await this.captureEnv('deep', DEEP_LOOK.capture, deepMats, true, bothMats.length > 0, pmrem);
       this.deepEnvTex = deepRes.envTex;
+      if (deepRes.env) noteEnv('deep', deepRes.env);
       if (deepRes.sh) {
         this.deepSH = deepRes.sh;
+        noteSh('deep', deepRes.sh);
         this.update(camera.position.y);
       }
       const voidRes = await this.captureEnv('surface', VOID_LOOK.capture, voidMats, false, bothMats.length > 0, pmrem);
       this.voidEnvTex = voidRes.envTex;
+      if (voidRes.env) noteEnv('void', voidRes.env);
       // Threshold: the bright rib wall at 512 px for crisp architectural reflections on brushed steel, newels, totems and black glass.
-      if (thrMats.length > 0) await this.captureEnv('deep', THRESHOLD_CAPTURE, thrMats, false, false, pmrem, 512);
+      if (thrMats.length > 0) { const thr = await this.captureEnv('deep', THRESHOLD_CAPTURE, thrMats, false, false, pmrem, 512); if (thr.env) noteEnv('threshold', thr.env); }
     } finally {
       pmrem.dispose();
     }
@@ -415,14 +430,14 @@ export class DepthLook {
     // Assign active-zone PMREM envMap once BEFORE precompile() so both-zone materials compile with USE_ENVMAP active;
     // subsequent airlock swaps between two identically-formatted PMREM textures hit Three.js's program cache (0 compiles).
     this.applyBothZoneEnv(this.airlock.zone, true);
-    await this.precompile();
+    await this.precompile(warmOtherZone);
   }
 
   private async captureEnv(
     zone: Zone, at: readonly [number, number, number], mats: THREE.MeshStandardMaterial[], wantSH: boolean, wantEnv: boolean, pmrem: THREE.PMREMGenerator, size = 256,
-  ): Promise<{ sh: THREE.SphericalHarmonics3 | null; envTex: THREE.Texture | null }> {
+  ): Promise<{ sh: THREE.SphericalHarmonics3 | null; envTex: THREE.Texture | null; env: THREE.WebGLRenderTarget | null }> {
     const needPmrem = mats.length > 0 || wantEnv;
-    if (!needPmrem && !wantSH) return { sh: null, envTex: null };
+    if (!needPmrem && !wantSH) return { sh: null, envTex: null, env: null };
     const { renderer, scene, camera } = this.d;
     const saved = this.airlock.zone;
     const savedEnv = scene.environment;
@@ -496,7 +511,7 @@ export class DepthLook {
       this.applyZone(saved);
       this.update(camera.position.y);
     }
-    return { sh, envTex: committed ? (env?.texture ?? null) : null };
+    return { sh, envTex: committed ? (env?.texture ?? null) : null, env: committed ? env : null };
   }
 
   /**
@@ -504,7 +519,7 @@ export class DepthLook {
    * for BOTH zones up front at boot (while the intro covers the canvas), so crossing the -16 airlock
    * in either direction incurs zero shader or PSO stalls.
    */
-  private async precompile(): Promise<void> {
+  private async precompile(warmOtherZone: boolean): Promise<void> {
     const { renderer, scene, camera, postfx } = this.d;
     const savedRT = renderer.getRenderTarget();
     const savedFace = renderer.getActiveCubeFace();
@@ -522,8 +537,11 @@ export class DepthLook {
           o.visible = true;
         }
       });
+      const old = warmOtherZone ? undefined : this.d.metroRoot.getObjectByName('metroShelterOld');
+      if (old) { savedVisible.push({ o: old, v: old.visible }); old.visible = false; } // its turn comes later, with the cavern's (core/deepWarmup.ts)
       renderer.setRenderTarget(postfx.composer.inputBuffer);
-      startPrograms(renderer, scene, camera, scene);
+      for (const o of scene.children) if (warmOtherZone || o !== this.d.metroRoot) startPrograms(renderer, o, camera, scene);
+      if (!warmOtherZone) for (const o of this.d.metroRoot.children) if (o !== this.deepGroup && o.name !== 'metroShelterOld') startPrograms(renderer, o, camera, scene);
       await programsReady(renderer);
       renderer.setRenderTarget(savedRT, savedFace, savedMip);
       // Warm actual Metal PSOs across both zones (disable frustum culling for 1 warmup draw so every mesh's PSO compiles now)
@@ -533,23 +551,25 @@ export class DepthLook {
           o.frustumCulled = false;
         }
       });
-      const otherZone: Zone = savedZone === 'surface' ? 'deep' : 'surface';
-      this.applyZone(otherZone);
-      if (otherZone === 'deep') {
-        this.blend(1);
-        this.sun.intensity = DEEP_SUN.intensity;
-        camera.position.set(0, -55, 74);
-        camera.lookAt(0, -68, 74);
-        camera.updateMatrixWorld(true);
-      } else {
-        this.blend(0);
-        this.sun.intensity = this.sunSurface;
-        camera.position.set(0, 6, 3);
-        camera.lookAt(0, 6, 60);
-        camera.updateMatrixWorld(true);
+      if (warmOtherZone) {
+        const otherZone: Zone = savedZone === 'surface' ? 'deep' : 'surface';
+        this.applyZone(otherZone);
+        if (otherZone === 'deep') {
+          this.blend(1);
+          this.sun.intensity = DEEP_SUN.intensity;
+          camera.position.set(0, -55, 74);
+          camera.lookAt(0, -68, 74);
+          camera.updateMatrixWorld(true);
+        } else {
+          this.blend(0);
+          this.sun.intensity = this.sunSurface;
+          camera.position.set(0, 6, 3);
+          camera.lookAt(0, 6, 60);
+          camera.updateMatrixWorld(true);
+        }
+        renderer.shadowMap.needsUpdate = true;
+        postfx.render(0);
       }
-      renderer.shadowMap.needsUpdate = true;
-      postfx.render(0);
       // Warm savedZone as well while frustumCulled is off so off-camera meshes in the starting zone warm their PSOs too
       this.applyZone(savedZone);
       camera.position.copy(savedPos);

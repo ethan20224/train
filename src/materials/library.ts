@@ -161,8 +161,23 @@ export function tileSize(name: MaterialName): number {
   return e ? e.metersPerTile : PROCEDURAL_TILE[name] ?? 1;
 }
 
+/**
+ * THREE.TextureLoader, but the JPEG is decoded beside the main thread (createImageBitmap) instead of in the middle of the first draw that needs
+ * it. The bitmap is already the right way up: WebGL ignores `flipY` for bitmaps.
+ */
+function loadPicture(url: string, done: (t: THREE.Texture) => void, failed: (e: unknown) => void): THREE.Texture {
+  const tex = new THREE.Texture(), manager = THREE.DefaultLoadingManager;
+  manager.itemStart(url);
+  fetch(url)
+    .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.blob(); })
+    .then((b) => createImageBitmap(b, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
+    .then((image) => { tex.image = image; tex.needsUpdate = true; done(tex); })
+    .catch((e: unknown) => { manager.itemError(url); failed(e); })
+    .finally(() => manager.itemEnd(url));
+  return tex;
+}
+
 export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLibrary {
-  const loader = new THREE.TextureLoader(THREE.DefaultLoadingManager);
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const materials = new Map<MaterialName, PBRMaterial>();
   const pending: Promise<unknown>[] = [];
@@ -177,13 +192,12 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
         rejectLoaded = rej;
       }),
     );
-    const tex = loader.load(
+    const tex = loadPicture(
       url,
       (t) => {
         loaded.push(t);
         resolveLoaded();
       },
-      undefined,
       (e) => rejectLoaded(new Error(`Failed to load texture ${url}: ${String(e)}`)),
     );
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { applyPreset, parsePreset } from './core/presets';
 import { dayNight } from './metro/dayNight';
 import { PostFX } from './core/postfx';
-import { beginStartup, endCaptures, finalizeWorld, prepareWorld } from './core/startup';
+import { afterStart, beginStartup, endCaptures, finalizeWorld, prepareWorld, warmDeepNow } from './core/startup';
 import { QualityController, parseQualityTier, parseRung } from './core/quality';
 import type { BuildContext, FrameInfo, WorldModule } from './core/types';
 import { createMaterialLibrary } from './materials/library';
@@ -218,7 +218,7 @@ async function boot(): Promise<void> {
     renderer, scene, camera, postfx, metroRoot,
     surfaceRoots: modules.filter((m) => m.name !== 'lighting' && m.name !== 'metro').map((m) => m.object),
   });
-  await depthLook.captureMetro();
+  await depthLook.captureMetro(warmDeepNow);
   endCaptures(ctx);
   if (camPreset) (metroRoot.userData.stageTrainsForPreset as ((p: typeof camPreset) => void) | undefined)?.(camPreset);
   const getMetroTrains = (metroRoot.userData.getTrains as (() => readonly unknown[]) | undefined) ?? (() => []);
@@ -322,6 +322,7 @@ async function boot(): Promise<void> {
     tick(t);
   });
   window.__meridian.ready = true;
+  afterStart(ctx);
 
   // --- entering the experience ----------------------------------------------------------------------
   let entered = false;

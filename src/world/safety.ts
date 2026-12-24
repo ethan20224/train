@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { farmed, ripe } from '../core/farm';
+import { shapeLibrary } from '../materials/shapeLibrary';
 import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
 import { FLAGSHIP, FLAGSHIP_DOORS, FLAGSHIP_DOOR_MOTION as DM, FLAGSHIP_TRACK, ISLANDS, PLATFORM_SAFETY as PS, RAIL, SHED, TRACKS, platformEdges } from '../layout';
 import { buildFlagshipTicket, buildTicket, tickets } from '../core/ticket';
@@ -30,13 +32,13 @@ function place(parts: RunParts, into: RunParts, m: THREE.Matrix4): void {
   for (const k of ['dark', 'wood', 'brass', 'glass'] as const) for (const g of parts[k]) into[k].push(g.applyMatrix4(m));
 }
 
-export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
-  const root = new THREE.Group();
-  root.name = 'safety';
-
+const runZMax = (track: number): number => (TRACKS[track]!.id === 'F' ? PS.flagshipZMax : PS.zMax);
+type Edge = ReturnType<typeof platformEdges>[number];
+/** World x of the barrier line on a platform face. */
+const edgeAt = (e: Edge): number => (e.side === 'west' ? e.island.xMin + PS.barrierInset : e.island.xMax - PS.barrierInset);
+function faces(): { edges: Edge[]; doors: DoorSpec[][] } {
   // ---------------------------------------------------------------- platform faces + door z centres (world)
   const edges = platformEdges();
-  const runZMax = (track: number): number => (TRACKS[track]!.id === 'F' ? PS.flagshipZMax : PS.zMax);
   /** Door openings (world z centre + half clear opening) on a face served by `track`. */
   const doorsFor = (track: number): DoorSpec[] =>
     TRACKS[track]!.id === 'F'
@@ -46,17 +48,15 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     const zMax = runZMax(e.track);
     return doorsFor(e.track).filter((d) => d.z - d.half > PS.zMin + 0.4 && d.z + d.half < zMax - 0.4);
   });
-
+  return { edges, doors };
+}
+/** Everything of the barriers that stands still, one geometry per material. */
+export function safetyShapes(): Record<keyof RunParts, THREE.BufferGeometry> {
+  const { edges, doors } = faces();
   // ---------------------------------------------------------------- static geometry
   const all = emptyParts();
-  const edgeX: number[] = [];
-  const edgeDir: number[] = [];
   edges.forEach((e, k) => {
-    const west = e.side === 'west';
-    const x = west ? e.island.xMin + PS.barrierInset : e.island.xMax - PS.barrierInset;
-    edgeX.push(x);
-    edgeDir.push(west ? -1 : 1);
-    place(buildRun(PS.zMin, runZMax(e.track), doors[k]!), all, new THREE.Matrix4().makeTranslation(x, 0, 0));
+    place(buildRun(PS.zMin, runZMax(e.track), doors[k]!), all, new THREE.Matrix4().makeTranslation(edgeAt(e), 0, 0));
   });
   // Cross-platform north edge facing the buffer stops: fixed panels only (run rotated to lie along x).
   const crossSegs: [number, number][] = [
@@ -69,6 +69,20 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     const m = new THREE.Matrix4().makeTranslation(0, 0, PS.zMin).multiply(crossM);
     place(buildRun(x0, x1, []), all, m);
   }
+  const ctx = { materials: shapeLibrary } as BuildContext;
+  return { dark: finish(ctx, all.dark, 'darkMarble'), wood: finish(ctx, all.wood, 'wood'), brass: finish(ctx, all.brass, 'brass'), glass: finish(ctx, all.glass, 'glass') };
+}
+
+export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
+  await ripe(['hall/safety']);
+  const root = new THREE.Group();
+  root.name = 'safety';
+
+  const { edges, doors } = faces();
+
+  // ---------------------------------------------------------------- static geometry
+  const edgeX = edges.map(edgeAt), edgeDir = edges.map((e) => (e.side === 'west' ? -1 : 1));
+  const all = farmed('hall/safety', safetyShapes);
 
   // ---------------------------------------------------------------- materials (same family as the gates)
   const brassMat = ctx.materials.get('brass');
@@ -83,10 +97,10 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   glass.envMapIntensity = 0.45;
   (glass as THREE.MeshPhysicalMaterial).specularIntensity = 0.35;
 
-  const sDark = mesh(finish(ctx, all.dark, 'darkMarble'), dark, true);
-  const sWood = mesh(finish(ctx, all.wood, 'wood'), wood, true);
-  const sBrass = mesh(finish(ctx, all.brass, 'brass'), brassMat, true);
-  const sGlass = mesh(finish(ctx, all.glass, 'glass'), glass, false);
+  const sDark = mesh(all.dark, dark, true);
+  const sWood = mesh(all.wood, wood, true);
+  const sBrass = mesh(all.brass, brassMat, true);
+  const sGlass = mesh(all.glass, glass, false);
   sGlass.renderOrder = 2;
   root.add(sDark, sWood, sBrass, sGlass);
 

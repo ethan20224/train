@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { blackEnv } from '../core/warmup';
 import { CONCOURSE, VAULT } from '../layout';
+import { envsKept, keptCube, keptEnv, noteCube, noteEnv } from './envStore';
 
 /**
  * The Grand Hall's own reflection capture. Hall materials tagged with `tagHallEnv` look the capture up from where each fragment stands,
@@ -90,6 +91,12 @@ export function tagHallEnv<T extends THREE.MeshStandardMaterial>(mat: T): T {
  */
 export function captureHallEnv(renderer: THREE.WebGLRenderer, scene: THREE.Scene, pmrem: THREE.PMREMGenerator): THREE.CubeTexture | null {
   if (tagged.size === 0) return null;
+  if (envsKept()) {
+    const env = keptEnv('hall');
+    for (const m of tagged) m.envMap = env;
+    placeholder = null;
+    return keptCube();
+  }
   const hidden: THREE.Object3D[] = [];
   scene.traverse((o) => {
     if (o.userData[NO_HALL_CAPTURE] && o.visible) {
@@ -110,6 +117,8 @@ export function captureHallEnv(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     env?.dispose();
     env = next;
   }
+  if (env) noteEnv('hall', env);
+  noteCube(rt);
   placeholder = null;
   scene.remove(cam);
   for (const o of hidden) o.visible = true;

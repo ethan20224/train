@@ -15,6 +15,9 @@ function drop(this: THREE.BufferAttribute): void {
   Object.defineProperty(this, 'array', { configurable: true, get: gone, set(this: THREE.BufferAttribute, v: THREE.TypedArray) { Object.defineProperty(this, 'array', { configurable: true, writable: true, value: v }); } });
 }
 
+/** The array is gone: the graphics card has it. */
+export const isReleased = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): boolean => Object.getOwnPropertyDescriptor(a, 'array')?.get === gone;
+
 /** Everything below `root`, except below the objects in `keep`, gives its arrays up on its first upload. Call before it is first drawn. */
 export function releaseOnUpload(root: THREE.Object3D, keep: ReadonlySet<THREE.Object3D> = new Set()): void {
   const seen = new Set<THREE.BufferGeometry>();
@@ -63,11 +66,12 @@ export function releasePictures(renderer: THREE.WebGLRenderer, root: THREE.Objec
   };
   walk(root, false);
   for (const [source, textures] of users) {
-    const d = source.data as { width: number; height: number; data?: ArrayBufferView | null } | HTMLCanvasElement | HTMLImageElement | null;
+    const d = source.data as { width: number; height: number; data?: ArrayBufferView | null } | HTMLCanvasElement | HTMLImageElement | ImageBitmap | null;
     if (!d || kept.has(source) || [...textures].some((t) => t.userData.live === true || (renderer.properties.get(t) as { __version?: number }).__version !== t.version)) continue;
     const { width, height } = d;
     if (d instanceof HTMLCanvasElement) { source.data = { width, height }; d.width = d.height = 0; }
     else if (d instanceof HTMLImageElement) source.data = { width, height };
+    else if (d instanceof ImageBitmap) { source.data = { width, height }; d.close(); }
     else if ('data' in d && d.data && d.data.byteLength > 256 * 1024) source.data = { data: null, width, height };
   }
 }

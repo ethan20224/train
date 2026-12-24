@@ -3,13 +3,14 @@ import type { SectionJob } from '../../flagship/interior/sectionJob';
 import type { StoneJob } from '../../materials/stoneJobs';
 import type { DesignId } from '../../metro/trainDesigns';
 import type { CavernJob } from '../../world/metro/cavern/jobs';
+import type { ForestJob } from '../../world/metro/forest';
 
 /**
  * Every job of the farm. The modules are only loaded by the worker that does the work (type imports above, dynamic ones here); each job is the
  * same function its builder falls back on.
  */
-export type JobName = StoneJob | SoundJob | SectionJob | CavernJob | `train/${DesignId}`
-  | 'hall/concourse' | 'hall/hotel' | 'hall/shops' | 'flagship/body' | 'void/discGlass' | 'void/escalators' | 'deep/escalators' | 'void/city' | 'stream/water';
+export type JobName = StoneJob | SoundJob | SectionJob | CavernJob | ForestJob | `train/${DesignId}`
+  | 'hall/concourse' | 'hall/hotel' | 'hall/shops' | 'hall/safety' | 'flagship/body' | 'void/discGlass' | 'void/escalators' | 'deep/escalators' | 'void/city' | 'stream/water';
 
 type Work = (name: never) => Promise<unknown>;
 /** A table of jobs in a module of its own. */
@@ -21,6 +22,7 @@ const ONE: Record<string, Work> = {
   'hall/concourse': async () => (await import('../../world/concourse')).concourseShapes(),
   'hall/hotel': async () => (await import('../../world/hotel')).hotelShapes(),
   'hall/shops': async () => (await import('../../world/shops')).shopShapes(),
+  'hall/safety': async () => (await import('../../world/safety')).safetyShapes(),
   'flagship/body': async () => (await import('../../flagship/exterior/body')).bodyShapes(),
   'void/discGlass': async () => (await import('../../world/metro/discGlass')).discGlassShapes(),
   'void/city': async () => (await import('../../world/metro/threshold/centrepieces/city')).cityShapes(),
@@ -29,6 +31,7 @@ const ONE: Record<string, Work> = {
 };
 const KIND: Record<string, Work> = {
   hall: stone, stone, cavern, atlas: cavern,
+  forest: table(async () => (await import('../../world/metro/forest')).FOREST_JOBS),
   sound: table(async () => (await import('../../audio/samples')).SOUND_JOBS),
   section: table(async () => (await import('../../flagship/interior/sectionJob')).SECTION_JOBS),
   train: async (name: string) => (await import('../../metro/trainModel')).trainShapes(name.slice('train/'.length) as DesignId),

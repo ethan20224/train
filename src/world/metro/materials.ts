@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { farmedLater } from '../../core/farm';
+import { fillPixels, pixelTexture } from '../../core/farm/pixels';
 import type { MaterialLibrary } from '../../core/types';
 import { VOID_DETAIL } from '../../layoutMetro';
 import { hallVersion } from '../../core/hallVersion';
@@ -94,6 +96,10 @@ function finish(c: HTMLCanvasElement, renderer: THREE.WebGLRenderer, srgb: boole
   return t;
 }
 
+/** RGBA texels, first row on top, of the three square maps below. */
+type Pixels = Uint8ClampedArray<ArrayBuffer>;
+const STONE_PX = 512;
+
 /** Tileable value noise on an integer lattice with period (px, py) cells. */
 function periodicNoise(seed: number) {
   const hash = (x: number, y: number): number => {
@@ -113,10 +119,8 @@ function periodicNoise(seed: number) {
 }
 
 /** Warm-white vein network on a dim warm base; used as both `emissiveMap` and `map` of the onyx. */
-function makeOnyxVeins(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
-  const S = 512;
-  const [c, g] = makeCanvas(S, S);
-  const img = g.createImageData(S, S);
+function onyxPixels(): Pixels {
+  const S = STONE_PX, img = { data: new Uint8ClampedArray(S * S * 4) };
   const n = periodicNoise(11), warp = periodicNoise(23);
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
@@ -139,15 +143,12 @@ function makeOnyxVeins(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
       img.data[i + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
-  return finish(c, renderer, true);
+  return img.data;
 }
 
 /** Brushed-metal roughness map (G channel): fine streaks stretched along U. */
-function makeBrushedRoughness(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
-  const S = 512;
-  const [c, g] = makeCanvas(S, S);
-  const img = g.createImageData(S, S);
+function brushedPixels(): Pixels {
+  const S = STONE_PX, img = { data: new Uint8ClampedArray(S * S * 4) };
   const n = periodicNoise(41);
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
@@ -161,8 +162,7 @@ function makeBrushedRoughness(renderer: THREE.WebGLRenderer): THREE.CanvasTextur
       img.data[i] = b; img.data[i + 1] = b; img.data[i + 2] = b; img.data[i + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
-  return finish(c, renderer, false);
+  return img.data;
 }
 
 /**
@@ -170,16 +170,8 @@ function makeBrushedRoughness(renderer: THREE.WebGLRenderer): THREE.CanvasTextur
  * geometry). Subtle warm-neutral mineral clouding, faint sedimentary strata, and fine calcareous pore grain so it
  * reads as cut stone up close and monumental calm planes at range.
  */
-function makeHonedLimestone(renderer: THREE.WebGLRenderer): {
-  map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture; normalMap: THREE.CanvasTexture;
-} {
-  const S = 512;
-  const [cA, gA] = makeCanvas(S, S);
-  const [cR, gR] = makeCanvas(S, S);
-  const [cN, gN] = makeCanvas(S, S);
-  const imgA = gA.createImageData(S, S);
-  const imgR = gR.createImageData(S, S);
-  const imgN = gN.createImageData(S, S);
+function honedPixels(): { map: Pixels; rough: Pixels; normal: Pixels } {
+  const S = STONE_PX, blank = (): { data: Pixels } => ({ data: new Uint8ClampedArray(S * S * 4) }), imgA = blank(), imgR = blank(), imgN = blank();
   const n1 = periodicNoise(61), n2 = periodicNoise(73), n3 = periodicNoise(89);
   const height = new Float32Array(S * S);
 
@@ -230,15 +222,10 @@ function makeHonedLimestone(renderer: THREE.WebGLRenderer): {
       imgN.data[idx + 3] = 255;
     }
   }
-  gA.putImageData(imgA, 0, 0);
-  gR.putImageData(imgR, 0, 0);
-  gN.putImageData(imgN, 0, 0);
-  return {
-    map: finish(cA, renderer, true),
-    roughnessMap: finish(cR, renderer, false),
-    normalMap: finish(cN, renderer, false),
-  };
+  return { map: imgA.data, rough: imgR.data, normal: imgN.data };
 }
+/** The painted stones and metal for the farm (core/farm). */
+export const KIT_PIXELS = { 'stone/onyx': onyxPixels, 'stone/brushed': brushedPixels, 'stone/honed': honedPixels };
 
 /** Meridian deck terrazzo: one texture repeat is one grid cell; brass strips `strip` wide on the cell lines (world x = originX, z = originZ + k cells). */
 export const TERRAZZO = { cell: 1.2, strip: 0.01, originX: 0.6, originZ: 74 } as const;
@@ -323,9 +310,11 @@ function glassEdge(m: THREE.MeshPhysicalMaterial): void {
 // --- kit ---------------------------------------------------------------------------------------------------------
 
 export function createMetroMaterials(renderer: THREE.WebGLRenderer, lib: MaterialLibrary): MetroMaterials {
-  const veins = makeOnyxVeins(renderer);
-  const brushed = makeBrushedRoughness(renderer);
-  const honedMaps = makeHonedLimestone(renderer);
+  const tex = (srgb: boolean): THREE.DataTexture => { const t = pixelTexture(STONE_PX, srgb); t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); return t; };
+  const veins = tex(true), brushed = tex(false), honedMaps = { map: tex(true), roughnessMap: tex(false), normalMap: tex(false) };
+  farmedLater('stone/onyx', onyxPixels, (px) => fillPixels(veins, px));
+  farmedLater('stone/brushed', brushedPixels, (px) => fillPixels(brushed, px));
+  farmedLater('stone/honed', honedPixels, (px) => { fillPixels(honedMaps.map, px.map); fillPixels(honedMaps.roughnessMap, px.rough); fillPixels(honedMaps.normalMap, px.normal); });
   const mip = 4 / 3 / (1024 * 1024);
   const proceduralTextureMB = 512 * 512 * 4 * 5 * mip;
 

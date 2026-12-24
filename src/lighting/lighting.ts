@@ -5,6 +5,7 @@ import { BAYS, CAVERN, CONCOURSE, CROSS_OUTLINE, DEEP_SUN, LOUNGE_ROOM, SHED, SK
 import { hallVersion } from '../core/hallVersion';
 import { blackEnv } from '../core/warmup';
 import { captureHallEnv } from './hallEnv';
+import { envsKept, keptEnv, keptNumber, keptSh, noteEnv, noteNumber, noteSh, openEnvs } from './envStore';
 import { SUN_COLOR, SUN_DIR, lookShared } from './shared';
 
 /**
@@ -132,6 +133,7 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
   const root = new THREE.Group();
   root.name = 'lighting';
 
+  void openEnvs(ctx.renderer);
   ctx.renderer.shadowMap.enabled = true;
   // r186: PCFSoftShadowMap is deprecated (falls back to PCF). PCFShadowMap = hardware depth-compare + 5-tap Vogel
   // disc, which keeps window-grid patterns crisp-ish. VSM needs 2 extra RG16F targets at this size and bleeds.
@@ -184,6 +186,19 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
     renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, c.camera);
     lookShared.shadowReady = true;
+    const lounge = scene.getObjectByName('lounge');
+    const loungeMats = (lounge?.userData.loungeMaterials ?? []) as THREE.MeshStandardMaterial[];
+
+    if (envsKept()) { // everything below as an earlier visit captured it
+      const pm = new THREE.PMREMGenerator(renderer);
+      lookShared.hallCube = captureHallEnv(renderer, scene, pm);
+      pm.dispose();
+      scene.environment = keptEnv('scene');
+      scene.environmentIntensity = keptNumber('environmentIntensity') ?? ENV_INTENSITY;
+      probe.sh.copy(keptSh('probe')!);
+      for (const m of loungeMats) { m.envMap = keptEnv('lounge'); m.needsUpdate = true; }
+      return;
+    }
 
     // 2. Two-bounce capture: first without env, second including the first bounce.
     const hidden: THREE.Object3D[] = [];
@@ -236,8 +251,6 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
 
     // 3b. Lounge-specific environment: capture from the room's centre (windows, sun-lit floor, panelled walls) so its
     // polished walnut / brass / leather / glass reflect the room instead of the hall. Two passes = one bounce.
-    const lounge = scene.getObjectByName('lounge');
-    const loungeMats = (lounge?.userData.loungeMaterials ?? []) as THREE.MeshStandardMaterial[];
     let loungeRT: THREE.WebGLRenderTarget | null = null;
     if (lounge && loungeMats.length) {
       const lrt = new THREE.WebGLCubeRenderTarget(CAPTURE_SIZE, {
@@ -260,6 +273,8 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
       lrt.dispose();
     }
 
+    noteEnv('scene', envRT); noteSh('probe', probe.sh); noteNumber('environmentIntensity', scene.environmentIntensity);
+    if (loungeRT) noteEnv('lounge', loungeRT);
     scene.remove(cubeCam);
     pmrem.dispose();
     rt.dispose();
