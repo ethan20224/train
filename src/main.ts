@@ -97,14 +97,14 @@ const ui = new UI();
 const ticketUi = new TicketUI();
 const skyHint = new SkyHintUI({ disabled: !!camPreset });
 
-/** Monotonic loading progress and its caption on the title screen. Display only: the numbers weight the bar, not the work. */
-let progress = ui.currentProgress;
-const setProgress = (p: number, stage?: string): void => {
+/** Monotonic loading progress shown on the intro line. */
+let progress = 0;
+const setProgress = (p: number): void => {
   progress = Math.max(progress, Math.min(1, p));
-  ui.setProgress(progress, stage);
+  ui.setProgress(progress);
 };
-// Texture loads (THREE.DefaultLoadingManager) cover the first stretch; build / compile / finalize the rest.
-THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => setProgress((loaded / Math.max(1, total)) * 0.4, 'Quarrying marble and timber');
+// Texture loads (THREE.DefaultLoadingManager) cover the first ~80 %; build / compile / finalize the rest.
+THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => setProgress((loaded / Math.max(1, total)) * 0.8);
 
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'KeyN' || e.repeat || (e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
@@ -211,14 +211,14 @@ async function boot(): Promise<void> {
     // dynamic import: the lab's loaders (GLTF, KTX2, exporter) stay out of the main bundle for normal sessions
     ...(labOn ? [import('./flagship/lab/labModule').then((m) => m.buildFlagshipLab(ctx))] : []),
   ]);
-  setProgress(0.5, 'Raising the hall');
+  setProgress(0.85);
   for (const m of modules) scene.add(m.object);
   scene.updateMatrixWorld(true);
   excludeUnreachableLocalLights(scene);
   await materials.ready;
-  setProgress(0.6, 'Polishing the brass');
+  setProgress(0.9);
   await renderer.compileAsync(scene, camera);
-  setProgress(0.72, 'Letting in the afternoon sun');
+  setProgress(0.95);
 
   // --- one-time finalize hooks (lighting: env capture etc.), sequential in module order -----------
   for (const m of modules) await m.finalize?.(ctx);
@@ -228,7 +228,6 @@ async function boot(): Promise<void> {
     renderer, scene, camera, postfx, metroRoot,
     surfaceRoots: modules.filter((m) => m.name !== 'lighting' && m.name !== 'metro').map((m) => m.object),
   });
-  setProgress(0.84, 'Lighting the depths');
   await depthLook.captureMetro();
   if (camPreset) (metroRoot.userData.stageTrainsForPreset as ((p: typeof camPreset) => void) | undefined)?.(camPreset);
   const getMetroTrains = (metroRoot.userData.getTrains as (() => readonly unknown[]) | undefined) ?? (() => []);

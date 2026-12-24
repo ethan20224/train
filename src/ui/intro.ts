@@ -47,6 +47,25 @@ function el<T extends HTMLElement>(id: string): T {
   return e as T;
 }
 
+/** [reported progress, share of the line shown, caption], ascending. */
+const STAGES: readonly (readonly [number, number, string])[] = [
+  [0, 0, 'Quarrying marble and timber'],
+  [0.8, 0.4, 'Raising the hall'],
+  [0.85, 0.5, 'Raising the hall'],
+  [0.9, 0.6, 'Polishing the brass'],
+  [0.95, 0.72, 'Letting in the afternoon sun'],
+  [1, 1, 'Opening the doors'],
+];
+
+function describeProgress(p: number): readonly [number, string] {
+  const v = Math.max(0, Math.min(1, p));
+  let i = 0;
+  while (i < STAGES.length - 2 && v >= STAGES[i + 1]![0]) i++;
+  const [from, a, caption] = STAGES[i]!;
+  const [to, b, next] = STAGES[i + 1]!;
+  return [a + ((v - from) / (to - from)) * (b - a), v >= 1 ? next : caption];
+}
+
 export class UI {
   private readonly intro = el<HTMLDivElement>('intro');
   private readonly loaderFill = el<HTMLElement>('loader-fill');
@@ -208,25 +227,23 @@ export class UI {
     }
   }
 
-  /** Current monotonic loading progress 0..1. */
-  get currentProgress(): number {
-    return this.progress;
-  }
-
-  /** Monotonic 0..1 progress with optional human-readable architectural stage caption. */
-  setProgress(p: number, stage?: string): void {
-    this.progress = Math.max(this.progress, Math.min(1, p));
+  /**
+   * Loading progress 0..1 as boot reports it (textures fill the first 0.8, the slow lighting work sits above 0.95). Weighted and
+   * captioned here for the eye only; the bar never moves backwards.
+   */
+  setProgress(p: number): void {
+    const [shown, stage] = describeProgress(p);
+    this.progress = Math.max(this.progress, shown);
     const axis = window.innerWidth < 768 ? 'X' : 'Y'; // the meridian line: down the margin, or along the sheet's top
     this.loaderFill.style.transform = `scale${axis}(${Math.max(0.02, this.progress).toFixed(4)})`;
     this.loaderPct.textContent = `${Math.round(this.progress * 100)}%`;
-
-    if (stage) this.loaderStage.textContent = stage;
+    this.loaderStage.textContent = stage;
   }
 
   /** Loading complete: lift the curtain over the live sunlit Grand Hall and unlock Enter Terminal. */
   ready(onEnter: () => void): void {
     this.enterHandler = onEnter;
-    this.setProgress(1, 'Opening the doors');
+    this.setProgress(1);
     this.intro.classList.add('ready');
     this.enterBtn.disabled = false;
     // Focus the dialog, not the button: Enter still enters, Tab reaches the button first, and no focus ring greets a mouse visitor.
