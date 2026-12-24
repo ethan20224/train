@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farmed } from '../../core/farm';
 import { forestGroundY } from '../../metro/forestGround';
 import { newWaterField, pondWorld, streamSamples, waterField, waterRegion, type WetStone } from '../../metro/streamPlan';
 import { patchForest } from './forest';
@@ -45,7 +46,9 @@ export interface StreamWaterBuild {
   update(t: number): void;
 }
 
-export function buildStreamWater(wet: readonly WetStone[]): StreamWaterBuild {
+interface WaterShape { geometry: THREE.BufferGeometry; flow: Uint8Array<ArrayBuffer>; W: number; H: number; x0: number; z0: number }
+/** The water's surface and its flow map. */
+export function waterShape(wet: readonly WetStone[]): WaterShape {
   const reg = waterRegion();
   const x0 = Math.max(reg.x0, X_START), z0 = reg.z0;
   const nx = Math.ceil((reg.x1 - x0) / CELL), nz = Math.ceil((reg.z1 - z0) / CELL);
@@ -139,6 +142,11 @@ export function buildStreamWater(wet: readonly WetStone[]): StreamWaterBuild {
       data[o + 3] = Math.round(clamp01(depth / 0.2) * 255);
     }
   }
+  return { geometry: geo, flow: data, W, H, x0, z0 };
+}
+
+export function buildStreamWater(wet: readonly WetStone[]): StreamWaterBuild {
+  const { geometry: geo, flow: data, W, H, x0, z0 } = farmed('stream/water', () => waterShape(wet));
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
@@ -252,7 +260,7 @@ normal = strBump(-vViewPosition, normal, dFdx(wHeight), dFdy(wHeight), faceDirec
   mesh.receiveShadow = true;
   mesh.userData.noShadow = true;
   mesh.userData.noCapture = true;
-  return { mesh, material: mat, triangles: idx.length / 3, update: (t) => { uTime.value = t; } };
+  return { mesh, material: mat, triangles: geo.index!.count / 3, update: (t) => { uTime.value = t; } };
 }
 
 /** Foam weight of the riffle drops at arc length s (precomputed from the plan's riffle sites). */

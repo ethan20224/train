@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farmed } from '../../../core/farm';
 import { CAVERN, CAVERN_SHELL } from '../../../layoutMetro';
 import { noise2 } from '../../../metro/cavernShell';
 import { CASCADES, WEST_PATCH, WEST_U, rng, ss, westRelief } from '../../../metro/cavernRelief';
@@ -51,8 +52,8 @@ function boulders(): THREE.BufferGeometry {
   return g;
 }
 
-export function buildCliff(renderer: THREE.WebGLRenderer, kit: MetroMaterials): CliffBuild {
-  const group = new THREE.Group(); group.name = 'metroCliff';
+interface CliffShapes { rock: THREE.BufferGeometry; plants: THREE.BufferGeometry; falls: THREE.BufferGeometry; rockTriangles: number }
+export function cliffShapes(): CliffShapes {
   const wetAt = (u: number, y: number): number => { let w = 0; for (const c of CASCADES) w = Math.max(w, 1 - Math.abs(u - c.u) / (c.half + 1.6)); return Math.min(1, Math.max(0, w) + 0.75 * ss(17, 8, Math.abs(u - WEST_U)) * (0.55 + 0.45 * ss(-46, -68, y))); };
   const rock = reliefMesh(WEST_PATCH, westRelief, CAVERN.baseFloorY - 0.05, -33.7, 0.27, 0.21, (v, n, _p, u, y, cavity) => {
     const wet = wetAt(u, y), up = ss(0.12, 0.62, n.y), patch = ss(0.36, 0.68, noise2(u * 0.36 + 40, y * 0.34) * 0.65 + noise2(u * 1.1, y * 1.2 + 6) * 0.35), moss = ss(0.2, 0.62, up * 0.95 + ss(0.02, 0.2, cavity) * 0.45 + patch * 0.5 - 0.35 * ss(0.75, 1, wet) * (1 - up)) * (0.75 + 0.25 * v.cover);
@@ -60,6 +61,46 @@ export function buildCliff(renderer: THREE.WebGLRenderer, kit: MetroMaterials): 
     const stone: RGB = [0.062 + 0.06 * warm, 0.06 + 0.042 * warm, 0.058 + 0.02 * warm], green: RGB = [0.05 + 0.13 * lime, 0.085 + 0.15 * lime, 0.016 + 0.022 * lime];
     return [0, 1, 2].map((k) => (stone[k]! * (1 - moss) + green[k]! * moss) * tone).concat(wet * (1 - 0.75 * moss)) as [number, number, number, number];
   });
+
+  // ---- what grows on it
+  const m = new Mesher(), rnd = rng(662), GREEN: readonly RGB[] = [[0.9, 1, 0.8], [1.15, 1.12, 0.75], [0.75, 0.95, 0.95], [1.35, 1.2, 0.7]];
+  rock.each((p, n, v, u, y, cavity) => {
+    if (v.cover < 0.35 || v.inset < v.skin + 0.12 || y < CAVERN.baseFloorY + 0.8) return;
+    const pool = Math.hypot(p.x - V.x, p.z - V.z), inFall = CASCADES.some((c) => Math.abs(u - c.u) < c.half + 0.25), k = rnd(), g = GREEN[Math.floor(noise2(u * 0.3 + 9, y * 0.3) * 3.99)]!, l = 0.75 + rnd() * 0.45, tint: RGB = [g[0] * l, g[1] * l, g[2] * l], out = new THREE.Vector3(n.x, 0, n.z).normalize(), drift = noise2(u * 0.22 + 70, y * 0.26);
+    if (inFall) return;
+    if (n.y > 0.42) { // ledges
+      if (k < 0.075 * (0.4 + 1.5 * drift)) bush(m, p.clone().addScaledVector(out, 0.1).add(new THREE.Vector3(0, 0.25, 0)), 0.8 + rnd() * 0.75, rnd() < 0.9 ? 'shrub' : 'blossom', tint, out, rnd, 3);
+      else if (k < 0.15) tuft(m, p.clone(), 0.8 + rnd() * 1.0, 'nest', tint, out, rnd, 0.6);
+      else if (k < 0.165 && pool > 7.5) paddles(m, p.clone(), 1.8 + rnd() * 1.2, 5, tint, out, rnd);
+      else if (k < 0.18) tuft(m, p.clone(), 0.6 + rnd() * 0.4, 'bromeliad', [1, 1, 1], out, rnd, 0.6);
+    } else if (n.y < 0.12 && k < 0.034 * (0.25 + 1.7 * drift) * (0.45 + 0.55 * ss(13, 20, Math.abs(u - WEST_U))) && y > CAVERN.baseFloorY + 2.5) { // under and over the lips
+      const w = cavity < -0.06 ? 'fernFall' : rnd() < 0.45 ? 'ivy' : 'fernFall', h = 1.0 + rnd() * 1.1, t = new THREE.Vector3(-out.z, 0, out.x);
+      hang(m, p.clone().addScaledVector(out, 0.02).add(new THREE.Vector3(0, 0.15, 0)), p.clone().addScaledVector(out, 0.34 + rnd() * 0.2).add(new THREE.Vector3(0, -h, 0)), t.multiplyScalar(h * 0.46), out, { cell: w, top: [tint[0] * 0.45, tint[1] * 0.45, tint[2] * 0.45], low: tint, w0: 0.05, w1: 0.5, ph: rnd() * 6.28 }, rnd() < 0.5);
+    } else if (cavity < -0.1 && k > 0.986 && y > -66) {
+      const L = Math.min(1.5 + rnd() * 5.5, y - CAVERN.baseFloorY - 3), t = new THREE.Vector3(-out.z, 0, out.x);
+      if (L > 1.2) hang(m, p.clone().addScaledVector(out, 0.04), p.clone().addScaledVector(out, 0.25).add(new THREE.Vector3(0, -L, 0)), t.multiplyScalar(0.24 + rnd() * 0.3), out, { cell: rnd() < 0.5 ? 'vineA' : 'vineB', top: tint, low: tint, w0: 0.05, w1: 0.4 + L * 0.2, ph: rnd() * 6.28 });
+    }
+  });
+  // ---- the thin falls: water keeps the reach of the last lip it left and drops straight to the next ledge
+  const pos: number[] = [], uv: number[] = [], nor: number[] = [], idx: number[] = [];
+  for (const c of CASCADES) {
+    const top = -35.6 - 2.2 * noise2(c.u, 2.2), N = Math.round((top - c.foot) / 0.3), A = 6, reach = new Array<number>(A + 1).fill(0), base = pos.length / 3;
+    for (let j = 0; j <= N; j++) for (let a = 0; a <= A; a++) {
+      const y = top + ((c.foot - top) * j) / N, s = (a / A) * 2 - 1, half = c.half * (1 + 0.35 * (j / N) + 0.22 * (noise2(y * 0.45, c.u + s) - 0.5)), u = c.u + s * half + 0.35 * (noise2(y * 0.2, c.u * 3) - 0.5), r = westRelief(u, y);
+      reach[a] = Math.max(r.inset + 0.05, reach[a]! - 0.028);
+      const w = WEST_PATCH.point(u, y, reach[a]! + 0.04 * (1 - s * s));
+      pos.push(w.x, y, w.z); nor.push(w.nx, 0.15, w.nz); uv.push(s, (top - y));
+      if (j < N && a < A) { const q = base + j * (A + 1) + a; idx.push(q, q + A + 1, q + A + 2, q, q + A + 2, q + 1); }
+    }
+  }
+  const wg = new THREE.BufferGeometry();
+  wg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); wg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); wg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); wg.setIndex(idx); wg.computeBoundingSphere();
+  return { rock: mergeGeometries([rock.geometry, boulders()], false)!, plants: m.build(true, true), falls: wg, rockTriangles: rock.triangles };
+}
+
+export function buildCliff(renderer: THREE.WebGLRenderer, kit: MetroMaterials): CliffBuild {
+  const group = new THREE.Group(); group.name = 'metroCliff';
+  const { rock, plants: fg, falls: wg, rockTriangles } = farmed('cavern/cliff', cliffShapes);
   const mat = new THREE.MeshStandardMaterial({ name: 'metroDeepCliff', color: 0xffffff, vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 1.15 });
   const tex = { value: kit.deep.strata.map };
   mat.onBeforeCompile = (sh) => {
@@ -85,44 +126,10 @@ export function buildCliff(renderer: THREE.WebGLRenderer, kit: MetroMaterials): 
   };
   mat.customProgramCacheKey = () => 'cavernCliff';
   installSurface(mat, 'cliff', { wet: true, dapple: 0.55, pool: 0.75, spill: 0.12 });
-  const mesh = new THREE.Mesh(mergeGeometries([rock.geometry, boulders()], false)!, mat); mesh.name = 'cavernCliff'; mesh.renderOrder = 1; group.add(mesh);
-
-  // ---- what grows on it
-  const m = new Mesher(), rnd = rng(662), GREEN: readonly RGB[] = [[0.9, 1, 0.8], [1.15, 1.12, 0.75], [0.75, 0.95, 0.95], [1.35, 1.2, 0.7]];
-  rock.each((p, n, v, u, y, cavity) => {
-    if (v.cover < 0.35 || v.inset < v.skin + 0.12 || y < CAVERN.baseFloorY + 0.8) return;
-    const pool = Math.hypot(p.x - V.x, p.z - V.z), inFall = CASCADES.some((c) => Math.abs(u - c.u) < c.half + 0.25), k = rnd(), g = GREEN[Math.floor(noise2(u * 0.3 + 9, y * 0.3) * 3.99)]!, l = 0.75 + rnd() * 0.45, tint: RGB = [g[0] * l, g[1] * l, g[2] * l], out = new THREE.Vector3(n.x, 0, n.z).normalize(), drift = noise2(u * 0.22 + 70, y * 0.26);
-    if (inFall) return;
-    if (n.y > 0.42) { // ledges
-      if (k < 0.075 * (0.4 + 1.5 * drift)) bush(m, p.clone().addScaledVector(out, 0.1).add(new THREE.Vector3(0, 0.25, 0)), 0.8 + rnd() * 0.75, rnd() < 0.9 ? 'shrub' : 'blossom', tint, out, rnd, 3);
-      else if (k < 0.15) tuft(m, p.clone(), 0.8 + rnd() * 1.0, 'nest', tint, out, rnd, 0.6);
-      else if (k < 0.165 && pool > 7.5) paddles(m, p.clone(), 1.8 + rnd() * 1.2, 5, tint, out, rnd);
-      else if (k < 0.18) tuft(m, p.clone(), 0.6 + rnd() * 0.4, 'bromeliad', [1, 1, 1], out, rnd, 0.6);
-    } else if (n.y < 0.12 && k < 0.034 * (0.25 + 1.7 * drift) * (0.45 + 0.55 * ss(13, 20, Math.abs(u - WEST_U))) && y > CAVERN.baseFloorY + 2.5) { // under and over the lips
-      const w = cavity < -0.06 ? 'fernFall' : rnd() < 0.45 ? 'ivy' : 'fernFall', h = 1.0 + rnd() * 1.1, t = new THREE.Vector3(-out.z, 0, out.x);
-      hang(m, p.clone().addScaledVector(out, 0.02).add(new THREE.Vector3(0, 0.15, 0)), p.clone().addScaledVector(out, 0.34 + rnd() * 0.2).add(new THREE.Vector3(0, -h, 0)), t.multiplyScalar(h * 0.46), out, { cell: w, top: [tint[0] * 0.45, tint[1] * 0.45, tint[2] * 0.45], low: tint, w0: 0.05, w1: 0.5, ph: rnd() * 6.28 }, rnd() < 0.5);
-    } else if (cavity < -0.1 && k > 0.986 && y > -66) {
-      const L = Math.min(1.5 + rnd() * 5.5, y - CAVERN.baseFloorY - 3), t = new THREE.Vector3(-out.z, 0, out.x);
-      if (L > 1.2) hang(m, p.clone().addScaledVector(out, 0.04), p.clone().addScaledVector(out, 0.25).add(new THREE.Vector3(0, -L, 0)), t.multiplyScalar(0.24 + rnd() * 0.3), out, { cell: rnd() < 0.5 ? 'vineA' : 'vineB', top: tint, low: tint, w0: 0.05, w1: 0.4 + L * 0.2, ph: rnd() * 6.28 });
-    }
-  });
-  const fol = foliageMaterial(renderer, 'metroCliffFoliage', 'jungle'), fg = m.build(true, true), plants = new THREE.Mesh(fg, fol);
+  const mesh = new THREE.Mesh(rock, mat); mesh.name = 'cavernCliff'; mesh.renderOrder = 1; group.add(mesh);
+  const fol = foliageMaterial(renderer, 'metroCliffFoliage', 'jungle'), plants = new THREE.Mesh(fg, fol);
   plants.name = 'cliffPlants'; plants.receiveShadow = true; plants.userData.noShadow = true; group.add(plants);
 
-  // ---- the thin falls: water keeps the reach of the last lip it left and drops straight to the next ledge
-  const pos: number[] = [], uv: number[] = [], nor: number[] = [], idx: number[] = [];
-  for (const c of CASCADES) {
-    const top = -35.6 - 2.2 * noise2(c.u, 2.2), N = Math.round((top - c.foot) / 0.3), A = 6, reach = new Array<number>(A + 1).fill(0), base = pos.length / 3;
-    for (let j = 0; j <= N; j++) for (let a = 0; a <= A; a++) {
-      const y = top + ((c.foot - top) * j) / N, s = (a / A) * 2 - 1, half = c.half * (1 + 0.35 * (j / N) + 0.22 * (noise2(y * 0.45, c.u + s) - 0.5)), u = c.u + s * half + 0.35 * (noise2(y * 0.2, c.u * 3) - 0.5), r = westRelief(u, y);
-      reach[a] = Math.max(r.inset + 0.05, reach[a]! - 0.028);
-      const w = WEST_PATCH.point(u, y, reach[a]! + 0.04 * (1 - s * s));
-      pos.push(w.x, y, w.z); nor.push(w.nx, 0.15, w.nz); uv.push(s, (top - y));
-      if (j < N && a < A) { const q = base + j * (A + 1) + a; idx.push(q, q + A + 1, q + A + 2, q, q + A + 2, q + 1); }
-    }
-  }
-  const wg = new THREE.BufferGeometry();
-  wg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); wg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); wg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); wg.setIndex(idx); wg.computeBoundingSphere();
   const water = new THREE.MeshStandardMaterial({ name: 'metroDeepCascades', color: 0xffffff, roughness: 0.25, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 1 });
   water.defines = { USE_UV: '' };
   water.onBeforeCompile = (sh) => {
@@ -138,5 +145,5 @@ export function buildCliff(renderer: THREE.WebGLRenderer, kit: MetroMaterials): 
   };
   water.customProgramCacheKey = () => 'cavernCascades';
   const falls = new THREE.Mesh(wg, water); falls.name = 'cliffFalls'; falls.renderOrder = 0.05; falls.userData.noShadow = true; group.add(falls);
-  return { group, deepMaterials: [mat, fol, water], triangles: rock.triangles + (fg.index!.count + idx.length) / 3 };
+  return { group, deepMaterials: [mat, fol, water], triangles: rockTriangles + (fg.index!.count + wg.index!.count) / 3 };
 }

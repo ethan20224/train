@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farmed } from '../../../core/farm';
 import { CAVERN } from '../../../layoutMetro';
 import { OPENINGS, ROCK_ROWS, ROCK_STEPS, STATIONS, WALLS, collarWidth, insetAt, noise2, rockColumn, rockRelief, type Opening } from '../../../metro/cavernShell';
 import { antiTile } from '../../../materials/antiTile';
@@ -13,7 +14,7 @@ import type { MetroMaterials } from '../materials';
 const TILE = 2.6;
 const MOSS = [0.3, 0.5, 0.17] as const;
 
-export function buildRock(kit: MetroMaterials): { mesh: THREE.Mesh; material: THREE.MeshStandardMaterial } {
+export function rockShape(): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [], shade: number[] = [];
   const vert = (x: number, y: number, z: number, u: number, v: number, r: number): number => { pos.push(x, y, z); uv.push(u / TILE, v / TILE); shade.push(r); return pos.length / 3 - 1; };
 
@@ -76,13 +77,17 @@ export function buildRock(kit: MetroMaterials): { mesh: THREE.Mesh; material: TH
   for (let i = 0; i < nor.count; i++) if (Math.hypot(nor.getX(i), nor.getY(i), nor.getZ(i)) < 1e-6) nor.setXYZ(i, 0, 1, 0);
   g.computeBoundingSphere();
 
+  return g;
+}
+
+export function buildRock(kit: MetroMaterials): { mesh: THREE.Mesh; material: THREE.MeshStandardMaterial } {
   const material = kit.deep.strata.clone();
   material.name = 'metroDeepCavernRock';
   material.vertexColors = true;
   material.color.setRGB(6.6, 5.7, 4.6);
   material.envMapIntensity = 0.7;
   antiTile(material, 0.5, 0.2);
-  const mesh = new THREE.Mesh(g, material);
+  const mesh = new THREE.Mesh(farmed('cavern/rock', rockShape), material);
   mesh.name = 'cavernRock';
   return { mesh, material };
 }

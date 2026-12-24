@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { farmedLater } from '../core/farm';
+import { fillPixels, pixelTexture } from '../core/farm/pixels';
 
 /**
  * Procedural white marble floor (Threshold): 1.2 m slabs with 3 mm joints, soft grey clouds and long drifting veins. One tile is
@@ -19,12 +21,8 @@ function lattice(seed: number): (x: number, y: number) => number {
   };
 }
 
-export function makeWhiteMarble(): THREE.Texture {
-  const { slabs, slab, joint, size } = MARBLE_WHITE;
-  if (typeof document === 'undefined') return new THREE.Texture();
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d')!, img = g.createImageData(size, size), d = img.data;
+export function whiteMarblePixels(): Uint8ClampedArray<ArrayBuffer> {
+  const { slabs, slab, joint, size } = MARBLE_WHITE, d = new Uint8ClampedArray(size * size * 4);
   const n1 = lattice(17), n2 = lattice(29), n3 = lattice(43), px = (slabs * slab) / size, half = joint / 2;
   /** One family of veins: warped parallel bands (never closed loops), `w` = vein width as a share of the band pitch. */
   const vein = (t: number, w: number): number => { const r = Math.abs(t - Math.floor(t) - 0.5) / w; return r > 5 ? 0 : 1 / (1 + r * r) - 0.0385; };
@@ -56,9 +54,11 @@ export function makeWhiteMarble(): THREE.Texture {
       d[i + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return d;
+}
+export function makeWhiteMarble(): THREE.Texture {
+  if (typeof document === 'undefined') return new THREE.Texture();
+  const t = pixelTexture(MARBLE_WHITE.size, true);
+  farmedLater('stone/white', whiteMarblePixels, (px) => fillPixels(t, px));
   return t;
 }

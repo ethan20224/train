@@ -4,7 +4,8 @@ import { CONCIERGE, CROSS_PLATFORM, KIOSK } from '../layout';
 import { GLASS_FLOOR, VESPER } from '../layoutMetro';
 import { lookFactor } from '../core/zones';
 import type { TrainState } from '../metro/timetable';
-import { makeDeepImpulse, MetroAudio } from './metroAudio';
+import { MetroAudio } from './metroAudio';
+import { sample } from './samples';
 import { ShelterAudio, type ShelterSound } from './shelterAudio';
 
 /**
@@ -35,79 +36,10 @@ const JOINT_SPACING = 18; // m between rail joints
 const BOGIE_SPACING = 2.6; // m between the two axles of a bogie (the "clack-clack")
 const CLOCK_POS = new THREE.Vector3(KIOSK.center[0], KIOSK.clockY, KIOSK.center[1]);
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Buffers
-// ---------------------------------------------------------------------------------------------------------------------
-
 /** Deterministic PRNG so noise buffers (and tests) are reproducible. */
 function rng(seed: number): () => number {
   let s = seed >>> 0;
   return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
-}
-
-function makeNoise(ctx: Ctx, seconds: number, kind: 'white' | 'brown', seed: number): AudioBuffer {
-  const sr = ctx.sampleRate;
-  const n = Math.floor(seconds * sr);
-  const fade = Math.floor(0.4 * sr);
-  const raw = new Float32Array(n + fade);
-  const r = rng(seed);
-  if (kind === 'white') {
-    for (let i = 0; i < raw.length; i++) raw[i] = r() * 2 - 1;
-  } else {
-    let y = 0;
-    for (let i = 0; i < raw.length; i++) {
-      y = (y + 0.02 * (r() * 2 - 1)) / 1.02; // leaky integrator = brown noise without DC drift
-      raw[i] = y;
-    }
-  }
-  // Seamless loop: cross-fade the tail past n into the head.
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) out[i] = raw[i] ?? 0;
-  for (let i = 0; i < fade; i++) {
-    const w = i / fade;
-    out[i] = (raw[i] ?? 0) * w + (raw[n + i] ?? 0) * (1 - w);
-  }
-  // Normalise to RMS 0.25.
-  let sum = 0;
-  for (let i = 0; i < n; i++) sum += (out[i] ?? 0) ** 2;
-  const k = 0.25 / Math.sqrt(sum / n + 1e-12);
-  for (let i = 0; i < n; i++) out[i] = (out[i] ?? 0) * k;
-  const buf = ctx.createBuffer(1, n, ctx.sampleRate);
-  buf.copyToChannel(out, 0);
-  return buf;
-}
-
-/** Vast stone hall: ~5.5 s RT60, stereo-decorrelated, darkening tail, sparse early reflections. */
-function makeHallImpulse(ctx: Ctx): AudioBuffer {
-  const sr = ctx.sampleRate;
-  const seconds = 6.2;
-  const n = Math.floor(seconds * sr);
-  const buf = ctx.createBuffer(2, n, sr);
-  const RT60 = 5.5;
-  for (let ch = 0; ch < 2; ch++) {
-    const d = new Float32Array(n);
-    const r = rng(9001 + ch * 7919);
-    let y = 0;
-    for (let i = 0; i < n; i++) {
-      const t = i / sr;
-      const env = Math.exp((-6.9078 * t) / RT60);
-      // High frequencies die faster: cutoff glides 9 kHz -> 650 Hz.
-      const fc = 650 + 8350 * Math.exp(-t / 1.1);
-      const a = Math.exp((-2 * Math.PI * fc) / sr);
-      y = (1 - a) * (r() * 2 - 1) + a * y;
-      const onset = Math.min(1, Math.max(0, (t - 0.018) / 0.07)); // pre-delay + soft build-up
-      d[i] = y * env * onset * 3.2;
-    }
-    // Early reflections: walls 30 m away -> ~175 ms round trip, vault, columns. Different per channel.
-    for (let k = 0; k < 14; k++) {
-      const t = 0.028 + r() * 0.2;
-      const idx = Math.floor(t * sr);
-      const amp = (0.55 * (1 - t / 0.26)) * (r() < 0.5 ? -1 : 1);
-      for (let j = 0; j < 6; j++) if (idx + j < n) d[idx + j] = (d[idx + j] ?? 0) + amp * Math.exp(-j * 0.6);
-    }
-    buf.copyToChannel(d, ch);
-  }
-  return buf;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -557,20 +489,20 @@ class Engine implements AudioEngine {
 
     // Crossfaded zone reverbs: warm 5.5 s Grand Hall IR <-> crisp 2.2 s honed-limestone deep IR.
     const hallConv = ctx.createConvolver();
-    hallConv.buffer = makeHallImpulse(ctx);
+    hallConv.buffer = sample(ctx, 'hall');
     const hallRet = ctx.createGain();
     hallRet.gain.value = 0.85;
     send.connect(hallConv).connect(hallRet).connect(this.master);
     this.hallReverbReturn = hallRet;
 
     const deepConv = ctx.createConvolver();
-    deepConv.buffer = makeDeepImpulse(ctx);
+    deepConv.buffer = sample(ctx, 'deep');
     const deepRet = ctx.createGain();
     deepRet.gain.value = 0;
     send.connect(deepConv).connect(deepRet).connect(this.master);
     this.deepReverbReturn = deepRet;
 
-    this.bus = { ctx, dry, hallDry, send, hallSend, white: makeNoise(ctx, 3, 'white', 11), brown: makeNoise(ctx, 9, 'brown', 23) };
+    this.bus = { ctx, dry, hallDry, send, hallSend, white: sample(ctx, 'white'), brown: sample(ctx, 'brown') };
     this.buildAmbient(this.bus);
     this.buildClock(this.bus);
     this.metroAudio = new MetroAudio(this.bus);

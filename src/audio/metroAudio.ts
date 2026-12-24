@@ -9,6 +9,7 @@ import { funicular } from '../metro/funicular';
 import { lifts } from '../metro/lifts';
 import type { TrainState } from '../metro/timetable';
 import { trackOf } from '../metro/tracks';
+import { sample } from './samples';
 
 /**
  * Procedural Web Audio soundscape for Meridian Deep (Phase 5, P5-1).
@@ -44,73 +45,6 @@ const smooth = (a: number, b: number, x: number): number => {
 function rng(seed: number): () => number {
   let s = seed >>> 0;
   return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
-}
-
-/** Seamless pink-noise buffer (Paul Kellet filter, prime durations so water/air never reveal a loop). */
-function makePinkNoise(ctx: Ctx, seconds: number, seed: number): AudioBuffer {
-  const sr = ctx.sampleRate;
-  const n = Math.floor(seconds * sr);
-  const fade = Math.floor(0.5 * sr);
-  const raw = new Float32Array(n + fade);
-  const r = rng(seed);
-  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-  for (let i = 0; i < raw.length; i++) {
-    const w = r() * 2 - 1;
-    b0 = 0.99886 * b0 + w * 0.0555179;
-    b1 = 0.99332 * b1 + w * 0.0750759;
-    b2 = 0.96900 * b2 + w * 0.1538520;
-    b3 = 0.86650 * b3 + w * 0.3104856;
-    b4 = 0.55000 * b4 + w * 0.5329522;
-    b5 = -0.7616 * b5 - w * 0.0168980;
-    raw[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
-    b6 = w * 0.115926;
-  }
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) out[i] = raw[i]!;
-  for (let i = 0; i < fade; i++) {
-    const w = i / fade;
-    out[i] = raw[i]! * w + raw[n + i]! * (1 - w);
-  }
-  let sum = 0;
-  for (let i = 0; i < n; i++) sum += out[i]! * out[i]!;
-  const k = 0.25 / Math.sqrt(sum / n + 1e-12);
-  for (let i = 0; i < n; i++) out[i] = out[i]! * k;
-  const buf = ctx.createBuffer(1, n, sr);
-  buf.copyToChannel(out, 0);
-  return buf;
-}
-
-/** Shorter, brighter, crisper honed-limestone & glass cavern impulse response (~2.2 s RT60). */
-export function makeDeepImpulse(ctx: Ctx): AudioBuffer {
-  const sr = ctx.sampleRate;
-  const seconds = 2.6;
-  const n = Math.floor(seconds * sr);
-  const buf = ctx.createBuffer(2, n, sr);
-  const RT60 = 2.2;
-  for (let ch = 0; ch < 2; ch++) {
-    const d = new Float32Array(n);
-    const r = rng(4409 + ch * 6131);
-    let y = 0;
-    for (let i = 0; i < n; i++) {
-      const t = i / sr;
-      const env = Math.exp((-6.9078 * t) / RT60);
-      // Limestone & glass keep crisp upper-mid air (11 kHz -> 2.4 kHz, noticeably cleaner than hall's 650 Hz tail).
-      const fc = 2400 + 8600 * Math.exp(-t / 0.85);
-      const a = Math.exp((-2 * Math.PI * fc) / sr);
-      y = (1 - a) * (r() * 2 - 1) + a * y;
-      const onset = Math.min(1, Math.max(0, (t - 0.008) / 0.035));
-      d[i] = y * env * onset * 2.4;
-    }
-    // Crisp architectural early reflections (smooth stone panels & glass balustrade returns at 14..110 ms)
-    for (let k = 0; k < 16; k++) {
-      const t = 0.014 + r() * 0.095;
-      const idx = Math.floor(t * sr);
-      const amp = (0.48 * (1 - t / 0.14)) * (r() < 0.5 ? -1 : 1);
-      for (let j = 0; j < 4; j++) if (idx + j < n) d[idx + j] = d[idx + j]! + amp * Math.exp(-j * 0.85);
-    }
-    buf.copyToChannel(d, ch);
-  }
-  return buf;
 }
 
 function setPannerPos(p: PannerNode, x: number, y: number, z: number): void {
@@ -237,8 +171,8 @@ export class MetroAudio {
     const { ctx } = bus;
     const t0 = ctx.currentTime;
     const rand = rng(31337);
-    this.pinkA = makePinkNoise(ctx, 7.3, 101);
-    this.pinkB = makePinkNoise(ctx, 11.1, 211);
+    this.pinkA = sample(ctx, 'pinkA');
+    this.pinkB = sample(ctx, 'pinkB');
 
     // 1. Deep room tone (~ -40 dB quiet broadband architectural "air", crossfaded in by Engine via lookFactor)
     this.deepAmbientGain = ctx.createGain();

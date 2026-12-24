@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farmed } from '../../core/farm';
 import type { MaterialLibrary } from '../../core/types';
 import { CAVERN, CAVERN_SHELL, DISC, MAP_WALL, OCULUS, SHELL, VESPER } from '../../layoutMetro';
 import { LEAVES, LEDGES, OPENINGS, ROWS, STATIONS, WALLS, cutOutline, greenAt, greenOnWall, insetAt, rowsOf, shellPoint, skinInset, type LeafRect, type Ledge, type Opening, type P2 } from '../../metro/cavernShell';
@@ -259,9 +260,9 @@ function turned(skin: Skin, prof: ReadonlyArray<readonly [number, number, number
   skin.sheet(pts.map((col, i) => col.map((p, j): Vert => ({ p, n: nor[i]![j]!, u: (i / segs) * prof[j]![0] * 6, v: j * 0.2, c: WHITE, core: prof[j]![2], wash: prof[j]![3], g: 0.62, a: 0, y: 0 }))));
 }
 
-export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials): CavernShellBuild {
-  const group = new THREE.Group();
-  group.name = 'metroCavernShell';
+interface ShellShapes { skin: THREE.BufferGeometry; leaves: HiddenLeaf[] }
+/** The skin with everything that is part of it, and the hidden leaves cut from it. */
+export function shellShapes(): ShellShapes {
   const yBase = CAVERN.baseFloorY;
   const skin = new Skin();
   skinOf(skin);
@@ -280,6 +281,14 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials): Cav
   }
   turned(skin, ring, 80);
 
+  return { skin: skin.build(), leaves: LEAVES.map(leafOf) };
+}
+
+export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials): CavernShellBuild {
+  const group = new THREE.Group();
+  group.name = 'metroCavernShell';
+  const yBase = CAVERN.baseFloorY;
+  const shapes = farmed('cavern/shell', shellShapes);
   const stoneBag = new GeoBag(lib, 'metroStoneDark');
   const linerBag = new GeoBag(lib, 'darkMarble', 2.0);
   // dark backing behind the live map
@@ -334,12 +343,12 @@ export function buildCavernShell(lib: MaterialLibrary, kit: MetroMaterials): Cav
     if (noShadow) m.userData.noShadow = true;
     group.add(m);
   };
-  addMesh(skin.build(), shell.material, 'cavernShell');
+  addMesh(shapes.skin, shell.material, 'cavernShell');
   group.children[group.children.length - 1]!.renderOrder = 1; // after the plants that cover most of it: what they hide is never shaded
   addMesh(stoneBag.merge(), kit.deepStone.dark, 'cavernBaseFloor');
   addMesh(linerBag.merge(), linerMat, 'cavernPortalLiners', true);
 
-  return { group, deepMaterials: [shell.material, linerMat], hidden: LEAVES.map(leafOf), limestone: shell.material, update: shell.update };
+  return { group, deepMaterials: [shell.material, linerMat], hidden: shapes.leaves, limestone: shell.material, update: shell.update };
 }
 
 /** Plain quad helper for GeoBag (position only; GeoBag computes normals and world UVs). */

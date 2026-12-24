@@ -11,7 +11,9 @@ export type HallVersion = (typeof HALL_VERSIONS)[number];
 export function parseHallVersion(search: string): HallVersion {
   return new URLSearchParams(search).get('hall') === 'classic' ? 'classic' : 'grand';
 }
-export const hallVersion: HallVersion = parseHallVersion((globalThis as { location?: { search?: string } }).location?.search ?? '');
+const here = globalThis as { location?: { search?: string }; name?: string; document?: unknown };
+/** A worker has no page address: the farm's (core/farm) carry the choice in their name. */
+export const hallVersion: HallVersion = parseHallVersion((here.document === undefined && here.name?.startsWith('farm?') ? here.name.slice(4) : here.location?.search) ?? '');
 
 /** The same page address with the other hall selected; every other parameter is kept. */
 export function hallUrl(href: string, version: HallVersion): string {

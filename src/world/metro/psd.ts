@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { keepLive } from '../../core/release';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import { METRO_TRAIN, PSD } from '../../layoutMetro';
@@ -316,7 +317,7 @@ function createDisplayAtlas(specs: readonly PsdRowSpec[]): {
   const gEmis = cEmis.getContext('2d')!;
 
   const mk = (c: HTMLCanvasElement): THREE.CanvasTexture => {
-    const t = new THREE.CanvasTexture(c);
+    const t = keepLive(new THREE.CanvasTexture(c));
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     t.anisotropy = 8;

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { farmed, farmedLater } from '../../core/farm';
+import { fillPixels, pixelTexture } from '../../core/farm/pixels';
 import { CAVERN, FOREST, VESPER } from '../../layoutMetro';
 import { crownBottomLimit, crownTopLimit, planForest, type ForestTree } from '../../metro/forestLayout';
 import { dayNight } from '../../metro/dayNight';
@@ -348,10 +350,15 @@ export function sharedFoliageAtlas(renderer: THREE.WebGLRenderer): THREE.Texture
 }
 
 /** Tileable greyscale detail (bark furrows or forest-floor litter); colour comes from vertex colours. */
-function makeDetail(renderer: THREE.WebGLRenderer, kind: 'bark' | 'ground'): THREE.CanvasTexture {
-  const S = 512;
-  const [c, g] = canvas(S, S);
-  const img = g.createImageData(S, S);
+const DETAIL = 512;
+function makeDetail(renderer: THREE.WebGLRenderer, kind: 'bark' | 'ground'): THREE.DataTexture {
+  const t = pixelTexture(DETAIL, true);
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  farmedLater(`forest/${kind}`, () => detailPixels(kind), (px) => fillPixels(t, px));
+  return t;
+}
+function detailPixels(kind: 'bark' | 'ground'): Uint8ClampedArray<ArrayBuffer> {
+  const S = DETAIL, img = { data: new Uint8ClampedArray(S * S * 4) };
   const P = 16;
   const pn = (x: number, y: number, p: number): number => {
     const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
@@ -374,13 +381,7 @@ function makeDetail(renderer: THREE.WebGLRenderer, kind: 'bark' | 'ground'): THR
       img.data[o] = b; img.data[o + 1] = b; img.data[o + 2] = b; img.data[o + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  t.needsUpdate = true;
-  return t;
+  return img.data;
 }
 
 // ---- shader patches -------------------------------------------------------------------------------------------------
@@ -675,9 +676,9 @@ export interface ForestBuild {
   stats: { calls: number; triangles: number };
 }
 
-export function buildForest(renderer: THREE.WebGLRenderer, terraceFireflies: ReadonlyArray<readonly [number, number, number]> = []): ForestBuild {
-  const group = new THREE.Group();
-  group.name = 'metroForest';
+interface ForestShapes { bark: THREE.BufferGeometry; ground: THREE.BufferGeometry; foliage: THREE.BufferGeometry; trees: number }
+/** Trees, ferns, boulders and floor, one geometry per material. */
+function forestShapes(): ForestShapes {
   const all = planForest(), living = hallVersion === 'grand';
   // the shell's terraces stand where some of the outermost plants stood; crowns may brush its skin, never grow through it
   const free = (p: { x: number; z: number }, pad: number): boolean => shellClearance(p.x, Y0 + 1, p.z) > pad;
@@ -763,6 +764,16 @@ export function buildForest(renderer: THREE.WebGLRenderer, terraceFireflies: Rea
     ico.dispose();
   }
 
+  return { bark: bark.build(false, false), ground: ground.build(false, false), foliage: fol.build(true, true), trees: plan.trees.length };
+}
+/** The forest's part of the farm (core/farm). */
+export const FOREST_JOBS = { 'forest/shapes': forestShapes, 'forest/bark': () => detailPixels('bark'), 'forest/ground': () => detailPixels('ground') };
+export type ForestJob = keyof typeof FOREST_JOBS;
+
+export function buildForest(renderer: THREE.WebGLRenderer, terraceFireflies: ReadonlyArray<readonly [number, number, number]> = []): ForestBuild {
+  const group = new THREE.Group();
+  group.name = 'metroForest';
+  const living = hallVersion === 'grand', { bark: barkGeo, ground: groundGeo, foliage: folGeo, trees } = farmed('forest/shapes', forestShapes);
   const barkTex = makeDetail(renderer, 'bark');
   const groundTex = makeDetail(renderer, 'ground');
   const atlas = sharedFoliageAtlas(renderer);
@@ -776,9 +787,6 @@ export function buildForest(renderer: THREE.WebGLRenderer, terraceFireflies: Rea
   patchForest(groundMat, 'ground', { glow: true });
   if (!living) patchForest(folMat, 'foliage', { wind: true, foliage: true });
 
-  const barkGeo = bark.build(false, false);
-  const groundGeo = ground.build(false, false);
-  const folGeo = fol.build(true, true);
   const meshes = [new THREE.Mesh(barkGeo, barkMat), new THREE.Mesh(groundGeo, groundMat), new THREE.Mesh(folGeo, folMat)];
   meshes[0]!.name = 'forestBark'; meshes[1]!.name = 'forestFloor'; meshes[2]!.name = 'forestFoliage';
   for (const m of meshes) {
@@ -787,7 +795,7 @@ export function buildForest(renderer: THREE.WebGLRenderer, terraceFireflies: Rea
     m.frustumCulled = true;
     group.add(m);
   }
-  const fireflies = buildFireflies(plan.trees.length * 26, terraceFireflies);
+  const fireflies = buildFireflies(trees * 26, terraceFireflies);
   group.add(fireflies);
   const life = buildForestLife(forestGroundY);
   group.add(life.group);

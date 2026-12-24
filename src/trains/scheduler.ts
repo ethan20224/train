@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import type { BuildContext, FrameInfo, TrainVoice, WorldModule } from '../core/types';
+import { ripe } from '../core/farm';
+import { uploadBuffers } from '../core/upload';
+import { startPrograms } from '../core/warmup';
 import { FLAGSHIP, FLAGSHIP_TRACK, ISLANDS, RAIL, TRACKS, flagshipLength } from '../layout';
 import { interlocking, network } from '../tracks/network';
 import { applyInteriorMapping } from '../flagship/exterior/interiorMap';
@@ -90,6 +93,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   // interior-mapped windows: one small warm room rendered into a cubemap at load, ray-traced per pane
   const roomCube = buildRoomProxyCubemap(ctx.renderer, ctx.materials);
   exteriorMats.windows = applyInteriorMapping(exteriorMats.glass, roomCube, { roomDepth: 2.8, gain: 0.8 });
+  await ripe(['flagship/body']);
   const { group: model, vehicles } = buildFlagshipModel(exteriorMats);
   model.visible = false;
   root.add(model);
@@ -139,7 +143,6 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     });
   });
   let compileScene: THREE.Scene | null = null;
-  const uploadTarget = new THREE.WebGLRenderTarget(1, 1);
   const sections = new SectionManager(ctx.materials, {
     onBuilt: (_b, all) => {
       setTrainRegions([...boarding, ...all], dockedOffset, interiorDocked);
@@ -150,20 +153,12 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     },
     compile: (g) => {
       if (!compileScene) return;
-      ctx.renderer.compile(g, ctx.camera, compileScene);
-      // upload its buffers now too (into a 1x1 target, nothing culled): showing it later never uploads mid-walk
-      const culled: THREE.Object3D[] = [];
-      g.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh && o.frustumCulled) {
-          o.frustumCulled = false;
-          culled.push(o);
-        }
-      });
       const prev = ctx.renderer.getRenderTarget();
-      ctx.renderer.setRenderTarget(uploadTarget);
-      ctx.renderer.render(g, ctx.camera);
+      ctx.renderer.setRenderTarget(ctx.frameTarget);
+      startPrograms(ctx.renderer, g, ctx.camera, compileScene);
       ctx.renderer.setRenderTarget(prev);
-      for (const o of culled) o.frustumCulled = true;
+      // upload its buffers now too: showing it later never uploads mid-walk
+      uploadBuffers(ctx.renderer, g, ctx.camera);
     },
   });
   model.add(sections.group, sections.shadowGroup);
@@ -411,7 +406,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   }
 
   /** One environment capture on FE beside the docked train (mid-length, y 3) for the exterior metals only. */
-  const finalize = (c: BuildContext): void => {
+  const finalize = async (c: BuildContext): Promise<void> => {
     const fe = ISLANDS.find((i) => i.id === 'FE')!;
     const at = new THREE.Vector3(fe.centerX, 3, RAIL.trainStopNoseZ + flagshipLength() / 2);
     const wasVisible = model.visible;
@@ -422,22 +417,24 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     yieldGlass.envMap = env;
     yieldGlass.needsUpdate = true;
     compileScene = c.scene;
+    sections.prepare();
     // the sun's shadow camera(s) also render the interior's shadow-proxy layer
     c.scene.traverse((o) => {
       const l = o as THREE.DirectionalLight;
       if (l.isDirectionalLight && l.castShadow) l.shadow.camera.layers.enable(SHADOW_LAYER);
     });
-    // the yielded glass's program, compiled now (first sight of a real interior from the platform never compiles)
-    if (windowMeshes[0]![0]) {
-      const m0 = windowMeshes[0]![0]!;
-      m0.material = yieldGlass;
-      c.renderer.compile(m0, c.camera, c.scene);
-      m0.material = exteriorMats.windows;
-    }
     doors.applyEnv();
     (nameplate.material as THREE.MeshPhysicalMaterial).envMap = env;
     (nameplate.material as THREE.MeshPhysicalMaterial).needsUpdate = true;
-    // Upload every LOD level now (geometry + programs), so a level first needed mid-run never hitches or shows up as a
+    // the programs that go with the train's own capture; the yielded glass's too (first sight of a real interior from the platform never compiles)
+    const m0 = windowMeshes[0]![0];
+    startPrograms(c.renderer, model, c.camera, c.scene);
+    if (m0) {
+      m0.material = yieldGlass;
+      startPrograms(c.renderer, m0, c.camera, c.scene);
+      m0.material = exteriorMats.windows;
+    }
+    // Upload every LOD level now (geometry; its programs are on their way), so a level first needed mid-run never hitches or shows up as a
     // GPU resource change: render the model alone, all levels forced visible, into a 1x1 target.
     const lods: THREE.LOD[] = [];
     model.traverse((o) => {
@@ -449,20 +446,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
       l.autoUpdate = false;
       for (const lv of l.levels) lv.object.visible = true;
     }
-    const culled: THREE.Object3D[] = [];
-    model.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh && o.frustumCulled) {
-        o.frustumCulled = false; // off-screen sections too
-        culled.push(o);
-      }
-    });
-    const rt = new THREE.WebGLRenderTarget(1, 1);
-    const prevTarget = c.renderer.getRenderTarget();
-    c.renderer.setRenderTarget(rt);
-    c.renderer.render(model, c.camera);
-    c.renderer.setRenderTarget(prevTarget);
-    rt.dispose();
-    for (const o of culled) o.frustumCulled = true;
+    uploadBuffers(c.renderer, model, c.camera);
     for (const l of lods) l.autoUpdate = true;
     model.visible = shown;
   };

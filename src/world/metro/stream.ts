@@ -3,7 +3,7 @@ import { forestGroundY } from '../../metro/forestGround';
 import { planLilies, planStones } from '../../metro/streamPlan';
 import { buildKoi, buildLilies } from './streamKoi';
 import { buildStreamStones } from './streamStones';
-import { buildStreamWater } from './streamWater';
+import { buildStreamWater, waterShape } from './streamWater';
 
 /**
  * The stream and the koi pond (user-approved 2026-11-24, layout STREAM in layoutMetro.ts, plan and terrain carve in
@@ -21,6 +21,9 @@ export interface StreamBuild {
   update(realTimeSec: number): void;
   stats: { calls: number; triangles: number };
 }
+
+/** The farm's part of the stream (core/farm). */
+export const streamWaterShape = (): unknown => waterShape(planStones(forestGroundY).wet);
 
 export function buildStream(): StreamBuild {
   const group = new THREE.Group();

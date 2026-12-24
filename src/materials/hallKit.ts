@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../core/types';
+import { farmedLater } from '../core/farm';
+import { fillPixels, pixelTexture } from '../core/farm/pixels';
 import { hallVersion } from '../core/hallVersion';
 import { BALCONY, KIOSK } from '../layout';
 import { FLOOR_POLISH, primeHallEnv, tagHallEnv } from '../lighting/hallEnv';
@@ -74,28 +76,22 @@ type Rgb = readonly [number, number, number];
 const hex = (h: number): Rgb => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
 
-function paint(size: number, srgb: boolean, px: (u: number, v: number, out: Float32Array) => void): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d');
-  if (!g) throw new Error('hallKit: 2D canvas unavailable');
-  const img = g.createImageData(size, size);
+/** RGBA texels, first row on top. Clamped and rounded as a canvas stores them. */
+type Pixels = Uint8ClampedArray<ArrayBuffer>;
+function paint(size: number, px: (u: number, v: number, out: Float32Array) => void): Pixels {
+  const data = new Uint8ClampedArray(size * size * 4);
   const o = new Float32Array(3);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       px((x + 0.5) / size, 1 - (y + 0.5) / size, o);
       const i = (y * size + x) * 4;
-      img.data[i] = o[0]!;
-      img.data[i + 1] = o[1]!;
-      img.data[i + 2] = o[2]!;
-      img.data[i + 3] = 255;
+      data[i] = o[0]!;
+      data[i + 1] = o[1]!;
+      data[i + 2] = o[2]!;
+      data[i + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  return t;
+  return data;
 }
 
 interface MarbleSpec {
@@ -105,7 +101,7 @@ interface MarbleSpec {
   broad: number; fine: number; size: number;
 }
 /** Bedded marble: clouds, a few broad drifting veins, hairlines crossing them. Integer band counts keep it tileable. */
-function marbleTexture(s: MarbleSpec): THREE.CanvasTexture {
+function marblePixels(s: MarbleSpec): Pixels {
   const n1 = lattice(s.seed);
   const n2 = lattice(s.seed + 17);
   const n3 = lattice(s.seed + 41);
@@ -117,7 +113,7 @@ function marbleTexture(s: MarbleSpec): THREE.CanvasTexture {
     const d = Math.abs(t - Math.floor(t) - 0.5) / w;
     return d > 6 ? 0 : 1 / (1 + d * d) - 0.027;
   };
-  return paint(s.size, true, (u, v, o) => {
+  return paint(s.size, (u, v, o) => {
     const w1 = n1(u, v, 3) - 0.5;
     const w2 = n2(u, v, 7) - 0.5;
     const w3 = n3(u, v, 17) - 0.5;
@@ -152,7 +148,7 @@ const STONE: Rgb = hex(0xf0e2c6);
 const COURSES = 8;
 const BLOCKS = 4;
 /** Ashlar colour and joint normals: courses 0.8 m, blocks 1.6 m, running bond, each block its own shade. */
-function ashlarTextures(size: number): { map: THREE.CanvasTexture; normalMap: THREE.CanvasTexture } {
+function ashlarPixels(size: number): { map: Pixels; normal: Pixels } {
   const body = limestone(11);
   const tone = lattice(71);
   const mm = 1 / (ASHLAR_TILE * 1000);
@@ -165,7 +161,7 @@ function ashlarTextures(size: number): { map: THREE.CanvasTexture; normalMap: TH
     const fv = v * COURSES - cy;
     return { du: Math.min(fu, 1 - fu) / BLOCKS / mm, dv: Math.min(fv, 1 - fv) / COURSES / mm, cx, cy };
   };
-  const map = paint(size, true, (u, v, o) => {
+  const map = paint(size, (u, v, o) => {
     const e = edge(u, v);
     const d = Math.min(e.du, e.dv);
     const shade = 0.94 + 0.1 * tone((e.cx + 0.5) / 16, (e.cy + 0.5) / 16, 16) - (d < 7 ? 0.3 : d < 16 ? 0.07 : 0);
@@ -181,7 +177,7 @@ function ashlarTextures(size: number): { map: THREE.CanvasTexture; normalMap: TH
     return Math.min(1, d / 22);
   };
   const h = 1 / size;
-  const normalMap = paint(size, false, (u, v, o) => {
+  const normal = paint(size, (u, v, o) => {
     const dx = (height(u - h, v) - height(u + h, v)) * 0.75;
     const dy = (height(u, v - h) - height(u, v + h)) * 0.75;
     const l = 1 / Math.hypot(dx, dy, 1);
@@ -189,12 +185,12 @@ function ashlarTextures(size: number): { map: THREE.CanvasTexture; normalMap: TH
     o[1] = (dy * l * 0.5 + 0.5) * 255;
     o[2] = (l * 0.5 + 0.5) * 255;
   });
-  return { map, normalMap };
+  return { map, normal };
 }
 
-function limestoneTexture(size: number): THREE.CanvasTexture {
+function limestonePixels(size: number): Pixels {
   const body = limestone(23);
-  return paint(size, true, (u, v, o) => {
+  return paint(size, (u, v, o) => {
     const k = body(u, v, 1) * 1.02;
     for (let i = 0; i < 3; i++) o[i] = STONE[i as 0 | 1 | 2] * k;
   });
@@ -319,6 +315,14 @@ void main() {
 }
 
 // ---------------------------------------------------------------------------------------------
+/** The hall's painted stones, worked out by the farm (core/farm). */
+export const HALL_STONE = {
+  'hall/cream': () => marblePixels({ seed: 3, a: 0xf6ecd8, b: 0xe9d7b7, vein: 0xc49a66, hair: 0x9c7a55, broad: 0.5, fine: 0.5, size: 1024 }),
+  'hall/siena': () => marblePixels({ seed: 8, a: 0xd9bd8e, b: 0xc19a66, vein: 0x8c6340, hair: 0xefe0c0, broad: 0.5, fine: 0.45, size: 1024 }),
+  'hall/verde': () => marblePixels({ seed: 21, a: 0x10201a, b: 0x20382e, vein: 0x4f7462, hair: 0xc8b583, broad: 0.55, fine: 0.62, size: 1024 }),
+  'hall/ashlar': () => ashlarPixels(1024),
+  'hall/limestone': () => limestonePixels(512),
+};
 let kit: HallKit | null = null;
 
 /** The one set of hall materials (built on first use). */
@@ -330,16 +334,17 @@ export function hallKit(renderer: THREE.WebGLRenderer, brass: THREE.MeshStandard
     t.anisotropy = aniso;
     return t;
   };
-  const creamMap = sharp(marbleTexture({ seed: 3, a: 0xf6ecd8, b: 0xe9d7b7, vein: 0xc49a66, hair: 0x9c7a55, broad: 0.5, fine: 0.5, size: 1024 }));
-  const sienaMap = sharp(marbleTexture({ seed: 8, a: 0xd9bd8e, b: 0xc19a66, vein: 0x8c6340, hair: 0xefe0c0, broad: 0.5, fine: 0.45, size: 1024 }));
-  const verdeMap = sharp(marbleTexture({ seed: 21, a: 0x10201a, b: 0x20382e, vein: 0x4f7462, hair: 0xc8b583, broad: 0.55, fine: 0.62, size: 1024 }));
-  const ash = ashlarTextures(1024);
-  sharp(ash.map);
-  sharp(ash.normalMap);
-  const stoneMap = sharp(limestoneTexture(512));
+  const marble = (name: 'hall/cream' | 'hall/siena' | 'hall/verde' | 'hall/limestone', size: number): THREE.DataTexture => {
+    const t = sharp(pixelTexture(size, true));
+    farmedLater(name, HALL_STONE[name], (px) => fillPixels(t, px));
+    return t;
+  };
+  const creamMap = marble('hall/cream', 1024), sienaMap = marble('hall/siena', 1024), verdeMap = marble('hall/verde', 1024), stoneMap = marble('hall/limestone', 512);
+  const ashlarMap = sharp(pixelTexture(1024, true)), ashlarNormal = sharp(pixelTexture(1024, false));
+  farmedLater('hall/ashlar', HALL_STONE['hall/ashlar'], (px) => { fillPixels(ashlarMap, px.map); fillPixels(ashlarNormal, px.normal); });
   const std = (name: string, p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => tagHallEnv(new THREE.MeshStandardMaterial({ name, metalness: 0, ...p }));
 
-  const ashlar = std('hallAshlar', { map: ash.map, normalMap: ash.normalMap, roughness: 0.74, envMapIntensity: 0.66 });
+  const ashlar = std('hallAshlar', { map: ashlarMap, normalMap: ashlarNormal, roughness: 0.74, envMapIntensity: 0.66 });
   corniceGlow(ashlar, 0.5);
   const carved = std('hallCarved', { map: stoneMap, roughness: 0.66, envMapIntensity: 0.66 });
   corniceGlow(carved, 0.5);
@@ -370,11 +375,13 @@ export interface FrontageMarbles {
   light: THREE.Material;
   lightTile: number;
 }
+/** Tile sizes of `frontageMarbles`. */
+export const frontageTiles = (lib: MaterialLibrary): { darkTile: number; lightTile: number } => (hallVersion === 'grand' ? { darkTile: MARBLE_TILE, lightTile: MARBLE_TILE } : { darkTile: lib.tileSize('darkMarble'), lightTile: lib.tileSize('columnMarble') });
 /** Marbles of the shopfronts and the hotel frontages, which stand in the hall: the hall's own when restored, the library's in the original. */
 export function frontageMarbles(renderer: THREE.WebGLRenderer, lib: MaterialLibrary): FrontageMarbles {
   if (hallVersion === 'grand') {
     const { verde, cream } = hallKit(renderer, lib.get('brass'));
-    return { dark: verde, darkTile: MARBLE_TILE, light: cream, lightTile: MARBLE_TILE };
+    return { dark: verde, light: cream, ...frontageTiles(lib) };
   }
   const dark = lib.get('darkMarble').clone();
   dark.roughness = 0.24;
@@ -382,5 +389,5 @@ export function frontageMarbles(renderer: THREE.WebGLRenderer, lib: MaterialLibr
   const light = lib.get('columnMarble').clone();
   if (light.normalScale) light.normalScale.set(0.1, 0.1);
   light.roughness = 0.38;
-  return { dark, darkTile: lib.tileSize('darkMarble'), light, lightTile: lib.tileSize('columnMarble') };
+  return { dark, light, ...frontageTiles(lib) };
 }

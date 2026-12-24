@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/types';
 import { FLAGSHIP, FLAGSHIP_SECTION_IDS, flagshipLength, flagshipSectionLocal, type FlagshipSectionId } from '../../layout';
 import type { Region } from '../../player/regions';
-import { buildPromenadeSection, promenadePlan, type PromenadeBuild } from './promenade';
+import { farmed, isRipe, plant } from '../../core/farm';
+import { interiorMaterials } from './materials';
+import { promenadePlan } from './promenade';
+import { sectionParts } from './sectionJob';
 
 /**
  * Per-section interior streaming (Phase 3 Task 3).
@@ -41,13 +44,16 @@ const HALF_BODY = FLAGSHIP.bodyWidth / 2;
 /** Meshes kept at the 'far' tier (by Parts name suffix). */
 const COARSE = /:(walls|wallsPlaster|ceiling|slabEdge|panels|liner|floor\d|doors|runner|runnerBorder|stairs|beams)$/;
 
+/** A section as it stands in the train. */
+export interface SectionView { group: THREE.Group; meshes: THREE.Mesh[]; regions: Region[] }
+
 interface Slot {
   id: FlagshipSectionId;
   i: number;
   z0: number;
   z1: number;
   hasVoid: boolean;
-  build: PromenadeBuild | null;
+  build: SectionView | null;
   coarse: THREE.Mesh[];
   fine: THREE.Mesh[];
   tier: Tier;
@@ -55,7 +61,7 @@ interface Slot {
 
 export interface SectionManagerOptions {
   /** A section was built: its regions (train-local) and the full list so far. */
-  onBuilt?(build: PromenadeBuild, allRegions: readonly Region[]): void;
+  onBuilt?(build: SectionView, allRegions: readonly Region[]): void;
   /** A section's real interior started / stopped showing. */
   onVisible?(i: number, on: boolean): void;
   /** Compile a freshly built group's programs against the live scene (renderer.compile). */
@@ -99,12 +105,28 @@ export class SectionManager {
     return this.slots.length - 1;
   }
 
+  /** Shapes from the farm (or worked out here if it has not got to them), materials from the library. */
+  private put(id: FlagshipSectionId): SectionView {
+    const mats = interiorMaterials(this.lib), parts = farmed(`section/${id}`, () => sectionParts(id)), group = new THREE.Group();
+    group.name = `flagship-interior-${id}`;
+    const meshes = parts.meshes.map((p) => {
+      const m = new THREE.Mesh(p.geometry, mats.get(p.mat));
+      m.name = p.name; m.userData.mat = p.mat; m.userData.bake = p.bake; m.matrixAutoUpdate = false;
+      group.add(m);
+      return m;
+    });
+    return { group, meshes, regions: parts.regions };
+  }
+
+  /** Lines the sections up with the farm's workers: the warm-up then only puts finished shapes in place. */
+  prepare(): void { plant(this.slots.filter((s) => !s.build).map((s) => `section/${s.id}` as const)); }
+
   /** Build section i now if missing. */
   ensure(i: number, why: 'sync' | 'warm' = 'sync'): Slot {
     const s = this.slots[i]!;
     if (s.build) return s;
     const t0 = performance.now();
-    const b = buildPromenadeSection(s.id, this.lib);
+    const b = this.put(s.id);
     s.build = b;
     b.group.visible = false;
     for (const m of b.meshes) {
@@ -186,7 +208,7 @@ export class SectionManager {
       for (let k = 0; k < n; k++) if (want[k] === 'hidden') want[k] = 'far';
       for (let k = 0; k < n; k++) if (want[k] === 'full') need.push(k);
       // preload ahead in the walk direction: first in line for the warm-up (built + compiled before it is needed)
-      for (const k of [cur + 2 * this.dir, cur + 3 * this.dir]) if (k >= 0 && k < n && !this.slots[k]!.build) preload.push(k);
+      for (const k of [cur + 2 * this.dir, cur + 3 * this.dir]) if (k >= 0 && k < n && !this.slots[k]!.build && isRipe(`section/${this.slots[k]!.id}`)) preload.push(k);
     } else if (dist < OUTSIDE_SHOW && Math.abs(cam.x) < BESIDE_X) {
       for (const s of this.slots) {
         const gap = z < s.z0 ? s.z0 - z : z > s.z1 ? z - s.z1 : 0;
@@ -205,7 +227,7 @@ export class SectionManager {
       let best = preload.length ? preload[0]! : -1;
       let bd = best >= 0 ? -1 : Infinity;
       for (const s of this.slots) {
-        if (s.build) continue;
+        if (s.build || !isRipe(`section/${s.id}`)) continue;
         const d = z < s.z0 ? s.z0 - z : z > s.z1 ? z - s.z1 : 0;
         if (d < bd) {
           bd = d;

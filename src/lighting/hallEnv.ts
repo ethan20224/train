@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { blackEnv } from '../core/warmup';
 import { CONCOURSE, VAULT } from '../layout';
+import { envsKept, keptCube, keptEnv, noteCube, noteEnv } from './envStore';
 
 /**
  * The Grand Hall's own reflection capture. Hall materials tagged with `tagHallEnv` look the capture up from where each fragment stands,
@@ -55,26 +57,21 @@ const FILL_AT = '#include <lights_fragment_maps>';
 
 const CAPTURE_SIZE = 512;
 const tagged = new Set<THREE.MeshStandardMaterial>();
-let placeholder: THREE.WebGLRenderTarget | null = null;
+let placeholder: THREE.Texture | null = null;
 
 /**
  * Gives tagged materials a black environment in the capture's exact format before anything compiles, so each compiles once instead of
  * once without an environment and again after the capture. Call before the first `tagHallEnv`.
  */
 export function primeHallEnv(renderer: THREE.WebGLRenderer): void {
-  if (placeholder) return;
-  const rt = new THREE.WebGLCubeRenderTarget(CAPTURE_SIZE, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, generateMipmaps: false, minFilter: THREE.LinearFilter });
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  placeholder = pmrem.fromCubemap(rt.texture);
-  pmrem.dispose();
-  rt.dispose();
+  placeholder ??= blackEnv(renderer, CAPTURE_SIZE);
 }
 
 /** Opts a hall material into the hall capture. Call at build time (before the lighting module finalizes). */
 export function tagHallEnv<T extends THREE.MeshStandardMaterial>(mat: T): T {
   if (tagged.has(mat)) return mat;
   tagged.add(mat);
-  mat.envMap = placeholder?.texture ?? null;
+  mat.envMap = placeholder;
   const prev = mat.onBeforeCompile.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prev(shader, renderer);
@@ -94,6 +91,12 @@ export function tagHallEnv<T extends THREE.MeshStandardMaterial>(mat: T): T {
  */
 export function captureHallEnv(renderer: THREE.WebGLRenderer, scene: THREE.Scene, pmrem: THREE.PMREMGenerator): THREE.CubeTexture | null {
   if (tagged.size === 0) return null;
+  if (envsKept()) {
+    const env = keptEnv('hall');
+    for (const m of tagged) m.envMap = env;
+    placeholder = null;
+    return keptCube();
+  }
   const hidden: THREE.Object3D[] = [];
   scene.traverse((o) => {
     if (o.userData[NO_HALL_CAPTURE] && o.visible) {
@@ -114,7 +117,8 @@ export function captureHallEnv(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     env?.dispose();
     env = next;
   }
-  placeholder?.dispose();
+  if (env) noteEnv('hall', env);
+  noteCube(rt);
   placeholder = null;
   scene.remove(cam);
   for (const o of hidden) o.visible = true;

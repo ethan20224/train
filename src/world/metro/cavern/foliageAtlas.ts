@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { farmedLater } from '../../../core/farm';
+import { fillPixels, pixelTexture } from '../../../core/farm/pixels';
 
 /**
  * Painted foliage of the Living Cavern: two 2048 px atlases, each with a normal map painted leaf for leaf, so every leaf of a card catches the
@@ -112,17 +114,23 @@ function vines(b: Brush, [ox, oy, w, h]: Rect, n: number, leafy: number): void {
   }
 }
 
-function build(renderer: THREE.WebGLRenderer, seed: number, paint: (b: Brush) => void): AtlasMaps {
-  const mk = (): CanvasRenderingContext2D => { const c = document.createElement('canvas'); c.width = c.height = S; return c.getContext('2d', { willReadFrequently: true })!; };
+/** Colour and normals of an atlas as RGBA texels, first row on top. */
+interface AtlasPixels { color: Uint8ClampedArray<ArrayBuffer>; normal: Uint8ClampedArray<ArrayBuffer> }
+function build(seed: number, paint: (b: Brush) => void): AtlasPixels {
+  const mk = (): CanvasRenderingContext2D => { const c = typeof document === 'undefined' ? new OffscreenCanvas(S, S) : document.createElement('canvas'); c.width = c.height = S; return c.getContext('2d', { willReadFrequently: true })! as CanvasRenderingContext2D; };
   const c = mk(), n = mk();
   n.fillStyle = 'rgb(128,128,255)'; n.fillRect(0, 0, S, S);
   paint(new Brush(c, n, rand(seed)));
   // clear texels take a leaf's colour, so nothing dark creeps in from the gaps when the card is small
-  const d = c.getImageData(0, 0, S, S).data, px = new Uint8Array(d.buffer.slice(0) as ArrayBuffer);
-  for (let i = 0; i < px.length; i += 4) { const a = px[i + 3]!; if (a < 250) { const k = a / 255; px[i] = px[i]! * k + 56 * (1 - k); px[i + 1] = px[i + 1]! * k + 78 * (1 - k); px[i + 2] = px[i + 2]! * k + 32 * (1 - k); } }
-  const map = new THREE.DataTexture(px, S, S, THREE.RGBAFormat), normalMap = new THREE.CanvasTexture(n.canvas);
-  map.colorSpace = THREE.SRGBColorSpace; map.flipY = true;
-  for (const t of [map, normalMap]) { t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; }
+  const px = c.getImageData(0, 0, S, S).data;
+  for (let i = 0; i < px.length; i += 4) { const a = px[i + 3]!; if (a < 250) { const k = a / 255; px[i] = Math.trunc(px[i]! * k + 56 * (1 - k)); px[i + 1] = Math.trunc(px[i + 1]! * k + 78 * (1 - k)); px[i + 2] = Math.trunc(px[i + 2]! * k + 32 * (1 - k)); } }
+  return { color: px, normal: n.getImageData(0, 0, S, S).data };
+}
+/** The textures at once, their texels when the farm has painted them. */
+function atlasMaps(renderer: THREE.WebGLRenderer, name: 'atlas/garden' | 'atlas/jungle'): AtlasMaps {
+  const map = pixelTexture(S, true), normalMap = pixelTexture(S, false);
+  for (const t of [map, normalMap]) { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); }
+  farmedLater(name, ATLAS[name], (px) => { fillPixels(map, px.color); fillPixels(normalMap, px.normal); });
   return { map, normalMap };
 }
 
@@ -154,8 +162,7 @@ function rosette(b: Brush, [ox, oy, w, h]: Rect, n: number, spread: number, widt
 export interface AtlasMaps { map: THREE.Texture; normalMap: THREE.Texture }
 let garden: AtlasMaps | null = null, jungle: AtlasMaps | null = null;
 /** Same cells as the original forest atlas: two sprays of leaves, two fronds, hanging moss, bromeliad, orchid. */
-export function gardenAtlas(renderer: THREE.WebGLRenderer): AtlasMaps {
-  return (garden ??= build(renderer, 911, (b) => {
+const gardenPixels = (): AtlasPixels => build(911, (b) => {
     const { rnd } = b;
     b.clip([0, 0, 1024, 1024], () => spray(b, [0, 0, 1024, 1024], 15, 15, 0.115, 'oval', 0));
     b.clip([1024, 0, 1024, 1024], () => spray(b, [1024, 0, 1024, 1024], 13, 15, 0.15, 'lance', 1));
@@ -163,10 +170,8 @@ export function gardenAtlas(renderer: THREE.WebGLRenderer): AtlasMaps {
     b.clip([1024, 1024, 512, 1024], () => { for (let k = 0; k < 190; k++) { let x = 1024 + 512 * (0.08 + 0.84 * rnd()), y = 1024 + rnd() * 70; const len = 1024 * (0.3 + rnd() * 0.64) * (1 - Math.abs(x - 1280) / 520), p: Array<[number, number]> = [[x, y]]; for (let i = 0; i < 18; i++) { x += (rnd() - 0.5) * 8; y += len / 18; p.push([x, y]); } b.stroke(p, 1.6 + rnd() * 2.6, [128, 138, 84], 0.55 + rnd() * 0.5); } });
     b.clip([1536, 1024, 512, 512], () => { rosette(b, [1536, 1024, 512, 512], 22, 1.35, 0.05, [GREEN[1]!, GREEN[2]!, [84, 110, 50]]); for (let k = 0; k < 9; k++) b.leaf(1792 + (rnd() - 0.5) * 16, 1024 + 440 - k * 30, -Math.PI / 2 + (k % 2 ? 0.7 : -0.7), 74 - k * 4, 26, k % 2 ? [186, 48, 52] : [210, 84, 60], 0.95, 'lance'); });
     b.clip([1536, 1536, 512, 512], () => { b.stroke([[1613, 1997], [1690, 1760], [1800, 1650], [1997, 1690]], 6, [90, 100, 50]); for (let k = 0; k < 9; k++) { const t = 0.2 + k * 0.09; flowers(b, 1613 + 384 * t, 1990 - 520 * t + 330 * t * t, 190, 1, 5, [[214, 132, 178], [236, 196, 216], [196, 84, 150]], [214, 160, 50]); } });
-  }));
-}
-export function jungleAtlas(renderer: THREE.WebGLRenderer): AtlasMaps {
-  return (jungle ??= build(renderer, 4711, (b) => {
+});
+const junglePixels = (): AtlasPixels => build(4711, (b) => {
     const { rnd } = b, P = PX;
     b.clip(P.ivy, () => curtain(b, P.ivy, 13, 13, 0.125, 'heart', 0));
     b.clip(P.fernFall, () => {
@@ -183,5 +188,7 @@ export function jungleAtlas(renderer: THREE.WebGLRenderer): AtlasMaps {
     b.clip(P.paddle, () => { const [x, y, w, h] = P.paddle; b.leaf(x + w / 2, y + h - 8, -Math.PI / 2, h * 0.97, w * 0.6, [96, 122, 44], 1, 'oval', 0.05); b.c.globalCompositeOperation = 'destination-out'; for (let k = 0; k < 14; k++) { const s = rnd() < 0.5 ? -1 : 1, yy = y + h * (0.12 + 0.72 * rnd()); b.c.beginPath(); b.c.moveTo(x + w / 2 + s * w * (0.1 + rnd() * 0.1), yy); b.c.lineTo(x + w / 2 + s * w * 0.6, yy - h * 0.12); b.c.lineTo(x + w / 2 + s * w * 0.6, yy - h * (0.12 + 0.012 + rnd() * 0.02)); b.c.fill(); } b.c.globalCompositeOperation = 'source-over'; });
     b.clip(P.bromeliad, () => { rosette(b, P.bromeliad, 20, 1.4, 0.06, [GREEN[2]!, [112, 118, 56]]); rosette(b, [P.bromeliad[0] + 90, P.bromeliad[1] + 130, 204, 214], 12, 1.0, 0.09, [[196, 58, 44], [214, 96, 52], [172, 40, 50]]); });
     b.clip(P.orchid, () => { const [x, y] = P.orchid; for (const s of [-1, 1]) { b.stroke([[x + 192, y + 376], [x + 192 + s * 50, y + 170], [x + 192 + s * 150, y + 90]], 4, [96, 104, 52]); for (let k = 0; k < 7; k++) { const t = 0.3 + k * 0.11; flowers(b, x + 192 + s * 150 * t ** 1.5, y + 376 - 290 * t, 170, 1, 5, [[232, 196, 212], [214, 130, 176], [240, 226, 220]], [208, 156, 52]); } } });
-  }));
-}
+});
+export const ATLAS = { 'atlas/garden': gardenPixels, 'atlas/jungle': junglePixels };
+export const gardenAtlas = (renderer: THREE.WebGLRenderer): AtlasMaps => (garden ??= atlasMaps(renderer, 'atlas/garden'));
+export const jungleAtlas = (renderer: THREE.WebGLRenderer): AtlasMaps => (jungle ??= atlasMaps(renderer, 'atlas/jungle'));

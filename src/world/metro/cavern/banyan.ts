@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farmed } from '../../../core/farm';
 import { CAVERN, DROPLETS, FUNICULAR, OCULUS, funicularCrownAt } from '../../../layoutMetro';
 import { noise2 } from '../../../metro/cavernShell';
 import { EAST_PATCH, EAST_U, breach, eastRelief, mouthDistance, rng, ss } from '../../../metro/cavernRelief';
@@ -22,8 +23,8 @@ export interface BanyanBuild { group: THREE.Group; deepMaterials: THREE.Material
 const BARK_A: RGB = [0.44, 0.34, 0.24], BARK_B: RGB = [0.17, 0.125, 0.088], EARTH: RGB = [0.055, 0.045, 0.032], MOSS_DK: RGB = [0.06, 0.085, 0.02], MOSS_LT: RGB = [0.17, 0.215, 0.05], LICHEN: RGB = [0.33, 0.34, 0.24];
 const TAU = Math.PI * 2;
 
-export function buildBanyan(renderer: THREE.WebGLRenderer, kit: MetroMaterials): BanyanBuild {
-  const group = new THREE.Group(); group.name = 'metroBanyan';
+interface BanyanShapes { roots: THREE.BufferGeometry; limbs: THREE.BufferGeometry; crown: THREE.BufferGeometry; plants: THREE.BufferGeometry; rootTriangles: number }
+export function banyanShapes(): BanyanShapes {
   const roots = reliefMesh(EAST_PATCH, eastRelief, CAVERN.baseFloorY - 0.05, -33.7, 0.2, 0.22, (v, n, _p, u, y, cavity) => {
     const up = ss(0.05, 0.6, n.y), g = 0.55 * noise2(u * 0.9 + 3, y * 0.6 - 7) + 0.45 * noise2(u * 0.2 + 40, y * 0.09), damp = ss(-52, -72, y), patch = noise2(u * 0.33 - 4, y * 0.3 + 8);
     const moss = Math.min(1, up * 0.95 + ss(0.03, 0.22, cavity) * 0.5 + 0.75 * ss(0.5, 0.78, patch) * (0.45 + 0.55 * damp)) * (0.55 + 0.45 * damp), lich = ss(0.66, 0.8, noise2(u * 1.3 + 9, y * 1.3 + 4)) * (1 - moss);
@@ -82,7 +83,16 @@ export function buildBanyan(renderer: THREE.WebGLRenderer, kit: MetroMaterials):
     else if (k > 0.9985) { const h = 0.7 + rnd() * 1.4, t = V3(-out.z, 0, out.x); hang(plants, p.clone().addScaledVector(out, 0.03), p.clone().addScaledVector(out, 0.2).add(V3(0, -h, 0)), t.multiplyScalar(0.3 + rnd() * 0.2), out, { cell: 'vineA', top: tint, low: tint, w0: 0.05, w1: 0.4, ph: rnd() * TAU }); }
   });
 
-  // ---- materials
+  // limbs and ropes join the relief: same attributes
+  const lg = limbs.build(false, false), n3 = lg.getAttribute('color').count, c4 = new Float32Array(n3 * 4), c3 = lg.getAttribute('color');
+  for (let i = 0; i < n3; i++) c4.set([c3.getX(i), c3.getY(i), c3.getZ(i), 0.75], i * 4);
+  lg.setAttribute('color', new THREE.BufferAttribute(c4, 4));
+  return { roots: roots.geometry, limbs: lg, crown: crown.build(true, true), plants: plants.build(true, true), rootTriangles: roots.triangles };
+}
+
+export function buildBanyan(renderer: THREE.WebGLRenderer, kit: MetroMaterials): BanyanBuild {
+  const group = new THREE.Group(); group.name = 'metroBanyan';
+  const { roots, limbs: lg, crown: cg, plants: pg, rootTriangles } = farmed('cavern/banyan', banyanShapes);
   const bark = new THREE.MeshStandardMaterial({ name: 'metroDeepBanyanBark', color: 0xffffff, vertexColors: true, roughness: 0.93, metalness: 0, envMapIntensity: 1.6 }), tex = { value: kit.deep.strata.map };
   patchForest(bark, 'banyan', {});
   const prev = bark.onBeforeCompile.bind(bark);
@@ -107,18 +117,14 @@ export function buildBanyan(renderer: THREE.WebGLRenderer, kit: MetroMaterials):
   };
   bark.customProgramCacheKey = () => 'cavernBanyan';
   installSurface(bark, 'bark', { dapple: 0.62, pool: 0, spill: 0.14 });
-  // limbs and ropes join the relief: same attributes
-  const lg = limbs.build(false, false), n3 = lg.getAttribute('color').count, c4 = new Float32Array(n3 * 4), c3 = lg.getAttribute('color');
-  for (let i = 0; i < n3; i++) c4.set([c3.getX(i), c3.getY(i), c3.getZ(i), 0.75], i * 4);
-  lg.setAttribute('color', new THREE.BufferAttribute(c4, 4));
-  const wood = new THREE.Mesh(roots.geometry, bark), branches = new THREE.Mesh(lg, bark);
+  const wood = new THREE.Mesh(roots, bark), branches = new THREE.Mesh(lg, bark);
   wood.renderOrder = 1; wood.name = 'banyanRoots'; branches.name = 'banyanLimbs';
-  const leaf = foliageMaterial(renderer, 'metroBanyanLeaves', 'garden', 1.5), fern = foliageMaterial(renderer, 'metroBanyanPlants', 'jungle', 1.8), cg = crown.build(true, true), pg = plants.build(true, true), cm = new THREE.Mesh(cg, leaf), pm = new THREE.Mesh(pg, fern);
+  const leaf = foliageMaterial(renderer, 'metroBanyanLeaves', 'garden', 1.5), fern = foliageMaterial(renderer, 'metroBanyanPlants', 'jungle', 1.8), cm = new THREE.Mesh(cg, leaf), pm = new THREE.Mesh(pg, fern);
   cm.name = 'banyanCrown'; pm.name = 'banyanPlants';
   for (const m of [wood, branches, cm]) m.castShadow = true;
   for (const m of [wood, branches, cm, pm]) { m.receiveShadow = true; group.add(m); }
   pm.userData.noShadow = true;
-  return { group, deepMaterials: [bark, leaf, fern], triangles: roots.triangles + (lg.index!.count + cg.index!.count + pg.index!.count) / 3 };
+  return { group, deepMaterials: [bark, leaf, fern], triangles: rootTriangles + (lg.index!.count + cg.index!.count + pg.index!.count) / 3 };
 }
 
 /** What is left of the shell where the banyan came through: broken slabs of its stone, pushed out and tipped by the roots. Drawn with the shell. */

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { envsKept, keptEnv, noteEnv } from '../../lighting/envStore';
 import type { MaterialLibrary } from '../../core/types';
 
 /**
@@ -220,6 +221,7 @@ export function fresnelGlass(m: THREE.MeshPhysicalMaterial): void {
  * Flagship itself (the caller hides it), stay out of the capture. Returns the PMREM texture (owned by the caller).
  */
 export function captureFlagshipEnv(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3): THREE.Texture {
+  if (envsKept()) return keptEnv('flagship')!;
   const hidden: THREE.Object3D[] = [];
   scene.traverse((o) => {
     if (o.userData.noCapture && o.visible) {
@@ -245,5 +247,6 @@ export function captureFlagshipEnv(renderer: THREE.WebGLRenderer, scene: THREE.S
   rt.dispose();
   for (const o of hidden) o.visible = true;
   envRT.texture.name = 'flagshipEnv';
+  noteEnv('flagship', envRT);
   return envRT.texture;
 }

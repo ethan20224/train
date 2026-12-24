@@ -43,10 +43,11 @@ export interface LoungeMaterials {
   crystal: THREE.MeshStandardMaterial;
 }
 
+/** Thickness of the doorway's walnut lining. */
+const DOOR_LINE = 0.028;
 export interface LoungeInput {
   lib: MaterialLibrary;
-  hall: Buckets;
-  atlas: PaperAtlas;
+  shapes: LoungeShapes;
   mats: LoungeMaterials;
   stoneMat: THREE.Material;
 }
@@ -199,18 +200,16 @@ function addChandelier(lBrass: Bucket, glow: Bucket, crystal: Bucket, cx: number
   }
 }
 
-export function buildLounge(inp: LoungeInput): LoungeResult {
-  const { lib, hall, atlas, mats, stoneMat } = inp;
-  const group = new THREE.Group();
-  group.name = 'lounge';
-
+type LoungePart = 'stone' | 'plaster' | 'plain' | 'wood' | 'brass' | 'leather' | 'carpet' | 'glass' | 'mirror' | 'crystal' | 'fabric';
+export type LoungeShapes = Record<LoungePart, THREE.BufferGeometry | null>;
+/** Everything in the lounge that stands still, one geometry per material. Furniture also fills the hall's shared buckets. */
+export function loungeShapes(lib: MaterialLibrary, hall: Buckets, atlas: PaperAtlas): LoungeShapes {
   const lWood = new Bucket(lib, lib.tileSize('wood'));
   const lBrass = new Bucket(lib, lib.tileSize('brass'));
   const lLeather = new Bucket(lib, 0.6, true);
   const lPlaster = new Bucket(lib, 0.85);
   const lPlain = new Bucket(lib, 2.0);
   const lCarpet = new Bucket(lib, 2.0);
-  const lFabric = new Bucket(null, 1, true);
   const lGlass = new Bucket(null);
   const lStone = new Bucket(lib, 11.0);
   const lMirror = new Bucket(null);
@@ -569,13 +568,28 @@ export function buildLounge(inp: LoungeInput): LoungeResult {
   const only = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('lk') : null;
   for (const p of LOUNGE_PIECES) if (!only || only.split(',').includes(p.kind)) addPiece(lb, atlas, p);
 
+  const LINE = DOOR_LINE;
+  // walnut lining of the doorway reveal (through the wall's back layer, z -2 .. -0.55) so the stone never shows
+  for (const s of [-1, 1]) lWood.add(box(s * DOOR_HALF - (s > 0 ? LINE : 0), FLOOR, R.door.zMin, s * DOOR_HALF + (s > 0 ? 0 : LINE), FLOOR + DOOR_H, -0.55));
+  lWood.add(box(-DOOR_HALF, FLOOR + DOOR_H - LINE, R.door.zMin, DOOR_HALF, FLOOR + DOOR_H, -0.55));
+  return {
+    stone: lStone.merge(), plaster: lPlaster.merge(), plain: lPlain.merge(), wood: lWood.merge(), brass: lBrass.merge(), leather: lLeather.merge(), carpet: lCarpet.merge(),
+    glass: lGlass.merge(), mirror: lMirror.merge(), crystal: lCrystal.merge(), fabric: fabricGeo.length ? mergeFabric(fabricGeo) : null,
+  };
+}
+
+export function buildLounge(inp: LoungeInput): LoungeResult {
+  const { lib, mats, stoneMat, shapes } = inp;
+  const group = new THREE.Group();
+  group.name = 'lounge';
+
   // ===========================================================================================
   // 6. Doors: tall walnut and etched-glass double doors that swing open as the player nears
   // ===========================================================================================
   const doorGroup = new THREE.Group();
   doorGroup.name = 'loungeDoors';
   const leaves: Array<{ pivot: THREE.Group; side: number }> = [];
-  const LINE = 0.028;
+  const LINE = DOOR_LINE;
   const leafW = DOOR_HALF - LINE - 0.008;
   const leafH = DOOR_H - LINE - 0.012;
   const zMid = (R.door.zMin + R.door.zMin + 1.45) / 2; // inside the wall's back layer (z -2 .. -0.55)
@@ -641,16 +655,12 @@ export function buildLounge(inp: LoungeInput): LoungeResult {
     doorGroup.add(pivot);
     leaves.push({ pivot, side });
   }
-  // walnut lining of the doorway reveal (through the wall's back layer, z -2 .. -0.55) so the stone never shows
-  for (const s of [-1, 1]) lWood.add(box(s * DOOR_HALF - (s > 0 ? LINE : 0), FLOOR, R.door.zMin, s * DOOR_HALF + (s > 0 ? 0 : LINE), FLOOR + DOOR_H, -0.55));
-  lWood.add(box(-DOOR_HALF, FLOOR + DOOR_H - LINE, R.door.zMin, DOOR_HALF, FLOOR + DOOR_H, -0.55));
   group.add(doorGroup);
 
   // ===========================================================================================
   // 7. Emit meshes
   // ===========================================================================================
-  const emit = (bk: Bucket, mat: THREE.Material, name: string, shadow: boolean, receive = true): void => {
-    const g = bk.merge();
+  const emit = (g: THREE.BufferGeometry | null, mat: THREE.Material, name: string, shadow: boolean, receive = true): void => {
     if (!g) return;
     const m = new THREE.Mesh(g, mat);
     m.name = name;
@@ -658,18 +668,18 @@ export function buildLounge(inp: LoungeInput): LoungeResult {
     m.receiveShadow = receive;
     group.add(m);
   };
-  emit(lStone, stoneMat, 'loungeStone', true);
-  emit(lPlaster, mats.plaster, 'loungeSilk', false);
-  emit(lPlain, mats.plain, 'loungePlaster', false);
-  emit(lWood, mats.wood, 'loungeWalnut', true);
-  emit(lBrass, mats.brass, 'loungeBrass', false);
-  emit(lLeather, mats.leather, 'loungeLeather', true);
-  emit(lCarpet, mats.carpet, 'loungeCarpet', false);
-  emit(lGlass, mats.glass, 'loungeGlass', false);
-  emit(lMirror, mats.mirror, 'loungeMirrors', false);
-  emit(lCrystal, mats.crystal, 'loungeCrystal', false, false);
+  emit(shapes.stone, stoneMat, 'loungeStone', true);
+  emit(shapes.plaster, mats.plaster, 'loungeSilk', false);
+  emit(shapes.plain, mats.plain, 'loungePlaster', false);
+  emit(shapes.wood, mats.wood, 'loungeWalnut', true);
+  emit(shapes.brass, mats.brass, 'loungeBrass', false);
+  emit(shapes.leather, mats.leather, 'loungeLeather', true);
+  emit(shapes.carpet, mats.carpet, 'loungeCarpet', false);
+  emit(shapes.glass, mats.glass, 'loungeGlass', false);
+  emit(shapes.mirror, mats.mirror, 'loungeMirrors', false);
+  emit(shapes.crystal, mats.crystal, 'loungeCrystal', false, false);
   {
-    const merged = fabricGeo.length ? mergeFabric(fabricGeo) : null;
+    const merged = shapes.fabric;
     if (merged) {
       const m = new THREE.Mesh(merged, mats.fabric);
       m.name = 'loungeDrapes';
@@ -678,7 +688,6 @@ export function buildLounge(inp: LoungeInput): LoungeResult {
       group.add(m);
     }
   }
-  void lFabric;
 
   // ===========================================================================================
   // 8. Door animation

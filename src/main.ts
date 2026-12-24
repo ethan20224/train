@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { applyPreset, parsePreset } from './core/presets';
 import { dayNight } from './metro/dayNight';
 import { PostFX } from './core/postfx';
+import { afterStart, beginStartup, endCaptures, finalizeWorld, prepareWorld, warmDeepNow } from './core/startup';
 import { QualityController, parseQualityTier, parseRung } from './core/quality';
 import type { BuildContext, FrameInfo, WorldModule } from './core/types';
 import { createMaterialLibrary } from './materials/library';
@@ -112,6 +113,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 async function boot(): Promise<void> {
+  beginStartup();
   installLightSkips();
   const canvas = document.getElementById('scene') as HTMLCanvasElement;
   const renderer = new THREE.WebGLRenderer({
@@ -177,7 +179,7 @@ async function boot(): Promise<void> {
   window.__meridian.ticketUi = () => ticketUi.debugState;
   window.__meridian.board = () => boardControl?.rows() ?? null;
   window.__meridian.skyHint = () => skyHint.debugState;
-  const ctx: BuildContext = { renderer, scene, camera, materials, audio, quality: quality.state };
+  const ctx: BuildContext = { renderer, scene, camera, frameTarget: postfx.composer.inputBuffer, materials, audio, quality: quality.state };
 
   setDynamicRegions(metroDynamicRegions);
   // --- build all modules in parallel -------------------------------------------------------------
@@ -205,20 +207,19 @@ async function boot(): Promise<void> {
   for (const m of modules) scene.add(m.object);
   scene.updateMatrixWorld(true);
   excludeUnreachableLocalLights(scene);
-  await materials.ready;
-  setProgress(0.9);
-  await renderer.compileAsync(scene, camera);
+  await prepareWorld(ctx, modules);
   setProgress(0.95);
 
   // --- one-time finalize hooks (lighting: env capture etc.), sequential in module order -----------
-  for (const m of modules) await m.finalize?.(ctx);
+  await finalizeWorld(ctx, modules);
   const metroRoot = modules.find((m) => m.name === 'metro')?.object;
   if (!metroRoot) throw new Error('metro module missing');
   const depthLook = new DepthLook({
     renderer, scene, camera, postfx, metroRoot,
     surfaceRoots: modules.filter((m) => m.name !== 'lighting' && m.name !== 'metro').map((m) => m.object),
   });
-  await depthLook.captureMetro();
+  await depthLook.captureMetro(warmDeepNow);
+  endCaptures(ctx);
   if (camPreset) (metroRoot.userData.stageTrainsForPreset as ((p: typeof camPreset) => void) | undefined)?.(camPreset);
   const getMetroTrains = (metroRoot.userData.getTrains as (() => readonly unknown[]) | undefined) ?? (() => []);
   const getMetroPsds = (metroRoot.userData.getPsdState as (() => readonly unknown[]) | undefined) ?? (() => []);
@@ -240,7 +241,6 @@ async function boot(): Promise<void> {
   });
   // Guarantee: the static sun shadow map is rendered once, then never again (autoUpdate = false).
   renderer.shadowMap.needsUpdate = true;
-  renderer.render(scene, camera);
   postfx.render(0); // also warms the post-processing programs
   setProgress(1);
 
@@ -322,6 +322,7 @@ async function boot(): Promise<void> {
     tick(t);
   });
   window.__meridian.ready = true;
+  afterStart(ctx);
 
   // --- entering the experience ----------------------------------------------------------------------
   let entered = false;
