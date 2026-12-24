@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { PresetName } from '../core/presets';
 import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
 import { hallVersion } from '../core/hallVersion';
+import { ripe } from '../core/farm';
+import { metroJobs } from '../core/farm/plan';
 import { DISC, METRO_TRAIN, OCULUS, PORTALS, VESPER, ZONES } from '../layoutMetro';
 import { disc } from '../metro/disc';
 import { lifts } from '../metro/lifts';
@@ -96,6 +98,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   const impostors = buildMetroImpostors();
 
   const assetsLoading = loadMetroAssets(ctx); // overlaps the synchronous builds below
+  await ripe(metroJobs(hallVersion)); // the other modules build meanwhile
   const kit = createMetroMaterials(ctx.renderer, ctx.materials);
   const oculus = buildOculus(ctx.materials, kit);
   const voidShell = buildVoidShell(ctx.materials, kit);

@@ -5,6 +5,7 @@
 // can show any of them: it swaps shared per-design geometry and sets plain material values, so it never makes a material or compiles a shader.
 // Draw calls per train: <= 10 (9 near, 8 far).
 import * as THREE from 'three';
+import { farmed } from '../core/farm';
 import { WARM, buildDesign, lineOf, type DesignId } from './trainDesigns';
 import { applyInteriorLight, createInteriorMaterial, type InteriorLight } from './trainInteriorMaterial';
 import { doorOffsets, type LineId } from './tracks';
@@ -33,6 +34,11 @@ const cache = new Map<DesignId, TrainGeometry>();
 export function getTrainGeometry(design: DesignId): TrainGeometry {
   const hit = cache.get(design);
   if (hit) return hit;
+  const geo = farmed(`train/${design}`, () => trainShapes(design));
+  cache.set(design, geo);
+  return geo;
+}
+export function trainShapes(design: DesignId): TrainGeometry {
   const parts = buildDesign(design);
   const dg = parts.doorGlass.build();
   // measure door centres from the door-glass leaf geometry (closed state, one side): cluster vertices by x
@@ -45,13 +51,11 @@ export function getTrainGeometry(design: DesignId): TrainGeometry {
     if (i === xs.length || xs[i]! - prev > 1.0) { doorCentres.push((lo + prev) / 2); lo = xs[i] ?? 0; }
     prev = xs[i] ?? prev;
   }
-  const geo: TrainGeometry = {
+  return {
     body: parts.body.build(), glass: parts.glass.build(), doorFrame: parts.doorFrame.build(), doorGlass: dg, lights: parts.lights.build(),
     stripe: parts.stripe.build(), underframe: parts.underframe.build(), upholstery: parts.upholstery.build(), trim: parts.trim.build(), card: parts.card.build(),
     doorCentres, doorOffsets: doorOffsets(),
   };
-  cache.set(design, geo);
-  return geo;
 }
 
 // ---- materials ----

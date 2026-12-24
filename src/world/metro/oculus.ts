@@ -183,7 +183,7 @@ export function buildGate(lib: MaterialLibrary, bronzeMat: THREE.Material, glass
   // `st`: static geometry of the same material folded into the same mesh (sign 0: it never slides), so it costs no extra draw call
   const combine = (a: THREE.BufferGeometry, b: THREE.BufferGeometry, st?: THREE.BufferGeometry | null): { geo: THREE.BufferGeometry; base: Float32Array; sign: Float32Array } => {
     const geo = mergeGeometries(st ? [st, a, b] : [a, b], false);
-    const base = Float32Array.from((geo.getAttribute('position') as THREE.BufferAttribute).array);
+    const base = Float32Array.from((geo.getAttribute('position') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage).array);
     const sign = new Float32Array(geo.getAttribute('position').count);
     const n0 = st ? st.getAttribute('position').count : 0;
     sign.fill(1, n0, n0 + a.getAttribute('position').count);

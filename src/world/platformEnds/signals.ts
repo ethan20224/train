@@ -79,7 +79,7 @@ export function buildSignals(b: Bags): { bind(lensGeo: Geo): (dt: number) => voi
 
   return {
     bind(lensGeo: Geo) {
-      const col = lensGeo.getAttribute('color') as THREE.BufferAttribute;
+      const col = (lensGeo.getAttribute('color') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
       const arr = col.array as Float32Array;
       const fill = (ref: LensRef, c: THREE.Color, amt: number): void => {
         const k = OFF + (1 - OFF) * amt;

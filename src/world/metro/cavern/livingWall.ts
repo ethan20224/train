@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farmed } from '../../../core/farm';
 import { PITCH, STATIONS, W, greenAt, noise2, sectionAt, shellInset } from '../../../metro/cavernShell';
 import { covered, rng } from '../../../metro/cavernRelief';
 import { walkSamples } from '../../../metro/walks';
@@ -19,8 +20,8 @@ const mul = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 /** Tones of the drifts: deep, fresh, olive, blue-green, golden. */
 const TONE: readonly RGB[] = [[0.82, 0.92, 0.8], [1.12, 1.12, 0.85], [1.18, 1.02, 0.7], [0.78, 0.98, 1.0], [1.42, 1.22, 0.7]];
 
-export function buildLivingWall(renderer: THREE.WebGLRenderer): LivingWallBuild {
-  const group = new THREE.Group(); group.name = 'metroLivingWall';
+/** One geometry per part of the cross, by its name. */
+export function livingWallShapes(): Record<string, THREE.BufferGeometry> {
   const rnd = rng(1912), parts = new Map<string, { proud: Mesher; curtain: Mesher }>(), ws = walkSamples(), walks = [...ws.ground, ...ws.air];
   /** Two layers per part: what stands proud is drawn first, the curtain from the top down, so most of what lies behind a leaf is never shaded. */
   const partOf = (x: number, z: number, curtain = false): Mesher => {
@@ -89,11 +90,15 @@ export function buildLivingWall(renderer: THREE.WebGLRenderer): LivingWallBuild 
     if (rnd() < 0.7) { const L = 1.2 + rnd() ** 2 * 6, r = V.rTop + 1.0 + rnd() * 0.25; hang(falls, at2(r, V.ringY + 0.1), at2(r + 0.12, V.ringY - L), t.clone().multiplyScalar(0.3 + rnd() * 0.25), n, { cell: rnd() < 0.6 ? 'vineA' : 'vineB', top: mul(tone, 0.8), low: tone, w0: 0.05, w1: 0.6 + L * 0.3, ph: rnd() * 6.28 }); }
   }
 
+  return Object.fromEntries([...parts].map(([name, { proud, curtain }]) => { proud.append(curtain); return [name, proud.build(true, true)]; }));
+}
+
+export function buildLivingWall(renderer: THREE.WebGLRenderer): LivingWallBuild {
+  const group = new THREE.Group(); group.name = 'metroLivingWall';
   const material = foliageMaterial(renderer, 'metroLivingWallFoliage', 'jungle');
   let triangles = 0;
-  for (const [name, { proud, curtain }] of parts) {
-    proud.append(curtain);
-    const g = proud.build(true, true), mesh = new THREE.Mesh(g, material);
+  for (const [name, g] of Object.entries(farmed('cavern/livingWall', livingWallShapes))) {
+    const mesh = new THREE.Mesh(g, material);
     mesh.name = `livingWall_${name}`; mesh.receiveShadow = true; mesh.userData.noShadow = true;
     triangles += g.index!.count / 3; group.add(mesh);
   }

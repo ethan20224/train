@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farmed } from '../../../core/farm';
 import { CAVERN_SHELL } from '../../../layoutMetro';
 import { ARMS, LEDGES, STATIONS, beds, ledgeBeds, rockColumn, rockHeight, ROCK_ROWS, ROCK_STEPS, OPENINGS, skinInset, type Bed } from '../../../metro/cavernShell';
 import { CELL, Mesher, card, frond, mulberry32, type Cell, type RGB } from '../forest';
@@ -18,9 +19,8 @@ export interface TerracesBuild { group: THREE.Group; deepMaterials: THREE.Materi
 const FOLDS = [0, 1, 2, 3] as const;
 interface Spill { station: number; fold: number }
 
-export function buildTerraces(renderer: THREE.WebGLRenderer): TerracesBuild {
-  const group = new THREE.Group();
-  group.name = 'metroTerraces';
+interface TerraceShapes { parts: Record<string, THREE.BufferGeometry>; water: THREE.BufferGeometry; fireflies: Array<readonly [number, number, number]> }
+export function terraceShapes(): TerraceShapes {
   const rnd = mulberry32(4207), TAU = Math.PI * 2;
   const parts = { south: new Mesher(), north: new Mesher(), east: new Mesher(), west: new Mesher() };
   const water = new Mesher();
@@ -170,10 +170,17 @@ export function buildTerraces(renderer: THREE.WebGLRenderer): TerracesBuild {
     water.quad(c[0]!, c[1]!, c[2]!, c[3]!);
   }
 
+  return { parts: Object.fromEntries(Object.entries(parts).map(([name, m]) => [name, m.build(true, true)])), water: water.build(true, false), fireflies };
+}
+
+export function buildTerraces(renderer: THREE.WebGLRenderer): TerracesBuild {
+  const group = new THREE.Group();
+  group.name = 'metroTerraces';
+  const { parts, water: wg, fireflies } = farmed('cavern/terraces', terraceShapes);
   const fol = foliageMaterial(renderer, 'metroTerraceFoliage', 'garden');
   let triangles = 0;
-  for (const [name, m] of Object.entries(parts)) {
-    const g = m.build(true, true), mesh = new THREE.Mesh(g, fol);
+  for (const [name, g] of Object.entries(parts)) {
+    const mesh = new THREE.Mesh(g, fol);
     mesh.name = `terracePlants_${name}`;
     mesh.receiveShadow = true;
     mesh.userData.noShadow = true; // small plants against the wall: their shadows would double the static shadow pass for nothing you can see
@@ -204,7 +211,7 @@ export function buildTerraces(renderer: THREE.WebGLRenderer): TerracesBuild {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uSpill * (0.06 + 0.35 * white);');
   };
   wet.customProgramCacheKey = () => 'terraceWater';
-  const wg = water.build(true, false), wm = new THREE.Mesh(wg, wet);
+  const wm = new THREE.Mesh(wg, wet);
   wm.name = 'terraceWater';
   wm.renderOrder = 0.1;
   wm.userData.noShadow = true;

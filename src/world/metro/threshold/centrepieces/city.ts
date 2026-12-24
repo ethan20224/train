@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farmed } from '../../../../core/farm';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../../../core/types';
 import { THRESHOLD, THRESHOLD_CENTREPIECES } from '../../../../layoutMetro';
@@ -212,12 +213,19 @@ export interface City {
   stats: { calls: number; triangles: number };
 }
 
+interface CityShapes { cases: THREE.BufferGeometry; west: THREE.BufferGeometry; east: THREE.BufferGeometry; rods: THREE.BufferGeometry; streets: THREE.BufferGeometry }
+export function cityShapes(): CityShapes {
+  const [w, e] = SIDES.map(buildCityHalf) as [ReturnType<typeof buildCityHalf>, ReturnType<typeof buildCityHalf>], west = SIDES[0] === 'west' ? w : e, east = west === w ? e : w;
+  return { cases: cases(), west: west.geometry, east: east.geometry, rods: rods(), streets: plate([...w.cast, ...e.cast]) };
+}
+
 export function buildCity(lib: MaterialLibrary, material: THREE.Material): City {
+  const shapes = farmed('void/city', cityShapes);
   const group = new THREE.Group();
   group.name = 'thresholdCity';
   let tris = 0;
   const add = <T extends THREE.Mesh>(m: T, name: string, order = 0): T => { still(m, name, order); group.add(m); tris += triangles(m.geometry); return m; };
-  add(new THREE.Mesh(cases(), material), 'cityCases');
+  add(new THREE.Mesh(shapes.cases, material), 'cityCases');
 
   const bronze = surfaceMaterial('cityBronze', {
     key: 'windows',
@@ -236,11 +244,10 @@ export function buildCity(lib: MaterialLibrary, material: THREE.Material): City 
     float wLit = mix(step(0.83, cpHash(vec3(floor(wQ), 3.0))) * wB.x * wB.y, 0.038, wFar);
     totalEmissiveRadiance += wOn * vec3(1.0, 0.6, 0.27) * 0.75 * wLit; }`,
   });
-  const cast: GlassFace[] = [];
-  for (const side of SIDES) { const h = buildCityHalf(side); cast.push(...h.cast); add(new THREE.Mesh(h.geometry, bronze), `cityBuildings_${side}`); }
+  for (const side of SIDES) add(new THREE.Mesh(shapes[side], bronze), `cityBuildings_${side}`);
 
   const uTrains = { value: Array.from({ length: MAX_TRAINS }, () => new THREE.Vector4(0, 0, 0, -9)) };
-  add(new THREE.Mesh(rods(), new THREE.ShaderMaterial({
+  add(new THREE.Mesh(shapes.rods, new THREE.ShaderMaterial({
     name: 'cityRods', uniforms: { uTrains },
     vertexShader: /* glsl */`
       attribute vec3 aCol; attribute float aLine;
@@ -300,7 +307,7 @@ export function buildCity(lib: MaterialLibrary, material: THREE.Material): City 
   })), 'cityTrainLights', 1);
 
   const smoked = roomLit(new THREE.MeshStandardMaterial({ name: 'cityStreets', vertexColors: true, transparent: true, depthWrite: false, metalness: 0, roughness: 0.09, envMapIntensity: 1.1 }), 'cityStreets');
-  add(new THREE.Mesh(plate(cast), smoked), 'cityStreets', 2);
+  add(new THREE.Mesh(shapes.streets, smoked), 'cityStreets', 2);
   add(lettering(), 'cityLettering', 1);
 
   const src = lib.get('metroGlassClear') as THREE.MeshPhysicalMaterial, clear = src.clone();

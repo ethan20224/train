@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { inkless } from '../../core/farm/inkless';
 import { SHOPS } from '../../layout';
 
 /**
@@ -342,12 +343,23 @@ function blade(g: G, x: number, y: number, w: number, h: number, a: string, b: s
   text(g, c, x + w / 2, y + h * 0.86, w * 0.12, '#f1dfa8', { spacing: 0.2, w: 500 });
 }
 
+/** Where everything on the atlas is, without painting it. */
+export const shopCells = (): ShopAtlas['cell'] => paintShopAtlas(inkless());
 export function makeShopAtlas(renderer: THREE.WebGLRenderer): ShopAtlas {
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const g = c.getContext('2d');
   if (!g) throw new Error('2d canvas unavailable');
+  const cell = paintShopAtlas(g), t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.needsUpdate = true;
+  return { texture: t, cell };
+}
+function paintShopAtlas(g: G): ShopAtlas['cell'] {
   g.fillStyle = '#e9dcc0';
   g.fillRect(0, 0, W, H);
   const cell: Record<string, UVRect> = {};
@@ -448,12 +460,5 @@ export function makeShopAtlas(renderer: THREE.WebGLRenderer): ShopAtlas {
   put('plain', 4060, 2000, 30, 30);
   g.fillStyle = '#ffffff';
   g.fillRect(4060, 2000, 30, 30);
-
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  t.generateMipmaps = true;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.needsUpdate = true;
-  return { texture: t, cell };
+  return cell;
 }

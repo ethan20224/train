@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { keepLive } from '../../core/release';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import { HALCYON, INFO_SCREENS, infoScreenSpecs, type InfoScreenSpec } from '../../layoutMetro';
@@ -252,7 +253,7 @@ export function buildInfoScreens(lib: MaterialLibrary, kit: MetroMaterials): Inf
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#05080c';
   ctx.fillRect(0, 0, ATLAS_W, ATLAS_H);
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = keepLive(new THREE.CanvasTexture(canvas));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.anisotropy = 8;

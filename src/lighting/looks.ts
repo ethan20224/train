@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js';
 import type { PostFX } from '../core/postfx';
+import { blackEnv, programsReady, startPrograms } from '../core/warmup';
 import { Airlock, lookFactor, sunWeights, type Zone } from '../core/zones';
 import { DEEP_LOOK, DEEP_SUN, THRESHOLD, VOID_LOOK } from '../layoutMetro';
 import { setDeepSunDirection, setSunMode } from './lighting';
@@ -87,6 +88,38 @@ const hasLight = (o: THREE.Object3D): boolean => {
   o.traverse((c) => { if ((c as THREE.Light).isLight) found = true; });
   return found;
 };
+
+/** Every material used outside the metro. */
+function hallMaterials(scene: THREE.Object3D, metroRoot: THREE.Object3D): Set<THREE.Material> {
+  const out = new Set<THREE.Material>();
+  const collect = (o: THREE.Object3D): void => {
+    if (o === metroRoot) return;
+    const mat = (o as { material?: THREE.Material | THREE.Material[] }).material;
+    if (mat) for (const m of Array.isArray(mat) ? mat : [mat]) if (m) out.add(m);
+    for (const c of o.children) collect(c);
+  };
+  collect(scene);
+  return out;
+}
+/** The materials that take the Threshold capture (see `tagThresholdEnv`). */
+function thresholdMaterials(metroRoot: THREE.Object3D, hallMats: ReadonlySet<THREE.Material>): Set<THREE.MeshStandardMaterial> {
+  const out = new Set<THREE.MeshStandardMaterial>();
+  metroRoot.traverse((o) => {
+    const mat = (o as { material?: THREE.Material | THREE.Material[] }).material;
+    if (!mat) return;
+    for (const m of Array.isArray(mat) ? mat : [mat]) {
+      if (m?.userData.thresholdEnv === true && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial === true && !hallMats.has(m)) out.add(m as THREE.MeshStandardMaterial);
+    }
+  });
+  return out;
+}
+/** Starts the programs the Threshold's materials use once they have their own capture (it is twice the size of the others). */
+export function startThresholdPrograms(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, metroRoot: THREE.Object3D): void {
+  const mats = thresholdMaterials(metroRoot, hallMaterials(scene, metroRoot)), black = blackEnv(renderer, 512);
+  for (const m of mats) m.envMap = black;
+  startPrograms(renderer, metroRoot, camera, scene, (m) => mats.has(m as THREE.MeshStandardMaterial));
+  for (const m of mats) { m.envMap = null; m.needsUpdate = true; }
+}
 
 /**
  * Depth-driven look (spec §5.1–5.3): blends surface <-> deep look by camera height, runs the airlock (which world is
@@ -343,16 +376,7 @@ export class DepthLook {
   async captureMetro(): Promise<void> {
     const { renderer, scene, camera, metroRoot } = this.d;
     // Materials shared with the hall (library instances such as floorMarble) must never take a metro env map.
-    const hallMats = new Set<THREE.Material>();
-    const collectHallMats = (o: THREE.Object3D): void => {
-      if (o === metroRoot) return;
-      const mat = (o as { material?: THREE.Material | THREE.Material[] }).material;
-      if (mat) {
-        for (const m of Array.isArray(mat) ? mat : [mat]) if (m) hallMats.add(m);
-      }
-      for (const c of o.children) collectHallMats(c);
-    };
-    collectHallMats(scene);
+    const hallMats = hallMaterials(scene, metroRoot);
     const pick = (key: string, optional = false): THREE.MeshStandardMaterial[] => {
       const all = (metroRoot.userData[key] ?? []) as THREE.Material[];
       const seen = new Set<THREE.MeshStandardMaterial>();
@@ -366,14 +390,7 @@ export class DepthLook {
       return kept;
     };
     // Materials tagged `userData.thresholdEnv` take the Threshold capture only (never the deep / void / both-zone ones).
-    const thrSet = new Set<THREE.MeshStandardMaterial>();
-    metroRoot.traverse((o) => {
-      const mat = (o as { material?: THREE.Material | THREE.Material[] }).material;
-      if (!mat) return;
-      for (const m of Array.isArray(mat) ? mat : [mat]) {
-        if (m?.userData.thresholdEnv === true && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial === true && !hallMats.has(m)) thrSet.add(m as THREE.MeshStandardMaterial);
-      }
-    });
+    const thrSet = thresholdMaterials(metroRoot, hallMats);
     const notThr = (m: THREE.MeshStandardMaterial): boolean => !thrSet.has(m);
     const thrMats = [...thrSet];
     const deepMats = pick('deepMaterials').filter(notThr);
@@ -427,7 +444,7 @@ export class DepthLook {
         this.blend(1);
         this.sun.intensity = DEEP_SUN.intensity;
         // Surface indirects and practicals must not bleed into the deep env / SH.
-        scene.environment = null;
+        scene.environment = blackEnv(renderer, 256);
         this.probe.intensity = 0;
         for (const { light } of this.dimmable) light.intensity = 0;
       } else {
@@ -506,7 +523,8 @@ export class DepthLook {
         }
       });
       renderer.setRenderTarget(postfx.composer.inputBuffer);
-      await renderer.compileAsync(scene, camera);
+      startPrograms(renderer, scene, camera, scene);
+      await programsReady(renderer);
       renderer.setRenderTarget(savedRT, savedFace, savedMip);
       // Warm actual Metal PSOs across both zones (disable frustum culling for 1 warmup draw so every mesh's PSO compiles now)
       scene.traverse((o) => {

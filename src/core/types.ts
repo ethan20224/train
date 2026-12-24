@@ -54,6 +54,8 @@ export interface BuildContext {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
+  /** The linear HDR buffer frames are drawn into: a program compiled for any other target is not the one the frame uses. */
+  frameTarget: THREE.WebGLRenderTarget;
   materials: MaterialLibrary;
   audio: AudioEngine;
   quality: QualityState;

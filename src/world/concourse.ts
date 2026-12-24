@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { BuildContext, MaterialName, WorldModule } from '../core/types';
+import { farmed, ripe } from '../core/farm';
+import { instancedMesh, instancedShape, type InstancedShape } from '../core/farm/instances';
 import { hallVersion } from '../core/hallVersion';
 import { GeoBag } from './concourse/geo';
 import { buildShell, type Bags } from './concourse/shell';
@@ -10,20 +12,21 @@ import { buildBalcony } from './concourse/balcony';
 import { buildChandeliers, buildCorniceLamps, buildSconces, buildTorcheres, type LampBags } from './concourse/fixtures';
 import { buildInscription, buildInscriptionFrieze } from './concourse/inscription';
 import { ASHLAR_TILE, CARVED_TILE, MARBLE_TILE, hallKit } from '../materials/hallKit';
+import { shapeLibrary } from '../materials/shapeLibrary';
 
-/**
- * The concourse: hall shell, coffered barrel vault, colonnade, windows, floor, balcony, stair, light fixtures.
- * Static geometry is merged per material (a handful of draw calls); repeats are instanced.
- * Each sub-builder is isolated so one failure can never take the whole world down.
- */
-export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
-  if (hallVersion === 'classic') return (await import('./classicHall/concourse')).buildConcourse(ctx);
-  const { materials } = ctx;
-  const root = new THREE.Group();
-  root.name = 'concourse';
-
+type Repeat = 'coffers' | 'rosettes' | 'columns' | 'capitals' | 'balusters';
+type ConcourseShapes = Record<keyof Bags | 'opal' | 'bulb' | 'crystal', THREE.BufferGeometry | null> & { repeats: Partial<Record<Repeat, InstancedShape>> };
+const guard = (name: string, fn: () => void): void => {
+  try {
+    fn();
+  } catch (e) {
+    console.error(`[concourse] ${name} failed`, e);
+  }
+};
+/** The hall's stone, metal and glass, one geometry per material, and what stands in it many times over. */
+export function concourseShapes(): ConcourseShapes {
+  const materials = shapeLibrary, any = shapeLibrary.get('brass');
   const bag = (m: MaterialName, tile?: number): GeoBag => new GeoBag(materials, m, tile);
-  const kit = hallKit(ctx.renderer, materials.get('brass'));
   // the material name only sets the default tile size; every hall bag states its own
   const bags: Bags = {
     stone: bag('wallStone', ASHLAR_TILE),
@@ -39,32 +42,21 @@ export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
   };
   const lamps: LampBags = { gilt: bags.gilt, brass: bags.brass, opal: bag('glass'), bulb: bag('glass'), crystal: bag('glass') };
 
-  const guard = (name: string, fn: () => void): void => {
-    try {
-      fn();
-    } catch (e) {
-      console.error(`[concourse] ${name} failed`, e);
-    }
-  };
-
-  const extra: THREE.Object3D[] = [];
+  const repeats: Partial<Record<Repeat, InstancedShape>> = {};
   guard('shell', () => {
-    const r = buildShell(bags, kit.vault, kit.gilt);
-    if (r.coffers) { r.coffers.name = 'coffers'; extra.push(r.coffers); }
-    if (r.rosettes) { r.rosettes.name = 'rosettes'; extra.push(r.rosettes); }
+    const r = buildShell(bags, any, any);
+    if (r.coffers) repeats.coffers = instancedShape(r.coffers);
+    if (r.rosettes) repeats.rosettes = instancedShape(r.rosettes);
   });
   guard('windows', () => buildWindows(bags));
   guard('colonnade', () => {
-    const r = buildColonnade(bags, materials, kit.cream, kit.gilt);
-    r.columns.name = 'columns';
-    r.capitals.name = 'capitals';
-    extra.push(r.columns, r.capitals);
+    const r = buildColonnade(bags, materials, any, any);
+    repeats.columns = instancedShape(r.columns);
+    repeats.capitals = instancedShape(r.capitals);
   });
   guard('floor', () => buildFloor(bags));
   guard('balcony', () => {
-    const r = buildBalcony(bags, materials, kit.cream);
-    r.balusters.name = 'balusters';
-    extra.push(r.balusters);
+    repeats.balusters = instancedShape(buildBalcony(bags, materials, any).balusters);
   });
   guard('fixtures', () => {
     buildChandeliers(lamps);
@@ -74,11 +66,30 @@ export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
   });
   guard('inscription', () => {
     buildInscriptionFrieze(bags.dark, bags.gilt);
-    extra.push(buildInscription(ctx.renderer, kit.gilt));
   });
 
-  const emit = (b: GeoBag, mat: THREE.Material, name: string, shadow: boolean): void => {
-    const g = b.merge();
+  const { opal, bulb, crystal } = lamps, merged = Object.fromEntries(Object.entries({ ...bags, opal, bulb, crystal }).map(([k, b]: [string, GeoBag]) => [k, b.merge()]));
+  return { ...merged, repeats } as ConcourseShapes;
+}
+
+/**
+ * The concourse: hall shell, coffered barrel vault, colonnade, windows, floor, balcony, stair, light fixtures.
+ * Static geometry is merged per material (a handful of draw calls); repeats are instanced.
+ * Each sub-builder is isolated so one failure can never take the whole world down.
+ */
+export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
+  if (hallVersion === 'classic') return (await import('./classicHall/concourse')).buildConcourse(ctx);
+  const { materials } = ctx;
+  await ripe(['hall/concourse']);
+  const root = new THREE.Group();
+  root.name = 'concourse';
+
+  const kit = hallKit(ctx.renderer, materials.get('brass'));
+  const shapes = farmed('hall/concourse', concourseShapes), extra: THREE.Object3D[] = [];
+  for (const [k, m] of [['coffers', kit.vault], ['rosettes', kit.gilt], ['columns', kit.cream], ['capitals', kit.gilt], ['balusters', kit.cream]] as const) { const q = shapes.repeats[k]; if (q) extra.push(instancedMesh(q, m, k)); }
+  guard('inscription', () => { extra.push(buildInscription(ctx.renderer, kit.gilt)); });
+
+  const emit = (g: THREE.BufferGeometry | null, mat: THREE.Material, name: string, shadow: boolean): void => {
     if (!g) return;
     const mesh = new THREE.Mesh(g, mat);
     mesh.name = name;
@@ -86,19 +97,19 @@ export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
     mesh.receiveShadow = true;
     root.add(mesh);
   };
-  emit(bags.stone, kit.ashlar, 'stone', true);
-  emit(bags.carved, kit.carved, 'carvedStone', true);
-  emit(bags.col, kit.cream, 'columnMarble', true);
-  emit(bags.siena, kit.siena, 'sienaMarble', false);
-  emit(bags.dark, kit.verde, 'darkMarble', true);
-  emit(bags.floor, kit.floor, 'floor', true);
-  emit(bags.gilt, kit.gilt, 'gilt', true);
-  emit(bags.brass, kit.bronze, 'brass', true);
-  emit(bags.iron, materials.get('castIron'), 'ironWork', true);
-  emit(bags.glass, materials.get('glass'), 'glass', false);
-  emit(lamps.opal, kit.opal, 'lampOpal', false);
-  emit(lamps.bulb, kit.bulb, 'lampBulb', false);
-  emit(lamps.crystal, kit.crystal, 'crystal', false);
+  emit(shapes.stone, kit.ashlar, 'stone', true);
+  emit(shapes.carved, kit.carved, 'carvedStone', true);
+  emit(shapes.col, kit.cream, 'columnMarble', true);
+  emit(shapes.siena, kit.siena, 'sienaMarble', false);
+  emit(shapes.dark, kit.verde, 'darkMarble', true);
+  emit(shapes.floor, kit.floor, 'floor', true);
+  emit(shapes.gilt, kit.gilt, 'gilt', true);
+  emit(shapes.brass, kit.bronze, 'brass', true);
+  emit(shapes.iron, materials.get('castIron'), 'ironWork', true);
+  emit(shapes.glass, materials.get('glass'), 'glass', false);
+  emit(shapes.opal, kit.opal, 'lampOpal', false);
+  emit(shapes.bulb, kit.bulb, 'lampBulb', false);
+  emit(shapes.crystal, kit.crystal, 'crystal', false);
   for (const o of extra) root.add(o);
 
   if (new URLSearchParams(window.location.search).get('debug') === '1') {

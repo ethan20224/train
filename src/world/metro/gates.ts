@@ -257,6 +257,7 @@ export function buildThresholdFixtures(
   const panelBase = statG.getAttribute('position').count; // animated-leaf vertices come last
   const pos = glassGeo.getAttribute('position') as THREE.BufferAttribute;
   const nrm = glassGeo.getAttribute('normal') as THREE.BufferAttribute;
+  for (const a of [pos, nrm]) a.setUsage(THREE.DynamicDrawUsage); // the leaves swing
   const base = Float32Array.from(pos.array);
   const baseN = Float32Array.from(nrm.array);
   mk(glassGeo, divGlass, 'thresholdGlass', 2);

@@ -3,6 +3,7 @@ import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerat
 import type { BuildContext, WorldModule } from '../core/types';
 import { BAYS, CAVERN, CONCOURSE, CROSS_OUTLINE, DEEP_SUN, LOUNGE_ROOM, SHED, SKY, VAULT } from '../layout';
 import { hallVersion } from '../core/hallVersion';
+import { blackEnv } from '../core/warmup';
 import { captureHallEnv } from './hallEnv';
 import { SUN_COLOR, SUN_DIR, lookShared } from './shared';
 
@@ -168,10 +169,6 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
     const { renderer, scene } = c;
     const fogHold = scene.fog;
     // 1. Static shadow map first, so the capture sees real sun pools.
-    renderer.shadowMap.needsUpdate = true;
-    renderer.render(scene, c.camera);
-    lookShared.shadowReady = true;
-
     // Safety net: modules that forgot to opt in still cast / receive (opaque standard materials only).
     scene.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -186,6 +183,7 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
     });
     renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, c.camera);
+    lookShared.shadowReady = true;
 
     // 2. Two-bounce capture: first without env, second including the first bounce.
     const hidden: THREE.Object3D[] = [];
@@ -211,7 +209,7 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
     // floor-reflection pass project it onto the room.
     lookShared.hallCube = captureHallEnv(renderer, scene, pmrem);
 
-    scene.environment = null;
+    scene.environment = blackEnv(renderer, CAPTURE_SIZE);
     cubeCam.update(renderer, scene);
     let envRT = pmrem.fromCubemap(rt.texture);
     scene.environment = envRT.texture;

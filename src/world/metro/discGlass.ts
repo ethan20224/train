@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farmed } from '../../core/farm';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary } from '../../core/types';
 import { DISC, DISC_GLASS as DG, GANGWAY, MEGA_LIFT as ML, OCULUS } from '../../layoutMetro';
@@ -386,9 +387,8 @@ export function enclosureSill(): THREE.BufferGeometry {
 /** The hall gangway's deck stops this far south of the axis (under the threshold) and its parapets run on to the doors. */
 export const ENCLOSURE_DECK_END = 3.82, ENCLOSURE_PARAPET_END = 3.635;
 
-export function buildDiscGlass(lib: MaterialLibrary): DiscGlassBuild {
-  const group = new THREE.Group();
-  group.name = 'discGlass';
+interface DiscGlassShapes { frame: THREE.BufferGeometry; steel: THREE.BufferGeometry; sleeveFrame: THREE.BufferGeometry; sleeveSteel: THREE.BufferGeometry; machine: THREE.BufferGeometry; ropes: THREE.BufferGeometry; panes: THREE.BufferGeometry }
+export function discGlassShapes(): DiscGlassShapes {
   // `hall`: above the floor (hall sun, casts shadows); `low`: below it (the void's own light)
   const white = { hall: new Bag(), low: new Bag() }, steel = { hall: new Bag(), low: new Bag() };
   const mover = new Bag(true);
@@ -677,6 +677,14 @@ export function buildDiscGlass(lib: MaterialLibrary): DiscGlassBuild {
     }
   }
 
+  return { frame: white.hall.merge(), steel: steel.hall.merge(), sleeveFrame: white.low.merge(), sleeveSteel: steel.low.merge(), machine: mover.merge(), ropes: ropeGeometry(), panes: glass.merge() };
+}
+
+export function buildDiscGlass(lib: MaterialLibrary): DiscGlassBuild {
+  const group = new THREE.Group();
+  group.name = 'discGlass';
+  const shapes = farmed('void/discGlass', discGlassShapes);
+
   // ---- materials -------------------------------------------------------------------------------------------------------------------------------
   const paintHall = (lib.get('metroWhitePaint') as THREE.MeshStandardMaterial).clone();
   paintHall.name = 'discGlassPaint';
@@ -710,20 +718,20 @@ export function buildDiscGlass(lib: MaterialLibrary): DiscGlassBuild {
     m.name = name;
     if (!shadow) m.userData.noShadow = true;
     group.add(m);
-    calls++; triangles += geo.getAttribute('position').count / 3;
+    calls++; triangles += (geo.index ?? geo.getAttribute('position')).count / 3;
     return m;
   };
-  add(white.hall.merge(), paintHall, 'discGlassFrame', true);
-  add(steel.hall.merge(), steelHall, 'discGlassSteel', true);
-  add(white.low.merge(), paintLow, 'discGlassSleeveFrame', false);
-  add(steel.low.merge(), steelLow, 'discGlassSleeveSteel', false);
-  const machine = add(mover.merge(), moverMat, 'discGlassMachine', false);
+  add(shapes.frame, paintHall, 'discGlassFrame', true);
+  add(shapes.steel, steelHall, 'discGlassSteel', true);
+  add(shapes.sleeveFrame, paintLow, 'discGlassSleeveFrame', false);
+  add(shapes.sleeveSteel, steelLow, 'discGlassSleeveSteel', false);
+  const machine = add(shapes.machine, moverMat, 'discGlassMachine', false);
   machine.geometry.computeBoundingSphere(); // the chain weights stay between their sprockets, the leaves under the beam
   machine.geometry.boundingSphere!.radius += 1;
-  add(ropeGeometry(), ropeMat, 'discGlassRopes', false);
-  add(glass.merge(), glassMat, 'discGlassPanes', false).renderOrder = 2;
+  add(shapes.ropes, ropeMat, 'discGlassRopes', false);
+  add(shapes.panes, glassMat, 'discGlassPanes', false).renderOrder = 2;
 
-  const link = linkGeometry(), nLinks = CHAIN.links * CHAINS.length;
+  const C = DM.chain, link = linkGeometry(), nLinks = CHAIN.links * CHAINS.length;
   const ids = new Float32Array(nLinks), chain = new THREE.InstancedMesh(link, chainMat, nLinks);
   CHAINS.forEach((a, c) => { const M = mastFrame(a); for (let i = 0; i < CHAIN.links; i++) { chain.setMatrixAt(c * CHAIN.links + i, M); ids[c * CHAIN.links + i] = i; } });
   link.setAttribute('aLink', new THREE.InstancedBufferAttribute(ids, 1));

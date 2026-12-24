@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { keepLive } from '../../core/release';
 import type { FrameInfo } from '../../core/types';
 import { BOARD, FLAGSHIP_TRACK, TRACKS } from '../../layout';
 import { FLAGSHIP_DEPARTS, FLAGSHIP_DESTINATION, FLAGSHIP_PLATFORM_LABEL } from '../../core/ticket';
@@ -188,7 +189,7 @@ export function buildBoard(renderer: THREE.WebGLRenderer): BoardRig {
   };
   drawStatic();
 
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = keepLive(new THREE.CanvasTexture(canvas));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   tex.minFilter = THREE.LinearMipmapLinearFilter;

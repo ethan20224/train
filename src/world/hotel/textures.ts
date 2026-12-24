@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { inkless } from '../../core/farm/inkless';
 import { rng } from '../concourse/geo';
 import type { RugCell } from './layoutData';
 
@@ -282,10 +283,16 @@ export interface PaperAtlas {
   posterCount: number;
 }
 
+const PAPER = 2048;
 export function makePaperAtlas(renderer: THREE.WebGLRenderer): PaperAtlas {
-  const W = 2048;
-  const H = 2048;
-  const [c, g] = canvas(W, H);
+  const [c, g] = canvas(PAPER, PAPER), places = paintPaperAtlas(g);
+  return { texture: finish(c, renderer), ...places };
+}
+/** Where everything on the atlas is, without painting it. */
+export const paperPlaces = (): Omit<PaperAtlas, 'texture'> => paintPaperAtlas(inkless());
+function paintPaperAtlas(g: CanvasRenderingContext2D): Omit<PaperAtlas, 'texture'> {
+  const W = PAPER;
+  const H = PAPER;
   g.fillStyle = '#e9dcc0';
   g.fillRect(0, 0, W, H);
   const cell: Record<string, UVRect> = {};
@@ -486,7 +493,7 @@ export function makePaperAtlas(renderer: THREE.WebGLRenderer): PaperAtlas {
   put('paper', 1024, 768, 256, 128);
   g.fillStyle = '#e4d6b6';
   g.fillRect(1024, 768, 256, 128);
-  return { texture: finish(c, renderer), cell, posterCount: POSTERS.length };
+  return { cell, posterCount: POSTERS.length };
 }
 
 // ---------------------------------------------------------------------------------------------

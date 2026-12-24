@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { frontageMarbles } from '../materials/hallKit';
+import { farmed, ripe } from '../core/farm';
+import { frontageMarbles, frontageTiles } from '../materials/hallKit';
+import { shapeLibrary } from '../materials/shapeLibrary';
 import type { BuildContext, WorldModule } from '../core/types';
 import { BOOKING_OFFICE, CONCIERGE, LOUNGE_ROOM } from '../layout';
 import { Bucket, countStats } from './hotel/kit';
@@ -8,9 +10,73 @@ import { buildBooking } from './hotel/booking';
 import { buildConcierge } from './hotel/concierge';
 import { rugGeometry, runnerGeometry } from './hotel/carpets';
 import { BALCONY_PIECES, BALCONY_RUGS, HALL_PIECES, HALL_RUGS, LOUNGE_RUGS } from './hotel/layoutData';
-import { buildLounge } from './hotel/lounge';
+import { buildLounge, loungeShapes, type LoungeShapes } from './hotel/lounge';
 import { buildHallDado } from './hotel/hallDado';
-import { makeBoothTexture, makeCarpetTexture, makeDamaskTexture, makeEtchedGlassTexture, makeFrondTexture, makeLeatherTexture, makePaperAtlas, makeRugAtlas, makeRunnerTexture } from './hotel/textures';
+import { makeBoothTexture, makeCarpetTexture, makeDamaskTexture, makeEtchedGlassTexture, makeFrondTexture, makeLeatherTexture, makePaperAtlas, makeRugAtlas, makeRunnerTexture, paperPlaces, type PaperAtlas } from './hotel/textures';
+
+const guard = (name: string, fn: () => void): void => {
+  try {
+    fn();
+  } catch (e) {
+    console.error(`[hotel] ${name} failed`, e);
+  }
+};
+
+interface HotelShapes { hall: { [K in keyof Buckets]: THREE.BufferGeometry | null }; lounge: LoungeShapes }
+/** The hotel's joinery and furniture, one geometry per material. */
+export function hotelShapes(): HotelShapes {
+  const lib = shapeLibrary, marbles = frontageTiles(lib), atlas = paperPlaces() as PaperAtlas;
+  // --- geometry buckets ----------------------------------------------------------------------
+  const b: Buckets = {
+    leather: new Bucket(lib, 0.6, true),
+    wood: new Bucket(lib, lib.tileSize('wood')),
+    brass: new Bucket(lib, lib.tileSize('brass')),
+    dark: new Bucket(lib, marbles.darkTile),
+    marble: new Bucket(lib, marbles.lightTile),
+    silver: new Bucket(null),
+    shade: new Bucket(null),
+    glow: new Bucket(null),
+    crystal: new Bucket(null),
+    greenGlass: new Bucket(null),
+    paper: new Bucket(null),
+    fronds: new Bucket(null),
+    iron: new Bucket(lib, lib.tileSize('castIron')),
+    booth: new Bucket(null),
+    mirror: new Bucket(null),
+  };
+
+  guard('booking', () => buildBooking(b, atlas));
+  guard('concierge', () => buildConcierge(b, atlas));
+  guard('furniture', () => {
+    const only = search.get('hk');
+    for (const p of [...BALCONY_PIECES, ...HALL_PIECES]) if (!only || only.split(',').includes(p.kind)) addPiece(b, atlas, p);
+  });
+  guard('hall dado', () => buildHallDado(b));
+  let lounge!: LoungeShapes;
+  guard('lounge', () => { lounge = loungeShapes(lib, b, atlas); });
+  guard('lounge plaque', () => {
+    // small brass plaque on the dark-marble skirting, hall side, just right of the doorway architrave
+    const r = atlas.cell.lounge;
+    if (!r) return;
+    const w = 0.72;
+    const h = 0.18;
+    const cx = 3.6;
+    const cy = LOUNGE_ROOM.floorY + 0.5;
+    const g = new THREE.PlaneGeometry(w, h);
+    const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, r.u0 + uv.getX(i) * (r.u1 - r.u0), r.v0 + uv.getY(i) * (r.v1 - r.v0));
+    g.translate(cx, cy, 0.318);
+    b.paper.add(g);
+    const t = 0.02;
+    for (const [x0, y0, x1, y1] of [[cx - w / 2 - t, cy - h / 2 - t, cx + w / 2 + t, cy - h / 2], [cx - w / 2 - t, cy + h / 2, cx + w / 2 + t, cy + h / 2 + t], [cx - w / 2 - t, cy - h / 2, cx - w / 2, cy + h / 2], [cx + w / 2, cy - h / 2, cx + w / 2 + t, cy + h / 2]] as const) {
+      b.brass.add(new THREE.BoxGeometry(x1 - x0, y1 - y0, 0.014).translate((x0 + x1) / 2, (y0 + y1) / 2, 0.318));
+    }
+  });
+  return { hall: Object.fromEntries(Object.entries(b).map(([k, v]: [string, Bucket]) => [k, v.merge()])) as HotelShapes['hall'], lounge };
+}
+/** Look-dev: `?hk=` / `?lk=` limit the furniture to some kinds. */
+const search = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+const allKinds = !search.has('hk') && !search.has('lk');
 
 /**
  * Hotel: first-class lounge on the balcony, booking office + concierge in the under-balcony frontage, hall restyle
@@ -19,16 +85,9 @@ import { makeBoothTexture, makeCarpetTexture, makeDamaskTexture, makeEtchedGlass
  */
 export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
   const { materials: lib, renderer } = ctx;
+  await ripe(['hall/hotel']);
   const root = new THREE.Group();
   root.name = 'hotel';
-
-  const guard = (name: string, fn: () => void): void => {
-    try {
-      fn();
-    } catch (e) {
-      console.error(`[hotel] ${name} failed`, e);
-    }
-  };
 
   // --- textures ----------------------------------------------------------------------------
   const atlas = makePaperAtlas(renderer);
@@ -102,60 +161,15 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
   });
   const loungeMats = { crystal: loungeCrystal, mirror: loungeMirror, wood: loungeWood, brass: loungeBrass, leather: loungeLeather, plaster: loungePlaster, plain: loungePlain, carpet: loungeCarpet, fabric: loungeFabric, glass: loungeGlass, doorGlass };
 
-  // --- geometry buckets ----------------------------------------------------------------------
-  const b: Buckets = {
-    leather: new Bucket(lib, 0.6, true),
-    wood: new Bucket(lib, lib.tileSize('wood')),
-    brass: new Bucket(lib, lib.tileSize('brass')),
-    dark: new Bucket(lib, marbles.darkTile),
-    marble: new Bucket(lib, marbles.lightTile),
-    silver: new Bucket(null),
-    shade: new Bucket(null),
-    glow: new Bucket(null),
-    crystal: new Bucket(null),
-    greenGlass: new Bucket(null),
-    paper: new Bucket(null),
-    fronds: new Bucket(null),
-    iron: new Bucket(lib, lib.tileSize('castIron')),
-    booth: new Bucket(null),
-    mirror: new Bucket(null),
-  };
-
-  guard('booking', () => buildBooking(b, atlas));
-  guard('concierge', () => buildConcierge(b, atlas));
-  guard('furniture', () => {
-    const only = new URLSearchParams(window.location.search).get('hk');
-    for (const p of [...BALCONY_PIECES, ...HALL_PIECES]) if (!only || only.split(',').includes(p.kind)) addPiece(b, atlas, p);
-  });
-  guard('hall dado', () => buildHallDado(b));
+  const shapes = allKinds ? farmed('hall/hotel', hotelShapes) : hotelShapes();
   let lounge: ReturnType<typeof buildLounge> | null = null;
   guard('lounge', () => {
-    lounge = buildLounge({ lib, hall: b, atlas, mats: loungeMats, stoneMat: lib.get('wallStone') });
+    lounge = buildLounge({ lib, shapes: shapes.lounge, mats: loungeMats, stoneMat: lib.get('wallStone') });
     lounge.group.userData.loungeMaterials = Object.values(loungeMats);
     root.add(lounge.group);
   });
-  guard('lounge plaque', () => {
-    // small brass plaque on the dark-marble skirting, hall side, just right of the doorway architrave
-    const r = atlas.cell.lounge;
-    if (!r) return;
-    const w = 0.72;
-    const h = 0.18;
-    const cx = 3.6;
-    const cy = LOUNGE_ROOM.floorY + 0.5;
-    const g = new THREE.PlaneGeometry(w, h);
-    const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, r.u0 + uv.getX(i) * (r.u1 - r.u0), r.v0 + uv.getY(i) * (r.v1 - r.v0));
-    g.translate(cx, cy, 0.318);
-    b.paper.add(g);
-    const t = 0.02;
-    for (const [x0, y0, x1, y1] of [[cx - w / 2 - t, cy - h / 2 - t, cx + w / 2 + t, cy - h / 2], [cx - w / 2 - t, cy + h / 2, cx + w / 2 + t, cy + h / 2 + t], [cx - w / 2 - t, cy - h / 2, cx - w / 2, cy + h / 2], [cx + w / 2, cy - h / 2, cx + w / 2 + t, cy + h / 2]] as const) {
-      b.brass.add(new THREE.BoxGeometry(x1 - x0, y1 - y0, 0.014).translate((x0 + x1) / 2, (y0 + y1) / 2, 0.318));
-    }
-  });
-
   // --- emit meshes ---------------------------------------------------------------------------
-  const emit = (bk: Bucket, mat: THREE.Material, name: string, shadow: boolean): void => {
-    const g = bk.merge();
+  const emit = (g: THREE.BufferGeometry | null, mat: THREE.Material, name: string, shadow: boolean): void => {
     if (!g) return;
     const m = new THREE.Mesh(g, mat);
     m.name = name;
@@ -163,21 +177,21 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
     m.receiveShadow = true;
     root.add(m);
   };
-  emit(b.leather, leatherMat, 'hotelLeather', true);
-  emit(b.wood, lib.get('wood'), 'hotelWalnut', true);
-  emit(b.brass, lib.get('brass'), 'hotelBrass', true);
-  emit(b.dark, darkMat, 'hotelDarkMarble', true);
-  emit(b.marble, marbleMat, 'hotelMarble', true);
-  emit(b.silver, silverMat, 'hotelSilver', true);
-  emit(b.shade, shadeMat, 'hotelShades', false);
-  emit(b.glow, glowMat, 'hotelBulbs', false);
-  emit(b.crystal, crystalMat, 'hotelCrystal', false);
-  emit(b.greenGlass, greenGlassMat, 'hotelBankerShades', false);
-  emit(b.paper, paperMat, 'hotelPaper', false);
-  emit(b.fronds, frondMat, 'hotelFronds', false);
-  emit(b.iron, lib.get('castIron'), 'hotelIron', true);
-  emit(b.booth, boothMat, 'hotelBooths', false);
-  emit(b.mirror, mirrorMat, 'hotelMirrors', false);
+  emit(shapes.hall.leather, leatherMat, 'hotelLeather', true);
+  emit(shapes.hall.wood, lib.get('wood'), 'hotelWalnut', true);
+  emit(shapes.hall.brass, lib.get('brass'), 'hotelBrass', true);
+  emit(shapes.hall.dark, darkMat, 'hotelDarkMarble', true);
+  emit(shapes.hall.marble, marbleMat, 'hotelMarble', true);
+  emit(shapes.hall.silver, silverMat, 'hotelSilver', true);
+  emit(shapes.hall.shade, shadeMat, 'hotelShades', false);
+  emit(shapes.hall.glow, glowMat, 'hotelBulbs', false);
+  emit(shapes.hall.crystal, crystalMat, 'hotelCrystal', false);
+  emit(shapes.hall.greenGlass, greenGlassMat, 'hotelBankerShades', false);
+  emit(shapes.hall.paper, paperMat, 'hotelPaper', false);
+  emit(shapes.hall.fronds, frondMat, 'hotelFronds', false);
+  emit(shapes.hall.iron, lib.get('castIron'), 'hotelIron', true);
+  emit(shapes.hall.booth, boothMat, 'hotelBooths', false);
+  emit(shapes.hall.mirror, mirrorMat, 'hotelMirrors', false);
 
   guard('carpets', () => {
     const rugs = new THREE.Mesh(rugGeometry([...BALCONY_RUGS, ...HALL_RUGS, ...LOUNGE_RUGS], rugAtlas), rugMat);

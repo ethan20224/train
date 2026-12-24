@@ -155,6 +155,12 @@ void main() {`)
   mat.customProgramCacheKey = () => `${key()}|brushSteel`;
 }
 
+/** Real-world size of one texture repeat (see MaterialLibrary.tileSize). */
+export function tileSize(name: MaterialName): number {
+  const e = (manifest.textures as Record<string, { metersPerTile: number }>)[ALIAS_TILE[name] ?? name];
+  return e ? e.metersPerTile : PROCEDURAL_TILE[name] ?? 1;
+}
+
 export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLibrary {
   const loader = new THREE.TextureLoader(THREE.DefaultLoadingManager);
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -341,11 +347,6 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     const m = materials.get(name);
     if (!m) throw new Error(`Unknown material "${name}"`);
     return m;
-  };
-
-  const tileSize = (name: MaterialName): number => {
-    const e = (manifest.textures as Record<string, { metersPerTile: number }>)[ALIAS_TILE[name] ?? name];
-    return e ? e.metersPerTile : PROCEDURAL_TILE[name] ?? 1;
   };
 
   return {

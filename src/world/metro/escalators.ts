@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farmed } from '../../core/farm';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ESCALATOR, ESCALATOR_END, ESCALATOR_VIS as V, THRESHOLD, escalatorEnds, escalatorSign, escalatorUnits, type EscalatorUnit } from '../../layoutMetro';
 import { escalators } from '../../metro/escalators';
@@ -655,7 +656,7 @@ void main() {`)
 }
 const ESCALATOR_COUNT = escalatorUnits().length;
 /** Flights lit by the deep world; the others hang in the void. */
-const DEEP_FLIGHTS: readonly string[] = ['F5', 'F6'];
+const DEEP_FLIGHTS: readonly string[] = ['F5', 'F6'], VOID_FLIGHTS: readonly string[] = ['F1', 'F2', 'F3', 'F4'];
 
 // --- groups ------------------------------------------------------------------------------------------------------
 
@@ -666,6 +667,29 @@ export interface EscalatorVisuals {
   deepMaterials: THREE.MeshStandardMaterial[];
   stats: { voidCalls: number; deepCalls: number; triangles: number };
 }
+
+interface FlightShapes { metal: THREE.BufferGeometry; glass: THREE.BufferGeometry; strip: THREE.BufferGeometry; markers: THREE.BufferGeometry }
+/** Everything of these flights that stands still, in world space. */
+function flightShapes(ids: readonly string[]): FlightShapes {
+  const sel = escalatorUnits().filter((u) => ids.includes(u.flight));
+  const metalParts: THREE.BufferGeometry[] = [], glassParts: THREE.BufferGeometry[] = [], stripParts: THREE.BufferGeometry[] = [], markerParts: THREE.BufferGeometry[] = [];
+  for (const u of sel) {
+    const g = buildUnit(u);
+    const mat = unitMatrix(u);
+    for (const [list, geo] of [[metalParts, g.metal], [glassParts, g.glass], [stripParts, g.strip]] as const) { geo.applyMatrix4(mat); list.push(geo); }
+    const k = buildMarkers(u);
+    metalParts.push(k.metal.applyMatrix4(mat)); markerParts.push(k.lit.applyMatrix4(mat));
+    // the pair's second unit sits one unit width and the gap further across
+    const pair = sel.find((q) => q.flight === u.flight && q.across > u.across && q.across - u.across < 2 * ESCALATOR.unitWidth);
+    if (!pair) continue;
+    const mid = { ...u, across: (u.across + pair.across) / 2 }, fill = buildInfill(mid), fm = unitMatrix(mid);
+    metalParts.push(fill.metal.applyMatrix4(fm)); glassParts.push(fill.glass.applyMatrix4(fm));
+  }
+  const links = buildLinks(ids);
+  if (links) { metalParts.push(links.metal); glassParts.push(links.glass); }
+  return { metal: mergeGeometries(metalParts, false)!, glass: mergeGeometries(glassParts, false)!, strip: mergeGeometries(stripParts, false)!, markers: mergeGeometries(markerParts, false)! };
+}
+export const ESCALATOR_SHAPES = { 'void/escalators': () => flightShapes(VOID_FLIGHTS), 'deep/escalators': () => flightShapes(DEEP_FLIGHTS) };
 
 /**
  * Ordering: the void ring light (`setSharedVoidLight`, called by buildVoidShell) is read lazily at each material's FIRST COMPILE
@@ -689,22 +713,7 @@ export function buildEscalators(kit: MetroMaterialSet & { deep: MetroMaterialSet
   const markerMat = new THREE.MeshBasicMaterial({ name: 'escalatorMarkers', vertexColors: true });
   const make = (ids: readonly string[], set: MetroMaterialSet, voidLit: boolean, tag: string): { group: THREE.Group; mats: THREE.MeshStandardMaterial[]; calls: number; tris: number } => {
     const sel = units.filter((u) => ids.includes(u.flight));
-    const metalParts: THREE.BufferGeometry[] = [], glassParts: THREE.BufferGeometry[] = [], stripParts: THREE.BufferGeometry[] = [], markerParts: THREE.BufferGeometry[] = [];
-    for (const u of sel) {
-      const g = buildUnit(u);
-      const mat = unitMatrix(u);
-      for (const [list, geo] of [[metalParts, g.metal], [glassParts, g.glass], [stripParts, g.strip]] as const) { geo.applyMatrix4(mat); list.push(geo); }
-      const k = buildMarkers(u);
-      metalParts.push(k.metal.applyMatrix4(mat)); markerParts.push(k.lit.applyMatrix4(mat));
-      // the pair's second unit sits one unit width and the gap further across
-      const pair = sel.find((q) => q.flight === u.flight && q.across > u.across && q.across - u.across < 2 * ESCALATOR.unitWidth);
-      if (!pair) continue;
-      const mid = { ...u, across: (u.across + pair.across) / 2 }, fill = buildInfill(mid), fm = unitMatrix(mid);
-      metalParts.push(fill.metal.applyMatrix4(fm)); glassParts.push(fill.glass.applyMatrix4(fm));
-    }
-    const links = buildLinks(ids);
-    if (links) { metalParts.push(links.metal); glassParts.push(links.glass); }
-    const metalGeo = mergeGeometries(metalParts, false)!, glassGeo = mergeGeometries(glassParts, false)!, stripGeo = mergeGeometries(stripParts, false)!, markerGeo = mergeGeometries(markerParts, false)!;
+    const { metal: metalGeo, glass: glassGeo, strip: stripGeo, markers: markerGeo } = farmed(voidLit ? 'void/escalators' : 'deep/escalators', () => flightShapes(ids));
 
     const metalMat = metalMaterial(set.stainless, `${tag}EscalatorMetal`, voidLit);
     const group = new THREE.Group();
@@ -747,12 +756,12 @@ export function buildEscalators(kit: MetroMaterialSet & { deep: MetroMaterialSet
     steps.name = `${tag}EscalatorSteps`; steps.userData.noShadow = true;
     group.add(steps);
     let tris = 0;
-    for (const g of [metalGeo, glassGeo, stripGeo, markerGeo]) tris += g.getAttribute('position').count / 3;
+    for (const g of [metalGeo, glassGeo, stripGeo, markerGeo]) tris += (g.index ?? g.getAttribute('position')).count / 3;
     tris += (base.getAttribute('position').count / 3) * aUnit.length;
     return { group, mats: [metalMat, stepMat], calls: 5, tris };
   };
 
-  const v = make(['F1', 'F2', 'F3', 'F4'], kit, true, 'metroVoid');
+  const v = make(VOID_FLIGHTS, kit, true, 'metroVoid');
   const d = make(DEEP_FLIGHTS, kit.deep, false, 'metroDeep');
   return {
     voidGroup: v.group, deepGroup: d.group,

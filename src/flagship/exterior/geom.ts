@@ -187,9 +187,10 @@ export function deckGlow(strength = 1): (p: V3) => RGB {
 }
 
 /** Bake buckets into meshes (one per material). Geometry may be translated by -origin (for LOD pivots). */
-export function bucketsToGroup(bk: Buckets, mats: FlagshipExteriorMaterials, name: string, origin?: THREE.Vector3, only?: readonly Bucket[]): THREE.Group {
-  const g = new THREE.Group();
-  g.name = name;
+export type BucketShapes = Partial<Record<Bucket, THREE.BufferGeometry>>;
+/** One geometry per filled bucket. */
+export function bucketShapes(bk: Buckets, name: string, origin?: THREE.Vector3, only?: readonly Bucket[]): BucketShapes {
+  const out: BucketShapes = {};
   for (const b of BUCKETS) {
     if (!bk.has(b) || (only && !only.includes(b))) continue;
     const src = bk.get(b);
@@ -218,6 +219,19 @@ export function bucketsToGroup(bk: Buckets, mats: FlagshipExteriorMaterials, nam
     geo.setIndex(count > 65535 ? new THREE.Uint32BufferAttribute(src.idx, 1) : new THREE.Uint16BufferAttribute(src.idx, 1));
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
+    out[b] = geo;
+  }
+  return out;
+}
+export function bucketsToGroup(bk: Buckets, mats: FlagshipExteriorMaterials, name: string, origin?: THREE.Vector3, only?: readonly Bucket[]): THREE.Group {
+  return shapesToGroup(bucketShapes(bk, name, origin, only), mats, name);
+}
+export function shapesToGroup(shapes: BucketShapes, mats: FlagshipExteriorMaterials, name: string): THREE.Group {
+  const g = new THREE.Group();
+  g.name = name;
+  for (const b of BUCKETS) {
+    const geo = shapes[b];
+    if (!geo) continue;
     const mesh = new THREE.Mesh(geo, mats[b]);
     mesh.name = `${name}-${b}`;
     mesh.castShadow = false; // trains never bake into the static sun map

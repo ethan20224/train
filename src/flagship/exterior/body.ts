@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { farmed } from '../../core/farm';
 import {
   FLAGSHIP,
   FLAGSHIP_EXTERIOR as E,
@@ -12,7 +13,7 @@ import type { FlagshipExteriorMaterials } from './materials';
 import { BRUSH_TILE } from './materials';
 import { halfProfile, type HalfProfile } from './profile';
 import { prowInto } from './prow';
-import { Buckets, LODS, bucketsToGroup, deckGlow, paramGrid, span, type Bucket, type Buf, type LodSpec, type RGB, type V3 } from './geom';
+import { Buckets, LODS, bucketShapes, bucketsToGroup, deckGlow, paramGrid, shapesToGroup, span, type Bucket, type BucketShapes, type Buf, type LodSpec, type RGB, type V3 } from './geom';
 
 /**
  * The Flagship's body (spec §6.1-6.3; Phase 2 Task 2): fifteen sections in train-local space (x, y above the rail top,
@@ -662,7 +663,7 @@ function foldedBuckets(i: number, lod: 0 | 1 | 2): Buckets {
 
 /** Section i as a group of per-material meshes (train-local coordinates). */
 export function buildFlagshipSection(i: number, mats: FlagshipExteriorMaterials, lod: 0 | 1 | 2, origin?: THREE.Vector3): THREE.Group {
-  return bucketsToGroup(foldedBuckets(i, lod), mats, `flagship-${FLAGSHIP.sections[i]!.id}-lod${lod}`, origin);
+  return bucketsToGroup(foldedBuckets(i, lod), mats, sectionName(i, lod), origin);
 }
 
 /** All fifteen sections (with both prows) merged per material for one LOD (train-local). */
@@ -700,6 +701,11 @@ export function flagshipVehicles(): VehicleDef[] {
 export const FLAGSHIP_LOD_DISTANCES = [120, 400] as const;
 const LOD_HYSTERESIS = 0.1;
 
+const sectionName = (i: number, lod: 0 | 1 | 2): string => `flagship-${FLAGSHIP.sections[i]!.id}-lod${lod}`;
+const pivotOf = (v: VehicleDef, i: number): THREE.Vector3 => new THREE.Vector3(0, 4, i === 0 ? v.centre - 2 : i === N - 1 ? v.centre + 2 : v.centre + 0.3);
+/** Every section at its three levels of detail, relative to its pivot. */
+export const bodyShapes = (): BucketShapes[][] => flagshipVehicles().map((v, i) => ([0, 1, 2] as const).map((lod) => bucketShapes(foldedBuckets(i, lod), sectionName(i, lod), pivotOf(v, i))));
+
 /**
  * The runtime Flagship: one THREE.LOD per section (pivot at the section centre; the renderer picks the level per
  * camera with hysteresis), all in train-local space under `group` (rail-top frame: the rail is at local y 0).
@@ -707,17 +713,17 @@ const LOD_HYSTERESIS = 0.1;
 export function buildFlagshipModel(mats: FlagshipExteriorMaterials): { group: THREE.Group; vehicles: readonly VehicleDef[] } {
   const group = new THREE.Group();
   group.name = 'flagship';
-  const vehicles = flagshipVehicles();
+  const vehicles = flagshipVehicles(), shapes = farmed('flagship/body', bodyShapes);
   for (let i = 0; i < N; i++) {
     const id = FLAGSHIP.sections[i]!.id;
     const v = vehicles[i]!;
-    const pivot = new THREE.Vector3(0, 4, i === 0 ? v.centre - 2 : i === N - 1 ? v.centre + 2 : v.centre + 0.3);
+    const pivot = pivotOf(v, i), level = (lod: 0 | 1 | 2): THREE.Group => shapesToGroup(shapes[i]![lod]!, mats, sectionName(i, lod));
     const lodNode = new THREE.LOD();
     lodNode.name = `flagship-${id}`;
     lodNode.position.copy(pivot);
-    lodNode.addLevel(buildFlagshipSection(i, mats, 0, pivot), 0);
-    lodNode.addLevel(buildFlagshipSection(i, mats, 1, pivot), FLAGSHIP_LOD_DISTANCES[0], LOD_HYSTERESIS);
-    lodNode.addLevel(buildFlagshipSection(i, mats, 2, pivot), FLAGSHIP_LOD_DISTANCES[1], LOD_HYSTERESIS);
+    lodNode.addLevel(level(0), 0);
+    lodNode.addLevel(level(1), FLAGSHIP_LOD_DISTANCES[0], LOD_HYSTERESIS);
+    lodNode.addLevel(level(2), FLAGSHIP_LOD_DISTANCES[1], LOD_HYSTERESIS);
     group.add(lodNode);
   }
   return { group, vehicles };
