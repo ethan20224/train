@@ -115,10 +115,10 @@ export function slab(k: Kit): void {
 export function railing(k: Kit, x0: number, x1: number, z: number, posts: readonly number[] = []): void {
   const top = 1.08;
   if (HOME_STYLE) {
-    k.add(new THREE.CylinderGeometry(0.036, 0.036, x1 - x0, 6).rotateZ(Math.PI / 2).scale(1, 0.8, 1.25).translate((x0 + x1) / 2, top, z), FIN.rail); for (const y of [0.92, 0.13]) k.add(bar(x0, y - 0.014, z - 0.016, x1, y + 0.014, z + 0.016), FIN.bar);
+    k.add(new THREE.CylinderGeometry(0.036, 0.036, x1 - x0, 14).rotateZ(Math.PI / 2).scale(1, 0.8, 1.25).translate((x0 + x1) / 2, top, z), FIN.rail); for (const y of [0.92, 0.13]) k.add(bar(x0, y - 0.014, z - 0.016, x1, y + 0.014, z + 0.016), FIN.bar);
     const n = Math.max(2, Math.round((x1 - x0) / 0.155)); for (let i = 0; i < n; i++) { const x = x0 + ((i + 0.5) * (x1 - x0)) / n; k.add(bar(x - 0.009, 0.13, z - 0.012, x + 0.009, 0.92, z + 0.012), FIN.bar); }
-  } else { for (const [y, r] of [[top, 0.028], [0.76, 0.017], [0.46, 0.017]] as const) k.add(new THREE.CylinderGeometry(r, r, x1 - x0, 7).rotateZ(Math.PI / 2).translate((x0 + x1) / 2, y, z), FIN.rail); k.add(bar(x0, 0.0, z - 0.008, x1, 0.13, z + 0.008), tint(FIN.rail, 0.5)); }
-  for (const x of posts) k.add(HOME_STYLE ? turn([[0.032, 0], [0.032, 0.86], [0.045, 0.88], [0.045, 0.95], [0.03, 0.97], [0.034, 1.13], [0.044, 1.16], [0, 1.2]], 7) : new THREE.CylinderGeometry(0.026, 0.026, 1.08, 7).translate(0, 0.54, 0), FIN.post, x, 0, z);
+  } else { for (const [y, r] of [[top, 0.028], [0.76, 0.017], [0.46, 0.017]] as const) k.add(new THREE.CylinderGeometry(r, r, x1 - x0, 12).rotateZ(Math.PI / 2).translate((x0 + x1) / 2, y, z), FIN.rail); k.add(bar(x0, 0.0, z - 0.008, x1, 0.13, z + 0.008), tint(FIN.rail, 0.5)); }
+  for (const x of posts) k.add(HOME_STYLE ? turn([[0.032, 0], [0.032, 0.86], [0.045, 0.88], [0.045, 0.95], [0.03, 0.97], [0.033, 1.125], [0.045, 1.136], [0.0495, 1.156], [0.044, 1.18], [0.026, 1.197], [0, 1.202]], 14) : new THREE.CylinderGeometry(0.026, 0.026, 1.08, 7).translate(0, 0.54, 0), FIN.post, x, 0, z);
 }
 export function rail(k: Kit): void { const h = halfAt(RAIL); railing(k, -h, h, RAIL, [-h, 0]); }
 

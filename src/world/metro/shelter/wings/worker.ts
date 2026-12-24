@@ -1,4 +1,4 @@
-import { buffersOf } from '../rooms';
+import { buffersOf, light } from '../rooms';
 import { buildWingPiece } from './build';
 import { WING_PIECES } from './pieceList';
 import type { WingId } from './plan';
@@ -7,7 +7,7 @@ import type { WingId } from './plan';
 const post = (m: unknown, transfer: Transferable[] = []): void => (self as unknown as { postMessage(m: unknown, t: Transferable[]): void }).postMessage(m, transfer);
 self.onmessage = async (e: MessageEvent<WingId>): Promise<void> => {
   for (const id of WING_PIECES[e.data]) {
-    const p = buildWingPiece(id);
+    const p = light(buildWingPiece(id));
     if (p.sheet) p.sheet = await createImageBitmap(p.sheet as OffscreenCanvas, { imageOrientation: 'flipY' });
     post(p, [...buffersOf(p), ...(p.sheet ? [p.sheet as ImageBitmap] : [])]);
   }

@@ -11,6 +11,7 @@ import { makeKit } from '../tower/finish';
 import { tunnel } from '../tower/ways';
 import { eastStreet } from '../wings/street';
 import { canteen, infirmary, kitchen, laundry, pantry, wash } from './services';
+import { bakeVolume, type LightVolume } from '../volume';
 import { airPlant, farm, generator, rotorParts, tanks, workshop } from './systems';
 
 /** Everything of the refuge as plain arrays: made in the worker, or here where there is none (tests, fallback). */
@@ -23,7 +24,11 @@ export interface PackedPiece {
   many: Array<{ name: string; geo: PackedGeo; matrices: Float32Array; colors: Float32Array }>;
   lamps: Lamp[];
   mood?: Mood;
+  /** Light and shade of the room, worked out in the worker (`light`). */
+  volume?: LightVolume;
 }
+/** Works out the light and shade of a packed room. */
+export function light(p: PackedPiece): PackedPiece { const v = bakeVolume(p); if (v) p.volume = v; return p; }
 export type RoomKit = readonly [RoomId, number, (k: Kit) => void];
 export const ROOM_KITS: readonly RoomKit[] = [
   ['airlock', 1024, airlock], ['spine', 2048, spine], ['cross', 1024, cross], ['laneC', 1024, laneC], ['laneD', 1024, laneD], ['command', 2560, command], ['radio', 1024, radio], ['canteen', 2048, canteen], ['kitchen', 1024, kitchen], ['pantry', 1024, pantry],
@@ -53,7 +58,7 @@ export function packPiece(k: Kit, bake = 0): PackedPiece {
     many: [...k.insts].map(([name, e]) => ({ name, geo: weld(e.geo), matrices: new Float32Array(e.mats), colors: new Float32Array(e.cols) })),
   };
 }
-export const buffersOf = (p: PackedPiece): ArrayBuffer[] => [p.room, ...(p.print ? [p.print] : []), ...p.many.map((m) => m.geo)].flatMap((g) => Object.values(g).map((a) => (a as Float32Array).buffer as ArrayBuffer)).concat(p.many.flatMap((m) => [m.matrices.buffer as ArrayBuffer, m.colors.buffer as ArrayBuffer]));
+export const buffersOf = (p: PackedPiece): ArrayBuffer[] => [p.room, ...(p.print ? [p.print] : []), ...p.many.map((m) => m.geo)].flatMap((g) => Object.values(g).map((a) => (a as Float32Array).buffer as ArrayBuffer)).concat(p.many.flatMap((m) => [m.matrices.buffer as ArrayBuffer, m.colors.buffer as ArrayBuffer]), p.volume ? [p.volume.data.buffer as ArrayBuffer] : []);
 
 /** Merge equal corners into an index: about a third of the vertices of the triangle soup, and the vertex cache works again. */
 function weld(bag: Bag): PackedGeo {
