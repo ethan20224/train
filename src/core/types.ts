@@ -57,8 +57,6 @@ export interface BuildContext {
   materials: MaterialLibrary;
   audio: AudioEngine;
   quality: QualityState;
-  /** Optional startup stage reporter (0..1 progress + human stage caption); may yield one paint frame. */
-  reportProgress?: (p: number, stage: string) => Promise<void> | void;
 }
 
 // ---------------------------------------------------------------------------
@@ -159,9 +157,8 @@ export interface AudioEngine {
   setShelterProvider?(fn: () => import('../audio/shelterAudio').ShelterSound): void;
   /** Debug/test: currently audible metro positional voice count (always <= 12). */
   metroActiveVoices?(): number;
-  /** Smooth click-free mute toggle (safe to call before start()). */
+  /** Title / pause sound controls: click-free, safe to call before start(). */
   setMuted?(muted: boolean): void;
-  /** Smooth click-free master volume 0..1 (safe to call before start()). */
   setVolume?(volume: number): void;
   isMuted?(): boolean;
   getVolume?(): number;

@@ -78,8 +78,6 @@ export class UI {
   private resumeHandler: (() => void) | null = null;
   private controls: UIControlsBinding | null = null;
   private progress = 0;
-  private stageText = '';
-  private stageTimer = 0;
   private introRemoved = false;
 
   constructor() {
@@ -218,18 +216,11 @@ export class UI {
   /** Monotonic 0..1 progress with optional human-readable architectural stage caption. */
   setProgress(p: number, stage?: string): void {
     this.progress = Math.max(this.progress, Math.min(1, p));
-    this.loaderFill.style.transform = `scaleX(${Math.max(0.02, this.progress).toFixed(4)})`;
+    const axis = window.innerWidth < 768 ? 'X' : 'Y'; // the meridian line: down the margin, or along the sheet's top
+    this.loaderFill.style.transform = `scale${axis}(${Math.max(0.02, this.progress).toFixed(4)})`;
     this.loaderPct.textContent = `${Math.round(this.progress * 100)}%`;
 
-    if (stage && stage !== this.stageText) {
-      this.stageText = stage;
-      window.clearTimeout(this.stageTimer);
-      this.loaderStage.classList.add('swapping');
-      this.stageTimer = window.setTimeout(() => {
-        this.loaderStage.textContent = stage;
-        this.loaderStage.classList.remove('swapping');
-      }, 90);
-    }
+    if (stage) this.loaderStage.textContent = stage;
   }
 
   /** Loading complete: lift the curtain over the live sunlit Grand Hall and unlock Enter Terminal. */
@@ -238,7 +229,8 @@ export class UI {
     this.setProgress(1, 'Opening the doors');
     this.intro.classList.add('ready');
     this.enterBtn.disabled = false;
-    this.enterBtn.focus({ preventScroll: true });
+    // Focus the dialog, not the button: Enter still enters, Tab reaches the button first, and no focus ring greets a mouse visitor.
+    this.intro.focus({ preventScroll: true });
   }
 
   showError(message: string): void {

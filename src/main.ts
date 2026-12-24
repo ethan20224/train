@@ -97,28 +97,14 @@ const ui = new UI();
 const ticketUi = new TicketUI();
 const skyHint = new SkyHintUI({ disabled: !!camPreset });
 
-/** Monotonic loading progress shown on the Left Meridian Spine. */
+/** Monotonic loading progress and its caption on the title screen. Display only: the numbers weight the bar, not the work. */
 let progress = ui.currentProgress;
 const setProgress = (p: number, stage?: string): void => {
   progress = Math.max(progress, Math.min(1, p));
   ui.setProgress(progress, stage);
 };
-/** Yield one paint frame between heavy startup milestones so the progress readout stays live (skipped in headless/autostart). */
-const yieldFrame = (): Promise<void> =>
-  autostart || camPreset
-    ? Promise.resolve()
-    : new Promise((resolve) => requestAnimationFrame(() => resolve()));
-
-const reportStage = async (p: number, stage: string): Promise<void> => {
-  setProgress(p, stage);
-  await yieldFrame();
-};
-
-// Texture downloads drive 12%..22% cleanly before world geometry construction and lighting captures.
-THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => {
-  const frac = loaded / Math.max(1, total);
-  setProgress(0.12 + frac * 0.10, 'Gathering marble, stone & timber');
-};
+// Texture loads (THREE.DefaultLoadingManager) cover the first stretch; build / compile / finalize the rest.
+THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => setProgress((loaded / Math.max(1, total)) * 0.4, 'Quarrying marble and timber');
 
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'KeyN' || e.repeat || (e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
@@ -201,61 +187,49 @@ async function boot(): Promise<void> {
   window.__meridian.ticketUi = () => ticketUi.debugState;
   window.__meridian.board = () => boardControl?.rows() ?? null;
   window.__meridian.skyHint = () => skyHint.debugState;
-  const ctx: BuildContext = { renderer, scene, camera, materials, audio, quality: quality.state, reportProgress: reportStage };
+  const ctx: BuildContext = { renderer, scene, camera, materials, audio, quality: quality.state };
 
   setDynamicRegions(metroDynamicRegions);
-  await reportStage(0.22, 'Raising the Grand Hall & Train Shed');
-  // --- build all modules in parallel, updating progress smoothly as each settles ------------------
-  const builders: ReadonlyArray<{ label: string; run: () => Promise<WorldModule> }> = [
-    { label: 'Raising the Grand Hall', run: () => buildConcourse(ctx) },
-    { label: 'Placing furnishings & clockwork', run: () => buildProps(ctx) },
-    { label: 'Raising the Train Shed', run: () => buildShed(ctx) },
-    { label: 'Shaping golden-hour sky', run: () => buildSky(ctx) },
-    { label: 'Rigging architectural light', run: () => buildLighting(ctx) },
-    { label: 'Blending atmospheric haze', run: () => buildAtmosphere(ctx) },
-    { label: 'Building the First-Class Lounge', run: () => buildHotel(ctx) },
-    { label: 'Installing brass barrier gates', run: () => buildGates(ctx) },
-    { label: 'Spanning the iron footbridge', run: () => buildFootbridge(ctx) },
-    { label: 'Fitting platform safety screens', run: () => buildSafety(ctx) },
-    { label: 'Dressing platform ends', run: () => buildPlatformEnds(ctx) },
-    { label: 'Stocking colonnade shops', run: () => buildShops(ctx) },
-    { label: 'Laying steel rails', run: () => buildTracks(ctx) },
-    { label: 'Laying ballast & sleepers', run: () => buildTrackDetails(ctx) },
-    { label: 'Staging the Flagship train', run: () => buildTrains(ctx) },
-    { label: 'Excavating Meridian Deep', run: () => buildMetro(ctx) },
+  // --- build all modules in parallel -------------------------------------------------------------
+  const modules: WorldModule[] = await Promise.all([
+    buildConcourse(ctx),
+    buildProps(ctx),
+    buildShed(ctx),
+    buildSky(ctx),
+    buildLighting(ctx),
+    buildAtmosphere(ctx),
+    buildHotel(ctx),
+    buildGates(ctx),
+    buildFootbridge(ctx),
+    buildSafety(ctx),
+    buildPlatformEnds(ctx),
+    buildShops(ctx),
+    buildTracks(ctx),
+    buildTrackDetails(ctx),
+    buildTrains(ctx),
+    buildMetro(ctx),
     // dynamic import: the lab's loaders (GLTF, KTX2, exporter) stay out of the main bundle for normal sessions
-    ...(labOn ? [{ label: 'Loading flagship lab', run: () => import('./flagship/lab/labModule').then((m) => m.buildFlagshipLab(ctx)) }] : []),
-  ];
-  let builtCount = 0;
-  const modules: WorldModule[] = await Promise.all(
-    builders.map((b) =>
-      b.run().then((mod) => {
-        builtCount++;
-        setProgress(0.22 + (builtCount / builders.length) * 0.14, b.label);
-        return mod;
-      }),
-    ),
-  );
-  await reportStage(0.36, 'Finishing architectural textures');
+    ...(labOn ? [import('./flagship/lab/labModule').then((m) => m.buildFlagshipLab(ctx))] : []),
+  ]);
+  setProgress(0.5, 'Raising the hall');
   for (const m of modules) scene.add(m.object);
   scene.updateMatrixWorld(true);
   excludeUnreachableLocalLights(scene);
   await materials.ready;
-  await reportStage(0.40, 'Preparing surface optics');
+  setProgress(0.6, 'Polishing the brass');
   await renderer.compileAsync(scene, camera);
+  setProgress(0.72, 'Letting in the afternoon sun');
 
   // --- one-time finalize hooks (lighting: env capture etc.), sequential in module order -----------
-  for (const m of modules) {
-    if (m.name === 'metro') await reportStage(0.65, 'Preparing subterranean chambers');
-    await m.finalize?.(ctx);
-  }
+  for (const m of modules) await m.finalize?.(ctx);
   const metroRoot = modules.find((m) => m.name === 'metro')?.object;
   if (!metroRoot) throw new Error('metro module missing');
   const depthLook = new DepthLook({
     renderer, scene, camera, postfx, metroRoot,
     surfaceRoots: modules.filter((m) => m.name !== 'lighting' && m.name !== 'metro').map((m) => m.object),
   });
-  await depthLook.captureMetro(reportStage);
+  setProgress(0.84, 'Lighting the depths');
+  await depthLook.captureMetro();
   if (camPreset) (metroRoot.userData.stageTrainsForPreset as ((p: typeof camPreset) => void) | undefined)?.(camPreset);
   const getMetroTrains = (metroRoot.userData.getTrains as (() => readonly unknown[]) | undefined) ?? (() => []);
   const getMetroPsds = (metroRoot.userData.getPsdState as (() => readonly unknown[]) | undefined) ?? (() => []);
@@ -276,11 +250,10 @@ async function boot(): Promise<void> {
     feet: controls.feet.toArray(),
   });
   // Guarantee: the static sun shadow map is rendered once, then never again (autoUpdate = false).
-  await reportStage(0.96, 'Opening the doors');
   renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
   postfx.render(0); // also warms the post-processing programs
-  setProgress(1, 'Ready');
+  setProgress(1);
 
   // --- gentle living camera drift on the title screen (calms automatically under reduced motion) ---
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;

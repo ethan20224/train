@@ -89,7 +89,7 @@
         --ivory: #f2ead9;
         --ivory-soft: rgba(242, 234, 217, 0.84);
         --ivory-muted: rgba(220, 209, 189, 0.62);
-        --ivory-quiet: rgba(202, 191, 173, 0.50);
+        --ivory-quiet: rgba(214, 204, 186, 0.66);
         --error: #e6a98e;
         --display: 'Italiana', 'Didot', 'Bodoni 72', serif;
         --sans: 'Gothic A1', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -99,6 +99,7 @@
       }
 
       *, *::before, *::after { box-sizing: border-box; }
+      [hidden] { display: none !important; }
       ::selection { background: rgba(212, 176, 106, 0.28); color: var(--ivory); }
 
       html, body {
@@ -134,6 +135,8 @@
         cursor: pointer;
         -webkit-tap-highlight-color: transparent;
       }
+
+      #intro:focus { outline: none; }
 
       button:focus-visible,
       input[type='range']:focus-visible {
@@ -188,7 +191,7 @@
           rgba(15, 13, 10, 0.98) 50%,
           rgba(15, 13, 10, 0.99) 100%
         );
-        border-right: 1px solid var(--gold-line);
+        border-right: 1px solid var(--gold-hairline);
         transition:
           background-color 900ms var(--ease-out),
           opacity 440ms var(--ease-out),
@@ -252,7 +255,8 @@
 
       .subtitle {
         margin: 1.05rem 0 0;
-        max-width: 26ch;
+        max-width: 30ch;
+        text-wrap: balance;
         font-family: var(--sans);
         font-size: clamp(0.94rem, 1.05vw, 1.02rem);
         font-weight: 400;
@@ -269,48 +273,29 @@
         min-height: 52px;
       }
 
-      /* --- Honest staged loading ceremony --- */
+      /* --- Loading: a caption here, and the meridian line itself fills from the top --- */
       .loader {
         width: 100%;
         max-width: 264px;
         display: flex;
-        flex-direction: column;
-        gap: 0.65rem;
-        opacity: 1;
-        transform: translate3d(0, 0, 0);
-        transition:
-          opacity 240ms var(--ease-out),
-          transform 240ms var(--ease-out),
-          filter 240ms var(--ease-out);
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding-top: 0.9rem;
+        transition: opacity 200ms var(--ease-out);
       }
 
       #intro.ready .loader {
         opacity: 0;
-        transform: translate3d(0, -4px, 0);
-        filter: blur(2px);
         pointer-events: none;
         position: absolute;
         inset: 0 auto auto 0;
       }
 
-      .loader-head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 0.75rem;
-      }
-
       .loader-stage {
         font-size: 0.82rem;
-        font-weight: 400;
         letter-spacing: 0.02em;
         color: var(--ivory-soft);
-        transition: opacity 180ms var(--ease-out), filter 180ms var(--ease-out);
-      }
-
-      .loader-stage.swapping {
-        opacity: 0.45;
-        filter: blur(1.5px);
       }
 
       .loader-pct {
@@ -322,45 +307,45 @@
         color: var(--gold-bright);
       }
 
-      .loader-track {
-        position: relative;
-        width: 100%;
-        height: 2px;
-        background: rgba(212, 176, 106, 0.20);
-        overflow: hidden;
-      }
-
-      .loader-fill {
-        position: absolute;
-        inset: 0;
-        transform-origin: left center;
-        transform: scaleX(0.02);
-        background: var(--gold);
-        transition: transform 280ms var(--ease-out);
-        will-change: transform;
-      }
-
-      /* Compositor-only sheen that glides smoothly even while the main thread compiles GPU optics */
-      .loader-sheen {
+      .meridian {
         position: absolute;
         top: 0;
         bottom: 0;
-        left: 0;
-        width: 38%;
-        background: linear-gradient(90deg, transparent, rgba(242, 234, 217, 0.65), transparent);
-        transform: translate3d(-120%, 0, 0);
-        animation: sheenSweep 1.65s var(--ease-in-out) infinite;
-        will-change: transform;
+        right: -1px;
+        width: 1px;
+        overflow: hidden;
+        pointer-events: none;
       }
 
-      #intro.ready .loader-sheen {
-        animation: none;
-        opacity: 0;
+      .meridian-fill {
+        position: absolute;
+        inset: 0;
+        transform-origin: top center;
+        transform: scaleY(0.02);
+        background: var(--gold);
+        transition: transform 600ms var(--ease-out), opacity 900ms var(--ease-out);
       }
 
-      @keyframes sheenSweep {
-        0% { transform: translate3d(-120%, 0, 0); }
-        100% { transform: translate3d(340%, 0, 0); }
+      #intro.ready .meridian-fill {
+        opacity: 0.55;
+      }
+
+      /* A slow glint on the line. Transform only, so it keeps moving while the main thread is busy. */
+      .meridian-glint {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, transparent 40%, rgba(255, 244, 214, 0.9) 50%, transparent 60%);
+        transform: translate3d(0, -60%, 0);
+        animation: glint 2.6s var(--ease-in-out) infinite;
+      }
+
+      #intro.ready .meridian-glint {
+        display: none;
+      }
+
+      @keyframes glint {
+        from { transform: translate3d(0, -60%, 0); }
+        to { transform: translate3d(0, 60%, 0); }
       }
 
       /* --- Hero Enter Terminal Button (matches comp-3) --- */
@@ -440,7 +425,7 @@
 
       /* --- Edition Switcher (unboxed vertical brass-tick rows matching comp-3) --- */
       .halls {
-        margin-top: 1.75rem;
+        margin-top: 1.5rem;
         display: flex;
         flex-direction: column;
         align-items: flex-start;
@@ -449,11 +434,14 @@
 
       .hall {
         position: relative;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.65rem;
-        min-height: 36px;
-        padding: 0.2rem 0.4rem 0.2rem 1.05rem;
+        display: grid;
+        grid-template-columns: auto auto;
+        justify-content: start;
+        align-items: baseline;
+        column-gap: 0.65rem;
+        row-gap: 0.1rem;
+        min-height: 44px;
+        padding: 0.3rem 0.4rem 0.3rem 1.05rem;
         text-align: left;
         font-family: var(--sans);
         font-size: 0.92rem;
@@ -469,7 +457,7 @@
         left: 0;
         top: 50%;
         width: 2px;
-        height: 18px;
+        height: 26px;
         transform: translateY(-50%);
         background: rgba(212, 176, 106, 0.26);
         transition: background-color 200ms var(--ease-out), height 200ms var(--ease-out);
@@ -483,7 +471,19 @@
 
       .hall.active::before {
         background: var(--gold-bright);
-        height: 22px;
+        height: 34px;
+      }
+
+      .hall .what {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        font-size: 0.74rem;
+        font-weight: 400;
+        color: var(--ivory-quiet);
+      }
+
+      .hall.active .what {
+        color: var(--ivory-muted);
       }
 
       .hall .state {
@@ -935,6 +935,9 @@
           gap: 1.15rem;
           overflow-y: auto;
         }
+        .meridian { inset: -1px 0 auto 0; width: auto; height: 1px; }
+        .meridian-fill { transform-origin: left center; }
+        .meridian-glint { display: none; }
         #intro.ready .spine {
           background: linear-gradient(180deg, rgba(15, 13, 10, 0.84) 0%, rgba(15, 13, 10, 0.94) 100%);
         }
@@ -986,35 +989,31 @@
          Reduced Motion
          ===================================================================== */
       @media (prefers-reduced-motion: reduce) {
-        #intro-veil,
-        .spine,
-        .loader,
-        .loader-fill,
-        .loader-stage,
         .enter-wrap,
-        .primary-btn,
-        .primary-btn svg,
-        .hall,
-        .hall::before,
-        #pause,
-        .pause-spine {
-          transition-duration: 160ms;
+        #intro.entering .spine,
+        .pause-spine,
+        .primary-btn:hover svg,
+        .primary-btn:active,
+        .hall:active,
+        .util-btn:active {
           transform: none !important;
           filter: none !important;
         }
-        .loader-sheen {
-          animation: none;
-          display: none;
-        }
+        .meridian-fill { transition-duration: 0ms, 160ms; }
+        .meridian-glint { display: none; }
       }
     </style>
   </head>
   <body>
     <canvas id="scene" tabindex="-1"></canvas>
 
-    <div id="intro" role="dialog" aria-modal="true" aria-label="Grand Meridian">
+    <div id="intro" role="dialog" aria-modal="true" aria-label="Grand Meridian" tabindex="-1">
       <div id="intro-veil" aria-hidden="true"></div>
       <aside class="spine">
+        <div class="meridian" aria-hidden="true">
+          <span class="meridian-fill" id="loader-fill"></span>
+          <span class="meridian-glint"></span>
+        </div>
         <p class="colophon">EST. 1910 &middot; TERMINAL</p>
 
         <div class="hero-stack">
@@ -1022,15 +1021,9 @@
           <p class="subtitle">A sunlit 1910 terminal. Step inside and follow the rails.</p>
 
           <div class="action-zone">
-            <div class="loader" aria-live="polite">
-              <div class="loader-head">
-                <span class="loader-stage" id="loader-stage">Opening the terminal</span>
-                <span class="loader-pct" id="loader-pct">0%</span>
-              </div>
-              <div class="loader-track" aria-hidden="true">
-                <span class="loader-fill" id="loader-fill"></span>
-                <span class="loader-sheen"></span>
-              </div>
+            <div class="loader" role="status">
+              <span class="loader-stage" id="loader-stage">Opening the terminal</span>
+              <span class="loader-pct" id="loader-pct" aria-hidden="true">0%</span>
             </div>
 
             <div class="enter-wrap">
@@ -1046,10 +1039,12 @@
           <div class="halls" role="group" aria-label="Choose your Grand Hall">
             <button class="hall" type="button" data-hall="grand">
               <span class="name">Restored Grandeur</span>
+              <span class="what">Grand hall and Living Cavern</span>
               <span class="state"></span>
             </button>
             <button class="hall" type="button" data-hall="classic">
               <span class="name">1910 Original</span>
+              <span class="what">1910 hall and original cavern</span>
               <span class="state"></span>
             </button>
           </div>
@@ -1077,13 +1072,13 @@
 
     <div id="pause" role="dialog" aria-modal="true" aria-label="Paused">
       <aside class="pause-spine">
-        <p class="colophon">PAUSED &middot; GRAND MERIDIAN</p>
+        <p class="colophon">EST. 1910 &middot; TERMINAL</p>
 
         <div class="pause-main">
           <div class="pause-head">
             <h2>PAUSED</h2>
             <button class="primary-btn" id="pause-resume" type="button">
-              <span>Resume Terminal</span>
+              <span>Resume</span>
               <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M2.5 8h10.5M9 3.75 13.25 8 9 12.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="square" />
               </svg>
@@ -1126,19 +1121,18 @@
             <div class="halls pause-halls" role="group" aria-label="Switch Grand Hall edition">
               <button class="hall" type="button" data-hall="grand">
                 <span class="name">Restored Grandeur</span>
+                <span class="what">Grand hall and Living Cavern</span>
                 <span class="state"></span>
               </button>
               <button class="hall" type="button" data-hall="classic">
                 <span class="name">1910 Original</span>
+                <span class="what">1910 hall and original cavern</span>
                 <span class="state"></span>
               </button>
             </div>
           </section>
         </div>
 
-        <footer class="spine-footer">
-          <p class="audio-note">Click the hall or press Esc to return.</p>
-        </footer>
       </aside>
       <div class="pause-backdrop" id="pause-backdrop">
         <span class="pause-hint">Click to resume</span>
@@ -1150,6 +1144,9 @@
     <!-- Pre-boot inline heartbeat so loading feedback is alive from millisecond 0 before ES modules finish streaming -->
     <script>
       (function () {
+        var hall = new URLSearchParams(location.search).get('hall') === 'classic' ? 'classic' : 'grand';
+        document.querySelectorAll('.hall[data-hall="' + hall + '"]').forEach(function (b) { b.classList.add('active'); });
+
         var fill = document.getElementById('loader-fill');
         var pctEl = document.getElementById('loader-pct');
         var stageEl = document.getElementById('loader-stage');
@@ -1159,7 +1156,7 @@
         var timer = 0;
 
         function render(val, label) {
-          if (fill) fill.style.transform = 'scaleX(' + Math.max(0.02, Math.min(1, val)).toFixed(4) + ')';
+          if (fill) fill.style.transform = (window.innerWidth < 768 ? 'scaleX(' : 'scaleY(') + Math.max(0.02, Math.min(1, val)).toFixed(4) + ')';
           if (pctEl) pctEl.textContent = Math.round(Math.max(0, Math.min(100, val * 100))) + '%';
           if (label && stageEl && stageEl.textContent !== label) stageEl.textContent = label;
         }
@@ -1169,7 +1166,7 @@
           var sec = (performance.now() - start) / 1000;
           // Asymptotic pre-boot glide up to 12% while Vite streams modules
           p = Math.min(0.12, 0.02 + 0.10 * (1 - Math.exp(-sec / 4.5)));
-          render(p, sec > 2.2 ? 'Loading architectural blueprints' : 'Opening the terminal');
+          render(p);
           timer = window.setTimeout(tick, 180);
         }
 
