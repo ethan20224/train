@@ -7,7 +7,9 @@ import type { Timetable } from '../../../metro/timetable';
 import type { MetroMaterials } from '../materials';
 import type { CavernShellBuild } from '../shell';
 import { buildBlastDoors } from './blastDoors';
+import { citadelVoices } from './citadel/voice';
 import { mouthClosed01, shelter } from './control';
+import { installDayKey } from './daylight/key';
 import { buildGallery } from './gallery';
 import { buildHiddenWall } from './hiddenWall';
 import { roomEnvironment } from './light';
@@ -68,6 +70,7 @@ export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials,
     for (const { m, base } of strips) { const p = Math.max(base.r, base.g, base.b); m.color.setRGB(amberLine.r * p, amberLine.g * p, amberLine.b * p).lerp(base, 1 - a).multiplyScalar(1 - 0.25 * a); }
   };
 
+  if (VILLAGE) installDayKey();
   const tune = async (): Promise<AudioBuffer> => (await import('./lodge/tune')).renderTune();
   const totals = { bolts: 0, flaps: 0, pulls: 0 };
   let blastMove = 0, panelMove = 0, prev = shelter.state, wasEngaged = false, prevDoor = 0, shut = 0, radio = 0;
@@ -120,7 +123,7 @@ export function buildShelter(renderer: THREE.WebGLRenderer, kit: MetroMaterials,
         radio = at && shelter.built ? near * near * (3 - 2 * near) * (at === 'spine' ? 1 : at === 'cross' ? 0.6 : 0.22) : 0;
       }
     },
-    sound: () => ({ ...(VILLAGE ? { radio: { at: RADIO, level: radio, tune } } : {}), engine: { at: engine, level: refuge.place === 'siding' || refuge.place === 'passage' ? wingDoors.train01 : refuge.place === 'tower' ? 0.25 * wingDoors.train01 : 0 }, horn01: shelter.state.horn01, blastMove, panelMove, fans01: Math.max(shelter.state.lockers01, 0.8 * shelter.state.air01), ...totals, ...seal.sound() }),
+    sound: () => ({ ...(VILLAGE ? { radio: { at: RADIO, level: radio, tune }, voices: citadelVoices } : {}), engine: { at: engine, level: refuge.place === 'siding' || refuge.place === 'passage' ? wingDoors.train01 : refuge.place === 'tower' ? 0.25 * wingDoors.train01 : 0 }, horn01: shelter.state.horn01, blastMove, panelMove, fans01: Math.max(shelter.state.lockers01, 0.8 * shelter.state.air01), ...totals, ...seal.sound() }),
     stage(phase, inGallery) {
       shelter.seal.force(true);
       if (phase !== 'idle' && shelter.state.phase !== phase) { // staged twice, the lever would go back up

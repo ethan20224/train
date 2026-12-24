@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { START_POSE } from './layout';
-import { applyPreset, parsePreset } from './core/presets';
+import { applyPreset, parsePreset, presetPose } from './core/presets';
 import { dayNight } from './metro/dayNight';
 import { PostFX } from './core/postfx';
 import { afterStart, beginStartup, endCaptures, finalizeWorld, prepareWorld, warmDeepNow } from './core/startup';
@@ -85,6 +85,8 @@ declare global {
 const search = window.location.search;
 const params = new URLSearchParams(search);
 const camPreset = parsePreset(search);
+/** `?walk=<view>`: a normal visit that begins at that view's spot, on foot. */
+const walkFrom = camPreset ? null : parsePreset(search, 'walk');
 const autostart = params.get('autostart') === '1';
 /** Flagship phase-0 lab: `?lab=flagship` or any `?cam=lab*` preset. */
 const labOn = params.get('lab') === 'flagship' || (camPreset?.startsWith('lab') ?? false);
@@ -192,6 +194,7 @@ async function boot(): Promise<void> {
   const ctx: BuildContext = { renderer, scene, camera, frameTarget: postfx.composer.inputBuffer, materials, audio, quality: quality.state };
 
   setDynamicRegions(metroDynamicRegions);
+  if (walkFrom) controls.placeAt(presetPose(walkFrom).position, presetPose(walkFrom).target);
   // --- build all modules in parallel -------------------------------------------------------------
   const modules: WorldModule[] = await Promise.all([
     buildConcourse(ctx),
@@ -256,8 +259,8 @@ async function boot(): Promise<void> {
 
   // --- gentle living camera drift on the title screen (calms automatically under reduced motion) ---
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const baseYaw = START_POSE.yaw;
-  const basePitch = THREE.MathUtils.degToRad(START_POSE.pitchDeg);
+  const baseYaw = walkFrom ? camera.rotation.y : START_POSE.yaw;
+  const basePitch = walkFrom ? camera.rotation.x : THREE.MathUtils.degToRad(START_POSE.pitchDeg);
   let entered = false;
   let titleTime = 0;
   let pointerNX = 0;

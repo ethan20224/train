@@ -7,7 +7,7 @@ import { VILLAGE } from '../plan';
 import { enamel } from '../rooms/entrance';
 import { DAY, TUNGSTEN, type Draw, type Kit, type P3 } from '../rooms/kit';
 import { reveal, type Hole, type Side } from '../rooms/shell';
-import { GAPS, WR, type Box, type WingRoom } from './plan';
+import { GAPS, WR, type Box, type WingRoom } from './local';
 
 /** What the wings are made of in each station: board-formed concrete and chipped paint, or plaster, oak and forest green. */
 export const HOME = VILLAGE;
@@ -26,7 +26,7 @@ export function side(k: Kit, r: Box, s: Side, fn: (sg: 1 | -1) => void): void {
 /** The doorways in a room's walls, from the plan. */
 export function holesOf(id: WingRoom, s: Side): Hole[] {
   const sg = s === 'n' || s === 'e' ? 1 : -1;
-  return GAPS.filter((g) => (g.a === id || g.b === id) && (g.axis === 'z' ? (g.a === id ? 's' : 'n') : g.a === id ? 'e' : 'w') === s).map((g): Hole => ({ u: sg * g.at, w: g.w, h: g.h, sill: 0, kind: g.kind, depth: (g.p1 - g.p0) / 2 }));
+  return GAPS.filter((g) => (g.a === id || g.b === id) && (g.axis === 'z' ? (g.a === id ? 's' : 'n') : g.a === id ? 'e' : 'w') === s).map((g): Hole => ({ u: sg * g.at, w: g.w, h: g.h, sill: 0, kind: g.kind === 'arch' ? 'none' : g.kind, depth: (g.p1 - g.p0) / 2 }));
 }
 /** Walls, floor, ceiling and doorways of a room. `round`: circular opening (u, y, r) in one wall. */
 export function hall(k: Kit, id: WingRoom, o: Dress, extra: Partial<Record<Side, readonly Hole[]>> = {}, round?: readonly [Side, number, number, number]): void {

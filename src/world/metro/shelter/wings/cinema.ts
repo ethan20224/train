@@ -8,7 +8,7 @@ import { text, wear } from '../print';
 import { RUG_RED, rug, type Kit } from '../rooms/kit';
 import { drape } from '../rooms/props';
 import { GLOWS, HOME, METAL, WOOD, WOODS, board, hall, hang, side, slab, wallLamp } from './kit';
-import { BLOCKS, FRONT_Y, KIOSK, STAGE_Z, WR, rowY, rowZ } from './plan';
+import { BLOCKS, FRONT_Y, KIOSK, STAGE_Z, WR, rowY, rowZ } from './local';
 import { star } from './street';
 
 /** The picture house: ninety-six velvet seats, a curtain, a booth with the lamp lit. Restored in forest green and oak; Classic in oxblood on bare concrete. */

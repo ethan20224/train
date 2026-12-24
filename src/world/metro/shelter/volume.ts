@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Lamp } from './light';
 import type { PackedGeo, PackedPiece } from './rooms';
 
 /**
@@ -61,10 +62,10 @@ export function bakeVolume(p: PackedPiece): LightVolume | null {
   for (const [st, len] of [[1, nx], [nx, ny], [nx * ny, nz]] as const) { const out = shell.slice(); for (let i = 0; i < N; i++) if (shell[i]) { const c = Math.floor(i / st) % len; for (const q of [-2, -1, 1, 2]) if (c + q >= 0 && c + q < len) out[i + q * st] = 1; } shell = out; }
   const work = new Uint8Array(N); for (let z = 0, i = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, i++) if (inside[i] && (shell[i] || !((x | y | z) & 1))) work[i] = 1;
   const fill = (g: Float32Array): void => { for (let z = 0, i = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, i++) if (inside[i] && !work[i]) g[i] = g[(x & ~1) + nx * ((y & ~1) + ny * (z & ~1))]!; };
-  const L = p.lamps, seen = L.map(() => new Float32Array(N)), lit = [new Float32Array(N), new Float32Array(N), new Float32Array(N)], sky = new Float32Array(N);
+  const L: ReadonlyArray<Lamp> = [...p.lamps, ...(p.glows ?? [])], K = p.lamps.length, idle = p.glows?.length ? new Float32Array(N) : null, seen = p.lamps.map(() => new Float32Array(N)), lit = [new Float32Array(N), new Float32Array(N), new Float32Array(N)], sky = new Float32Array(N);
   L.forEach((l, li) => {
-    const a = l.a, b = l.b ?? l.a, line = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) > 0.05, out = seen[li]!, reach = l.reach, soft = 0.07 / h;
-    for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+    const a = l.a, b = l.b ?? l.a, line = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) > 0.05, out = seen[li] ?? idle!, reach = l.reach, soft = 0.07 / h, few = li >= K, from = (k: number): number => (few ? Math.max(0, Math.floor((Math.min(a[k]!, b[k]!) - reach - o[k]!) / h)) : 0), to = (k: number): number => (few ? Math.min(n[k]!, Math.ceil((Math.max(a[k]!, b[k]!) + reach - o[k]!) / h)) : n[k]!), X0 = from(0), X1 = to(0), Y0 = from(1), Y1 = to(1), Z0 = from(2), Z1 = to(2);
+    for (let z = Z0; z < Z1; z++) for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) {
       const i = x + nx * (y + ny * z); if (!work[i]) continue; const px = o[0] + (x + 0.5) * h, py = o[1] + (y + 0.5) * h, pz = o[2] + (z + 0.5) * h;
       let u = 0; if (line) { const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const; u = Math.min(1, Math.max(0, ((px - a[0]) * ab[0] + (py - a[1]) * ab[1] + (pz - a[2]) * ab[2]) / (ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2))); }
       const gx = a[0] + (b[0] - a[0]) * u, gy = a[1] + (b[1] - a[1]) * u, gz = a[2] + (b[2] - a[2]) * u, d2 = (gx - px) ** 2 + (gy - py) ** 2 + (gz - pz) ** 2, w0 = Math.max(0, 1 - d2 / (reach * reach)); if (w0 <= 0) { out[i] = 1; continue; }
@@ -101,7 +102,7 @@ export function bakeVolume(p: PackedPiece): LightVolume | null {
     for (const [st, len] of [[1, nx], [nx, ny], [nx * ny, nz]] as const) { const src = g.slice(); for (let i = 0; i < N; i++) { const c = Math.floor(i / st) % len; g[i] = 0.5 * src[i]! + 0.25 * (src[c > 0 ? i - st : i]! + src[c < len - 1 ? i + st : i]!); } }
   };
   for (const g of seen) { soften(g); } for (const g of half) soften(g);
-  const slabs = 2 + Math.ceil(L.length / 4), data = new Uint8Array(N * 4 * slabs), root = (v: number): number => Math.round(255 * Math.sqrt(Math.min(1, Math.max(0, v / top))));
+  const slabs = 2 + Math.ceil(K / 4), data = new Uint8Array(N * 4 * slabs), root = (v: number): number => Math.round(255 * Math.sqrt(Math.min(1, Math.max(0, v / top))));
   for (let i = 0; i < N; i++) {
     const a = i * 4, b = (N + i) * 4; data[a] = root(half[0]![i]!); data[a + 1] = root(half[1]![i]!); data[a + 2] = root(half[2]![i]!); data[a + 3] = Math.round(255 * half[3]![i]!);
     for (let k = 0; k < 3; k++) data[b + k] = Math.round(127.5 + 127.5 * Math.max(-1, Math.min(1, half[4 + k]![i]!))); data[b + 3] = root(half[7]![i]!);

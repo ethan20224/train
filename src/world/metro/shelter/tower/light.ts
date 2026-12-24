@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { TOWER as W } from '../../../../layoutMetro';
-import { dayNight } from '../../../../metro/dayNight';
+import { skyWeights } from '../daylight/state';
 import type { RigMore } from '../light';
-import { LODGE, sky } from '../lodge/patterns';
+import { LODGE_BASE, sky } from '../lodge/patterns';
 import { CX, CZ, DOOR, GARDEN, HOME, STEP, WINDOW } from './plan';
 
 /**
@@ -148,7 +148,7 @@ const LIGHT = /* glsl */ `vec3 shTwBounce = vec3(0.0); bool shTwFar = dot(vViewP
 
 /** `mode` 0: the shaft and its homes; 1: the stairs behind the wall; 2: the garden and what stands in the middle (no bay offsets). */
 export const towerMore = (mode: 0 | 1 | 2, home: boolean): RigMore => ({
-  key: `|tower${home ? 'Home' : ''}`, lamps: 2, glsl: `${LODGE.glsl.replace('vec3 shMore(', 'vec3 shMoreBase(')}\n${look(home)}`, light: LIGHT, ambient: 'shTwBounce', maps: '#if defined( USE_ENVMAP )\n  if (!shTwFar) radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * (0.1 + shNear);\n#endif', uv: 'shTwUv(vShUv, vSurf.z)',
+  key: `|tower${home ? 'Home' : ''}`, lamps: 2, glsl: `${LODGE_BASE.replace('vec3 shMore(', 'vec3 shMoreBase(')}\n${look(home)}`, light: LIGHT, ambient: 'shTwBounce', maps: '#if defined( USE_ENVMAP )\n  if (!shTwFar) radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * (0.1 + shNear);\n#endif', uv: 'shTwUv(vShUv, vSurf.z)',
   uniforms: { uShSky: sky, uTwSun: uSun, uTwAmb: uAmb, uTwDisc: uDisc, uTwLamp: uLamp, uTwMode: { value: mode } },
 });
 /** Door and window of a home, for whoever builds the panes. */
@@ -156,7 +156,7 @@ export const PANE = { door: DOOR, window: WINDOW } as const;
 
 /** The sun keeps the station's hours; the lamps by the doors come up as it goes. Returns the air's colour. */
 export function updateTowerSun(home: boolean, amber: number): readonly [number, number, number, number] {
-  const { golden: g, night: n } = dayNight.state, d = Math.max(0, 1 - g - n), w = d + g + n, k = [d / w, g / w, n / w] as const;
+  const { golden: g, night: n } = skyWeights(), d = Math.max(0, 1 - g - n), w = d + g + n, k = [d / w, g / w, n / w] as const;
   const mix = (a: readonly number[], b: readonly number[], c: readonly number[], i: number): number => k[0] * a[i]! + k[1] * b[i]! + k[2] * c[i]!;
   const E = home ? 1 : 0.78, S = [[6.0, 5.1, 3.7], [5.8, 3.0, 1.15], [0.42, 0.58, 1.0]] as const, A = [[1.12, 0.93, 0.65], [0.92, 0.52, 0.25], [0.15, 0.2, 0.33]] as const, L = [[3.3, 2.9, 2.25], [3.6, 1.45, 0.36], [0.34, 0.45, 0.7]] as const;
   const q = (i: number): number => 1 - amber * [0, 0.25, 0.6][i]!;

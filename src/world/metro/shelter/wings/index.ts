@@ -52,7 +52,7 @@ export function createWings(renderer: THREE.WebGLRenderer, env: THREE.Texture): 
   const ink = (p: PackedPiece, rig: Rig): THREE.MeshStandardMaterial => { const t = new THREE.Texture(p.sheet as TexImageSource as HTMLCanvasElement); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.flipY = !(typeof ImageBitmap !== 'undefined' && p.sheet instanceof ImageBitmap); t.needsUpdate = true; renderer.initTexture(t); const m = rig.print(t); m.depthWrite = false; return m; };
   const install = (w: Wing, p: PackedPiece): THREE.Group => {
     const host = PARTS[p.id]?.host, own = host ? w.pieces.get(host)! : null, g = new THREE.Group(); g.name = `wing_${p.id}`;
-    const rig = own?.rig ?? createRig(`wing_${p.id}`, p.lamps, { ...more, env, envGain: p.mood?.env ?? 0.9, ambient: p.mood?.ambient ?? [1.85, 1.28, 0.78], haze: p.mood?.haze ?? [0.034, 0.022, 0.012, 0.011], volume: p.volume ?? null });
+    const rig = own?.rig ?? createRig(`wing_${p.id}`, p.lamps, { ...more, env, envGain: p.mood?.env ?? 0.9, ambient: p.mood?.ambient ?? [1.85, 1.28, 0.78], haze: p.mood?.haze ?? [0.034, 0.022, 0.012, 0.011], volume: p.volume ?? null, ...(p.id === 'library.hall' ? {} : { day: STEADY }) });
     const lit = p.many.some((m) => m.name.startsWith('lit')) ? litMaterial() : null;
     if (p.room.index.length) g.add(new THREE.Mesh(unpack!(p.room), rig.material)); if (p.print && p.sheet) g.add(new THREE.Mesh(unpack!(p.print), ink(p, rig)));
     for (const m of p.many) { const n = m.matrices.length / 16, o = new THREE.InstancedMesh(unpack!(m.geo), lit && m.name.startsWith('lit') ? lit : rig.material, n); o.instanceMatrix = new THREE.InstancedBufferAttribute(m.matrices, 16); o.instanceColor = new THREE.InstancedBufferAttribute(m.colors, 3); o.name = m.name; o.computeBoundingSphere(); g.add(o); }
@@ -120,4 +120,6 @@ export function createWings(renderer: THREE.WebGLRenderer, env: THREE.Texture): 
     snapshot: () => ({ built: wings.filter((w) => w.state === 'ready').map((w) => w.id), drawn: [...drawn], vault01: wingDoors.vault01, siding01: wingDoors.siding01, train01: wingDoors.train01 }),
   };
 }
+/** The picture's flicker and the train's waking are not the day's business. */
+const STEADY = { value: new THREE.Vector3(1, 1, 1) };
 const size = new THREE.Vector2(), tone: [number, number, number] = [1, 1, 1];

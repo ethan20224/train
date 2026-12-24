@@ -1,8 +1,9 @@
 import { PLAYER } from '../../../layout';
-import { SHELTER } from '../../../layoutMetro';
-import { hallVersion } from '../../../core/hallVersion';
+import { CITADEL, CITADEL_ON, SHELTER } from '../../../layoutMetro';
 import { circleShape, rectShape, type Region, type Shape } from '../../../player/regions';
+import { citadelRegions } from './citadel/plan';
 import { shelter } from './control';
+import { CROWNS, SQUARE, STREET, STREET_ROUND } from './lodge/plan';
 import { towerRegions, wellHole } from './tower/plan';
 import { wingRegions } from './wings/plan';
 
@@ -24,7 +25,10 @@ export const FLIGHTS_OLD: readonly Flight[] = W.nodes.slice(0, -1).map((a, i): F
   const b = W.nodes[i + 1]!, axis = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) ? 'x' : 'z', k = axis === 'x' ? 0 : 1, sg = Math.sign(b[k]! - a[k]!);
   return { axis, across: a[1 - k]!, from: a[k]! + sg * W.landing, to: b[k]! - sg * W.landing, yFrom: M[1] - W.drop * i, yTo: M[1] - W.drop * (i + 1) };
 });
-export const RUNS: readonly Flight[] = D.runs.map(([axis, across, from, to, yFrom, yTo]) => ({ axis, across, from, to, yFrom, yTo }));
+/** The Deep Way's runs. In the Restored station the level one ends on the balcony of the Great Lock, and the last stair down to Main Street is not there. */
+export const RUNS: readonly Flight[] = D.runs.slice(0, CITADEL_ON ? 10 : 11).map(([axis, across, from, to, yFrom, yTo], i) => ({ axis, across, from, to: CITADEL_ON && i === 9 ? CITADEL.deepWay.levelTo : to, yFrom, yTo }));
+/** Its square landings, likewise. */
+export const PADS = D.pads.slice(0, CITADEL_ON ? 2 : 3);
 
 /** Solid things on the floors: [x0, x1, z0, z1]. */
 export interface Foot { readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number }
@@ -38,10 +42,12 @@ export const STOOLS: ReadonlyArray<readonly [number, number]> = [[-2.9, G.zMin +
  * The Restored station (`?hall=grand`) has the refuge done up as a home (lodge/): the main street and the cross passage are a village street, with
  * a little square where they meet. Same rooms, same doors; only what stands on the floor of those two passages differs, and it is all below.
  */
-export const VILLAGE = hallVersion === 'grand' && (globalThis as { name?: string }).name !== 'shelterClassic'; // a worker has no page address: Classic's goes by its name (refuge.ts)
+export const VILLAGE = CITADEL_ON; // a worker has no page address: Classic's goes by its name (layoutMetro.ts)
 export type RoomId = keyof typeof RF.rooms;
 export interface Room { readonly id: RoomId; readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; readonly h: number }
 export const ROOMS = Object.fromEntries(Object.entries(RF.rooms).map(([id, [x0, x1, z0, z1, h]]) => [id, { id, x0, x1, z0, z1, h }])) as unknown as Readonly<Record<RoomId, Room>>;
+/** Clear height of a room in the station that is loaded. */
+export const crownOf = (id: RoomId): number => (VILLAGE ? CROWNS[id] : undefined) ?? ROOMS[id].h;
 export type DoorKind = 'blast' | 'steel' | 'open' | 'curtain' | 'glass';
 /** An opening between two rooms: `p0`..`p1` is the thickness of the wall along `axis`, `a` the room on the low side. */
 export interface Door { readonly a: RoomId; readonly b: RoomId; readonly axis: 'x' | 'z'; readonly at: number; readonly w: number; readonly h: number; readonly sill: number; readonly kind: DoorKind; readonly p0: number; readonly p1: number }
@@ -93,18 +99,11 @@ export const ROUND = {
   dormA: { chair0: [50.1, 36.1, 0.22], chair1: [52.4, 36.1, 0.22] }, infirmary: { stool: [49.6, 16.6, 0.2] },
 } as const satisfies Partial<Record<RoomId, Readonly<Record<string, readonly [number, number, number]>>>>;
 type Round = readonly [number, number, number];
-/** The square where the main street meets the cross passage: no rock is free beside it, so it opens upward (`top`) between x0 and x1. */
-export const SQUARE = { x0: 36.05, x1: 45.75, top: 5.3, fountain: [39.9, 42.4, 0.74], tree: [43.75, 42.4, 0.8] } as const;
+export { SQUARE, STREET, STREET_ROUND };
 /** The wall radio on the square: where its music comes from. */
 export const RADIO = [45.15, Q.y + 1.62, 44.2] as const;
-/** Furniture of the village street: main street (with the welcome hall at its west end) and cross passage. */
-export const STREET = {
-  spine: { cots: FURN.spine.cots, desk: f(21.6, 23.75, 41.35, 43.3), chair: FURN.spine.chair, coats: f(28.6, 31.6, 43.9, 44.4), planter: f(33.0, 34.6, 40.4, 40.86), cart: FURN.spine.cart, bench2: FURN.spine.bench2, planter2: f(54.9, 56.5, 43.94, 44.4), tubs: FURN.spine.tubs },
-  cross: { benchA: f(40.8, 41.2, 33.6, 35.4), benchB: f(40.8, 41.2, 23.2, 25.0), planterA: f(38.6, 38.94, 24.8, 26.0), planterB: f(38.6, 38.94, 17.2, 18.6), planterC: f(40.86, 41.2, 10.2, 11.6) },
-} as const satisfies Record<'spine' | 'cross', Readonly<Record<string, Foot>>>;
-export const STREET_ROUND = { spine: { fountain: SQUARE.fountain, tree: SQUARE.tree, clock: [38.05, 40.55, 0.1], lamp1: [46.1, 44.18, 0.1] } } as const satisfies Partial<Record<RoomId, Readonly<Record<string, Round>>>>;
 /** What people walk round in a room of the station that is loaded. */
-export const feetOf = (id: RoomId): Readonly<Record<string, Foot>> => (VILLAGE && (id === 'spine' || id === 'cross') ? STREET[id] : FURN[id]);
+export const feetOf = (id: RoomId): Readonly<Record<string, Foot>> => (VILLAGE && (id === 'spine' || id === 'cross' || id === 'laneD') ? STREET[id] : FURN[id]);
 export const roundOf = (id: RoomId): Readonly<Record<string, Round>> => (VILLAGE && id === 'spine' ? STREET_ROUND.spine : (ROUND as Partial<Record<RoomId, Readonly<Record<string, Round>>>>)[id] ?? {});
 /** Filter drums along the plant's east wall; the fan at its south end, facing the way in. */
 export const FILTERS: readonly Foot[] = [0, 1, 2].map((i) => FURN.plant[`drum${i}`]!);
@@ -117,29 +116,30 @@ const J = 0.3;
 function wayRegions(): Region[] {
   const out: Region[] = [], h = D.half - C, p = D.pad - C;
   for (const [i, r] of RUNS.entries()) {
-    const lo = Math.min(r.from, r.to) - C - 0.05, hi = Math.max(r.from, r.to) + C + 0.05, flat = r.yFrom === r.yTo;
+    const lo = VILLAGE && i === 9 ? r.to + 0.3 : Math.min(r.from, r.to) - C - 0.05 /* the way on to the balcony waits for the hall */, hi = Math.max(r.from, r.to) + C + 0.05, flat = r.yFrom === r.yTo;
     out.push({
       ...(i === 0 ? { when: () => shelter.built, strict: true } : {}), // a bulkhead stands in the first opening until the rooms beyond exist
       ...(r.axis === 'x' ? { xMin: lo, xMax: hi, zMin: r.across - h, zMax: r.across + h } : { xMin: r.across - h, xMax: r.across + h, zMin: lo, zMax: hi }),
       y: r.yTo, ...(flat ? {} : { ramp: { axis: r.axis, from: r.from, to: r.to, yFrom: r.yFrom, yTo: r.yTo } }),
     });
   }
-  for (const [x, z, y] of D.pads) out.push({ xMin: x - p, xMax: x + p, zMin: z - p, zMax: z + p, y });
+  for (const [x, z, y] of PADS) out.push({ xMin: x - p, xMax: x + p, zMin: z - p, zMax: z + p, y });
+  if (VILLAGE) return out; // the last landing is the Great Lock's (citadel/plan.ts)
   const S = ROOMS.spine, x1 = D.pads[2]![0] - D.pad;
   out.push({ xMin: S.x1 - C - 0.05, xMax: x1 + C + 0.05, zMin: D.door.z - D.door.w / 2 + J, zMax: D.door.z + D.door.w / 2 - J, y: Q.y });
   return out;
 }
 export function refugeRegions(): Region[] {
-  const out: Region[] = Object.values(ROOMS).map((r): Region => ({
+  const out: Region[] = Object.values(ROOMS).filter((r) => !(VILLAGE && r.id === 'airlock')).map((r): Region => ({
     xMin: r.x0 + C, xMax: r.x1 - C, zMin: r.z0 + C, zMax: r.z1 - C, y: Q.y,
     holes: [...Object.values(feetOf(r.id)).map(hole), ...Object.values(roundOf(r.id)).map(([x, z, q]) => circleShape(x, z, q + R)), ...(r.id === 'spine' ? [wellHole()] : [])],
   }));
   for (const d of DOORS) {
-    if (d.kind === 'glass') continue;
+    if (d.kind === 'glass' || (VILLAGE && d.a === 'spine' && d.b === 'airlock')) continue; // Restored: the head of the garden tunnel, and a door that only opens outward (citadel/plan.ts)
     const u0 = d.at - d.w / 2 + J, u1 = d.at + d.w / 2 - J, v0 = d.p0 - C - 0.05, v1 = d.p1 + C + 0.05;
     out.push(d.axis === 'x' ? { xMin: v0, xMax: v1, zMin: u0, zMax: u1, y: Q.y } : { xMin: u0, xMax: u1, zMin: v0, zMax: v1, y: Q.y });
   }
-  out.push({ xMin: Q.lobby.xMin + C, xMax: Q.lobby.xMax - C, zMin: Q.lobby.zMin - C - 0.05, zMax: Q.lobby.zMax, y: Q.y });
+  if (!VILLAGE) out.push({ xMin: Q.lobby.xMin + C, xMax: Q.lobby.xMax - C, zMin: Q.lobby.zMin - C - 0.05, zMax: Q.lobby.zMax, y: Q.y });
   return out;
 }
 
@@ -162,6 +162,6 @@ export function shelterRegions(): Region[] {
     xMin: G.xMin + C, xMax: G.boardX - 0.35 - C, zMin: G.zMin + 0.32, zMax: G.zMax - C, y: G.y,
     holes: [rectShape(G.lever.x - G.lever.r - R, G.lever.x + G.lever.r + R, G.zMin, G.lever.z + G.lever.r + 0.12), hole(CABINETS), hole(CHART_DESK), ...STOOLS.map(([x, z]) => circleShape(x, z, 0.17 + R))],
   });
-  out.push(...wayRegions(), ...refugeRegions(), ...towerRegions(), ...wingRegions());
+  out.push(...wayRegions(), ...refugeRegions(), ...towerRegions(), ...wingRegions(), ...(VILLAGE ? citadelRegions() : []));
   return out;
 }

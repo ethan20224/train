@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Bag, S, T, block, face, plate, rod, tint, turn, type Surf } from '../bag';
-import { SHELTER } from '../../../../layoutMetro';
+import { CITADEL } from '../../../../layoutMetro';
+import { archway } from '../citadel/kit';
 import { rng, v3 } from '../../../concourse/geo';
 import { COTS, ROOMS, SQUARE, STREET, STREET_ROUND, type RoomId } from '../plan';
 import { drawEmblem, text } from '../print';
@@ -10,7 +11,7 @@ import { framed, mural, refugePlan, stand } from '../rooms/entrance';
 import { F, crayon, rug, sheetOfPaper, type Draw, type P3 } from '../rooms/kit';
 import { bunting, fairy } from '../rooms/living';
 import { loaf } from '../rooms/services';
-import { basket, books, boots, bottle, bucket, chair, coat, crate, dial, folded, jar, leaf, plant, sofa, telephone, wheel, wool } from '../rooms/props';
+import { basket, books, boots, bottle, bucket, chair, coat, crate, dial, folded, jar, plant, sofa, telephone, wheel, wool } from '../rooms/props';
 import { onWall, shell, type Hole } from '../rooms/shell';
 import { G, LAMP, MOOD } from './finish';
 import { banker, dress, lanternHead, signboard, streetLamp, type Lodge } from './kit';
@@ -70,10 +71,10 @@ const directory: Draw = (g, w, h) => {
   signboard('', '')(g, w, h); // two streets, then the wings off East Street in a band of their own
   const f = (s: string, x: number, y: number, p: number, c = '#f0ddaa', a: CanvasTextAlign = 'left', it = ''): void => { g.font = `${it} 600 ${p}px "Baskerville", "Hoefler Text", Georgia, serif`; g.fillStyle = c; g.textAlign = a; g.textBaseline = 'middle'; g.fillText(s, x, y); };
   g.fillStyle = '#23392b'; g.fillRect(w * 0.06, h * 0.1, w * 0.88, h * 0.8); f('Where everything is', w / 2, h * 0.135, h * 0.075, '#f6e6b8', 'center', 'italic'); drawEmblem(g, w * 0.12, h * 0.135, h * 0.032, '#e3b95a'); drawEmblem(g, w * 0.88, h * 0.135, h * 0.032, '#e3b95a'); g.fillStyle = '#e3b95a'; g.fillRect(w * 0.08, h * 0.195, w * 0.84, 2);
-  const cols = [[['Main Street', null], ['Command', '1'], ['War Room', '2'], ['Canteen and Kitchen', '3'], ['General Stores', '4'], ['The Bunks', '5'], ['School', '6'], ['The Square, Post Office', '7'], ['Deep Way, to the Gallery', '8'], ['The Tower, homes for 2,000', '17']], [['Cross Street', null], ['Barber', '9'], ['Families, Quiet Room', '10'], ['Gym', '11'], ['Infirmary', '12'], ['Showers, Laundry', '13'], ['Agnes and Bertha', '14'], ['Water, Air', '15'], ['The Garden, Workshop', '16'], ['Evacuation Siding, foot of the Tower', '18']]] as const, EAST = [['Library', '19'], ['Picture House', '20'], ['U.S. Army Garrison', '21'], ['The Vault of the City', '22']] as const;
+  const cols = [[['Main Street', null], ['Command', '1'], ['War Room', '2'], ['Canteen and Kitchen', '3'], ['General Stores', '4'], ['The Bunks', '5'], ['School', '6'], ['The Square, Post Office', '7'], ['The Great Lock, Deep Way', '8'], ['The Tower, homes for 2,000', '17']], [['Cross Street', null], ['Barber', '9'], ['Families, Quiet Room', '10'], ['Gym', '11'], ['Infirmary', '12'], ['Showers, Laundry', '13'], ['Agnes and Bertha', '14'], ['Water, Air', '15'], ['The Garden, Workshop', '16'], ['Evacuation Siding, foot of the Tower', '18']]] as const, EAST = [['Library', '19'], ['Picture House', '20'], ['U.S. Army Garrison', '21'], ['The Vault of the City', '22']] as const;
   const line = (n: string, no: string, x: number, y: number): void => { const F = `600 ${h * 0.041}px "Baskerville", "Hoefler Text", Georgia, serif`; g.font = F; g.fillStyle = '#f0ddaa'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(n, x, y, w * 0.335); f(no, x + w * 0.385, y, h * 0.044, '#e3b95a', 'right'); g.fillStyle = 'rgba(240,221,170,0.35)'; g.font = F; for (let q = x + Math.min(w * 0.335, g.measureText(n).width) + 8; q < x + w * 0.35; q += 7) g.fillRect(q, y + h * 0.012, 1.6, 1.6); };
   cols.forEach((c, i) => c.forEach(([n, no], j) => { const x = w * (0.08 + i * 0.44), y = h * (0.236 + j * 0.0505); if (no === null) f(n, x, y, h * 0.05, '#e3b95a', 'left', 'italic'); else line(n, no, x, y); }));
-  g.fillStyle = '#e3b95a'; g.fillRect(w * 0.08, h * 0.728, w * 0.84, 1.5); f('East Street, past the Deep Way', w * 0.08, h * 0.765, h * 0.05, '#e3b95a', 'left', 'italic'); EAST.forEach(([n, no], i) => line(n, no, w * (0.08 + (i % 2) * 0.44), h * (0.815 + (i >> 1) * 0.05)));
+  g.fillStyle = '#e3b95a'; g.fillRect(w * 0.08, h * 0.728, w * 0.84, 1.5); f('East Street, past the Great Lock', w * 0.08, h * 0.765, h * 0.05, '#e3b95a', 'left', 'italic'); EAST.forEach(([n, no], i) => line(n, no, w * (0.08 + (i % 2) * 0.44), h * (0.815 + (i >> 1) * 0.05)));
 };
 const welcome: Draw = (g, w, h) => {
   const r = rng(4), l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, '#2b4a35'); l.addColorStop(1, '#1f3727'); g.fillStyle = l; g.fillRect(0, 0, w, h); g.strokeStyle = '#e3b95a'; g.lineWidth = h * 0.018; g.strokeRect(h * 0.07, h * 0.07, w - h * 0.14, h * 0.86);
@@ -89,7 +90,7 @@ const FLYERS: ReadonlyArray<readonly [Draw, number, number, number, number]> = [
 
 // ---- the square ------------------------------------------------------------------------------------------------------------------------
 /** A tree of about 4 m: trunk, limbs, twigs with leaves as instances. Its foot is the origin. */
-function tree(k: Lodge): void {
+export function tree(k: Lodge): void {
   const r = rng(29), bark: Surf = { c: [0.17, 0.115, 0.07], r: 0.92, m: 0, p: MORE.bark }, tips: THREE.Vector3[] = [];
   const limb = (a: THREE.Vector3, d: THREE.Vector3, l: number, q: number, depth: number): void => {
     const n = 4; let p = a.clone(); const dir = d.clone().normalize(); for (let i = 0; i < n; i++) { const e = p.clone().addScaledVector(dir, l / n), r0 = q * (1 - (0.45 * i) / n), r1 = q * (1 - (0.45 * (i + 1)) / n); k.add(rod([p.x, p.y, p.z], [e.x, e.y, e.z], r0, depth > 1 ? 11 : 7, r1), bark); p = e; const sway = depth > 2 ? 0.12 : 0.32; dir.add(new THREE.Vector3((r() - 0.5) * sway, 0.09 + (r() - 0.5) * 0.14, (r() - 0.5) * sway)).normalize(); if (depth < 2 && i > 0) tips.push(p.clone()); }
@@ -128,8 +129,8 @@ function hangSign(k: Lodge, x: number, z: number, ry: number, top: number, front
 
 // ---- main street ------------------------------------------------------------------------------------------------------------------------
 export function spine(k: Lodge): void {
-  const r = ROOMS.spine, H = r.h, P = STREET.spine, D = SHELTER.deepWay, gap = D.pads[2]![0] - D.pad - r.x1, POST = 43.55; k.mood = MOOD.street;
-  const extra = { n: [{ u: POST, w: 2.64, h: 2.18, sill: 0.85, kind: 'none', depth: 0 } as Hole], e: [{ u: D.door.z, w: D.door.w, h: D.door.h, sill: 0, kind: 'blast', depth: gap / 2 } as Hole] };
+  const r = ROOMS.spine, H = r.h, P = STREET.spine, POST = 43.55, EAST = CITADEL.links[0]; k.mood = MOOD.street;
+  const extra = { n: [{ u: POST, w: 2.64, h: 2.18, sill: 0.85, kind: 'none', depth: 0 } as Hole], e: [{ u: EAST[3], w: EAST[4], h: EAST[7], sill: 0, kind: 'none', depth: 0 } as Hole] };
   shell(k, 'spine', {}, extra); dress(k, 'spine', { crown: 3.1, extra });
   // concrete overhead: beams across the street, and a shaft over the square
   const { x0, x1, top } = SQUARE, ceil = G.ceiling, flat = (a: number, b: number, y: number): void => void k.bag.add(face(v3(a, y, r.z0), v3(b, y, r.z0), v3(b, y, r.z1), v3(a, y, r.z1), a, r.z0), ceil, undefined, 'keep'), n = 16, pitch = (r.x1 - r.x0) / n;
@@ -156,7 +157,9 @@ export function spine(k: Lodge): void {
     k.box(-w / 2, 1.2, 0, w / 2, 2.18, 0.02, G.oakV, 0.004); k.box(-w / 2 - 0.02, 1.74, 0, w / 2 + 0.02, 1.86, 0.035, G.oakS, 0.008); k.add(block(-w / 2 - 0.03, 2.16, 0, w / 2 + 0.03, 2.2, 0.3, 0.008), G.oak); for (let i = 0; i < 8; i++) if (i !== 5) coat(k, -w / 2 + 0.24 + i * 0.36, 1.8, 0.03, [G.velvetGreen, wool(2), G.velvetRust, wool(6), wool(1), G.velvetGreen, wool(0), wool(4)][i]!, [0.95, 0.85, 1.0, 0.55, 0.92, 0.9, 0.5, 0.95][i]!, i === 3 || i === 6 ? 0.3 : 0.38);
     for (let i = 0; i < 5; i++) if (i % 2) basket(k, -w / 2 + 0.3 + i * 0.6, 2.2, 0.15, 0.13, 0.16, wool(i)); else k.many('hat', (b) => b.add(turn([[0.16, 0], [0.165, 0.008], [0.09, 0.016], [0.085, 0.08], [0.05, 0.105], [0, 0.108]], 20), { c: [0.13, 0.07, 0.035], r: 0.95, m: 0 }), -w / 2 + 0.3 + i * 0.6, 2.2, 0.15); k.print(1.5, 0.2, 300, signboard('Coats and boots'), 0, 2.62, 0.024); k.box(-0.78, 2.5, 0, 0.78, 2.74, 0.022, G.oakS); folded(k, 0.9, 0.48, 0.2, 0.34, 0.26, 2, G.plaidRust); k.glow(3.2, 1.8, 0, 1.7, 0.04, 0.28);
   });
-  onWall(k, 'spine', 's', (sg) => { k.at(sg * (27.37 - 0.85 - 0.04), 0, 0.02, 0, () => leaf(k, 1.66, 2.26, true)); k.at(sg * 27.37, 0, 0, 0, () => k.print(1.7, 0.26, 300, signboard('To the garden', '', { bg: '#7a2c18' }), 0, 2.66, 0.02)); }); onWall(k, 'spine', 'e', (sg) => { k.at(sg * (42.4 + 0.95 + 0.03), 0, 0.02, 0, () => leaf(k, 0.95, 2.26, true)); k.at(sg * 42.4, 0, 0, 0, () => k.print(2.2, 0.34, 300, signboard('Deep Way', 'TO THE GALLERY, 128 STEPS'), 0, 2.7, 0.02)); });
+  // the garden's door is shut to the street but for whoever opens it from here (greatLock/tunnel.ts hangs it); the east end opens on the Great Lock
+  onWall(k, 'spine', 's', (sg) => k.at(sg * 27.37, 0, 0, 0, () => { k.print(1.7, 0.26, 300, signboard('To the garden', 'OUT ONLY', { bg: '#7a2c18' }), 0, 2.66, 0.02); k.rod([-0.9, 2.44, 0.07], [2.75, 2.44, 0.07], 0.022, G.iron, 10); for (const x of [-0.8, 0.9, 2.6]) k.box(x - 0.03, 2.4, 0, x + 0.03, 2.48, 0.08, G.iron, 0.006); }));
+  onWall(k, 'spine', 'e', (sg) => k.at(sg * EAST[3], 0, 0, 0, () => { archway(k, EAST[4], EAST[7], 0.3, { wall: G.plaster, lining: G.greenPanel, trim: G.oakS, trimW: 0.16, trimD: 0.06, floor: G.setts }); k.print(2.6, 0.24, 300, signboard('The Great Lock', 'THE UNDERCROFT   EAST STREET   DEEP WAY'), 0, 3.375, 0.03); }));
 
   // ---- the shops
   const shop = (side: 'n' | 's', x: number, w: number, h: number, o: Parameters<typeof shopfront>[3]): void => onWall(k, 'spine', side, (sg) => k.at(sg * x, 0, 0, 0, () => shopfront(k, w, h, o, H)));
@@ -193,7 +196,7 @@ export function spine(k: Lodge): void {
   });
   for (const [x, z] of [[36.9, 41.2], [45.0, 41.0], [36.9, 43.6]] as const) k.at(x, F + H + (x > x0 + 0.4 && x < x1 ? 0.6 : 0), z, x, () => { hangingPlant(k, 1.1); });
   overhead(k, 34.4, 42.4, F + H, 11); overhead(k, 48.7, 42.4, F + H, 11); overhead(k, 52.9, 42.4, F + H, 10); overhead(k, 57.0, 42.4, F + H, 10); overhead(k, 61.2, 42.4, F + H, 10);
-  hangSign(k, 31.6, 42.4, Math.PI / 2, F + H, 'Way in and garden', 'To the Square', 2.98); hangSign(k, 55.0, 42.4, Math.PI / 2, F + H, 'The Square', 'School and Deep Way', 2.98); hangSign(k, 39.9, 40.62, 0, F + H + 0.4, 'Cross Street', 'The Square', 3.22);
+  hangSign(k, 31.6, 42.4, Math.PI / 2, F + H, 'Way in and garden', 'To the Square', 2.98); hangSign(k, 55.0, 42.4, Math.PI / 2, F + H, 'The Square', 'The Great Lock', 2.98); hangSign(k, 39.9, 40.62, 0, F + H + 0.4, 'Cross Street', 'The Square', 3.22);
   festoon(k, 'x', 22.0, 63.4, r.z0 + 0.12, r.z1 - 0.12, 3.18, 2.62, (s) => s > x0 && s < x1); for (const [a, b] of [[[x0, r.z0 + 0.15], [41.2, 43.9]], [[x0, r.z1 - 0.15], [42.4, 40.6]], [[x1, r.z0 + 0.15], [40.6, 44.2]], [[x1, r.z1 - 0.15], [40.2, 40.6]]] as const) { fairy(k, [a[0], F + 3.5, a[1]], [b[0], F + 3.72, b[1]], 14, 0.3); bunting(k, [a[0], F + 3.62, a[1]], [b[0] + 0.5, F + 3.9, b[1]], 14, 0.34); }
   CHALK(k, 'spine', 'n', [[31.7, 0], [32.45, 5, 0.7], [35.2, 4, 0.9], [36.2, 1], [49.0, 7, 0.8], [49.85, 2, 0.7], [57.4, 3], [58.05, 6]]); CHALK(k, 'spine', 's', [[41.2, 1], [42.0, 7, 0.8], [43.0, 2, 0.7], [44.0, 6], [45.0, 4, 0.9], [47.4, 0], [51.4, 3], [52.3, 5, 0.7], [53.3, 1], [54.1, 2, 0.7], [61.0, 4, 0.9], [62.0, 0]]);
   k.flat(0.96, 3.3, 150, hopscotch, 51.6, F + 0.01, 42.9, Math.PI / 2, 'hop', { r: 0.98 }); k.flat(1.1, 0.9, 150, chalk(0), 36.6, F + 0.01, 42.7, 0.6, 'chalkSun', { r: 0.98 }); k.flat(1.2, 0.9, 150, chalk(1), 47.0, F + 0.01, 42.9, -0.5, 'chalkCat', { r: 0.98 });
@@ -226,7 +229,9 @@ export function cross(k: Lodge): void {
 }
 export function laneC(k: Lodge): void { k.mood = MOOD.street; entrance.laneC(k); dress(k, 'laneC', { crown: 2.6 }); onWall(k, 'laneC', 's', (sg) => k.at(sg * 59.6, 0, 0, 0, () => shopfront(k, 1.4, 2.2, { name: 'School', sub: 'SIDE DOOR', paint: G.rust, bg: '#7a2c18', awn: null }, 2.9))); onWall(k, 'laneC', 'n', (sg) => k.at(sg * 59.6, 0, 0, 0, () => shopfront(k, 1.4, 2.3, { name: 'Quiet Room', sub: 'COME AS YOU ARE', awn: null }, 2.96))); festoon(k, 'x', 42.2, 63.2, 29.5, 31.7, 2.62, 3.5); }
 export function laneD(k: Lodge): void {
-  k.mood = MOOD.street; entrance.laneD(k); dress(k, 'laneD', { crown: 2.6 }); const blue: Surf = { ...G.green, c: [0.06, 0.115, 0.16] };
+  const [, , , at, w, , , h] = CITADEL.links[3], gap = { e: [{ u: at, w, h, sill: 0, kind: 'none', depth: 0 } as Hole] }, wear = k.dressing!; k.mood = MOOD.street; k.with('linen'); k.dressing = (id, o, extra) => wear(id, o, { ...extra, ...gap }); entrance.laneD(k); dress(k, 'laneD', { crown: 2.6, extra: gap });
+  onWall(k, 'laneD', 'e', (sg) => k.at(sg * at, 0, 0, 0, () => { archway(k, w, h, 0.6, { spring: 1.75, n: 2.4, wall: G.plaster, lining: G.sageBead, trim: G.oakS, trimW: 0.12, trimD: 0.05, floor: G.floor }); k.print(1.5, 0.2, 300, signboard('The Undercroft'), 0, 2.72, 0.03); }));
+  stand(k, STREET.laneD.linen, 's', (W, d) => { const ys = [0.12, 0.55, 0.98, 1.41]; k.shade(-W / 2, W / 2, 0, d); for (const x of [-W / 2 + 0.02, W / 2 - 0.02]) k.box(x - 0.02, 0, 0, x + 0.02, 1.95, d, G.oakS, 0.006); for (const y of [...ys, 1.95]) k.box(-W / 2, y - 0.025, 0, W / 2, y, d, G.oakS, 0.005); ys.forEach((y, i) => { for (let j = 0; j < 3; j++) folded(k, -W / 2 + 0.3 + j * 0.5, y, d / 2, 0.42, 0.4, 4 - ((i + j) % 2), (i + j) % 3 ? S.linen : wool(i + j)); }); }); const blue: Surf = { ...G.green, c: [0.06, 0.115, 0.16] };
   onWall(k, 'laneD', 'n', (sg) => { k.at(sg * 46.0, 0, 0, 0, () => shopfront(k, 1.6, 2.2, { name: 'Infirmary', sub: 'RING FOR THE NURSE', paint: { ...G.cream, c: [0.5, 0.45, 0.34] }, bg: '#24513a', awn: G.velvetGreen, lamp: 0 }, 2.9)); k.at(sg * 54.9, 0, 0, 0, () => shopfront(k, 1.3, 2.2, { name: 'Showers', sub: 'FOUR MINUTES', paint: blue, bg: '#31506a', awn: null }, 2.9)); k.at(sg * 60.9, 0, 0, 0, () => shopfront(k, 1.3, 2.2, { name: 'Laundry', sub: 'SOCKS RETURNED, MOSTLY', paint: G.rust, bg: '#7a2c18', awn: G.velvetRust }, 2.9)); });
   festoon(k, 'x', 42.2, 63.2, 18.5, 20.7, 2.62, 3.5);
 }

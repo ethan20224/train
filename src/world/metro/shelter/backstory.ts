@@ -1,11 +1,13 @@
 import { S, block, turn, tint, type Surf } from './bag';
 import { G } from './lodge/finish';
 import type { Lodge } from './lodge/kit';
+import { ENDLESS } from './lifePlant/figures';
 import { VILLAGE } from './plan';
 import { drawEmblem, text, wear } from './print';
 import type { Draw, Kit } from './rooms/kit';
 import { dial, jewel } from './rooms/props';
 import { onWall } from './rooms/shell';
+import { YEARS } from './store/figures';
 
 /** What the shelter is and how long it has been here: 1910 the metro, 1962 Civil Defence Shelter No. 7 behind it, 2035 rebuilt and kept ready. */
 const SERIF = '"Copperplate", "Baskerville", "Hoefler Text", Georgia, serif', BRONZE: Surf = { c: [0.29, 0.165, 0.075], r: 0.42, m: 0.85, p: 3 };
@@ -17,7 +19,7 @@ const plaque: Draw = (g, w, h) => {
 };
 const capacity: Draw = (g, w, h) => {
   const bg = VILLAGE ? '#23392b' : '#ddd2b2', fg = VILLAGE ? '#f0ddaa' : '#1b2a38', hot = VILLAGE ? '#e3b95a' : '#8f2a1c'; g.fillStyle = bg; g.fillRect(0, 0, w, h); g.strokeStyle = fg; g.lineWidth = h * 0.03; g.strokeRect(h * 0.05, h * 0.05, w - h * 0.1, h * 0.9);
-  text(g, 'CAPACITY', w * 0.2, h * 0.27, h * 0.16, hot, { spacing: 0.16, max: w * 0.3 }); text(g, '4,000', w * 0.2, h * 0.6, h * 0.42, fg, { spacing: 0.02, max: w * 0.33 }); text(g, '\u00b7', w * 0.41, h * 0.56, h * 0.4, hot, {}); text(g, '90 days', w * 0.7, h * 0.45, h * 0.44, fg, { spacing: 0.02, max: w * 0.5 }); text(g, 'SHELTER 2,000   TOWER 2,000', w * 0.7, h * 0.8, h * 0.12, hot, { spacing: 0.1, max: w * 0.5 }); if (!VILLAGE) wear(g, w, h, 0.5, 19);
+  text(g, 'CAPACITY', w * 0.2, h * 0.27, h * 0.16, hot, { spacing: 0.16, max: w * 0.3 }); text(g, '4,000', w * 0.2, h * 0.6, h * 0.42, fg, { spacing: 0.02, max: w * 0.33 }); text(g, '\u00b7', w * 0.41, h * 0.56, h * 0.4, hot, {}); text(g, VILLAGE ? `${YEARS} years` : '90 days', w * 0.7, h * 0.45, h * 0.44, fg, { spacing: 0.02, max: w * 0.5 }); text(g, VILLAGE ? `FOOD ${YEARS} YEARS   POWER AND AIR ${ENDLESS ? 'WITHOUT END' : 'FOR NOW'}` : 'SHELTER 2,000   TOWER 2,000', w * 0.7, h * 0.8, h * 0.12, hot, { spacing: 0.1, max: w * 0.5 }); if (!VILLAGE) wear(g, w, h, 0.5, 19);
 };
 /** In the welcome hall, between the armchair and the airlock's door: the dedication plaque, and over the door what the place can hold. */
 export function dedication(k: Kit): void {

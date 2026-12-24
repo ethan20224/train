@@ -252,7 +252,7 @@ export function laneD(k: Kit): void {
   k.at(r.x0, F, r.z0, 0, () => { run(k, r.x1 - r.x0, 2.66, 0.12, 0.05, S.copper); run(k, r.x1 - r.x0, 2.5, 0.1, 0.03, S.glossCream); });
   for (const [side, x, n, sub] of [['n', 46.0, 'INFIRMARY', 'RING FOR THE NURSE'], ['n', 54.9, 'SHOWERS', 'FOUR MINUTES'], ['n', 60.9, 'LAUNDRY', ''], ['s', 52, 'DORMITORY 2', '']] as const) doorSign(k, 'laneD', side, x, 2.4, n, sub, 1.0);
   stand(k, P.bench, 's', (w, d) => { k.at(0, 0, d / 2, 0, () => bench(k, w, d - 0.08)); });
-  stand(k, P.linen, 'e', (w, d) => { const ys = rack(k, w, d, 1.95, 4, S.greyPaint, 0.15, S.pine); ys.forEach((y, i) => { for (let j = 0; j < 3; j++) folded(k, -w / 2 + 0.3 + j * 0.5, y, d / 2, 0.42, 0.5, 4 - ((i + j) % 2), (i + j) % 3 ? S.linen : wool(i + j)); }); });
+  if (!k.own.has('linen')) stand(k, P.linen, 'e', (w, d) => { const ys = rack(k, w, d, 1.95, 4, S.greyPaint, 0.15, S.pine); ys.forEach((y, i) => { for (let j = 0; j < 3; j++) folded(k, -w / 2 + 0.3 + j * 0.5, y, d / 2, 0.42, 0.5, 4 - ((i + j) % 2), (i + j) % 3 ? S.linen : wool(i + j)); }); });
   onWall(k, 'laneD', 's', (sg) => { k.at(sg * 48.3, 0, 0, 0, () => pinboard(k, 1.1, 0.72, 1.85, [[sheetOfPaper('BATH TIMES', ['Bunks 1-10|7.00', 'Bunks 11-20|7.40', 'Families|17.00', 'Night shift|22.30']), 0.3, 0.3], [sheetOfPaper('NURSE SAYS', ['Wash your hands.', 'Then wash them again.', 'E. Marsh'], { hand: true }), 0.3, 0.24], [crayon(5), 0.3, 0.22]], 3)); k.stencil('WASH LANE', 1.5, 0.19, sg * 57.6, 1.85, 0.004, 0, '#cbbb93'); });
   for (const x of [43.0, 58]) k.at(x, F, 18.62, 0, () => bucket(k, 0, 0, 0.12, S.galv, false));
 }

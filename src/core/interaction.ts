@@ -10,6 +10,7 @@ import { stopLabel, towerLift } from '../world/metro/shelter/tower/lift';
 import { WICKET_TIMING, type Wicket } from '../world/metro/shelter/seal/state';
 import type { WicketId } from '../world/metro/shelter/seal/plan';
 import { wingDoors } from '../world/metro/shelter/wings/state';
+import { citadelAim } from '../world/metro/shelter/citadel/aim';
 import { DOOR_TIMING, EMBLEM_AT, shelterDoor } from '../world/metro/ghostStation/doorState';
 import type { AudioEngine } from './types';
 import { ticketRequired } from '../player/navigation';
@@ -36,7 +37,8 @@ export type Target =
   | { kind: 'towerFloor'; stop: number; current: boolean }
   | { kind: 'wicket'; id: WicketId }
   | { kind: 'vaultDoor' }
-  | { kind: 'sidingDoor' };
+  | { kind: 'sidingDoor' }
+  | { kind: 'citadel'; id: string };
 
 interface V3 {
   x: number;
@@ -124,6 +126,10 @@ export function findTarget(
   // the round door of the city vault, the blast doors of the evacuation siding
   const wing = wingDoors.aim(feet, eye, fwd);
   if (wing) return { kind: wing === 'vault' ? 'vaultDoor' : 'sidingDoor' };
+
+  // whatever is worked by hand in the citadel (Restored)
+  const thing = citadelAim.aim(feet, eye, fwd);
+  if (thing) return { kind: 'citadel', id: thing };
 
   // the shelter lever in the command gallery
   if (shelterLever.ready && shelterLever.leverDistance(feet) < SHELTER_TIMING.reach && viewDot(eye, fwd, LEVER_AT.x, LEVER_AT.y, LEVER_AT.z) > 0.82) return { kind: 'switch' };
@@ -238,6 +244,11 @@ export class Interaction {
       case 'sidingDoor':
         ui.setPrompt(wingDoors.sidingOpen ? 'Close the blast doors' : 'Open the blast doors', true);
         break;
+      case 'citadel': {
+        const p = citadelAim.prompt(this.target.id);
+        ui.setPrompt(p.text, p.can);
+        break;
+      }
     }
   }
 
@@ -273,6 +284,7 @@ export class Interaction {
     if (t.kind === 'towerFloor') return !t.current && towerLift.sendTo(t.stop) ? 'towerFloor' : null;
     if (t.kind === 'vaultDoor') return wingDoors.work('vault', this.d.feet) ? 'vaultDoor' : null;
     if (t.kind === 'sidingDoor') return wingDoors.work('siding', this.d.feet) ? 'sidingDoor' : null;
+    if (t.kind === 'citadel') return citadelAim.press(t.id, this.d.feet) ? 'citadel' : null;
     if (t.kind === 'switch') return shelter.toggle() ? 'switch' : null;
     if (t.kind === 'wicket') return shelter.seal.wickets[t.id].press(this.d.feet) ? 'wicket' : null;
     if (t.kind === 'shelterDoor') return shelterDoor.press() ? 'shelterDoor' : null;

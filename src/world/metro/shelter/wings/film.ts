@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { WINGS } from '../../../../layoutMetro';
 import { rng } from '../../../concourse/geo';
-import { SD, WR } from './plan';
+import { CINEMA as K, SD, WR } from './plan';
 
 /**
  * What is on at the picture house, with no film in the can: two silent shots drawn in the shader (hills from a carriage window; a lighthouse), eighteen
@@ -17,7 +16,7 @@ export interface Film {
   /** Headlamps: 0 out .. 1 burning. */
   wake(k: number): void;
 }
-const K = WINGS.cinema, Y = WR.cinema.y, [PX, PY, PZ] = K.port, S = K.screen, MIDX = (WR.cinema.x0 + WR.cinema.x1) / 2;
+const Y = WR.cinema.y, [PX, PY, PZ] = K.port, S = K.screen, MIDX = (WR.cinema.x0 + WR.cinema.x1) / 2;
 const uniforms = { uT: { value: 0 }, uF: { value: 1 }, uPx: { value: 800 }, uWake: { value: 0 } };
 const FILM = /* glsl */ `
 uniform float uT, uF;

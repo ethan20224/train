@@ -24,6 +24,8 @@ export interface PackedPiece {
   many: Array<{ name: string; geo: PackedGeo; matrices: Float32Array; colors: Float32Array }>;
   lamps: Lamp[];
   mood?: Mood;
+  /** Lamps that only light the baked bounce (hundreds of lanterns and windows cost the shader nothing). */
+  glows?: Lamp[];
   /** Light and shade of the room, worked out in the worker (`light`). */
   volume?: LightVolume;
 }
@@ -54,7 +56,7 @@ export function packPiece(k: Kit, bake = 0): PackedPiece {
   if (bake) for (const [name, e] of k.insts) { const g = e.geo.geometry(), tris = (g.getAttribute('position').count / 3) * (e.mats.length / 16); if (tris <= bake) { k.bag.bake(g, e.mats, e.cols); k.insts.delete(name); } else e.geo.take(g); }
   const printed = k.sheet.bag.size > 0;
   return {
-    id: k.name, room: weld(k.bag), print: printed ? weld(k.sheet.bag) : null, sheet: printed ? k.sheet.canvas : null, lamps: k.lamps, ...(k.mood ? { mood: k.mood } : {}),
+    id: k.name, room: weld(k.bag), print: printed ? weld(k.sheet.bag) : null, sheet: printed ? k.sheet.canvas : null, lamps: k.lamps, ...(k.mood ? { mood: k.mood } : {}), ...(k.glows.length ? { glows: k.glows } : {}),
     many: [...k.insts].map(([name, e]) => ({ name, geo: weld(e.geo), matrices: new Float32Array(e.mats), colors: new Float32Array(e.cols) })),
   };
 }

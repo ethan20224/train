@@ -10,7 +10,7 @@ import { stencil, type Draw, type Kit, type P3 } from '../rooms/kit';
 import { chair, dial } from '../rooms/props';
 import { COLD, GLOWS, HOME, METAL, NEUTRAL, STEEL, WOOD, WOODS, board, glow, hall, hang, side, slab, tube, wallLamp } from './kit';
 import { DX, SEAT } from './vaultShape';
-import { PLINTHS, RACKS, RECORDS, SEEDS, TABLE, VD, WR } from './plan';
+import { PLINTHS, RACKS, RECORDS, SEEDS, TABLE, VD, WR } from './local';
 
 /**
  * The Vault of the City: what could not be left above. A round steel door four metres across, and behind it the pictures in their crates, statuary,

@@ -3,6 +3,7 @@ import { PORTALS, SHELTER } from '../../../layoutMetro';
 import type { Drill, DrillState } from '../../../metro/drill';
 import type { LineId } from '../../../metro/tracks';
 import type { Region } from '../../../player/regions';
+import { citadelAim } from './citadel/aim';
 import { Seal, type Movers } from './seal/state';
 
 /**
@@ -93,6 +94,7 @@ export class Shelter {
     this.visor01 = approach(this.visor01, this.staged || this.s.phase !== 'idle' || this.inGallery(feet) ? 1 : 0, step(SHELTER_TIMING.visorSec));
     this.lever01 = approach(this.lever01, this.engaged ? 1 : 0, step(SHELTER_TIMING.leverSec));
     this.seal.update(dt, feet, this.s);
+    citadelAim.update(dt, feet); // Restored: the doors and washes of the Great Lock
   }
   /** After `update`: calls the lifts, the funicular and the Sinking Floor down for a drill and keeps them there. */
   holdMovers(m: Movers, feet: V3): void { this.seal.hold(m, feet, this.s); }

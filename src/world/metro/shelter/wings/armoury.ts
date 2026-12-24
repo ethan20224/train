@@ -10,7 +10,7 @@ import { DAY, sheetOfPaper, stencil, type Draw, type Kit, type P3 } from '../roo
 import { bench, boots, mug, telephone } from '../rooms/props';
 import { flag } from '../rooms/services';
 import { GLOWS, HOME, METAL, STEEL, WOOD, WOODS, WOODV, glow, hall, side, slab, words } from './kit';
-import { ARM, WR } from './plan';
+import { ARM, WR } from './local';
 import { armySign, star } from './street';
 
 /** The garrison's armoury: kit in its place, names on the doors, everything signed for. What is behind the mesh stays behind it: outlines in a rack. */

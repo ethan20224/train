@@ -1,6 +1,5 @@
-import { WINGS } from '../../../../layoutMetro';
 import { shelter } from '../control';
-import { SD, VD, WR, wingState } from './plan';
+import { SD, VD, WING_SHIFT, WR, wingState } from './plan';
 
 /**
  * The two doors of the wings that are worked by hand, and the lamps of the evacuation train (pure: no three.js, no DOM). Real time, once per
@@ -23,7 +22,7 @@ export class WingDoors {
   constructor() { wingState.vaultOpen = () => this.vault01 >= 1; wingState.sidingOpen = () => this.siding01 >= 0.9; }
   get sidingOpen(): boolean { return this.sidingWanted || shelter.engaged; }
   /** Somebody is on the gangway, in the round opening or where the leaf swings. */
-  private inVaultDoor(p: V3): boolean { return p.x > 99.4 && p.x < WR.vault.x0 + 0.6 && Math.abs(p.z - VD.z) < 1.3 && p.y > F - 0.5 && p.y < F + 1.5; }
+  private inVaultDoor(p: V3): boolean { return p.x > 99.4 + WING_SHIFT && p.x < WR.vault.x0 + 0.6 && Math.abs(p.z - VD.z) < 1.3 && p.y > F - 0.5 && p.y < F + 1.5; }
   private inSidingDoor(p: V3): boolean { return Math.abs(p.x - SD.doorX) < 1.1 && Math.abs(p.z - PZ) < 1.5 && Math.abs(p.y - G) < 1; }
   update(dt: number, p: V3): void {
     const t = Math.max(0, dt);
@@ -53,4 +52,4 @@ export class WingDoors {
   stage(vault: number, siding: number): void { this.vaultWanted = vault > 0.5; this.vault01 = vault; this.sidingWanted = siding > 0.5; this.siding01 = siding; this.train01 = shelter.engaged ? 1 : 0; }
 }
 export const wingDoors = new WingDoors();
-export const VAULT = WINGS.vaultDoor;
+export const VAULT = VD;

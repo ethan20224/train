@@ -11,8 +11,9 @@ import { metroDynamicRegions, updateMetroRuntime } from '../src/metro/runtime';
 import { createTimetable } from '../src/metro/timetable';
 import { heightAt, resolve, setDynamicRegions } from '../src/player/navigation';
 import { LEVER_AT, SHELTER_TIMING, mouthClosed01, shelter } from '../src/world/metro/shelter/control';
-import { COTS, DOORS, FLIGHTS_OLD, LANDINGS_OLD, ROOMS, RUNS, SQUARE, VILLAGE, feetOf, refugeRegions, roundOf, type RoomId } from '../src/world/metro/shelter/plan';
+import { COTS, DOORS, FLIGHTS_OLD, LANDINGS_OLD, ROOMS, RUNS, SQUARE, VILLAGE, crownOf, feetOf, refugeRegions, roundOf, type RoomId } from '../src/world/metro/shelter/plan';
 import { inRegion } from '../src/player/regions';
+import { FROM_ABOVE, FROM_GARDEN, TO_STREET, opens, press, route as follow, throughLock } from './citadel/through';
 
 let passed = 0;
 const test = (n: string, fn: () => void): void => { fn(); passed++; console.log(`ok   ${n}`); };
@@ -41,8 +42,10 @@ const until = (phase: string, feet: Vector3 = FAR, each?: () => void): void => {
 const deck = boardwalkPlan(1).path!.stations.reduce((b, s) => (Math.abs(s.x - Q.doorX) < Math.abs(b.x - Q.doorX) ? s : b));
 const deckAt = (): Vector3 => at(Q.doorX, deck.z, deck.y);
 const inside: readonly [number, number] = [Q.doorX, 50.6];
-/** From the gallery's back door down the Deep Way to the main street. */
-const DEEP: ReadonlyArray<readonly [number, number, number]> = [[-4.3, 134.3, G.y], [-4.3, 141, G.y], [66.4, 141, -56], [66.4, 42.4, Q.y], [61, 42.4, Q.y]];
+/** From the gallery's back door down the Deep Way: to the main street, or in the Restored station to the landing of the Great Lock. */
+const DEEP: ReadonlyArray<readonly [number, number, number]> = [[-4.3, 134.3, G.y], [-4.3, 141, G.y], [66.4, 141, -56], ...(VILLAGE ? FROM_ABOVE : [[66.4, 42.4, Q.y], [61, 42.4, Q.y]] as const)];
+/** Somebody at a point for a while (the Great Lock's doors and washes run on real time). */
+const pass = (secs: number, feet: Vector3): void => run(secs, feet);
 /** East along the main street of the Restored refuge: past the head of the tower's stairs, round the fountain and the tree. */
 const past: ReadonlyArray<readonly [number, number]> = [[36.6, 42.3], [38.2, 43.75], [45.3, 43.75], [46.2, 43.0]];
 
@@ -137,7 +140,8 @@ test('drill: the door opens the way in only when it has opened; the light starts
   assert.ok(sawBlocked);
   run(120); assert.equal(shelter.state.phase, 'sealed');
   let p = walk(deckAt(), inside); arrive(p, inside[0], inside[1], Q.y, 'into the airlock');
-  for (const [x, z] of [[Q.doorX, 42.4], ...(VILLAGE ? past : []), [47, 42.4], [47, 36.1], [48.4, 34.2], [48.4, 25], [52, 22.6], [52, 19.6], [39.9, 19.6], ...(VILLAGE ? [[39.9, 40.95], [38.7, 41.0], [36.0, 42.4]] : [[39.9, 42.4]]), [Q.doorX, 42.4]] as ReadonlyArray<readonly [number, number]>) { p = walk(p, [x, z]); arrive(p, x, z, Q.y, `room (${x}, ${z})`); }
+  if (VILLAGE) { p = follow(p, FROM_GARDEN, 'down the garden tunnel'); p = throughLock(p, pass); p = follow(p, TO_STREET, 'to Main Street'); assert.equal(shelter.state.phase, 'sealed', 'the Lock lets people in while the station is sealed'); }
+  for (const [x, z] of [...(VILLAGE ? [] : [[Q.doorX, 42.4]] as const), [47, 42.4], [47, 36.1], [48.4, 34.2], [48.4, 25], [52, 22.6], [52, 19.6], [39.9, 19.6], ...(VILLAGE ? [[39.9, 40.95], [38.7, 41.0], [36.0, 42.4]] : [[39.9, 42.4]]), [Q.doorX, 42.4]] as ReadonlyArray<readonly [number, number]>) { p = walk(p, [x, z]); arrive(p, x, z, Q.y, `room (${x}, ${z})`); }
   // nobody can stand where a cot comes down
   for (let i = 0; i < COTS.n; i++) assert.equal(heightAt(COTS.x0 + i * COTS.pitch, COTS.z + 0.5, Q.y), null);
 });
@@ -147,7 +151,8 @@ test('nobody is trapped: the door shuts behind the drill, opens for whoever come
   shelter.toggle();
   until('idle', p);
   assert.equal(shelter.state.hiddenDoors01, 0); assert.equal(shelter.door01, 0, 'nobody near: it goes back to being a wall');
-  for (const [x, z] of [...(VILLAGE ? [[39.9, 40.95], [38.7, 41.0], [36.0, 42.4]] : [[39.9, 42.4]]), [Q.doorX, 42.4], [Q.doorX, 48]] as ReadonlyArray<readonly [number, number]>) p = walk(p, [x, z]);
+  for (const [x, z] of [...(VILLAGE ? [[39.9, 40.95], [38.7, 41.0], [36.0, 42.4]] : [[39.9, 42.4]]), [Q.doorX, 42.4], ...(VILLAGE ? [] : [[Q.doorX, 48]] as const)] as ReadonlyArray<readonly [number, number]>) p = walk(p, [x, z]);
+  if (VILLAGE) { p = walk(p, [Q.doorX, 43.2]); run(0.1, p); assert.ok(press(p, 'exit'), 'from the street the garden\u2019s door opens'); opens(pass, p, 'exit'); p = follow(p, [[Q.doorX, 46.4, Q.y], [23.6, 46.4, Q.y], [23.6, 50, Q.y], [Q.doorX, 50.6, Q.y]], 'round the stairwell'); }
   run(3, p); assert.equal(shelter.door01, 1, 'opens from inside without a drill');
   for (const [x, z] of [[Q.doorX, 51], [Q.doorX, deck.z]] as const) { p = walk(p, [x, z]); updateMetroRuntime(DT, p); }
   arrive(p, Q.doorX, deck.z, deck.y, 'out on the boardwalk');
@@ -156,6 +161,7 @@ test('nobody is trapped: the door shuts behind the drill, opens for whoever come
 });
 
 test('Deep Way: from the gallery down to the main street and back up, no steeper than 30 degrees, clear of every bore', () => {
+  if (VILLAGE) assert.ok(Math.abs(RUNS.at(-1)!.yTo - FROM_ABOVE[0]![2]) < 1e-9 && RUNS.length === 10);
   for (const r of RUNS) assert.ok((Math.atan2(Math.abs(r.yTo - r.yFrom), Math.abs(r.to - r.from)) * 180) / Math.PI < 30);
   let p = at(G.door.x, 131.2, G.y);
   for (const [x, z, y] of DEEP) { p = walk(p, [x, z]); arrive(p, x, z, y, 'down'); }
@@ -210,7 +216,7 @@ test('refuge: all furniture stands inside its room, clear of the doorways', () =
 test('refuge: every room can be walked into, and every spot of floor leads back to the way in', () => {
   const S = 0.1, x0 = 20, z0 = -9, nx = 480, nz = 640, reg = refugeRegions(), open = new Uint8Array(nx * nz);
   for (const r of reg) for (let i = Math.max(0, Math.floor((r.xMin - x0) / S)); i <= Math.min(nx - 1, Math.ceil((r.xMax - x0) / S)); i++) for (let j = Math.max(0, Math.floor((r.zMin - z0) / S)); j <= Math.min(nz - 1, Math.ceil((r.zMax - z0) / S)); j++) if (!open[j * nx + i] && inRegion(r, x0 + i * S, z0 + j * S)) open[j * nx + i] = 1;
-  const start = Math.round((51 - z0) / S) * nx + Math.round((Q.doorX - x0) / S), stack = [start];
+  const start = Math.round(((VILLAGE ? 42.4 : 51) - z0) / S) * nx + Math.round((Q.doorX - x0) / S), stack = [start];
   assert.equal(open[start], 1);
   open[start] = 2;
   while (stack.length) { const k = stack.pop()!; for (const d of [1, -1, nx, -nx]) if (open[k + d] === 1) { open[k + d] = 2; stack.push(k + d); } }
@@ -221,7 +227,7 @@ test('refuge: every room can be walked into, and every spot of floor leads back 
     if (open[k] === 1) lost.push(`${r?.id} (${x.toFixed(1)}, ${z.toFixed(1)})`); else if (r) floor[r.id] = (floor[r.id] ?? 0) + S * S;
   }
   assert.deepEqual(lost, [], 'cut-off floor');
-  for (const r of Object.values(ROOMS)) assert.ok((floor[r.id] ?? 0) > 6, `${r.id}: only ${(floor[r.id] ?? 0).toFixed(1)} m2 to walk on`);
+  for (const r of Object.values(ROOMS)) if (!(VILLAGE && r.id === 'airlock')) assert.ok((floor[r.id] ?? 0) > 6, `${r.id}: only ${(floor[r.id] ?? 0).toFixed(1)} m2 to walk on`);
   console.log(`     ${Object.values(floor).reduce((p, q) => p + q, 0).toFixed(0)} m2 of open floor in ${Object.keys(floor).length} rooms`);
 });
 
@@ -261,7 +267,7 @@ test('refuge: every room builds: finite, on its floor, within its lamps, its pri
   const ink = new Proxy({}, { get: (_t, k) => (k === 'measureText' ? (t: string) => ({ width: t.length * 5 }) : String(k).startsWith('create') ? () => ({ addColorStop: () => undefined }) : ['fillStyle', 'strokeStyle', 'font'].includes(String(k)) ? '' : () => undefined), set: () => true });
   (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class { width = 1; height = 1; getContext(): unknown { return ink; } };
   const { PIECE_IDS, buildPiece, packPiece } = await (VILLAGE ? import('../src/world/metro/shelter/lodge') : import('../src/world/metro/shelter/rooms'));
-  const overhead = (id: string, x: number): number => (id === 'spine' && VILLAGE && x > SQUARE.x0 - 0.2 && x < SQUARE.x1 + 0.2 ? SQUARE.top : ROOMS[id as RoomId].h); // the square opens upward
+  const overhead = (id: string, x: number): number => (id === 'spine' && VILLAGE && x > SQUARE.x0 - 0.2 && x < SQUARE.x1 + 0.2 ? SQUARE.top : crownOf(id as RoomId)); // the square opens upward
   let tris = 0;
   for (const id of PIECE_IDS) {
     const p = packPiece(buildPiece(id)), pos = p.room.position, r = ROOMS[id as RoomId];
@@ -269,7 +275,7 @@ test('refuge: every room builds: finite, on its floor, within its lamps, its pri
     if (r) for (let i = 0; i < pos.length; i += 3) assert.ok(pos[i]! > r.x0 - 0.9 && pos[i]! < r.x1 + 0.9 && pos[i + 2]! > r.z0 - 0.9 && pos[i + 2]! < r.z1 + (id === 'airlock' ? 2 : 0.9) && pos[i + 1]! > Q.y - 0.8 && pos[i + 1]! < Q.y + overhead(id, pos[i]!) + 0.4, `${id}: something at (${pos[i]!.toFixed(1)}, ${pos[i + 1]!.toFixed(1)}, ${pos[i + 2]!.toFixed(1)}) is outside the room`);
     tris += p.room.index.length / 3 + (p.print?.index.length ?? 0) / 3 + p.many.reduce((n, m) => n + (m.geo.index.length / 3) * (m.matrices.length / 16), 0);
   }
-  assert.ok(tris < 2.4e6, `${tris} triangles`);
+  assert.ok(tris < (VILLAGE ? 3.2e6 : 2.4e6), `${tris} triangles`);
   console.log(`     ${PIECE_IDS.length} pieces, ${(tris / 1e6).toFixed(2)} million triangles in all, instances counted`);
 }
 console.log(`\n${passed} shelter checks passed (${VILLAGE ? 'Restored' : 'Classic'})`);

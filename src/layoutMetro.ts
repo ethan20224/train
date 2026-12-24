@@ -1976,6 +1976,54 @@ export const WINGS = {
 } as const;
 
 /**
+ * The citadel (Restored only): one hall where both ways in arrive and everybody is washed (the Great Lock), the tunnel that leads to it from the hidden
+ * garden door, and the three big rooms beyond (life plant, undercroft, long store). A worker has no page address: Classic's goes by its name
+ * (shelter/plan.ts). To make room between Main Street and East Street everything off East Street stands `shift` metres further east here than in
+ * WINGS, which stays the frame its builders work in (wings/plan.ts, wings/local.ts).
+ */
+export const CITADEL_ON = hallVersion === 'grand' && (globalThis as { name?: string }).name !== 'shelterClassic';
+const CIT_F = SHELTER.quarters.y, CIT_P = CIT_F - 7.2, CIT_G = CIT_F - 3.4;
+export const CITADEL = {
+  shift: 38.3,
+  /** [x0, x1, z0, z1, clear height, floor y] */
+  rooms: {
+    landing: [64.2, 77.4, 45.4, 57.4, 11.8, CIT_F], dirty: [78, 86.4, 45.4, 53.2, 11, CIT_F], scan: [87, 90.2, 47.4, 51.4, 4.4, CIT_F],
+    air: [90.8, 94, 48.2, 50.6, 2.7, CIT_F], shower: [94.6, 99, 47.2, 51.6, 3, CIT_F], dress: [99.6, 105.6, 45.8, 53.2, 3.2, CIT_F],
+    concourse: [64.2, 106.2, 33.4, 45.2, 11.8, CIT_F], arch: [82.5, 87.5, 30, 33.4, 4.4, CIT_F],
+    life: [-13, 21, -8, 13, 12, CIT_F], cave: [68, 102, -18, 30, 22, CIT_P], goods: [94, 105.6, 0.5, 4.5, 3.1, CIT_P], store: [105.6, 171.6, -8, 12, 11, CIT_P],
+  },
+  /** The Lock's great vault runs along x over all of it: springing and crown over the floor, plane of the glass that parts clean from dirty, middle line of the washing stages. */
+  vault: { x0: 64.2, x1: 106.2, z0: 33.4, z1: 57.4, spring: 5.6, crown: 11.8, bay: 3.5, cross: 11.2 }, glass: [45.2, 45.4], line: 49.4,
+  /** Deep Way: its level run ends at `levelTo` on the balcony; the last stair and pad of SHELTER.deepWay do not exist here. [x0, x1, z0, z1, y] */
+  deepWay: { levelTo: 57.4, balcony: [64.9, 69.4, 54.5, 57.4, CIT_F + 6.56], mid: [75, 77.4, 51.9, 57.2, CIT_F + 3.36] },
+  /** [axis, across, half width, from, to, y from, y to] */
+  stairs: {
+    deep1: ['x', 56, 1.2, 69.4, 75, CIT_F + 6.56, CIT_F + 3.36], deep2: ['x', 53.1, 1.2, 75, 69.1, CIT_F + 3.36, CIT_F],
+    gardenDown: ['x', 48.2, 1.2, 24.6, 30.6, CIT_F, CIT_G], gardenUp: ['x', 48.2, 1.2, 63.6, 69.6, CIT_G, CIT_F],
+    shoeW: ['x', 21, 1.1, 82, 75.7, CIT_F, CIT_F - 3.6], shoeE: ['x', 21, 1.1, 88, 94.3, CIT_F, CIT_F - 3.6],
+    piazzaW: ['z', 77.2, 1.2, 14, 7.7, CIT_F - 3.6, CIT_P], piazzaE: ['z', 92.8, 1.2, 14, 7.7, CIT_F - 3.6, CIT_P],
+    upW: ['z', 71.8, 1.4, -5.4, -11.7, CIT_F, CIT_F + 3.6], upE: ['z', 98.2, 1.4, -5.4, -11.7, CIT_F, CIT_F + 3.6],
+  },
+  /** Stairwell openings in the airlock's floor and the landing's: [x0, x1, z0, z1]. */
+  wells: { airlock: [24.6, 29.3, 47, 49.4], landing: [64.2, 69.6, 47, 49.4] },
+  /** Tunnel: floor, half width, spring and crown over the floor; its middle runs along z[0], swings out to z[1] and back, smoothly between the bends. */
+  tunnel: { y: CIT_G, half: 1.2, spring: 1.35, crown: 2.55, x0: 30.6, x1: 63.6, z: [48.2, 51.4], bends: [36, 46, 48.5, 58.5] },
+  /** [name, axis walked, at, clear width, wall from, to] */
+  lockDoors: [
+    ['d1', 'x', 49.4, 2.6, 77.4, 78], ['d2', 'x', 49.4, 1.6, 86.4, 87], ['d3', 'x', 49.4, 1.4, 90.2, 90.8], ['d4', 'x', 49.4, 1.4, 94, 94.6], ['d5', 'x', 49.4, 1.4, 99, 99.6],
+    ['d6', 'z', 102.6, 1.4, 45.2, 45.8], ['out', 'z', 73.6, 1.4, 45.2, 45.4],
+  ],
+  /** [from, to, axis walked, at, clear width, wall from, to, height] */
+  links: [
+    ['spine', 'lock', 'x', 42.4, 3, 63.6, 64.2, 3.1], ['lock', 'east', 'x', 42.4, 3, 106.2, 106.8, 3.1], ['life', 'generator', 'x', 11, 1.6, 21, 21.6, 2.3], ['laneD', 'cave', 'x', 19.6, 1.6, 63.6, 70.4, 2.4],
+  ],
+  cave: {
+    terraces: { t1: -3.6, t2: 0, t3: 3.6 }, lanes: { t1: [73.2, 76, -16.8, 22], t2: [70.4, 73.2, -5.4, 30], t3: [68, 70.4, -14, 20] }, mirrorX: 85,
+    south: [73.2, 96.8, -16.8, -14], belvedere: [70.4, 99.6, 22, 30], head: [82, 88, 19.8, 22], piazza: [76, 94, -14, 16], fountain: [85, 3.5, 2.6], tower: [85, -8.6, 3.6, 14],
+  },
+} as const;
+
+/**
  * The seal (spec 7.10): the closures that make the shelter a bunker, and the hand-worked ways through them. In line of defence: a cap under the hall
  * floor, an iris of armoured petals across the sky hole with its cuffs round flight F4 and the four masts, hatches in the sky's other openings,
  * a blast door in the old service way, and an escape stair in the rock beside the shaft. Shut they are seen, open they lie in the slabs and the rock.

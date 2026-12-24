@@ -3,13 +3,14 @@ import { S, tint, type Surf } from '../bag';
 import { G, LAMP, MOOD } from '../lodge/finish';
 import { lanternHead, signboard, streetLamp, type Lodge } from '../lodge/kit';
 import { awning, planter, shopfront, streetBench } from '../lodge/props';
+import { archway } from '../citadel/kit';
 import { drawEmblem, text, wear } from '../print';
 import { framed } from '../rooms/entrance';
 import { type Draw, type Kit } from '../rooms/kit';
 import { bunting, fairy } from '../rooms/living';
 import { bench, run, tray } from '../rooms/props';
 import { GLOWS, HOME, METAL, STEEL, board, glow, hall, side, words } from './kit';
-import { WR } from './plan';
+import { WR } from './local';
 
 /** East Street: the main street goes on past the Deep Way's foot, with the city vault's round door closing the view. A piece of the refuge itself. */
 const R = WR.east, Y = R.y;
@@ -61,7 +62,8 @@ export function eastStreet(k: Kit): void {
   });
   // the way on, and the way back
   side(k, R, 'e', (sg) => k.at(sg * c, 0, 0, 0, () => { if (!HOME) k.print(2.7, 0.3, 300, board('City Vault', 'WHAT WE COULD NOT LEAVE BEHIND'), 0, 3.29, 0.012, 0, 0, 0, undefined, { r: 0.28 }); else k.print(2.6, 0.22, 320, signboard('The Vault of the City'), 0, 3.375, 0.04); }));
-  side(k, R, 'w', (sg) => k.at(sg * c, 0, 0, 0, () => k.print(2.2, 0.32, 300, board('Main Street', 'THE SQUARE   CANTEEN   THE TOWER'), 0, 2.68, 0.02, 0, 0, 0, undefined, { r: 0.35 })));
+  if (HOME) side(k, R, 'w', (sg) => k.at(sg * c, 0, 0, 0, () => { archway(k, 3, 3.1, 0.3, { wall: G.plaster, lining: G.greenPanel, trim: G.oakS, trimW: 0.16, trimD: 0.06, floor: G.setts }); k.print(2.6, 0.24, 300, signboard('The Great Lock', 'THE UNDERCROFT   MAIN STREET   WAYS OUT'), 0, 3.375, 0.03); }));
+  else side(k, R, 'w', (sg) => k.at(sg * c, 0, 0, 0, () => k.print(2.2, 0.32, 300, board('Main Street', 'THE SQUARE   CANTEEN   THE TOWER'), 0, 2.68, 0.02, 0, 0, 0, undefined, { r: 0.35 })));
 }
 /** Bench and foot notes aside, what plays: three posters, flat colours and one shape each. */
 function filmPoster(i: number): Draw {

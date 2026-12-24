@@ -72,6 +72,17 @@ export class PlayerControls {
     }
   }
 
+  /** Stand on the floor under a camera's spot (`?walk=`), looking at its target; where nobody can stand there, on the nearest ground that can be walked. */
+  placeAt(eye: readonly [number, number, number], target: readonly [number, number, number]): void {
+    let best: readonly [number, number, number] | null = null, bestD = Infinity;
+    for (let r = 0; r <= 4 && (!best || r < 1.2); r += 0.2) for (let i = 0, n = Math.max(1, Math.round(r * 18)); i < n; i++) for (let down = PLAYER.eyeHeight - 0.6; down < 4.2; down += 0.6) {
+      const a = (i / n) * Math.PI * 2, x = eye[0] + Math.cos(a) * r, z = eye[2] + Math.sin(a) * r, y = heightAt(x, z, eye[1] - down); if (y === null) continue;
+      const d = r + 0.5 * Math.abs(eye[1] - PLAYER.eyeHeight - y); if (d < bestD) { bestD = d; best = [x, y, z]; }
+    }
+    this.feet.set(...(best ?? [eye[0], eye[1] - PLAYER.eyeHeight, eye[2]] as const)); this.velocity.x = this.velocity.z = 0;
+    this.syncCamera(0, 0); this.camera.lookAt(...target); this.syncCamera(0, 0);
+  }
+
   lock(): void {
     if (this.enabled) this.pointer.lock();
   }

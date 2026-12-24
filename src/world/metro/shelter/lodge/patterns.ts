@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { dayNight } from '../../../../metro/dayNight';
+import { daylight, skyLight, skyWeights } from '../daylight/state';
+import { DAY_PANEL, PANEL_GLSL } from '../daylight/panel';
 import type { RigMore } from '../light';
 import { TEX } from '../pbr';
 
@@ -15,13 +16,8 @@ export const MORE = {
 
 /** x golden hour, y night, z seconds. */
 export const sky = { value: new THREE.Vector4() };
-export function updateSky(dt: number): void { const d = dayNight.state; sky.value.set(d.golden, d.night, (sky.value.z + dt) % 3600, 0); }
-/** Colour and strength of the light a window gives now. */
-export function skyLight(out: [number, number, number]): number {
-  const { golden: g, night: n } = dayNight.state, d = Math.max(0, 1 - g - n), w = d + g + n, k = [d / w, g / w, n / w] as const;
-  for (let i = 0; i < 3; i++) out[i] = k[0] * [0.8, 0.92, 1][i]! + k[1] * [1, 0.54, 0.25][i]! + k[2] * [0.36, 0.52, 1][i]!;
-  return k[0] * 1 + k[1] * 0.85 + k[2] * 0.16;
-}
+export function updateSky(dt: number): void { const d = skyWeights(); sky.value.set(d.golden, d.night, (sky.value.z + dt) % 3600, 0); }
+export { skyLight };
 
 const GLSL = /* glsl */ `
 uniform vec4 uShSky;
@@ -162,4 +158,9 @@ vec3 shMore(int id, vec2 uv, vec3 c) {
   return c;
 }`;
 
-export const LODGE: RigMore = { key: '|lodge', lamps: 12, glsl: GLSL, uniforms: { uShSky: sky } };
+/** The patterns without the ceiling panels of the indoor day: the dorm tower builds on these. */
+export const LODGE_BASE = GLSL;
+export const LODGE: RigMore = {
+  key: '|lodge', lamps: 12, uniforms: { uShSky: sky }, day: daylight.uniform,
+  glsl: `${GLSL.replace('vec3 shMore(', 'vec3 shMoreHome(')}\n${PANEL_GLSL}vec3 shMore(int id, vec2 uv, vec3 c) { return id == ${DAY_PANEL} ? shDayPanel(uv, c) : shMoreHome(id, uv, c); }`,
+};

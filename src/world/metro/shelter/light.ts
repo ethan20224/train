@@ -17,6 +17,8 @@ export interface RigMore {
   light?: string; ambient?: string; uv?: string;
   /** Reflections of the surroundings, in place of the usual look-up. */
   maps?: string;
+  /** Colour and strength of the indoor day (daylight/state.ts): the baked bounce of lamps marked `sky` follows it. Without it that bounce is as baked. */
+  day?: THREE.IUniform<THREE.Vector3>;
 }
 export interface Rig {
   material: THREE.MeshStandardMaterial;
@@ -69,7 +71,7 @@ function lightsBegin(n: number, more?: RigMore): string {
   return `${c.replace('IncidentLight directLight;', () => `${loop(n)}\n${more?.light ?? ''}`).replace(amb, () => `vec3 irradiance = ${more?.ambient ?? 'shBounce(normalize((vec4(geometryNormal, 0.0) * viewMatrix).xyz), shNear)'};`)}\n${STUBS.map((m) => `${m}\n#endif`).join('\n')}\n`;
 }
 
-const pars = (n: number, more = ''): string => /* glsl */ `
+const pars = (n: number, more = '', day = false): string => /* glsl */ `
 uniform vec4 uShA[${n}]; uniform vec4 uShB[${n}]; uniform vec4 uShC[${n}]; uniform vec3 uShAmb;
 varying vec3 vShPos; varying vec4 vSurf; varying vec2 vShUv;
 float shLit = 1.0; // how much of its glow a lit shade gives here
@@ -79,7 +81,7 @@ float shNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
   return mix(mix(shHash(i), shHash(i + vec2(1.0, 0.0)), f.x), mix(shHash(i + vec2(0.0, 1.0)), shHash(i + vec2(1.0, 1.0)), f.x), f.y); }
 float shFbm(vec2 p) { return 0.55 * shNoise(p) + 0.3 * shNoise(p * 2.7 + 7.1) + 0.15 * shNoise(p * 7.3 + 3.7); }
 ${SURFACE_GLSL}
-${VOLUME_GLSL}
+${day ? `uniform vec3 uShDay;\n${VOLUME_GLSL.replace('b.a * b.a * uShVe.y', 'b.a * b.a * uShDay')}` : VOLUME_GLSL}
 vec4 shG = vec4(0.5); // clouds, rubs, flaking, dust at this point (pbr.ts, the grunge layer)
 /** Slope of an eased edge: x metres from the low edge of a piece \`w\` wide, over \`e\` metres. */
 float shEase(float x, float w, float e) { return smoothstep(e, 0.0, x) - smoothstep(e, 0.0, w - x); }
@@ -181,12 +183,12 @@ vec3 shPattern(int id, vec2 uv, vec3 c) {
 }`;
 
 /** `env`: prefiltered stand-in for the room (reflections only). `haze`: linear colour and density of the air. */
-export function createRig(name: string, lamps: readonly Lamp[], o: { env: THREE.Texture; envGain?: number; /** Program cache key of a material warmed at boot: rooms built later then compile nothing. */ program?: string; ambient: readonly [number, number, number]; haze?: readonly [number, number, number, number]; more?: RigMore; /** light and shade worked out beforehand (volume.ts) */ volume?: LightVolume | null }): Rig {
+export function createRig(name: string, lamps: readonly Lamp[], o: { env: THREE.Texture; envGain?: number; /** Program cache key of a material warmed at boot: rooms built later then compile nothing. */ program?: string; ambient: readonly [number, number, number]; haze?: readonly [number, number, number, number]; more?: RigMore; /** light and shade worked out beforehand (volume.ts) */ volume?: LightVolume | null; /** what the lamps marked `sky` follow here if not the indoor day (a film, a train waking up) */ day?: THREE.IUniform<THREE.Vector3> }): Rig {
   const max = o.more?.lamps ?? MAX;
   if (lamps.length > max) throw new Error(`shelter/light: ${name} has ${lamps.length} lamps (max ${max})`);
   const A = Array.from({ length: max }, () => new THREE.Vector4()), B = Array.from({ length: max }, () => new THREE.Vector4(0, 0, 0, 1)), C = Array.from({ length: max }, () => new THREE.Vector4());
   lamps.forEach((l, i) => { A[i]!.set(...l.a, l.power); B[i]!.set(...(l.b ?? l.a), l.reach); C[i]!.set(...l.color, l.cut ?? 0); });
-  const uniforms = { uShA: { value: A }, uShB: { value: B }, uShC: { value: C }, uShAmb: { value: new THREE.Vector3(...o.ambient) }, uShHaze: { value: new THREE.Vector4(...(o.haze ?? [0, 0, 0, 0])) }, uShTex: surfaces, ...volumeUniforms(o.volume), ...o.more?.uniforms };
+  const uniforms = { uShA: { value: A }, uShB: { value: B }, uShC: { value: C }, uShAmb: { value: new THREE.Vector3(...o.ambient) }, uShHaze: { value: new THREE.Vector4(...(o.haze ?? [0, 0, 0, 0])) }, uShTex: surfaces, ...volumeUniforms(o.volume), ...o.more?.uniforms, ...(o.more?.day ? { uShDay: o.day ?? o.more.day } : {}) };
   const make = (extra: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => {
   const m = new THREE.MeshStandardMaterial({ name, vertexColors: true, roughness: 1, metalness: 1, envMap: o.env, envMapIntensity: o.envGain ?? 1, side: THREE.DoubleSide, fog: false, ...extra });
   m.onBeforeCompile = (s) => {
@@ -201,7 +203,7 @@ export function createRig(name: string, lamps: readonly Lamp[], o: { env: THREE.
   shW = instanceMatrix * shW;
 #endif
 vShPos = (modelMatrix * shW).xyz; vSurf = aSurf; vShUv = uv;`);
-    let f = put(s.fragmentShader, '#include <clipping_planes_pars_fragment>', `${pars(max, o.more && `vec3 shGlow = vec3(0.0);\n${o.more.glsl}\n`)}\nuniform vec4 uShHaze;`);
+    let f = put(s.fragmentShader, '#include <clipping_planes_pars_fragment>', `${pars(max, o.more && `vec3 shGlow = vec3(0.0);\n${o.more.glsl}\n`, !!o.more?.day)}\nuniform vec4 uShHaze;`);
     f = put(f, '#include <color_fragment>', `{ vec3 nw = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz); shVolume(vShPos, gl_FrontFacing ? nw : -nw); }
 diffuseColor.rgb = shPattern(int(vSurf.z + 0.1), ${o.more?.uv ?? 'vShUv'}, diffuseColor.rgb);`);
     f = put(f, '#include <roughnessmap_fragment>', 'roughnessFactor = clamp(vSurf.x + shRough, 0.06, 1.0);');
@@ -234,12 +236,17 @@ diffuseColor.rgb = shPattern(int(vSurf.z + 0.1), ${o.more?.uv ?? 'vShUv'}, diffu
 }
 
 /** Reflection environment of a lit room seen from its middle: warm walls, darker floor, bright line lamps overhead. */
-export function roomEnvironment(renderer: THREE.WebGLRenderer, kind: 'old' | 'new' | 'refuge'): THREE.Texture {
+export function roomEnvironment(renderer: THREE.WebGLRenderer, kind: 'old' | 'new' | 'refuge' | 'lock'): THREE.Texture {
   const scene = new THREE.Scene(), made: Array<THREE.BufferGeometry | THREE.Material> = [];
   const add = (g: THREE.BufferGeometry, r: number, gr: number, b: number, side: THREE.Side = THREE.DoubleSide): void => {
     const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(r, gr, b), side });
     scene.add(new THREE.Mesh(g, m)); made.push(g, m);
   };
+  if (kind === 'lock') { // a pale vaulted hall: rows of panels overhead, warm lines at the springing, a sage band low down, a pale floor
+    add(new THREE.CylinderGeometry(6, 6, 24, 28, 1, true).rotateZ(Math.PI / 2), 0.42, 0.39, 0.34, THREE.BackSide); add(new THREE.PlaneGeometry(24, 12).rotateX(-Math.PI / 2).translate(0, -1.5, 0), 0.3, 0.28, 0.24); for (const z of [-5.9, 5.9]) { add(new THREE.BoxGeometry(24, 1.4, 0.1).translate(0, -0.9, z), 0.1, 0.14, 0.095); add(new THREE.BoxGeometry(24, 0.09, 0.12).translate(0, 0.9, z), 5, 3.6, 2.2); }
+    for (let x = -10.5; x < 11; x += 3) { for (const z of [-3.4, 3.4]) add(new THREE.BoxGeometry(1.7, 0.05, 1.5).rotateX(z > 0 ? 0.6 : -0.6).translate(x, 4.6, z), 5.2, 5, 4.6); add(new THREE.BoxGeometry(0.3, 0.1, 11).translate(x + 1.5, 5.4, 0), 0.2, 0.19, 0.17); } for (const x of [-6, -2, 2.5, 7]) add(new THREE.BoxGeometry(0.22, 4, 0.2).translate(x, 0.5, x % 2 ? 4.4 : -4.4), 0.05, 0.06, 0.05);
+    const gen = new THREE.PMREMGenerator(renderer), tex = gen.fromScene(scene, 0.015, 0.1, 50).texture; gen.dispose(); for (const m of made) m.dispose(); return tex;
+  }
   const k = kind === 'old' ? [0.2, 0.12, 0.055] as const : kind === 'refuge' ? [0.13, 0.095, 0.062] as const : [0.5, 0.42, 0.33] as const;
   add(new THREE.BoxGeometry(12, 3, 6), k[0], k[1], k[2], THREE.BackSide);
   add(new THREE.PlaneGeometry(12, 6).rotateX(-Math.PI / 2).translate(0, -1.45, 0), k[0] * 0.4, k[1] * 0.36, k[2] * 0.33);

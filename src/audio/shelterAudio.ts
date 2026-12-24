@@ -28,6 +28,16 @@ export interface ShelterSound {
   readonly strikes: number;
   /** The evacuation train's diesel, idling under its middle car: how loud (0..1). */
   readonly engine?: { readonly at: readonly [number, number, number]; readonly level: number };
+  /** Things heard at a place of their own (the Restored citadel's doors, washes and machines). */
+  readonly voices?: readonly Voice[];
+}
+/** What a voice is made with: the bus, where to connect to, and a struck piece of steel. */
+export interface VoiceKit { readonly bus: MetroAudioBus; readonly out: AudioNode; strike(level: number, f: number, decay: number, delay?: number): void }
+/** A sound at a place: a loop that swells and fades with `level`, or something that happens once each time `count` goes up. Made when first heard. */
+export interface Voice {
+  readonly at: readonly [number, number, number]; /** distance (m) at which it is as loud as it is made */ readonly ref: number; /** share of it the room gives back */ readonly wet?: number;
+  readonly level?: () => number; readonly loop?: (k: VoiceKit) => void;
+  readonly count?: () => number; readonly shot?: (k: VoiceKit) => void;
 }
 const G = SHELTER.gallery, Q = SHELTER.quarters;
 
@@ -50,6 +60,7 @@ export class ShelterAudio {
   private primed = false;
   private radio: GainNode | null = null;
   private engine: GainNode | null = null;
+  private readonly placed = new Map<Voice, { gain: GainNode; kit: VoiceKit; seen: number }>();
 
   constructor(private readonly bus: MetroAudioBus) {
     const { ctx } = bus, t = ctx.currentTime;
@@ -128,6 +139,13 @@ export class ShelterAudio {
     lp.connect(beat).connect(g); g.connect(p); p.connect(dry); p.connect(wet).connect(send); return g;
   }
 
+  /** A voice's panner, gain and tools, made the first time it is needed. */
+  private place(v: Voice, seen: number): { gain: GainNode; kit: VoiceKit; seen: number } {
+    const { ctx, dry, send } = this.bus, gain = ctx.createGain(), p = ctx.createPanner(), wet = ctx.createGain(); gain.gain.value = v.loop ? 0 : 1; wet.gain.value = v.wet ?? 0.5;
+    p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = v.ref; p.rolloffFactor = 1.4; p.positionX.value = v.at[0]; p.positionY.value = v.at[1]; p.positionZ.value = v.at[2]; gain.connect(p); p.connect(dry); p.connect(wet).connect(send);
+    const e = { gain, kit: { bus: this.bus, out: gain, strike: (level: number, f: number, decay: number, delay = 0) => this.strike(gain, level, f, decay, delay) }, seen }; v.loop?.(e.kit); this.placed.set(v, e); return e;
+  }
+
   update(s: ShelterSound, depth01: number): void {
     const now = this.bus.ctx.currentTime, set = (p: AudioParam, v: number, tau: number): void => { p.setTargetAtTime(v, now, tau); };
     const deep = Math.min(1, depth01 * 2.2);
@@ -140,6 +158,10 @@ export class ShelterAudio {
     set(this.fanHum.frequency, 28 + 64 * s.fans01, 0.8);
     if (s.radio && (this.radio || s.radio.level > 0)) set((this.radio ??= this.openRadio(s.radio)).gain, 0.55 * s.radio.level, 0.4);
     if (s.engine && (this.engine || s.engine.level > 0)) set((this.engine ??= this.startEngine(s.engine.at)).gain, 0.5 * s.engine.level, 1.2);
+    for (const v of s.voices ?? []) {
+      if (v.level) { const l = v.level(); if (l > 0 || this.placed.has(v)) set((this.placed.get(v) ?? this.place(v, 0)).gain.gain, l, 0.12); }
+      if (v.count) { const n = v.count(), e = this.placed.get(v); if (!e) { if (n > 0) { const q = this.place(v, n); if (this.primed) v.shot?.(q.kit); } } else if (n > e.seen) { v.shot?.(e.kit); e.seen = n; } else e.seen = n; }
+    }
     set(this.iris.gain, 1.5 * s.irisMove * deep, 0.35);
     set(this.irisWhine.gain, 0.12 * s.irisMove, 1.2);
     set(this.seal.gain, 0.75 * s.sealMove * Math.max(0.35, deep), 0.25);

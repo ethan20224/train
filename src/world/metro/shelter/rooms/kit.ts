@@ -19,7 +19,7 @@ export interface Mood { ambient: P3; haze: readonly [number, number, number, num
 interface Inst { geo: Bag; mats: number[]; cols: number[] }
 
 /** What a variant of a room (lodge/) leaves out of the shared builder, because it brings its own. */
-export type Own = 'chairs' | 'trays' | 'rug' | 'plan' | 'desk lamps' | 'north wall' | 'south wall' | 'bed curtains';
+export type Own = 'chairs' | 'trays' | 'rug' | 'plan' | 'desk lamps' | 'north wall' | 'south wall' | 'bed curtains' | 'linen';
 const NOTHING: ReadonlySet<Own> = new Set();
 /** Drawings that are something else than ink on paper: woven rugs, signs in gold leaf. */
 export const RUGS = new WeakSet<Draw>(), GILT = new WeakSet<Draw>();
@@ -32,6 +32,8 @@ export class Kit {
   readonly bag = new Bag();
   readonly sheet: PrintSheet;
   readonly lamps: Lamp[] = [];
+  /** Lamps for the baked bounce only: see PackedPiece. */
+  readonly glows: Lamp[] = [];
   readonly insts = new Map<string, Inst>();
   readonly rnd: () => number;
   protected m = new THREE.Matrix4();

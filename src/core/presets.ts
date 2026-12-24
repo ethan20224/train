@@ -36,6 +36,13 @@ import {
 import { TOWER, WINGS, BATHS, BOARDWALK, CAVERN_SHELL, FUNICULAR_RAIL_LEN, FUNICULAR_TRAVEL, HALL_VALIDATOR, STREAM, funicularPose, funicularRail, halcyonPoint } from '../layoutMetro';
 import { boardwalkPlan } from '../metro/walks';
 import { bayPoint, floorY } from '../world/metro/shelter/tower/plan';
+import { DAY_VIEWS } from '../world/metro/shelter/daylight/views';
+import { LOCK_VIEWS } from '../world/metro/shelter/greatLock/views';
+import { LIFE_VIEWS } from '../world/metro/shelter/lifePlant/views';
+import { DISTRICT_VIEWS } from '../world/metro/shelter/lodge/views';
+import { STORE_VIEWS } from '../world/metro/shelter/store/views';
+import { CAVE_VIEWS } from '../world/metro/shelter/undercroft/views';
+import { WING_SHIFT } from '../world/metro/shelter/wings/plan';
 import { LAB } from '../flagship/lab/labRoom';
 
 /**
@@ -78,6 +85,13 @@ export const PRESET_NAMES = [
   'shelterairlock', 'shelterstreet', 'sheltercommand', 'sheltercommandwide', 'shelterradio', 'sheltertouch', 'shelterwelcome', 'sheltervillage', 'sheltersquare', 'sheltercrossstreet', 'shelterchalk', 'shelterwindow', 'sheltercanteen', 'shelterkitchen', 'shelterstores', 'shelterdorm', 'shelterfamilies', 'shelterschool', 'shelterquiet', 'sheltergym', 'shelterinfirmary', 'shelterwash', 'shelterlaundry', 'sheltergenerator', 'shelterplant', 'sheltertanks', 'sheltergarden', 'shelterworkshop', 'shelterdeepway', 'shelteramberoff', 'shelteramber', 'sheltertrain',
   'towerdoor', 'towertunnel', 'towerreveal', 'towerbalcony', 'towergallery', 'towerlift', 'towercabin', 'towerroom', 'towerup', 'towergarden', 'towerpool', 'towerplaque', 'towercapacity', 'towerfallout', 'towerfalloutclassic',
   'wingstreet', 'wingvaultdoor', 'wingvaultopen', 'wingvaultaisles', 'wingvaultseeds', 'wingvaulttable', 'wingcinema', 'wingbeam', 'winglobby', 'winglibrary', 'winggallery', 'wingsiding', 'wingsidingdrill', 'wingtrainnose', 'wingsidingdoors', 'wingarmoury', 'winglockers', 'wingcage', 'wingdirectory',
+  // the citadel (Restored only): the Great Lock and the garden tunnel, the Life Plant, the Undercroft, the Long Store, the districts, the indoor day
+  'lockbalcony', 'locklanding', 'lockouter', 'lockdirty', 'lockscanred', 'lockscangreen', 'lockair', 'lockshower', 'lockdress', 'lockinner', 'lockconcourse', 'lockglass', 'lockstreet', 'locknook', 'lockdrill', 'tunnelhead', 'tunnelexitonly', 'tunnelbend', 'tunnelup',
+  'lifedoor', 'lifehall', 'lifeturbine', 'lifealgae', 'lifescrub', 'lifewell', 'lifecontrol', 'lifeboard',
+  'croftarch', 'croftview', 'croftpiazza', 'croftfountain', 'croftclock', 'croftmarket', 'croftterrace', 'crofthigh', 'croftnook', 'crofthome',
+  'storegate', 'storehall', 'storeaisle', 'storedesk', 'storeboard', 'storecrane', 'storedoors', 'storeback',
+  'distmain', 'distsquare', 'distcross', 'distkitchen', 'distcommand', 'distworks', 'disthomes', 'distlane', 'distcare', 'distgarden', 'disteast', 'distnook',
+  'daymorning', 'daynoon', 'dayevening', 'daylantern', 'daydrill', 'daylabel',
   'bathsentry', 'bathsslot', 'baths', 'bathspool', 'bathstrain', 'bathssteam', 'bathshot', 'bathsplatform', 'bathsreserve',
   'sealiris', 'sealabove', 'sealhall', 'sealhatches', 'sealtunnel', 'sealfoot', 'sealstair', 'sealdoor',
   'eschall', 'escmouth', 'escvoid', 'escinfill', 'escthreshold', 'escrim', 'escf5', 'escf5ends', 'escf5foot', 'escf6', 'escf6mouth', 'escf6foot',
@@ -162,6 +176,8 @@ const WING_PRESETS = {
   wingcage: view([87.75, WE, 47.6], [92.4, SQ.y + 1.05, 52.6], 78, 'The mesh cage at the end of the aisles, its gate locked.'),
   wingdirectory: view([24.2, SQ_EYE, 42.35], [21.6, SQ.y + 2.02, 42.35], 56, 'Welcome hall: the directory, with the tower and the new wings on it.'),
 } satisfies Partial<Record<PresetName, CameraPreset>>;
+/** Everything off East Street stands further east in the Restored station (wings/plan.ts); the siding, and the directory on Main Street, do not. */
+const eastward = <T extends Record<string, CameraPreset>>(all: T): T => Object.fromEntries(Object.entries(all).map(([n, p]) => (p.position[0] > 66 && WING_SHIFT ? [n, { ...p, position: [p.position[0] + WING_SHIFT, p.position[1], p.position[2]], target: [p.target[0] + WING_SHIFT, p.target[1], p.target[2]] }] : [n, p]))) as unknown as T;
 /** The shelter (spec 7.10). Trains, doors and light are run to the state named in world/metro.ts STAGED_SHELTER. */
 const SHELTER_PRESETS = {
   sealiris: view([9, -40.4, 53], [0, -32, 76], 52, 'The sky iris shut over flight F4 and the masts, amber on its seams.'),
@@ -249,7 +265,7 @@ const bathsView = (p: Vec3, q: Vec3, fov: number, intent: string): CameraPreset 
 };
 
 export const PRESETS: Record<PresetName, CameraPreset> = {
-  ...SHELTER_PRESETS, ...TOWER_PRESETS, ...WING_PRESETS,
+  ...SHELTER_PRESETS, ...TOWER_PRESETS, ...eastward(WING_PRESETS), ...LOCK_VIEWS, ...LIFE_VIEWS, ...CAVE_VIEWS, ...STORE_VIEWS, ...DISTRICT_VIEWS, ...DAY_VIEWS,
   ...ESCALATOR_PRESETS,
   balcony: {
     position: startPos,
@@ -671,11 +687,14 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
   ghostnorth: { position: [9.2, -10 + EYE, 150.8], target: [7.6, -8.7, 122], fov: 66, intent: 'Looking back south along the platform to the grille and the void beyond it.' },
 };
 
-/** Parses `?cam=` from a query string; returns null if absent or unknown. */
-export function parsePreset(search: string): PresetName | null {
-  const v = new URLSearchParams(search).get('cam');
+/** Parses `?cam=` (or `?walk=`: the same place, but standing there with the controls live) from a query string; returns null if absent or unknown. */
+export function parsePreset(search: string, key: 'cam' | 'walk' = 'cam'): PresetName | null {
+  const v = new URLSearchParams(search).get(key);
   return v && (PRESET_NAMES as readonly string[]).includes(v) ? (v as PresetName) : null;
 }
+
+/** Where a preset's camera stands and what it looks at. */
+export const presetPose = (name: PresetName): { readonly position: Vec3; readonly target: Vec3 } => PRESETS[name];
 
 export function applyPreset(camera: THREE.PerspectiveCamera, name: PresetName): void {
   const p = PRESETS[name];

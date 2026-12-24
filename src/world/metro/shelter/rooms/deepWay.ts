@@ -3,7 +3,7 @@ import { SHELTER } from '../../../../layoutMetro';
 import { sweep, v3, type Frame, type P2 } from '../../../concourse/geo';
 import { PAT, S, T, block, cut, tint, type Surf } from '../bag';
 import type { Lamp } from '../light';
-import { ROOMS, RUNS, type Flight } from '../plan';
+import { PADS, ROOMS, RUNS, VILLAGE, type Flight } from '../plan';
 import { drawEmblem, text, wear } from '../print';
 import { HORN, WATER, enamel, framed } from './entrance';
 import { TUNGSTEN, Kit, crayon, sheetOfPaper, type P3 } from './kit';
@@ -15,7 +15,7 @@ import { reveal } from './shell';
  * The Deep Way: a horseshoe of board-marked concrete driven round the cavern, stairs over the Meridian bores, a long barrow ramp, a level
  * stretch with seats, and a last stair into the refuge. Built in seven pieces, each lit by its own lamps and those just beyond its ends.
  */
-const EAST = GAPS.find((g) => g.a === 'way')!;
+const EAST = GAPS.find((g) => g.a === 'way' || g.a === 'lock')!;
 const D = SHELTER.deepWay, STEPS = 32, L = D.pad;
 const arch = (g = 0, seg = 18, foot = 0): P2[] => { const h = D.half - g, p: P2[] = [[-h, foot], [-h, D.spring]]; for (let i = 1; i < seg; i++) { const a = Math.PI - (Math.PI * i) / seg; p.push([h * Math.cos(a), D.spring + (D.crown - g - D.spring) * Math.sin(a)]); } return [...p, [h, D.spring], [h, foot]]; };
 const frames = (r: Flight, pts: ReadonlyArray<readonly [number, number]>): Frame[] => pts.map(([s, y]) => (r.axis === 'x' ? { o: v3(s, y, r.across), a: v3(0, 0, 1), b: v3(0, 1, 0) } : { o: v3(r.across, y, s), a: v3(1, 0, 0), b: v3(0, 1, 0) }));
@@ -24,7 +24,8 @@ const PIECES: ReadonlyArray<{ runs: readonly number[]; pads: readonly number[] }
   { runs: [0, 1], pads: [0] }, { runs: [2, 3], pads: [] }, { runs: [4, 5], pads: [] }, { runs: [6, 7], pads: [1] }, { runs: [8], pads: [] }, { runs: [9], pads: [] }, { runs: [10], pads: [2] },
 ];
 const PAD_OPEN = ['se', 'ws', 'nwe'] as const;
-export const WAY_IDS = PIECES.map((_, i) => `way${i}`);
+/** In the Restored station the last piece, the stair down to Main Street, is not there: the level stretch comes out on the balcony of the Great Lock. */
+export const WAY_IDS = PIECES.slice(0, VILLAGE ? 6 : 7).map((_, i) => `way${i}`);
 
 /** Cage lamps on the wall opposite the handrail, about every 6.6 m. */
 interface Fit { readonly at: P3; readonly out: P3; readonly run: number }
@@ -32,7 +33,7 @@ const FITS: readonly Fit[] = RUNS.flatMap((r, i): Fit[] => {
   const len = Math.abs(r.to - r.from), n = Math.max(len < 4 ? 0 : 1, Math.round(len / 6.6)), sg = Math.sign(r.to - r.from);
   return Array.from({ length: n }, (_, q): Fit => { const t = (q + 0.5) / n, s = r.from + sg * len * t, y = r.yFrom + (r.yTo - r.yFrom) * t + 1.92, o = D.half - 0.02; return { run: i, at: r.axis === 'x' ? [s, y, r.across + o] : [r.across + o, y, s], out: r.axis === 'x' ? [0, 0, -1] : [-1, 0, 0] }; });
 });
-const PAD_FITS: readonly Fit[] = D.pads.map(([x, z, y], i): Fit => (i === 0 ? { run: -1, at: [x - L + 0.02, y + 2.15, z], out: [1, 0, 0] } : i === 1 ? { run: -1, at: [x + L - 0.02, y + 2.15, z], out: [-1, 0, 0] } : { run: -1, at: [x, y + 2.4, z - L + 0.02], out: [0, 0, 1] }));
+const PAD_FITS: readonly Fit[] = PADS.map(([x, z, y], i): Fit => (i === 0 ? { run: -1, at: [x - L + 0.02, y + 2.15, z], out: [1, 0, 0] } : i === 1 ? { run: -1, at: [x + L - 0.02, y + 2.15, z], out: [-1, 0, 0] } : { run: -1, at: [x, y + 2.4, z - L + 0.02], out: [0, 0, 1] }));
 
 export function buildWay(i: number): Kit {
   const k = new Kit(`way${i}`, i === 5 || i === 0 ? 1024 : 512, 71 + i), piece = PIECES[i]!;

@@ -8,7 +8,7 @@ import { stencil, type Draw, type Kit } from '../rooms/kit';
 import { suitcase } from '../rooms/living';
 import { bench, boots, can, folded, run, tray, wool } from '../rooms/props';
 import { GLOWS, HOME, STEEL, board, glow, hall, side, slab, words } from './kit';
-import { BENCH_S, CART, SD, TRUNKS, WR } from './plan';
+import { BENCH_S, CART, SD, TRUNKS, WR } from './local';
 
 /**
  * The evacuation siding: a short platform behind blast doors at the foot of the tower, and the train nobody has ever had to take. Three stubby cars of

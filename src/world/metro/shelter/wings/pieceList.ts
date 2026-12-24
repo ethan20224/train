@@ -14,3 +14,5 @@ export const pieceRoom = (id: string): readonly WingRoom[] => {
   if (id === 'vault.leaf' || id === 'vault.ramp') return ['foyer', 'vault']; if (id === 'siding.leafA' || id === 'siding.leafB') return ['passage']; if (id === 'siding.train') return ['siding'];
   return [id.slice(id.indexOf('.') + 1) === 'hall' ? (id.slice(0, id.indexOf('.')) as WingRoom) : (id.slice(id.indexOf('.') + 1) as WingRoom)];
 };
+/** Built about a hinge or a middle of its own, not in the room. */
+export const inHinge = (id: string): boolean => PARTS[id] !== undefined;

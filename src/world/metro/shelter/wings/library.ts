@@ -11,7 +11,7 @@ import { lakeside } from '../rooms/living';
 import { chair, lantern, mug, plant, sofa, wool } from '../rooms/props';
 import type { Side } from '../rooms/shell';
 import { GLOWS, HOME, METAL, STEEL, WOOD, WOODS, WOODV, board, glow, hall, side, slab } from './kit';
-import { LB, LIB, WR } from './plan';
+import { LB, LIB, WR } from './local';
 
 /** The library: two storeys of shelves round one tall room, a gallery on every side, ladders on brass rails, green lamps, a fire to sit by. */
 const R = WR.library, Y = R.y, U = LB.y, D = LB.depth, SH = LIB.shelf, CASE: Surf = HOME ? { ...G.oakV, c: [0.4, 0.225, 0.095] } : STEEL, EDGE: Surf = HOME ? G.oakS : tint(STEEL, 1.15), BACK: Surf = HOME ? { ...G.dark, c: [0.11, 0.052, 0.024] } : tint(STEEL, 0.45);

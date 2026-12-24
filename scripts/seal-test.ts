@@ -21,6 +21,8 @@ import { FOOT_ARC, FOOT_DOOR_Z, STAIR, STEP, STEPS, TOP_ARC, TOP_DOOR_R, WICKETS
 import { WICKET_TIMING } from '../src/world/metro/shelter/seal/state';
 import { LANDINGS_OLD, VILLAGE } from '../src/world/metro/shelter/plan';
 
+import { FROM_ABOVE, FROM_GARDEN, TO_STREET, opens, press, throughLock } from './citadel/through';
+
 let passed = 0;
 const test = (n: string, fn: () => void): void => { fn(); passed++; console.log(`ok   ${n}`); };
 setDynamicRegions(metroDynamicRegions);
@@ -220,6 +222,11 @@ test('sealed: Ghost Station, through the tunnel door by its wicket, to the galle
 test('sealed: from the gallery down the Deep Way, through the refuge and out into the cavern, and back', () => {
   // the Restored refuge has a square on the main street: round its tree and fountain, and past the head of the tower's stairs
   const square: readonly Stop[] = VILLAGE ? [[46.2, 43.0, Q.y], [45.3, 43.75, Q.y], [38.2, 43.75, Q.y], [36.6, 42.3, Q.y]] : [];
+  if (VILLAGE) { // down onto the balcony, through the Great Lock, along the street and out by the garden; back in by the garden tunnel, through the Lock again, and up by the landing
+    const tick = (s: number, q: Vector3): void => run(s, q), top: readonly Stop[] = [[G.door.x, 131.2, G.y], [-4.3, 134.3, G.y], [-4.3, 141, G.y], [66.4, 141, -56]], garden: readonly Stop[] = [[Q.doorX, 50.6, Q.y], [Q.doorX, deckE.z, deckE.y]], around: readonly Stop[] = [[Q.doorX, 46.4, Q.y], [23.6, 46.4, Q.y], [23.6, 50, Q.y]];
+    let p = route(at(G.lever.x, 130.9, G.y), [...top, ...FROM_ABOVE], 'gallery to landing'); p = route(throughLock(p, tick), [...TO_STREET, ...square, [Q.doorX, 42.4, Q.y], [Q.doorX, 43.2, Q.y]], 'down the street'); run(0.1, p); assert.ok(press(p, 'exit')); opens(tick, p, 'exit'); p = route(p, [...around, ...garden], 'out into the cavern');
+    run(6, p); p = route(p, [...garden].reverse().slice(1), 'in again'); p = route(throughLock(route(p, FROM_GARDEN, 'down the tunnel'), tick), [[73.6, 44, Q.y]], 'along the glass'); run(0.1, p); assert.ok(press(p, 'out')); opens(tick, p, 'out'); p = route(p, [[73.6, 47.4, Q.y], [72.4, 50.4, Q.y], ...[...top, ...FROM_ABOVE].reverse()], 'up to the gallery'); return;
+  }
   const way: readonly Stop[] = [[G.door.x, 131.2, G.y], [-4.3, 134.3, G.y], [-4.3, 141, G.y], [66.4, 141, -56], [66.4, 42.4, Q.y], [61, 42.4, Q.y], ...square, [Q.doorX, 42.4, Q.y], [Q.doorX, 50.6, Q.y], [Q.doorX, deckE.z, deckE.y]];
   let p = route(at(G.lever.x, 130.9, G.y), way, 'gallery to cavern');
   p = route(p, [...way].reverse().slice(1), 'cavern to gallery');
