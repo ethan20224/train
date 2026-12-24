@@ -102,6 +102,20 @@ export class QualityController {
     this.listeners.push(fn);
   }
 
+  /** Switch visual quality tier live from the title or pause menu. */
+  setTier(tier: QualityTier): void {
+    this.state.tier = tier;
+    this.state.fixed = tier !== 'auto';
+    this.windowTime = this.windowSum = this.windowFrames = this.goodWindows = 0;
+    this.banUntil.clear();
+    this.banCount.clear();
+    this.lastChangeAt = this.elapsed;
+    this.lastUpAt = -Infinity;
+    const nextLevel = tier === 'auto' ? START_RUNG : TIER_RUNG[tier];
+    this.apply(nextLevel);
+    this.emit();
+  }
+
   emit(): void {
     for (const l of this.listeners) l(this.state);
   }

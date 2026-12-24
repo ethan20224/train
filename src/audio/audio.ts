@@ -490,6 +490,8 @@ class Engine implements AudioEngine {
   private shelterProvider: (() => ShelterSound) | null = null;
   private trainsProvider: (() => readonly TrainState[]) | null = null;
   private started = false;
+  private muted = false;
+  private volume = 1;
 
   private readonly voices = new Set<Voice>();
   private readonly listenerPos = new THREE.Vector3();
@@ -501,6 +503,60 @@ class Engine implements AudioEngine {
 
   constructor(options: AudioEngineOptions = {}) {
     this.options = options;
+    try {
+      const savedMuted = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('gm-muted') : null;
+      const savedVol = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('gm-volume') : null;
+      if (savedMuted === '1') this.muted = true;
+      if (savedVol !== null) {
+        const parsed = Number(savedVol);
+        if (Number.isFinite(parsed)) this.volume = clamp01(parsed);
+      }
+    } catch {
+      /* sessionStorage unavailable */
+    }
+  }
+
+  private effectiveMasterGain(): number {
+    return this.muted ? 0 : 0.9 * this.volume;
+  }
+
+  private applyMasterGain(): void {
+    if (!this.ctx || !this.master || !this.started) return;
+    const now = this.ctx.currentTime;
+    this.master.gain.cancelScheduledValues(now);
+    this.master.gain.setTargetAtTime(this.effectiveMasterGain(), now, 0.04);
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('gm-muted', muted ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+    this.applyMasterGain();
+  }
+
+  setVolume(volume: number): void {
+    this.volume = clamp01(volume);
+    if (this.volume > 0 && this.muted) this.muted = false;
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem('gm-volume', this.volume.toFixed(3));
+        sessionStorage.setItem('gm-muted', this.muted ? '1' : '0');
+      }
+    } catch {
+      /* ignore */
+    }
+    this.applyMasterGain();
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  getVolume(): number {
+    return this.volume;
   }
 
   async start(): Promise<void> {
@@ -517,7 +573,8 @@ class Engine implements AudioEngine {
       if (m) {
         m.gain.cancelScheduledValues(t);
         m.gain.setValueAtTime(0, t);
-        m.gain.linearRampToValueAtTime(0.9, t + 2); // gentle 2 s fade-in
+        const target = this.effectiveMasterGain();
+        if (target > 0) m.gain.linearRampToValueAtTime(target, t + 2); // gentle 2 s fade-in
       }
     }
   }

@@ -167,12 +167,8 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
   const finalize = async (c: BuildContext): Promise<void> => {
     const { renderer, scene } = c;
     const fogHold = scene.fog;
-    // 1. Static shadow map first, so the capture sees real sun pools.
-    renderer.shadowMap.needsUpdate = true;
-    renderer.render(scene, c.camera);
-    lookShared.shadowReady = true;
-
-    // Safety net: modules that forgot to opt in still cast / receive (opaque standard materials only).
+    // 1. Safety net first so every opaque standard mesh casts/receives in the single static shadow pass.
+    await c.reportProgress?.(0.45, 'Casting golden-hour shadows');
     scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || m.userData.noShadow) return;
@@ -186,6 +182,7 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
     });
     renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, c.camera);
+    lookShared.shadowReady = true;
 
     // 2. Two-bounce capture: first without env, second including the first bounce.
     const hidden: THREE.Object3D[] = [];
@@ -209,8 +206,10 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
 
     // 2a. The Grand Hall's own capture first (the scene-wide one below then sees a fully lit hall): hall materials and the
     // floor-reflection pass project it onto the room.
+    await c.reportProgress?.(0.51, 'Capturing Grand Hall reflections');
     lookShared.hallCube = captureHallEnv(renderer, scene, pmrem);
 
+    await c.reportProgress?.(0.57, 'Capturing warm stone bounce');
     scene.environment = null;
     cubeCam.update(renderer, scene);
     let envRT = pmrem.fromCubemap(rt.texture);
@@ -238,6 +237,7 @@ export async function buildLighting(ctx: BuildContext): Promise<WorldModule> {
 
     // 3b. Lounge-specific environment: capture from the room's centre (windows, sun-lit floor, panelled walls) so its
     // polished walnut / brass / leather / glass reflect the room instead of the hall. Two passes = one bounce.
+    await c.reportProgress?.(0.62, 'Capturing First-Class Lounge');
     const lounge = scene.getObjectByName('lounge');
     const loungeMats = (lounge?.userData.loungeMaterials ?? []) as THREE.MeshStandardMaterial[];
     let loungeRT: THREE.WebGLRenderTarget | null = null;

@@ -340,7 +340,7 @@ export class DepthLook {
    * deep (deep state + deep sun, two bounces) -> deep materials + SH; void (surface state, from the void) -> void materials.
    * Then compiles every metro program up front for PostFX's linear HDR input buffer so no first-use shader compile hitches mid-descent.
    */
-  async captureMetro(): Promise<void> {
+  async captureMetro(reportProgress?: (p: number, stage: string) => Promise<void> | void): Promise<void> {
     const { renderer, scene, camera, metroRoot } = this.d;
     // Materials shared with the hall (library instances such as floorMarble) must never take a metro env map.
     const hallMats = new Set<THREE.Material>();
@@ -381,16 +381,21 @@ export class DepthLook {
     const bothMats = pick('bothZoneMaterials', true).filter(notThr);
     const pmrem = new THREE.PMREMGenerator(renderer);
     try {
+      await reportProgress?.(0.70, 'Capturing Meridian Deep light');
       const deepRes = await this.captureEnv('deep', DEEP_LOOK.capture, deepMats, true, bothMats.length > 0, pmrem);
       this.deepEnvTex = deepRes.envTex;
       if (deepRes.sh) {
         this.deepSH = deepRes.sh;
         this.update(camera.position.y);
       }
+      await reportProgress?.(0.77, 'Capturing the Oculus void');
       const voidRes = await this.captureEnv('surface', VOID_LOOK.capture, voidMats, false, bothMats.length > 0, pmrem);
       this.voidEnvTex = voidRes.envTex;
       // Threshold: the bright rib wall at 512 px for crisp architectural reflections on brushed steel, newels, totems and black glass.
-      if (thrMats.length > 0) await this.captureEnv('deep', THRESHOLD_CAPTURE, thrMats, false, false, pmrem, 512);
+      if (thrMats.length > 0) {
+        await reportProgress?.(0.83, 'Capturing Threshold reflections');
+        await this.captureEnv('deep', THRESHOLD_CAPTURE, thrMats, false, false, pmrem, 512);
+      }
     } finally {
       pmrem.dispose();
     }
@@ -398,6 +403,7 @@ export class DepthLook {
     // Assign active-zone PMREM envMap once BEFORE precompile() so both-zone materials compile with USE_ENVMAP active;
     // subsequent airlock swaps between two identically-formatted PMREM textures hit Three.js's program cache (0 compiles).
     this.applyBothZoneEnv(this.airlock.zone, true);
+    await reportProgress?.(0.89, 'Warming subterranean optics');
     await this.precompile();
   }
 

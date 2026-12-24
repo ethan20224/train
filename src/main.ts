@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { START_POSE } from './layout';
 import { applyPreset, parsePreset } from './core/presets';
 import { dayNight } from './metro/dayNight';
 import { PostFX } from './core/postfx';
@@ -96,14 +97,28 @@ const ui = new UI();
 const ticketUi = new TicketUI();
 const skyHint = new SkyHintUI({ disabled: !!camPreset });
 
-/** Monotonic loading progress shown on the intro line. */
-let progress = 0;
-const setProgress = (p: number): void => {
+/** Monotonic loading progress shown on the Left Meridian Spine. */
+let progress = ui.currentProgress;
+const setProgress = (p: number, stage?: string): void => {
   progress = Math.max(progress, Math.min(1, p));
-  ui.setProgress(progress);
+  ui.setProgress(progress, stage);
 };
-// Texture loads (THREE.DefaultLoadingManager) cover the first ~80 %; build / compile / finalize the rest.
-THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => setProgress((loaded / Math.max(1, total)) * 0.8);
+/** Yield one paint frame between heavy startup milestones so the progress readout stays live (skipped in headless/autostart). */
+const yieldFrame = (): Promise<void> =>
+  autostart || camPreset
+    ? Promise.resolve()
+    : new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+const reportStage = async (p: number, stage: string): Promise<void> => {
+  setProgress(p, stage);
+  await yieldFrame();
+};
+
+// Texture downloads drive 12%..22% cleanly before world geometry construction and lighting captures.
+THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => {
+  const frac = loaded / Math.max(1, total);
+  setProgress(0.12 + frac * 0.10, 'Gathering marble, stone & timber');
+};
 
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'KeyN' || e.repeat || (e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
@@ -137,6 +152,15 @@ async function boot(): Promise<void> {
   const audio = createAudioEngine(camera);
   const postfx = new PostFX(renderer, scene, camera);
   const controls = new PlayerControls(camera, canvas, audio);
+
+  ui.bindControls({
+    getMuted: () => audio.isMuted?.() ?? false,
+    setMuted: (m) => audio.setMuted?.(m),
+    getVolume: () => audio.getVolume?.() ?? 1,
+    setVolume: (v) => audio.setVolume?.(v),
+    getQualityTier: () => quality.state.tier,
+    setQualityTier: (t) => quality.setTier(t),
+  });
 
   const resize = (): void => {
     const w = window.innerWidth;
@@ -177,48 +201,61 @@ async function boot(): Promise<void> {
   window.__meridian.ticketUi = () => ticketUi.debugState;
   window.__meridian.board = () => boardControl?.rows() ?? null;
   window.__meridian.skyHint = () => skyHint.debugState;
-  const ctx: BuildContext = { renderer, scene, camera, materials, audio, quality: quality.state };
+  const ctx: BuildContext = { renderer, scene, camera, materials, audio, quality: quality.state, reportProgress: reportStage };
 
   setDynamicRegions(metroDynamicRegions);
-  // --- build all modules in parallel -------------------------------------------------------------
-  const modules: WorldModule[] = await Promise.all([
-    buildConcourse(ctx),
-    buildProps(ctx),
-    buildShed(ctx),
-    buildSky(ctx),
-    buildLighting(ctx),
-    buildAtmosphere(ctx),
-    buildHotel(ctx),
-    buildGates(ctx),
-    buildFootbridge(ctx),
-    buildSafety(ctx),
-    buildPlatformEnds(ctx),
-    buildShops(ctx),
-    buildTracks(ctx),
-    buildTrackDetails(ctx),
-    buildTrains(ctx),
-    buildMetro(ctx),
+  await reportStage(0.22, 'Raising the Grand Hall & Train Shed');
+  // --- build all modules in parallel, updating progress smoothly as each settles ------------------
+  const builders: ReadonlyArray<{ label: string; run: () => Promise<WorldModule> }> = [
+    { label: 'Raising the Grand Hall', run: () => buildConcourse(ctx) },
+    { label: 'Placing furnishings & clockwork', run: () => buildProps(ctx) },
+    { label: 'Raising the Train Shed', run: () => buildShed(ctx) },
+    { label: 'Shaping golden-hour sky', run: () => buildSky(ctx) },
+    { label: 'Rigging architectural light', run: () => buildLighting(ctx) },
+    { label: 'Blending atmospheric haze', run: () => buildAtmosphere(ctx) },
+    { label: 'Building the First-Class Lounge', run: () => buildHotel(ctx) },
+    { label: 'Installing brass barrier gates', run: () => buildGates(ctx) },
+    { label: 'Spanning the iron footbridge', run: () => buildFootbridge(ctx) },
+    { label: 'Fitting platform safety screens', run: () => buildSafety(ctx) },
+    { label: 'Dressing platform ends', run: () => buildPlatformEnds(ctx) },
+    { label: 'Stocking colonnade shops', run: () => buildShops(ctx) },
+    { label: 'Laying steel rails', run: () => buildTracks(ctx) },
+    { label: 'Laying ballast & sleepers', run: () => buildTrackDetails(ctx) },
+    { label: 'Staging the Flagship train', run: () => buildTrains(ctx) },
+    { label: 'Excavating Meridian Deep', run: () => buildMetro(ctx) },
     // dynamic import: the lab's loaders (GLTF, KTX2, exporter) stay out of the main bundle for normal sessions
-    ...(labOn ? [import('./flagship/lab/labModule').then((m) => m.buildFlagshipLab(ctx))] : []),
-  ]);
-  setProgress(0.85);
+    ...(labOn ? [{ label: 'Loading flagship lab', run: () => import('./flagship/lab/labModule').then((m) => m.buildFlagshipLab(ctx)) }] : []),
+  ];
+  let builtCount = 0;
+  const modules: WorldModule[] = await Promise.all(
+    builders.map((b) =>
+      b.run().then((mod) => {
+        builtCount++;
+        setProgress(0.22 + (builtCount / builders.length) * 0.14, b.label);
+        return mod;
+      }),
+    ),
+  );
+  await reportStage(0.36, 'Finishing architectural textures');
   for (const m of modules) scene.add(m.object);
   scene.updateMatrixWorld(true);
   excludeUnreachableLocalLights(scene);
   await materials.ready;
-  setProgress(0.9);
+  await reportStage(0.40, 'Preparing surface optics');
   await renderer.compileAsync(scene, camera);
-  setProgress(0.95);
 
   // --- one-time finalize hooks (lighting: env capture etc.), sequential in module order -----------
-  for (const m of modules) await m.finalize?.(ctx);
+  for (const m of modules) {
+    if (m.name === 'metro') await reportStage(0.65, 'Preparing subterranean chambers');
+    await m.finalize?.(ctx);
+  }
   const metroRoot = modules.find((m) => m.name === 'metro')?.object;
   if (!metroRoot) throw new Error('metro module missing');
   const depthLook = new DepthLook({
     renderer, scene, camera, postfx, metroRoot,
     surfaceRoots: modules.filter((m) => m.name !== 'lighting' && m.name !== 'metro').map((m) => m.object),
   });
-  await depthLook.captureMetro();
+  await depthLook.captureMetro(reportStage);
   if (camPreset) (metroRoot.userData.stageTrainsForPreset as ((p: typeof camPreset) => void) | undefined)?.(camPreset);
   const getMetroTrains = (metroRoot.userData.getTrains as (() => readonly unknown[]) | undefined) ?? (() => []);
   const getMetroPsds = (metroRoot.userData.getPsdState as (() => readonly unknown[]) | undefined) ?? (() => []);
@@ -239,10 +276,29 @@ async function boot(): Promise<void> {
     feet: controls.feet.toArray(),
   });
   // Guarantee: the static sun shadow map is rendered once, then never again (autoUpdate = false).
+  await reportStage(0.96, 'Opening the doors');
   renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
   postfx.render(0); // also warms the post-processing programs
-  setProgress(1);
+  setProgress(1, 'Ready');
+
+  // --- gentle living camera drift on the title screen (calms automatically under reduced motion) ---
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const baseYaw = START_POSE.yaw;
+  const basePitch = THREE.MathUtils.degToRad(START_POSE.pitchDeg);
+  let entered = false;
+  let titleTime = 0;
+  let pointerNX = 0;
+  let pointerNY = 0;
+  let driftYaw = 0;
+  let driftPitch = 0;
+  const onTitlePointer = (e: PointerEvent): void => {
+    pointerNX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    pointerNY = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+  };
+  if (!camPreset && !autostart && !reducedMotion) {
+    window.addEventListener('pointermove', onTitlePointer, { passive: true });
+  }
 
   // --- loop ---------------------------------------------------------------------------------------
   const frame: FrameInfo = { dt: 0, time: 0, camera };
@@ -262,6 +318,27 @@ async function boot(): Promise<void> {
     const simDt = dt * timescale;
     updateMetroRuntime(dt, controls.feet); // real time, before the controller (riders are carried this frame)
     controls.update(dt);
+    // Live sunlit title screen: gentle slow breathing drift + subtle damped mouse parallax;
+    // on Enter, smoothly decay only the residual drift delta so live mouse-look never gets fought.
+    if (!camPreset && !autostart && !reducedMotion) {
+      if (!entered) {
+        titleTime += dt;
+        const targetYaw = Math.sin(titleTime * 0.22) * 0.024 - pointerNX * 0.016;
+        const targetPitch = Math.sin(titleTime * 0.17 + 0.8) * 0.006 - pointerNY * 0.008;
+        const k = 1 - Math.exp(-3.2 * dt);
+        driftYaw += (targetYaw - driftYaw) * k;
+        driftPitch += (targetPitch - driftPitch) * k;
+        camera.rotation.set(basePitch + driftPitch, baseYaw + driftYaw, 0);
+      } else if (Math.abs(driftYaw) > 1e-4 || Math.abs(driftPitch) > 1e-4) {
+        const decay = Math.exp(-7.5 * dt);
+        const nextYaw = driftYaw * decay;
+        const nextPitch = driftPitch * decay;
+        camera.rotation.y += nextYaw - driftYaw;
+        camera.rotation.x += nextPitch - driftPitch;
+        driftYaw = Math.abs(nextYaw) < 1e-4 ? 0 : nextYaw;
+        driftPitch = Math.abs(nextPitch) < 1e-4 ? 0 : nextPitch;
+      }
+    }
     interaction.update();
     let remaining = simDt;
     while (remaining > 1e-6) {
@@ -280,6 +357,7 @@ async function boot(): Promise<void> {
     depthLook.update(camera.position.y);
     if (!notifiedDeep && depthLook.airlock.zone === 'deep') {
       notifiedDeep = true;
+      ui.unlockDeepSkyControl();
       onEnterDeep?.();
     }
     renderer.info.reset();
@@ -324,7 +402,6 @@ async function boot(): Promise<void> {
   window.__meridian.ready = true;
 
   // --- entering the experience ----------------------------------------------------------------------
-  let entered = false;
   const resume = (): void => {
     controls.lock();
     void audio.start();
@@ -346,6 +423,7 @@ async function boot(): Promise<void> {
   } else {
     ui.ready(() => {
       // Inside the click gesture: pointer lock must be requested synchronously.
+      window.removeEventListener('pointermove', onTitlePointer);
       if (!camPreset) controls.lock();
       entered = true;
       void (async () => {
