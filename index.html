@@ -4,93 +4,1185 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Grand Meridian</title>
-    <link rel="icon" href="data:," />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Italiana&display=swap" rel="stylesheet" />
+    <meta
+      name="description"
+      content="Grand Meridian — an interactive 1910 Beaux-Arts railway terminal and spatial-audio architectural experience in the browser."
+    />
+    <meta property="og:title" content="Grand Meridian" />
+    <meta
+      property="og:description"
+      content="Step inside a sunlit 1910 Beaux-Arts railway terminal and follow the rails."
+    />
+    <meta name="theme-color" content="#0f0d0a" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%230f0d0a'/%3E%3Cpath d='M16 50V30a16 16 0 0 1 32 0v20' fill='none' stroke='%23d4b06a' stroke-width='2.4'/%3E%3Cline x1='32' y1='10' x2='32' y2='54' stroke='%23d4b06a' stroke-width='1.5' stroke-opacity='0.78'/%3E%3Ccircle cx='32' cy='30' r='5.5' fill='none' stroke='%23d4b06a' stroke-width='1.8'/%3E%3Cline x1='12' y1='50' x2='52' y2='50' stroke='%23d4b06a' stroke-width='1.8'/%3E%3C/svg%3E"
+    />
+    <link rel="preload" href="./fonts/italiana-400-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./fonts/gothic-a1-400-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./fonts/gothic-a1-500-latin.woff2" as="font" type="font/woff2" crossorigin />
     <style>
+      @font-face {
+        font-family: 'Italiana';
+        font-style: normal;
+        font-weight: 400;
+        font-display: block;
+        src: url('./fonts/italiana-400-latin.woff2') format('woff2');
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      @font-face {
+        font-family: 'Gothic A1';
+        font-style: normal;
+        font-weight: 300;
+        font-display: swap;
+        src: url('./fonts/gothic-a1-300-latin-ext.woff2') format('woff2');
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+      }
+      @font-face {
+        font-family: 'Gothic A1';
+        font-style: normal;
+        font-weight: 300;
+        font-display: swap;
+        src: url('./fonts/gothic-a1-300-latin.woff2') format('woff2');
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      @font-face {
+        font-family: 'Gothic A1';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('./fonts/gothic-a1-400-latin-ext.woff2') format('woff2');
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+      }
+      @font-face {
+        font-family: 'Gothic A1';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('./fonts/gothic-a1-400-latin.woff2') format('woff2');
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      @font-face {
+        font-family: 'Gothic A1';
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url('./fonts/gothic-a1-500-latin-ext.woff2') format('woff2');
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+      }
+      @font-face {
+        font-family: 'Gothic A1';
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+        src: url('./fonts/gothic-a1-500-latin.woff2') format('woff2');
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+
       :root {
+        --ground: #0f0d0a;
+        --ground-veil: rgba(15, 13, 10, 0.78);
+        --ground-veil-deep: rgba(15, 13, 10, 0.90);
         --gold: #d4b06a;
-        --gold-dim: rgba(212, 176, 106, 0.55);
-        --display: 'Italiana', 'Didot', 'Bodoni 72', 'Times New Roman', serif;
+        --gold-bright: #e5c888;
+        --gold-dim: rgba(212, 176, 106, 0.56);
+        --gold-line: rgba(212, 176, 106, 0.44);
+        --gold-hairline: rgba(212, 176, 106, 0.22);
+        --ivory: #f2ead9;
+        --ivory-soft: rgba(242, 234, 217, 0.84);
+        --ivory-muted: rgba(220, 209, 189, 0.62);
+        --ivory-quiet: rgba(214, 204, 186, 0.66);
+        --error: #e6a98e;
+        --display: 'Italiana', 'Didot', 'Bodoni 72', serif;
+        --sans: 'Gothic A1', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+        --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+        --spine-w: clamp(320px, 29.2vw, 430px);
       }
-      * { box-sizing: border-box; }
-      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-      body { font-family: var(--display); color: var(--gold); -webkit-font-smoothing: antialiased; }
-      canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
 
+      *, *::before, *::after { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      ::selection { background: rgba(212, 176, 106, 0.28); color: var(--ivory); }
+
+      html, body {
+        margin: 0;
+        height: 100%;
+        min-height: 100dvh;
+        background: var(--ground);
+        overflow: hidden;
+      }
+
+      body {
+        font-family: var(--sans);
+        color: var(--ivory);
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+
+      canvas#scene {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        outline: none;
+      }
+
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      #intro:focus { outline: none; }
+
+      button:focus-visible,
+      input[type='range']:focus-visible {
+        outline: 1px solid var(--gold-bright);
+        outline-offset: 4px;
+      }
+
+      /* =====================================================================
+         Intro — Left Meridian Spine over the live sunlit Grand Hall
+         ===================================================================== */
       #intro {
-        position: fixed; inset: 0; z-index: 20; background: #000;
-        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.2rem;
-        transition: background-color 2s ease-in-out;
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        min-height: 100dvh;
+        display: flex;
+        pointer-events: auto;
       }
-      #intro.entering { background-color: rgba(0, 0, 0, 0); pointer-events: none; }
-      #intro .content { display: flex; flex-direction: column; align-items: center; gap: 2.2rem; transition: opacity 0.9s ease; }
-      #intro.entering .content { opacity: 0; }
+
+      /* Full-frame warm charcoal curtain covering the 3D hall while booting; dissolves cleanly once ready. */
+      #intro-veil {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        background: radial-gradient(ellipse at 65% 45%, #1a1510 0%, #0f0d0a 72%);
+        opacity: 1;
+        transition: opacity 1100ms var(--ease-out);
+        pointer-events: none;
+      }
+
+      #intro.ready #intro-veil {
+        opacity: 0;
+      }
+
+      #intro.entering {
+        pointer-events: none;
+      }
+
+      /* Left architectural margin: fixed ~29.2% width with razor-fine vertical champagne-brass meridian line. */
+      .spine {
+        position: relative;
+        z-index: 1;
+        width: var(--spine-w);
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: clamp(28px, 4.4vh, 44px) clamp(26px, 2.8vw, 42px) clamp(24px, 3.6vh, 36px) clamp(28px, 3.2vw, 46px);
+        background: linear-gradient(
+          180deg,
+          rgba(15, 13, 10, 0.96) 0%,
+          rgba(15, 13, 10, 0.98) 50%,
+          rgba(15, 13, 10, 0.99) 100%
+        );
+        border-right: 1px solid var(--gold-hairline);
+        transition:
+          background-color 900ms var(--ease-out),
+          opacity 440ms var(--ease-out),
+          transform 440ms var(--ease-out),
+          filter 440ms var(--ease-out);
+      }
+
+      /* Once the sunlit Grand Hall reveals behind, the left margin relaxes to a translucent oiled-bronze veil.
+         No backdrop-filter: avoids WebGL canvas half-paint glitches while keeping full legibility. */
+      #intro.ready .spine {
+        background: linear-gradient(
+          180deg,
+          rgba(15, 13, 10, 0.70) 0%,
+          rgba(15, 13, 10, 0.78) 52%,
+          rgba(15, 13, 10, 0.86) 100%
+        );
+      }
+
+      #intro.entering .spine {
+        opacity: 0;
+        transform: translate3d(-16px, 0, 0);
+        filter: blur(2px);
+      }
+
+      /* Top architectural colophon (pinned far above hero wordmark) */
+      .colophon {
+        margin: 0;
+        font-family: var(--sans);
+        font-size: 0.76rem;
+        font-weight: 500;
+        letter-spacing: 0.24em;
+        text-transform: uppercase;
+        color: rgba(212, 176, 106, 0.84);
+        user-select: none;
+      }
+
+      /* Central editorial stack */
+      .hero-stack {
+        margin: auto 0;
+        padding: 2rem 0 1.5rem;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+      }
+
       #intro h1 {
-        margin: 0; font-weight: 400; font-size: clamp(1.9rem, 5.2vw, 4.2rem);
-        letter-spacing: 0.34em; padding-left: 0.34em; /* optically re-centre tracked caps */
+        margin: 0;
+        font-family: var(--display);
+        font-weight: 400;
+        font-size: clamp(2.85rem, 4.9vw, 4.25rem);
+        line-height: 0.96;
+        letter-spacing: 0.03em;
+        color: var(--ivory);
+        text-shadow: 0 2px 18px rgba(10, 8, 5, 0.42);
+        user-select: none;
       }
-      #intro .rule { width: min(360px, 60vw); height: 1px; background: rgba(212, 176, 106, 0.18); position: relative; overflow: hidden; }
-      #intro .rule i { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: var(--gold); transition: transform 0.35s ease-out; }
-      #intro .halls { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.4rem; margin-top: 0.6rem; }
-      #intro .hall {
-        display: grid; justify-items: center; gap: 0.55rem; width: min(19rem, 84vw); padding: 1.5rem 1rem 1.25rem;
-        font-family: inherit; color: var(--gold); background: transparent; border: 1px solid rgba(212, 176, 106, 0.26); border-radius: 0; cursor: pointer;
-        transition: border-color 0.35s ease, background-color 0.35s ease;
-      }
-      #intro .hall .name { font-size: 1.5rem; letter-spacing: 0.14em; padding-left: 0.14em; }
-      #intro .hall .version { font-size: 1.12rem; letter-spacing: 0.1em; padding-left: 0.1em; color: rgba(212, 176, 106, 0.9); }
-      #intro .hall .state { margin-top: 0.5rem; font-size: 0.95rem; letter-spacing: 0.22em; padding-left: 0.22em; text-transform: uppercase; color: rgba(212, 176, 106, 0.85); }
-      #intro .hall.prompt { border-color: rgba(212, 176, 106, 0.6); }
-      #intro .hall:disabled { cursor: progress; }
-      #intro .hall:not(:disabled):hover { border-color: var(--gold); background: rgba(212, 176, 106, 0.07); }
-      #intro.ready .hall.prompt { border-color: var(--gold); }
-      #intro.ready .hall.prompt .state { color: var(--gold); animation: breathe 3.2s ease-in-out infinite; }
-      #intro.ready .rule i { transform: scaleX(1); }
-      #intro .hall:focus-visible { outline: 1px solid var(--gold); outline-offset: 5px; }
-      @keyframes breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
-      @media (prefers-reduced-motion: reduce) { #intro.ready .hall.prompt .state { animation: none; } }
-      #intro .fail { max-width: 40ch; text-align: center; font-size: 0.95rem; letter-spacing: 0.08em; color: #e8b8a0; }
 
+      #intro h1 span {
+        display: block;
+      }
+
+      .subtitle {
+        margin: 1.05rem 0 0;
+        max-width: 30ch;
+        text-wrap: balance;
+        font-family: var(--sans);
+        font-size: clamp(0.94rem, 1.05vw, 1.02rem);
+        font-weight: 400;
+        line-height: 1.56;
+        letter-spacing: 0.01em;
+        color: var(--ivory-soft);
+      }
+
+      /* Action zone: holds live loading progress while booting, then transitions cleanly into Enter Terminal */
+      .action-zone {
+        position: relative;
+        width: 100%;
+        margin-top: 1.9rem;
+        min-height: 52px;
+      }
+
+      /* --- Loading: a caption here, and the meridian line itself fills from the top --- */
+      .loader {
+        width: 100%;
+        max-width: 264px;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding-top: 0.9rem;
+        transition: opacity 200ms var(--ease-out);
+      }
+
+      #intro.ready .loader {
+        opacity: 0;
+        pointer-events: none;
+        position: absolute;
+        inset: 0 auto auto 0;
+      }
+
+      .loader-stage {
+        font-size: 0.82rem;
+        letter-spacing: 0.02em;
+        color: var(--ivory-soft);
+      }
+
+      .loader-pct {
+        flex: none;
+        font-size: 0.82rem;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        font-variant-numeric: tabular-nums;
+        color: var(--gold-bright);
+      }
+
+      .meridian {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        right: -1px;
+        width: 1px;
+        overflow: hidden;
+        pointer-events: none;
+      }
+
+      .meridian-fill {
+        position: absolute;
+        inset: 0;
+        transform-origin: top center;
+        transform: scaleY(0.02);
+        background: var(--gold);
+        transition: transform 600ms var(--ease-out), opacity 900ms var(--ease-out);
+      }
+
+      #intro.ready .meridian-fill {
+        opacity: 0.55;
+      }
+
+      /* A slow glint on the line. Transform only, so it keeps moving while the main thread is busy. */
+      .meridian-glint {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, transparent 40%, rgba(255, 244, 214, 0.9) 50%, transparent 60%);
+        transform: translate3d(0, -60%, 0);
+        animation: glint 2.6s var(--ease-in-out) infinite;
+      }
+
+      #intro.ready .meridian-glint {
+        display: none;
+      }
+
+      @keyframes glint {
+        from { transform: translate3d(0, -60%, 0); }
+        to { transform: translate3d(0, 60%, 0); }
+      }
+
+      /* --- Hero Enter Terminal Button (matches comp-3) --- */
+      .enter-wrap {
+        opacity: 0;
+        transform: scale(0.97) translate3d(0, 4px, 0);
+        pointer-events: none;
+        visibility: hidden;
+        transition:
+          opacity 280ms var(--ease-out) 80ms,
+          transform 280ms var(--ease-out) 80ms,
+          visibility 0ms 280ms;
+      }
+
+      #intro.ready .enter-wrap {
+        opacity: 1;
+        transform: scale(1) translate3d(0, 0, 0);
+        pointer-events: auto;
+        visibility: visible;
+        transition:
+          opacity 280ms var(--ease-out) 80ms,
+          transform 280ms var(--ease-out) 80ms,
+          visibility 0ms;
+      }
+
+      .primary-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.9rem;
+        min-width: 192px;
+        min-height: 48px;
+        padding: 0 1.35rem;
+        border: 1px solid rgba(212, 176, 106, 0.72);
+        border-radius: 2px;
+        background: rgba(15, 13, 10, 0.76);
+        color: var(--ivory);
+        font-family: var(--sans);
+        font-size: 0.94rem;
+        font-weight: 500;
+        letter-spacing: 0.03em;
+        box-shadow: inset 0 1px 0 rgba(242, 234, 217, 0.08);
+        transition:
+          transform 150ms var(--ease-out),
+          background-color 180ms var(--ease-out),
+          border-color 180ms var(--ease-out),
+          color 180ms var(--ease-out);
+      }
+
+      .primary-btn svg {
+        flex: none;
+        width: 15px;
+        height: 15px;
+        color: var(--gold-bright);
+        transition: transform 180ms var(--ease-out);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .primary-btn:not(:disabled):hover {
+          background: rgba(212, 176, 106, 0.16);
+          border-color: var(--gold-bright);
+          color: #fbf5e8;
+        }
+        .primary-btn:not(:disabled):hover svg {
+          transform: translate3d(3px, 0, 0);
+        }
+      }
+
+      .primary-btn:not(:disabled):active {
+        transform: scale(0.97);
+      }
+
+      .primary-btn:disabled {
+        opacity: 0.52;
+        cursor: progress;
+      }
+
+      /* --- Edition Switcher (unboxed vertical brass-tick rows matching comp-3) --- */
+      .halls {
+        margin-top: 1.5rem;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.35rem;
+      }
+
+      .hall {
+        position: relative;
+        display: grid;
+        grid-template-columns: auto auto;
+        justify-content: start;
+        align-items: baseline;
+        column-gap: 0.65rem;
+        row-gap: 0.1rem;
+        min-height: 44px;
+        padding: 0.3rem 0.4rem 0.3rem 1.05rem;
+        text-align: left;
+        font-family: var(--sans);
+        font-size: 0.92rem;
+        font-weight: 400;
+        letter-spacing: 0.015em;
+        color: var(--ivory-muted);
+        transition: color 180ms var(--ease-out), transform 140ms var(--ease-out);
+      }
+
+      .hall::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 50%;
+        width: 2px;
+        height: 26px;
+        transform: translateY(-50%);
+        background: rgba(212, 176, 106, 0.26);
+        transition: background-color 200ms var(--ease-out), height 200ms var(--ease-out);
+      }
+
+      .hall.active {
+        color: var(--ivory);
+        font-weight: 500;
+        cursor: default;
+      }
+
+      .hall.active::before {
+        background: var(--gold-bright);
+        height: 34px;
+      }
+
+      .hall .what {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        font-size: 0.74rem;
+        font-weight: 400;
+        color: var(--ivory-quiet);
+      }
+
+      .hall.active .what {
+        color: var(--ivory-muted);
+      }
+
+      .hall .state {
+        font-size: 0.72rem;
+        font-weight: 400;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: rgba(212, 176, 106, 0.72);
+        opacity: 0;
+        transition: opacity 180ms var(--ease-out);
+      }
+
+      .hall[data-busy='1'] .state {
+        opacity: 1;
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .hall:not(.active):not(:disabled):hover {
+          color: var(--ivory);
+        }
+        .hall:not(.active):not(:disabled):hover::before {
+          background: rgba(212, 176, 106, 0.64);
+        }
+        .hall:not(.active):not(:disabled):hover .state {
+          opacity: 0.9;
+        }
+      }
+
+      .hall:not(.active):not(:disabled):active {
+        transform: scale(0.98);
+      }
+
+      .hall:disabled {
+        cursor: progress;
+      }
+
+      /* --- Bottom Utility Footer --- */
+      .spine-footer {
+        display: flex;
+        flex-direction: column;
+        gap: 0.42rem;
+        padding-top: 1.25rem;
+      }
+
+      .util-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 1.15rem;
+      }
+
+      .util-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.36rem;
+        min-height: 28px;
+        font-size: 0.82rem;
+        font-weight: 400;
+        letter-spacing: 0.02em;
+        color: var(--ivory-muted);
+        transition: color 160ms var(--ease-out), transform 130ms var(--ease-out);
+      }
+
+      .util-btn .sep {
+        color: var(--gold-dim);
+      }
+
+      .util-btn .val {
+        color: var(--ivory-soft);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .util-btn:hover {
+          color: var(--ivory);
+        }
+        .util-btn:hover .val {
+          color: var(--gold-bright);
+        }
+      }
+
+      .util-btn:active {
+        transform: scale(0.97);
+      }
+
+      .audio-note {
+        margin: 0;
+        font-size: 0.76rem;
+        font-weight: 400;
+        letter-spacing: 0.015em;
+        color: var(--ivory-quiet);
+      }
+
+      .touch-note {
+        display: none;
+        margin: 0.25rem 0 0;
+        font-size: 0.75rem;
+        line-height: 1.45;
+        color: rgba(212, 176, 106, 0.78);
+      }
+
+      @media (hover: none) and (pointer: coarse) {
+        .touch-note {
+          display: block;
+        }
+      }
+
+      /* --- Error state --- */
+      .fail-box {
+        margin-top: 1.25rem;
+        padding-top: 0.9rem;
+        border-top: 1px solid rgba(230, 169, 142, 0.35);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.75rem;
+      }
+
+      .fail-msg {
+        margin: 0;
+        font-size: 0.84rem;
+        line-height: 1.5;
+        color: var(--error);
+      }
+
+      .retry-btn {
+        min-height: 36px;
+        padding: 0 0.95rem;
+        border: 1px solid rgba(230, 169, 142, 0.55);
+        border-radius: 2px;
+        font-size: 0.82rem;
+        color: var(--ivory);
+        transition: background-color 160ms var(--ease-out), transform 130ms var(--ease-out);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .retry-btn:hover {
+          background: rgba(230, 169, 142, 0.14);
+        }
+      }
+
+      .retry-btn:active {
+        transform: scale(0.97);
+      }
+
+      /* =====================================================================
+         Pause Companion — Same Left Meridian Spine Architecture
+         ===================================================================== */
       #pause {
-        position: fixed; inset: 0; z-index: 15; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 1.1rem;
-        background: rgba(6, 4, 2, 0.38); cursor: pointer; /* no backdrop-filter: it half-painted the overlay on the GPU-heavy canvas */
+        position: fixed;
+        inset: 0;
+        z-index: 15;
+        display: flex;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        background: rgba(12, 10, 8, 0.42);
+        transition: opacity 160ms var(--ease-out), visibility 0ms 160ms;
       }
-      #pause.show { display: flex; }
-      #pause h2 { margin: 0; font-weight: 400; font-size: 1.9rem; letter-spacing: 0.4em; padding-left: 0.4em; }
-      #pause p { margin: 0; font-size: 0.95rem; letter-spacing: 0.22em; color: var(--gold-dim); text-transform: uppercase; }
 
+      #pause.show {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transition: opacity 200ms var(--ease-out), visibility 0ms;
+      }
+
+      .pause-spine {
+        width: var(--spine-w);
+        max-width: 100%;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 1.5rem;
+        padding: clamp(26px, 4vh, 40px) clamp(24px, 2.6vw, 40px) clamp(24px, 3.4vh, 34px) clamp(26px, 3.2vw, 44px);
+        background: linear-gradient(180deg, rgba(15, 13, 10, 0.91) 0%, rgba(15, 13, 10, 0.95) 100%);
+        border-right: 1px solid var(--gold-line);
+        overflow-y: auto;
+        transform: translate3d(-12px, 0, 0);
+        transition: transform 200ms var(--ease-out);
+      }
+
+      #pause.show .pause-spine {
+        transform: translate3d(0, 0, 0);
+      }
+
+      .pause-backdrop {
+        flex: 1;
+        cursor: pointer;
+        display: flex;
+        align-items: flex-end;
+        justify-content: flex-end;
+        padding: 2rem 2.4rem;
+      }
+
+      .pause-hint {
+        font-size: 0.76rem;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: rgba(242, 234, 217, 0.62);
+        user-select: none;
+      }
+
+      .pause-main {
+        display: flex;
+        flex-direction: column;
+        gap: 1.65rem;
+        margin: auto 0;
+        padding: 1rem 0;
+      }
+
+      .pause-head {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 1.15rem;
+      }
+
+      #pause h2 {
+        margin: 0;
+        font-family: var(--display);
+        font-weight: 400;
+        font-size: clamp(2.1rem, 3.2vw, 2.75rem);
+        line-height: 1;
+        letter-spacing: 0.10em;
+        color: var(--ivory);
+      }
+
+      .pause-section {
+        display: flex;
+        flex-direction: column;
+        gap: 0.65rem;
+        padding-top: 1.1rem;
+        border-top: 1px solid var(--gold-hairline);
+      }
+
+      .section-label {
+        margin: 0;
+        font-size: 0.72rem;
+        font-weight: 500;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: rgba(212, 176, 106, 0.78);
+      }
+
+      /* Controls key-value ledger */
+      .controls-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.5rem 0.9rem;
+      }
+
+      .controls-list li {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        font-size: 0.82rem;
+        color: var(--ivory-soft);
+      }
+
+      .controls-list li[hidden] {
+        display: none;
+      }
+
+      .keycap {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 1.7rem;
+        height: 1.55rem;
+        padding: 0 0.42rem;
+        border: 1px solid rgba(212, 176, 106, 0.36);
+        border-radius: 2px;
+        background: rgba(212, 176, 106, 0.06);
+        font-size: 0.72rem;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        color: var(--gold-bright);
+        white-space: nowrap;
+      }
+
+      /* Sound row + custom brass volume slider */
+      .sound-row {
+        display: flex;
+        align-items: center;
+        gap: 0.85rem;
+      }
+
+      .pill-toggle {
+        flex: none;
+        min-width: 66px;
+        min-height: 32px;
+        padding: 0 0.75rem;
+        border: 1px solid rgba(212, 176, 106, 0.36);
+        border-radius: 2px;
+        font-size: 0.78rem;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        color: var(--ivory);
+        background: rgba(212, 176, 106, 0.08);
+        transition:
+          background-color 160ms var(--ease-out),
+          border-color 160ms var(--ease-out),
+          color 160ms var(--ease-out),
+          transform 130ms var(--ease-out);
+      }
+
+      .pill-toggle[aria-pressed='false'] {
+        background: transparent;
+        border-color: rgba(212, 176, 106, 0.22);
+        color: var(--ivory-muted);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .pill-toggle:hover {
+          border-color: var(--gold);
+          color: var(--ivory);
+        }
+      }
+
+      .pill-toggle:active {
+        transform: scale(0.97);
+      }
+
+      .vol-slider {
+        -webkit-appearance: none;
+        appearance: none;
+        flex: 1;
+        height: 2px;
+        background: rgba(212, 176, 106, 0.26);
+        outline: none;
+        cursor: pointer;
+      }
+
+      .vol-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 12px;
+        height: 12px;
+        border-radius: 1px;
+        background: var(--gold-bright);
+        border: 1px solid var(--ground);
+        transition: transform 140ms var(--ease-out);
+      }
+
+      .vol-slider::-moz-range-thumb {
+        width: 12px;
+        height: 12px;
+        border-radius: 1px;
+        background: var(--gold-bright);
+        border: 1px solid var(--ground);
+      }
+
+      .vol-slider:active::-webkit-slider-thumb {
+        transform: scale(1.18);
+      }
+
+      .vol-val {
+        min-width: 3ch;
+        text-align: right;
+        font-size: 0.78rem;
+        font-variant-numeric: tabular-nums;
+        color: var(--ivory-muted);
+      }
+
+      /* Segmented quality selector */
+      .seg-group {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        border: 1px solid rgba(212, 176, 106, 0.28);
+        border-radius: 2px;
+        overflow: hidden;
+      }
+
+      .seg-btn {
+        min-height: 34px;
+        font-size: 0.78rem;
+        font-weight: 400;
+        letter-spacing: 0.04em;
+        color: var(--ivory-muted);
+        border-right: 1px solid rgba(212, 176, 106, 0.18);
+        transition:
+          background-color 160ms var(--ease-out),
+          color 160ms var(--ease-out),
+          transform 130ms var(--ease-out);
+      }
+
+      .seg-btn:last-child {
+        border-right: 0;
+      }
+
+      .seg-btn[aria-pressed='true'] {
+        background: rgba(212, 176, 106, 0.18);
+        color: var(--ivory);
+        font-weight: 500;
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .seg-btn:not([aria-pressed='true']):hover {
+          background: rgba(212, 176, 106, 0.08);
+          color: var(--ivory-soft);
+        }
+      }
+
+      .seg-btn:active {
+        transform: scale(0.97);
+      }
+
+      .pause-halls {
+        margin-top: 0.15rem;
+      }
+
+      /* Debug readout (`?debug=1`) */
       #debug {
-        position: fixed; left: 8px; top: 8px; z-index: 30; display: none; margin: 0; padding: 6px 8px;
-        font: 11px/1.45 ui-monospace, 'SF Mono', Menlo, monospace; color: #cfe8cf; background: rgba(0, 0, 0, 0.62);
-        pointer-events: none; white-space: pre;
+        position: fixed;
+        right: 12px;
+        top: 12px;
+        z-index: 30;
+        display: none;
+        margin: 0;
+        padding: 8px 10px;
+        font: 11px/1.45 ui-monospace, 'SF Mono', Menlo, monospace;
+        font-variant-numeric: tabular-nums;
+        color: #d8e7d6;
+        background: rgba(15, 13, 10, 0.76);
+        border: 1px solid rgba(212, 176, 106, 0.24);
+        pointer-events: none;
+        white-space: pre;
       }
       #debug.show { display: block; }
+
+      /* =====================================================================
+         Responsive collapse (< 768px): clean bottom architectural sheet
+         ===================================================================== */
+      @media (max-width: 767px) {
+        #intro {
+          align-items: flex-end;
+        }
+        .spine {
+          width: 100%;
+          min-height: auto;
+          max-height: 82dvh;
+          padding: 22px 22px calc(20px + env(safe-area-inset-bottom, 0px));
+          border-right: 0;
+          border-top: 1px solid var(--gold-line);
+          gap: 1.15rem;
+          overflow-y: auto;
+        }
+        .meridian { inset: -1px 0 auto 0; width: auto; height: 1px; }
+        .meridian-fill { transform-origin: left center; }
+        .meridian-glint { display: none; }
+        #intro.ready .spine {
+          background: linear-gradient(180deg, rgba(15, 13, 10, 0.84) 0%, rgba(15, 13, 10, 0.94) 100%);
+        }
+        #intro.entering .spine {
+          transform: translate3d(0, 14px, 0);
+        }
+        .hero-stack {
+          margin: 0;
+          padding: 0.25rem 0 0;
+        }
+        #intro h1 {
+          font-size: clamp(2.35rem, 11vw, 3.2rem);
+        }
+        .subtitle {
+          margin-top: 0.65rem;
+          font-size: 0.92rem;
+        }
+        .action-zone {
+          margin-top: 1.25rem;
+        }
+        .primary-btn {
+          width: 100%;
+        }
+        .halls {
+          margin-top: 1.15rem;
+          flex-direction: row;
+          flex-wrap: wrap;
+          gap: 0.45rem 1.25rem;
+        }
+        .hall {
+          min-height: 44px;
+        }
+        .util-btn {
+          min-height: 40px;
+        }
+        .spine-footer {
+          padding-top: 0.5rem;
+        }
+        .pause-backdrop {
+          display: none;
+        }
+        .pause-spine {
+          width: 100%;
+          border-right: 0;
+        }
+      }
+
+      /* =====================================================================
+         Reduced Motion
+         ===================================================================== */
+      @media (prefers-reduced-motion: reduce) {
+        .enter-wrap,
+        #intro.entering .spine,
+        .pause-spine,
+        .primary-btn:hover svg,
+        .primary-btn:active,
+        .hall:active,
+        .util-btn:active {
+          transform: none !important;
+          filter: none !important;
+        }
+        .meridian-fill { transition-duration: 0ms, 160ms; }
+        .meridian-glint { display: none; }
+      }
     </style>
   </head>
   <body>
     <canvas id="scene" tabindex="-1"></canvas>
-    <div id="intro" role="dialog" aria-label="Grand Meridian">
-      <div class="content">
-        <h1>GRAND MERIDIAN</h1>
-        <div class="rule" aria-hidden="true"><i></i></div>
-        <div class="halls" role="group" aria-label="Choose your station">
-          <button class="hall" type="button" data-hall="classic">
-            <span class="name">Classic</span><span class="version">1910 hall &amp; original cavern</span><span class="state"></span>
-          </button>
-          <button class="hall" type="button" data-hall="grand">
-            <span class="name">Restored</span><span class="version">grand hall &amp; Living Cavern</span><span class="state"></span>
-          </button>
+
+    <div id="intro" role="dialog" aria-modal="true" aria-label="Grand Meridian" tabindex="-1">
+      <div id="intro-veil" aria-hidden="true"></div>
+      <aside class="spine">
+        <div class="meridian" aria-hidden="true">
+          <span class="meridian-fill" id="loader-fill"></span>
+          <span class="meridian-glint"></span>
         </div>
+        <p class="colophon">EST. 1910 &middot; TERMINAL</p>
+
+        <div class="hero-stack">
+          <h1><span>GRAND</span><span>MERIDIAN</span></h1>
+          <p class="subtitle">A sunlit 1910 terminal. Step inside and follow the rails.</p>
+
+          <div class="action-zone">
+            <div class="loader" role="status">
+              <span class="loader-stage" id="loader-stage">Opening the terminal</span>
+              <span class="loader-pct" id="loader-pct" aria-hidden="true">0%</span>
+            </div>
+
+            <div class="enter-wrap">
+              <button class="primary-btn prompt" id="enter-btn" type="button" disabled>
+                <span>Enter Terminal</span>
+                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M2.5 8h10.5M9 3.75 13.25 8 9 12.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="square" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="halls" role="group" aria-label="Choose your Grand Hall">
+            <button class="hall" type="button" data-hall="grand">
+              <span class="name">Restored Grandeur</span>
+              <span class="what">Grand hall and Living Cavern</span>
+              <span class="state"></span>
+            </button>
+            <button class="hall" type="button" data-hall="classic">
+              <span class="name">1910 Original</span>
+              <span class="what">1910 hall and original cavern</span>
+              <span class="state"></span>
+            </button>
+          </div>
+
+          <div class="fail-box" id="intro-fail" hidden>
+            <p class="fail-msg" id="intro-fail-msg"></p>
+            <button class="retry-btn" id="intro-retry" type="button">Reload Terminal</button>
+          </div>
+        </div>
+
+        <footer class="spine-footer">
+          <div class="util-row">
+            <button class="util-btn" id="intro-sound" type="button" aria-pressed="true">
+              <span>Sound</span><span class="sep">&middot;</span><span class="val" id="intro-sound-val">On</span>
+            </button>
+            <button class="util-btn" id="intro-quality" type="button">
+              <span>Quality</span><span class="sep">&middot;</span><span class="val" id="intro-quality-val">Auto</span>
+            </button>
+          </div>
+          <p class="audio-note">Best experienced with sound</p>
+          <p class="touch-note">Best explored on desktop with keyboard and mouse.</p>
+        </footer>
+      </aside>
+    </div>
+
+    <div id="pause" role="dialog" aria-modal="true" aria-label="Paused">
+      <aside class="pause-spine">
+        <p class="colophon">EST. 1910 &middot; TERMINAL</p>
+
+        <div class="pause-main">
+          <div class="pause-head">
+            <h2>PAUSED</h2>
+            <button class="primary-btn" id="pause-resume" type="button">
+              <span>Resume</span>
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M2.5 8h10.5M9 3.75 13.25 8 9 12.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="square" />
+              </svg>
+            </button>
+          </div>
+
+          <section class="pause-section" aria-label="Controls">
+            <h3 class="section-label">Controls</h3>
+            <ul class="controls-list">
+              <li><span class="keycap">WASD</span><span>Walk</span></li>
+              <li><span class="keycap">Shift</span><span>Run</span></li>
+              <li><span class="keycap">Mouse</span><span>Look</span></li>
+              <li><span class="keycap">E</span><span>Interact</span></li>
+              <li><span class="keycap">Esc</span><span>Pause</span></li>
+              <li id="pause-sky-row" hidden><span class="keycap">N</span><span>Cycle sky</span></li>
+            </ul>
+          </section>
+
+          <section class="pause-section" aria-label="Sound">
+            <h3 class="section-label">Sound</h3>
+            <div class="sound-row">
+              <button class="pill-toggle" id="pause-mute" type="button" aria-pressed="true">On</button>
+              <input class="vol-slider" id="pause-vol" type="range" min="0" max="100" value="100" aria-label="Master volume" />
+              <span class="vol-val" id="pause-vol-val">100%</span>
+            </div>
+          </section>
+
+          <section class="pause-section" aria-label="Visual Quality">
+            <h3 class="section-label">Visual Quality</h3>
+            <div class="seg-group" id="pause-quality" role="group" aria-label="Visual quality preset">
+              <button class="seg-btn" type="button" data-tier="auto" aria-pressed="true">Auto</button>
+              <button class="seg-btn" type="button" data-tier="high" aria-pressed="false">High</button>
+              <button class="seg-btn" type="button" data-tier="med" aria-pressed="false">Med</button>
+              <button class="seg-btn" type="button" data-tier="low" aria-pressed="false">Low</button>
+            </div>
+          </section>
+
+          <section class="pause-section" aria-label="Grand Hall Edition">
+            <h3 class="section-label">Grand Hall Edition</h3>
+            <div class="halls pause-halls" role="group" aria-label="Switch Grand Hall edition">
+              <button class="hall" type="button" data-hall="grand">
+                <span class="name">Restored Grandeur</span>
+                <span class="what">Grand hall and Living Cavern</span>
+                <span class="state"></span>
+              </button>
+              <button class="hall" type="button" data-hall="classic">
+                <span class="name">1910 Original</span>
+                <span class="what">1910 hall and original cavern</span>
+                <span class="state"></span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+      </aside>
+      <div class="pause-backdrop" id="pause-backdrop">
+        <span class="pause-hint">Click to resume</span>
       </div>
     </div>
-    <div id="pause" role="dialog" aria-label="Paused">
-      <h2>PAUSED</h2>
-      <p>W A S D / arrows to walk &nbsp;&middot;&nbsp; Shift to run &nbsp;&middot;&nbsp; mouse to look</p>
-      <p>Click to resume</p>
-    </div>
+
     <pre id="debug"></pre>
+
+    <!-- Pre-boot inline heartbeat so loading feedback is alive from millisecond 0 before ES modules finish streaming -->
+    <script>
+      (function () {
+        var hall = new URLSearchParams(location.search).get('hall') === 'classic' ? 'classic' : 'grand';
+        document.querySelectorAll('.hall[data-hall="' + hall + '"]').forEach(function (b) { b.classList.add('active'); });
+
+        var fill = document.getElementById('loader-fill');
+        var pctEl = document.getElementById('loader-pct');
+        var stageEl = document.getElementById('loader-stage');
+        var start = performance.now();
+        var p = 0.02;
+        var active = true;
+        var timer = 0;
+
+        function render(val, label) {
+          if (fill) fill.style.transform = (window.innerWidth < 768 ? 'scaleX(' : 'scaleY(') + Math.max(0.02, Math.min(1, val)).toFixed(4) + ')';
+          if (pctEl) pctEl.textContent = Math.round(Math.max(0, Math.min(100, val * 100))) + '%';
+          if (label && stageEl && stageEl.textContent !== label) stageEl.textContent = label;
+        }
+
+        function tick() {
+          if (!active) return;
+          var sec = (performance.now() - start) / 1000;
+          // Asymptotic pre-boot glide up to 12% while Vite streams modules
+          p = Math.min(0.12, 0.02 + 0.10 * (1 - Math.exp(-sec / 4.5)));
+          render(p);
+          timer = window.setTimeout(tick, 180);
+        }
+
+        window.__meridianBoot = {
+          takeover: function () {
+            active = false;
+            window.clearTimeout(timer);
+            return p;
+          },
+        };
+        tick();
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

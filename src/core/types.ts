@@ -159,6 +159,11 @@ export interface AudioEngine {
   setShelterProvider?(fn: () => import('../audio/shelterAudio').ShelterSound): void;
   /** Debug/test: currently audible metro positional voice count (always <= 12). */
   metroActiveVoices?(): number;
+  /** Title / pause sound controls: click-free, safe to call before start(). */
+  setMuted?(muted: boolean): void;
+  setVolume?(volume: number): void;
+  isMuted?(): boolean;
+  getVolume?(): number;
 }
 
 // ---------------------------------------------------------------------------

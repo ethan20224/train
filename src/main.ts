@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { START_POSE } from './layout';
 import { applyPreset, parsePreset } from './core/presets';
 import { dayNight } from './metro/dayNight';
 import { PostFX } from './core/postfx';
@@ -140,6 +141,15 @@ async function boot(): Promise<void> {
   const postfx = new PostFX(renderer, scene, camera);
   const controls = new PlayerControls(camera, canvas, audio);
 
+  ui.bindControls({
+    getMuted: () => audio.isMuted?.() ?? false,
+    setMuted: (m) => audio.setMuted?.(m),
+    getVolume: () => audio.getVolume?.() ?? 1,
+    setVolume: (v) => audio.setVolume?.(v),
+    getQualityTier: () => quality.state.tier,
+    setQualityTier: (t) => quality.setTier(t),
+  });
+
   const resize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -244,6 +254,24 @@ async function boot(): Promise<void> {
   postfx.render(0); // also warms the post-processing programs
   setProgress(1);
 
+  // --- gentle living camera drift on the title screen (calms automatically under reduced motion) ---
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const baseYaw = START_POSE.yaw;
+  const basePitch = THREE.MathUtils.degToRad(START_POSE.pitchDeg);
+  let entered = false;
+  let titleTime = 0;
+  let pointerNX = 0;
+  let pointerNY = 0;
+  let driftYaw = 0;
+  let driftPitch = 0;
+  const onTitlePointer = (e: PointerEvent): void => {
+    pointerNX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    pointerNY = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+  };
+  if (!camPreset && !autostart && !reducedMotion) {
+    window.addEventListener('pointermove', onTitlePointer, { passive: true });
+  }
+
   // --- loop ---------------------------------------------------------------------------------------
   const frame: FrameInfo = { dt: 0, time: 0, camera };
   let last = performance.now();
@@ -262,6 +290,27 @@ async function boot(): Promise<void> {
     const simDt = dt * timescale;
     updateMetroRuntime(dt, controls.feet); // real time, before the controller (riders are carried this frame)
     controls.update(dt);
+    // Live sunlit title screen: gentle slow breathing drift + subtle damped mouse parallax;
+    // on Enter, smoothly decay only the residual drift delta so live mouse-look never gets fought.
+    if (!camPreset && !autostart && !reducedMotion) {
+      if (!entered) {
+        titleTime += dt;
+        const targetYaw = Math.sin(titleTime * 0.22) * 0.024 - pointerNX * 0.016;
+        const targetPitch = Math.sin(titleTime * 0.17 + 0.8) * 0.006 - pointerNY * 0.008;
+        const k = 1 - Math.exp(-3.2 * dt);
+        driftYaw += (targetYaw - driftYaw) * k;
+        driftPitch += (targetPitch - driftPitch) * k;
+        camera.rotation.set(basePitch + driftPitch, baseYaw + driftYaw, 0);
+      } else if (Math.abs(driftYaw) > 1e-4 || Math.abs(driftPitch) > 1e-4) {
+        const decay = Math.exp(-7.5 * dt);
+        const nextYaw = driftYaw * decay;
+        const nextPitch = driftPitch * decay;
+        camera.rotation.y += nextYaw - driftYaw;
+        camera.rotation.x += nextPitch - driftPitch;
+        driftYaw = Math.abs(nextYaw) < 1e-4 ? 0 : nextYaw;
+        driftPitch = Math.abs(nextPitch) < 1e-4 ? 0 : nextPitch;
+      }
+    }
     interaction.update();
     let remaining = simDt;
     while (remaining > 1e-6) {
@@ -280,6 +329,7 @@ async function boot(): Promise<void> {
     depthLook.update(camera.position.y);
     if (!notifiedDeep && depthLook.airlock.zone === 'deep') {
       notifiedDeep = true;
+      ui.unlockDeepSkyControl();
       onEnterDeep?.();
     }
     renderer.info.reset();
@@ -325,7 +375,6 @@ async function boot(): Promise<void> {
   afterStart(ctx);
 
   // --- entering the experience ----------------------------------------------------------------------
-  let entered = false;
   const resume = (): void => {
     controls.lock();
     void audio.start();
@@ -347,6 +396,7 @@ async function boot(): Promise<void> {
   } else {
     ui.ready(() => {
       // Inside the click gesture: pointer lock must be requested synchronously.
+      window.removeEventListener('pointermove', onTitlePointer);
       if (!camPreset) controls.lock();
       entered = true;
       void (async () => {
