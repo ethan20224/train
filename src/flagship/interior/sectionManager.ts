@@ -48,6 +48,8 @@ interface Slot {
   z1: number;
   hasVoid: boolean;
   build: PromenadeBuild | null;
+  /** Built ahead at load (the Grove: growing its maple takes too long for a frame), waiting to be shown. */
+  ready?: PromenadeBuild;
   coarse: THREE.Mesh[];
   fine: THREE.Mesh[];
   tier: Tier;
@@ -91,6 +93,8 @@ export class SectionManager {
       const { z0, z1 } = flagshipSectionLocal(id);
       return { id, i, z0, z1, hasVoid: promenadePlan(id).layout.void !== null, build: null, coarse: [], fine: [], tier: 'hidden' as Tier };
     });
+    const grove = this.slots.find((s) => s.id === 'grove')!;
+    grove.ready = buildPromenadeSection('grove', lib);
   }
 
   /** Index of the section containing train-local z (clamped to the train). */
@@ -104,7 +108,7 @@ export class SectionManager {
     const s = this.slots[i]!;
     if (s.build) return s;
     const t0 = performance.now();
-    const b = buildPromenadeSection(s.id, this.lib);
+    const b = s.ready ?? buildPromenadeSection(s.id, this.lib);
     s.build = b;
     b.group.visible = false;
     for (const m of b.meshes) {

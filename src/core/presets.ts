@@ -75,6 +75,7 @@ export const PRESET_NAMES = [
   'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'disc', 'lifts', 'lift', 'twin', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
+  'grovebridge', 'grovefloor', 'groveroof',
 ] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
@@ -415,6 +416,26 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     target: [0.2, flagshipDeckY(2) + 0.75, FLAGSHIP.noseZ + 245.4],
     fov: 66,
     intent: 'Flagship Promenade at sitting height: a panelled bay off the walk with a cognac leather banquette, side table and glowing reading lamp, facing the windows.',
+  },
+  // the Grove (local z 143..171)
+  grovebridge: {
+    position: [-1.62, flagshipDeckY(2) + EYE, FLAGSHIP.noseZ + 167.9],
+    target: [0.0, flagshipDeckY(2) + 2.3, FLAGSHIP.noseZ + 159.5],
+    fov: 66,
+    intent: 'Flagship Grove from the Promenade bridge, looking forward: the maple passing the glass balustrade and arching over the walk, tier above tier to the glass roof, the living wall closing the far end.',
+  },
+  grovefloor: {
+    position: [0.55, flagshipDeckY(1) + EYE, FLAGSHIP.noseZ + 171.0],
+    target: [0.62, flagshipDeckY(1) + 3.0, FLAGSHIP.noseZ + 162],
+    fov: 66,
+    intent: 'Flagship Grove at Deck 1, coming in from the Atrium: the pool and the stone runnel winding forward to the living wall, the maple rising from its carved planter beside the bridge.',
+  },
+  groveroof: {
+    // leaning over the footbridge's north parapet, over the Grove
+    position: [1.7, FOOTBRIDGE.deckTopY + EYE, FOOTBRIDGE.zMax + 0.3],
+    target: [-0.05, 6.6, FLAGSHIP.noseZ + 163.4],
+    fov: 58,
+    intent: 'From the station footbridge down through the glass roof of the Grove: the crown of the maple right under the glass, the bridge and the garden below it.',
   },
 };
 

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 5173;
+const PORT = Number(process.env.PORT ?? 5173);
 const BASE = `http://localhost:${PORT}`;
 
 // Keep in sync with PRESET_NAMES in src/core/presets.ts (read from the source to avoid drift).

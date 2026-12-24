@@ -99,11 +99,15 @@ export function coplanarOverlaps(T: readonly Tri[]): string[] {
   return bad;
 }
 
+/** Grown things (plants, moss, boulders, water): instanced or indexed, tagged but free of the joinery's flat-face rules. */
+export const isOrganic = (m: THREE.Mesh): boolean => m.userData.organic === true || String(m.userData.mat).startsWith('asset:');
+
 export function hygiene(build: SectionBuild, label: string): void {
-  const meshes = build.meshes;
-  assert.ok(meshes.length > 0, `${label}: no meshes`);
-  const names = meshes.map((m) => m.name);
+  assert.ok(build.meshes.length > 0, `${label}: no meshes`);
+  const names = build.meshes.map((m) => m.name);
   assert.equal(new Set(names).size, names.length, `${label}: duplicate mesh names`);
+  for (const m of build.meshes.filter(isOrganic)) assert.ok(m.userData.bake === 'leaf' || m.userData.bake === 'vertex', `${m.name}: bake ${String(m.userData.bake)}`);
+  const meshes = build.meshes.filter((m) => !isOrganic(m));
   for (const m of meshes) {
     assert.ok((INTERIOR_MATS as readonly string[]).includes(m.userData.mat as string), `${m.name}: mat ${String(m.userData.mat)}`);
     assert.ok(m.userData.bake === 'lightmap' || m.userData.bake === 'vertex', `${m.name}: bake ${String(m.userData.bake)}`);
@@ -156,7 +160,7 @@ export function envelope(build: SectionBuild, label: string): void {
   const v = new THREE.Vector3();
   let worst = Infinity;
   let at = '';
-  for (const m of build.meshes) {
+  for (const m of build.meshes.filter((x) => !isOrganic(x))) {
     const liner = /liner|glazing|mullions|floor1/.test(m.name);
     const need = liner ? IX.linerInset : IX.wallInset;
     const pos = m.geometry.getAttribute('position');

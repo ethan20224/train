@@ -7,6 +7,7 @@ import { Parts, UP, cbox, tube, uniqSorted, type V3 } from './kit';
 import { interiorMaterials } from './materials';
 import { BAL, DOOR, RAIL, SKIRT, balustrade, door, planarPanels, planarRun, planarWall, wallHandrail, type Plane, type WallHole } from './joinery';
 import { STAIR, STAIR_RUN, buildStair, stairInfo, type StairInfo, type StairSpec } from './stairs';
+import { GROVE, buildGrove, type GroveBuild } from './sections/grove';
 import { BAY_LEN, bayHoles, buildBay, type Bay, type BayKind } from './bays';
 
 /**
@@ -338,11 +339,11 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     const y1 = Cl[deck - 1]!;
     planarWall(ctx, { axis: 'z', at: z, dir }, x0, 3, y0, y1, y0 + IX.datum);
   };
-  const partition = (z: number, dir: 1 | -1, label: string): void => {
+  const partition = (z: number, dir: 1 | -1, label: string, xDoor = 0, xTrim = 2.8): void => {
     const p: Plane = { axis: 'z', at: z, dir };
-    const h = door(ctx, p, 0, F[0], label, 1.5);
+    const h = door(ctx, p, xDoor, F[0], label, 1.5);
     planarWall(ctx, p, -3, 3, F[0], Cl[0], F[0] + IX.datum, [h], DOOR.reveal);
-    lobbyLike(ctx, p, -2.8, 2.8, [h], F[0]);
+    lobbyLike(ctx, p, -2.8, xTrim, [h], F[0]);
   };
   const lab = (): string => '';
   if (v?.kind === 'gallery') {
@@ -355,7 +356,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
   if (v?.kind === 'grove') {
     crossWall(v.z0, 1, 2, xIn);
     crossWall(v.z0, 1, 3, -3);
-    partition(v.z0, 1, lab());
+    partition(v.z0, 1, lab(), GROVE.doorX, GROVE.wallX - 0.045); // the living wall covers the rest
     bal([[PROMENADE.xEdge - 0.065, v.z0], [PROMENADE.xEdge - 0.065, v.z1]], F[1], [[-1, 0]], { openA: true, openB: true });
   }
   if (v?.kind === 'bow') {
@@ -365,6 +366,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     const zc = v.z1 + 0.065;
     bal([[-ctx.w(F[1] + 0.5, zc) + 0.03, zc], [xIn, zc]], F[1], [[0, 1]], { openB: true });
   }
+  const grove: GroveBuild | null = v?.kind === 'grove' ? buildGrove(ctx) : null;
   let atriumG: ReturnType<typeof atriumGeom> | null = null;
   if (v?.kind === 'atrium') {
     const g = (atriumG = atriumGeom(L, plan));
@@ -487,7 +489,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     regions.push({ xMin: wx0, xMax: wx1, zMin: zA, zMax: zB, y: F[1], ...(navHoles.length ? { holes: navHoles } : {}) });
   }
   // Deck-1 hall under the Grove and the Atrium (the portals open onto it in Task 3)
-  if (v?.kind === 'grove') regions.push({ xMin: -2.8 + C, xMax: 2.8 - C, zMin: v.z0 + C, zMax: plan.zb, y: F[0] });
+  if (grove) regions.push(...grove.regions);
   if (atriumG) {
     const sf = atriumG.stairFoot;
     regions.push({
@@ -497,6 +499,10 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
   }
 
   const build = finishSection(ctx, regions);
+  if (grove) {
+    build.group.add(...grove.objects);
+    build.meshes.push(...grove.meshes);
+  }
   return { ...build, balustrades: runs, layout: L, stairs, bays };
 }
 
