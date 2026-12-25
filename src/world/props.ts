@@ -10,6 +10,7 @@ import { buildClock, makeFaceTexture } from './props/clock';
 import { buildBoard } from './props/board';
 import { buildBenches } from './props/benches';
 import { buildBoardFrame, buildSigns, buildStanchions, makeSignAtlas } from './props/details';
+import { buildGrandHallDressing } from './grandHall';
 
 /**
  * Props: information kiosk with the four-faced clock, split-flap departures board, waiting-room benches, hanging
@@ -79,7 +80,7 @@ export async function buildProps(ctx: BuildContext): Promise<WorldModule> {
   });
 
   guard('board', () => {
-    const board = buildBoard(renderer);
+    const board = buildBoard(renderer, () => ctx.audio.boardFlap?.());
     add(board.mesh);
     updaters.push((f) => board.update(f));
     buildBoardFrame(brass, dark); // the slab behind the board is never seen: no draw call of its own
@@ -117,6 +118,14 @@ export async function buildProps(ctx: BuildContext): Promise<WorldModule> {
   emit(bronze, kit.bronze, 'propsBronze');
   emit(opal, kit.opal, 'propsOpal');
   emit(rope, ropeMat, 'propsRope');
+
+  try {
+    const dressing = await buildGrandHallDressing(ctx);
+    add(dressing.object);
+    updaters.push((f) => dressing.update(f));
+  } catch (e) {
+    console.error('[props] grandHallDressing failed', e);
+  }
 
   if (new URLSearchParams(window.location.search).get('debug') === '1') {
     let tris = 0;

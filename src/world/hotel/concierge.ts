@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hallVersion } from '../../core/hallVersion';
 import { CONCIERGE } from '../../layout';
 import { atlasUV, box, cylX, lathe, rbox, slab, sphere, tube, xf } from './kit';
 import { addBankersLamp, type Buckets } from './furniture';
@@ -47,6 +48,29 @@ function keyWall(b: Buckets): void {
       } else if (roll < 0.76) {
         b.leather.add(box(cx - 0.11, top - dy + 0.015, z0 + 0.1, cx + 0.11, top - dy + 0.19, z0 + 0.105), undefined, 0xe3d6b5);
       }
+    }
+  }
+  // grand-only: 4 sculpted brass gallery picture-lamps along the top cornice to illuminate the key wall
+  if (hallVersion === 'grand') {
+    for (const lx of [16.25, 18.75, 21.25, 23.75]) {
+      // wall backplate anchored to the cornice top
+      b.brass.add(rbox(lx - 0.16, 3.63, z1 + 0.04, lx + 0.16, 3.70, z1 + 0.08, 0.008, 2));
+      // twin swan-neck arms projecting outward to z = 8.54
+      for (const s of [-1, 1]) {
+        const ax = lx + s * 0.12;
+        b.brass.add(tube(new THREE.Vector3(ax, 3.665, z1 + 0.06), new THREE.Vector3(ax, 3.715, 8.50), 0.011, 8));
+        b.brass.add(tube(new THREE.Vector3(ax, 3.715, 8.50), new THREE.Vector3(ax, 3.69, 8.55), 0.011, 8));
+      }
+      // curved brass gallery hood angled toward the key wall
+      const hood = new THREE.CylinderGeometry(0.048, 0.048, 0.96, 16, 1, true, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(0.32);
+      b.brass.add(hood.translate(lx, 3.68, 8.55));
+      // end caps
+      for (const s of [-1, 1]) {
+        const cap = new THREE.CircleGeometry(0.048, 12, 0, Math.PI).rotateY((s * Math.PI) / 2);
+        b.brass.add(cap.translate(lx + s * 0.48, 3.68, 8.55));
+      }
+      // warm glowing tube tucked under the hood
+      b.glow.add(cylX(lx, 3.655, 8.53, 0.016, 0.88, 10));
     }
   }
   // gilt CONCIERGE plate above
@@ -116,8 +140,9 @@ function desk(b: Buckets, atlas: PaperAtlas): void {
   // inkwell stand
   b.brass.add(rbox(22.35, y, 9.78, 22.62, y + 0.02, 10.0, 0.005), undefined);
   b.crystal.add(lathe([[0.001, 0], [0.032, 0], [0.036, 0.03], [0.024, 0.046], [0.001, 0.046]], 12, 0.5), xf(22.485, y + 0.02, 9.89));
-  // banker's lamp at the west end + a small reservation card stand
+  // banker's lamp at the west end (+ second lamp at east end in grand) + a small reservation card stand
   addBankersLamp(b, xf(17.7, y, 9.8, 0.4));
+  if (hallVersion === 'grand') addBankersLamp(b, xf(23.2, y, 9.8, -0.4));
   b.brass.add(rbox(23.7, y, 9.62, 23.98, y + 0.12, 9.64, 0.003), undefined);
   b.brass.add(box(23.76, y, 9.6, 23.92, y + 0.012, 9.7));
 }

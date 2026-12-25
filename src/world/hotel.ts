@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { farmed, ripe } from '../core/farm';
+import { hallVersion } from '../core/hallVersion';
 import { frontageMarbles, frontageTiles } from '../materials/hallKit';
 import { shapeLibrary } from '../materials/shapeLibrary';
 import type { BuildContext, WorldModule } from '../core/types';
@@ -163,10 +164,58 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
 
   const shapes = allKinds ? farmed('hall/hotel', hotelShapes) : hotelShapes();
   let lounge: ReturnType<typeof buildLounge> | null = null;
+  let loungeBackdrop: THREE.Mesh | null = null;
   guard('lounge', () => {
     lounge = buildLounge({ lib, shapes: shapes.lounge, mats: loungeMats, stoneMat: lib.get('wallStone') });
     lounge.group.userData.loungeMaterials = Object.values(loungeMats);
     root.add(lounge.group);
+    if (hallVersion === 'grand') {
+      // keep the walnut-and-etched-glass doors visible from any distance in the hall; swap the interior room for a warm parlor backdrop beyond z = 40
+      const doorGroup = lounge.group.getObjectByName('loungeDoors');
+      if (doorGroup) root.add(doorGroup);
+      const pc = document.createElement('canvas');
+      pc.width = 256;
+      pc.height = 256;
+      const g = pc.getContext('2d');
+      if (g) {
+        const bg = g.createRadialGradient(128, 86, 12, 128, 128, 175);
+        bg.addColorStop(0, '#9c622b');
+        bg.addColorStop(0.32, '#5a3216');
+        bg.addColorStop(0.68, '#2b160a');
+        bg.addColorStop(1, '#120905');
+        g.fillStyle = bg;
+        g.fillRect(0, 0, 256, 256);
+        // subtle wainscot dado band and warm chandelier bokeh glow
+        g.fillStyle = 'rgba(20, 10, 5, 0.52)';
+        g.fillRect(0, 168, 256, 88);
+        g.strokeStyle = 'rgba(218, 174, 96, 0.28)';
+        g.lineWidth = 3;
+        g.beginPath();
+        g.moveTo(0, 168);
+        g.lineTo(256, 168);
+        g.stroke();
+        for (const [bx, by, br, a] of [[84, 72, 24, 0.36], [172, 72, 24, 0.36], [128, 56, 18, 0.48], [64, 132, 12, 0.22], [192, 132, 12, 0.22]] as const) {
+          const rg = g.createRadialGradient(bx, by, 1, bx, by, br);
+          rg.addColorStop(0, `rgba(255, 218, 152, ${a})`);
+          rg.addColorStop(1, 'rgba(255, 190, 110, 0)');
+          g.fillStyle = rg;
+          g.beginPath();
+          g.arc(bx, by, br, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+      const pTex = new THREE.CanvasTexture(pc);
+      pTex.colorSpace = THREE.SRGBColorSpace;
+      const bp = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.0, 4.75),
+        new THREE.MeshBasicMaterial({ name: 'loungeFarBackdrop', map: pTex, depthWrite: true }),
+      );
+      bp.name = 'loungeFarBackdrop';
+      bp.position.set(0, LOUNGE_ROOM.floorY + 2.35, -1.65);
+      bp.visible = false;
+      loungeBackdrop = bp;
+      root.add(bp);
+    }
   });
   // --- emit meshes ---------------------------------------------------------------------------
   const emit = (g: THREE.BufferGeometry | null, mat: THREE.Material, name: string, shadow: boolean): void => {
@@ -204,14 +253,30 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
     root.add(run);
   });
 
-  // --- light: two small non-shadow warm points so the shaded frontages glow (the lounge is lit by sun + emissive lamps) ---
+  // --- light: warm non-shadow points so the shaded frontages glow (the lounge is lit by sun + emissive lamps) ---
   const bookingLight = new THREE.PointLight(0xffc27a, 9, 11, 1.6);
   bookingLight.name = 'bookingGlow';
   bookingLight.position.set(BOOKING_OFFICE.windowCentersX[1], 3.1, BOOKING_OFFICE.faceZ + 2.4);
-  const conciergeLight = new THREE.PointLight(0xffc27a, 9, 11, 1.6);
+  const conciergeLight = new THREE.PointLight(
+    0xffc27a,
+    hallVersion === 'grand' ? 13 : 9,
+    hallVersion === 'grand' ? 14 : 11,
+    hallVersion === 'grand' ? 1.25 : 1.6,
+  );
   conciergeLight.name = 'conciergeGlow';
-  conciergeLight.position.set(CONCIERGE.interact.centerX, 3.1, CONCIERGE.faceZ + 3.2);
+  conciergeLight.position.set(
+    CONCIERGE.interact.centerX,
+    hallVersion === 'grand' ? 3.85 : 3.1,
+    CONCIERGE.faceZ + (hallVersion === 'grand' ? 3.6 : 3.2),
+  );
   root.add(bookingLight, conciergeLight);
+  if (hallVersion === 'grand') {
+    // lifted warm gallery wash positioned above eye-level specular reflection angle on the glossy verde key-wall backing
+    const keyFill = new THREE.PointLight(0xffcf88, 11, 14, 1.15);
+    keyFill.name = 'conciergeKeyFill';
+    keyFill.position.set(20, 4.45, 9.8);
+    root.add(keyFill);
+  }
 
   if (new URLSearchParams(window.location.search).get('debug') === '1') {
     const s = countStats(root);
@@ -220,7 +285,9 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
   return { name: 'hotel', object: root, update: (f) => {
       if (!lounge) return;
       // the lounge is sealed and sits behind the hall's south wall: skip it (main + shadow pass) once the camera is far away
-      lounge.group.visible = f.camera.position.z < 40;
+      const near = f.camera.position.z < 40;
+      lounge.group.visible = near;
+      if (loungeBackdrop) loungeBackdrop.visible = !near;
       lounge.update(f);
     },
   };

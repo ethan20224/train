@@ -5,6 +5,7 @@
  * Shop-local frame: x_l runs along the wall, y is up, z_l is the distance out of the wall into the hall (0 = wall face,
  * SHOPS.depth = shopfront plane). The frame is right-handed: west x_l = -z (hall +x), east x_l = +z (hall -x).
  */
+import { hallVersion } from '../../core/hallVersion';
 import { SHOPS } from '../../layout';
 
 export type ShopUnit = (typeof SHOPS.units)[number];
@@ -30,7 +31,7 @@ export const OUTSIDE: Record<ShopId, readonly LocalCircle[]> = {
     { lx: -3.1, lz: 3.45, r: 0.4 }, // A-board with the headline poster
   ],
   florist: [-4.0, -3.35, -2.7, 2.7, 3.35, 4.0].map((lx) => ({ lx, lz: 3.3, r: 0.27 })),
-  coffee: [
+  coffee: hallVersion === 'grand' ? [] : [
     { lx: -1.2, lz: 3.45, r: 0.36 },
     { lx: -2.0, lz: 3.45, r: 0.22 },
     { lx: -0.4, lz: 3.45, r: 0.22 },

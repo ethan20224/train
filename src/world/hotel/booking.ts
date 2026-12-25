@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hallVersion } from '../../core/hallVersion';
 import { BOOKING_OFFICE } from '../../layout';
 import { atlasUV, box, cylX, lathe, mul, rbox, slab, sphere, tube, xf } from './kit';
 import { addBankersLamp, type Buckets } from './furniture';
@@ -166,4 +167,33 @@ export function buildBooking(b: Buckets, atlas: PaperAtlas): void {
     const r = atlas.cell[`poster${i % atlas.posterCount}`];
     if (r) poster(b, r, px, 2.0, i === 0 ? 0.8 : pw, i === 0 ? 1.14 : ph);
   });
+
+  // grand-only: refined brass & burgundy-velvet queue stanchions framing the Booking Office approach
+  // wide 3m entry lanes centered on each ticket window (-25.5, -20.5, -15.5); clear of interact z in [8.4, 10.2]
+  if (hallVersion === 'grand') {
+    const postGeo = lathe(
+      [
+        [0.001, 0], [0.17, 0], [0.17, 0.024], [0.13, 0.044], [0.06, 0.08], [0.026, 0.14],
+        [0.022, 0.78], [0.038, 0.83], [0.046, 0.90], [0.052, 0.96], [0.036, 1.01], [0.001, 1.03],
+      ],
+      18,
+      0.5,
+    );
+    const segments: ReadonlyArray<readonly [[number, number], [number, number]]> = [
+      [[-27.1, 12.6], [-27.1, 11.6]],
+      [[-24.0, 12.6], [-22.0, 12.6]],
+      [[-19.0, 12.6], [-17.0, 12.6]],
+      [[-13.9, 12.6], [-13.9, 11.6]],
+    ];
+    for (const [a, c] of segments) {
+      for (const [px, pz] of [a, c]) b.brass.add(postGeo, xf(px, 0, pz));
+      const pts: THREE.Vector3[] = [];
+      for (let k = 0; k <= 12; k++) {
+        const t = k / 12;
+        pts.push(new THREE.Vector3(a[0] + (c[0] - a[0]) * t, 0.89 - 0.11 * 4 * t * (1 - t), a[1] + (c[1] - a[1]) * t));
+      }
+      b.leather.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.022, 7, false), undefined, 0x6b141c);
+      for (const [px, pz] of [a, c]) b.brass.add(sphere(px, 0.89, pz, 0.032, 8, 6));
+    }
+  }
 }

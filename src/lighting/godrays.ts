@@ -189,7 +189,7 @@ const FRAG = /* glsl */ `
       bool hall = t == tHallF && abs(t - sceneDist) < near && P.z > ${(BALCONY.zMax + 0.1).toFixed(2)} && P.z < ${CONCOURSE.zMax.toFixed(1)} && abs(P.x) < 29.55
         && distance(P.xz, vec2(${OCULUS.cx.toFixed(1)}, ${OCULUS.cz.toFixed(1)})) > ${OCULUS.curbOuterR.toFixed(2)} // the oculus, its gangway and the disc keep their own finish
         && !(abs(P.x) < 1.52 && ((P.z > ${(STAIR.zMax - 0.4).toFixed(2)} && P.z < 44.95) || (P.z > 55.05 && P.z < 64.15) || (P.z > 83.85 && P.z < 88.05)));
-      bool deck = t == tDeck && P.z > 0.7 && P.z < 7.3 && !(abs(P.x) < 1.52 && P.z > 6.95);
+      bool deck = t == tDeck && P.z > 0.7 && P.z < 7.3 && !(${GRAND ? 'abs(P.x) < 1.56 && P.z > 0.25' : 'abs(P.x) < 1.52 && P.z > 6.95'});
       if (hall || deck) outReflect = vec4(uReflect * floorReflection(P, rd, sceneDist), 1.0); // alpha marks polished floor
     }
   }

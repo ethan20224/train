@@ -3,6 +3,7 @@
  * ONE source of truth. Convention: a piece's local +z is its FRONT; yaw rotates about +Y, so yaw 0 faces +z,
  * yaw PI faces -z, yaw +PI/2 faces +x and yaw -PI/2 faces -x.
  */
+import { hallVersion } from '../../core/hallVersion';
 import { BOOKING_OFFICE, CONCIERGE, KIOSK, LOUNGE_ROOM, OCULUS, STAIR } from '../../layout';
 
 export type PieceKind =
@@ -59,10 +60,10 @@ export const BALCONY_RUGS: readonly Rug[] = [];
 // shopfronts (src/world/shops). The window bays (26 / 74) cannot take them: their wall benches stay and the colonnade
 // aisle would drop below 3 m.
 // ---------------------------------------------------------------------------------------------
-/** Luggage trolley beside the concierge desk. */
+/** Luggage trolley beside the concierge desk (omitted in Restored Grandeur, replaced by hero Blender porter_trolley). */
 const TROLLEY: Piece = { kind: 'trolley', x: 13.3, z: 10.5, yaw: 0, level: FLOOR };
 
-export const HALL_PIECES: readonly Piece[] = [TROLLEY];
+export const HALL_PIECES: readonly Piece[] = hallVersion === 'grand' ? [] : [TROLLEY];
 
 export const HALL_RUGS: readonly Rug[] = [];
 

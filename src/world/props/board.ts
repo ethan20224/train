@@ -3,6 +3,7 @@ import { keepLive } from '../../core/release';
 import type { FrameInfo } from '../../core/types';
 import { BOARD, FLAGSHIP_TRACK, TRACKS } from '../../layout';
 import { FLAGSHIP_DEPARTS, FLAGSHIP_DESTINATION, FLAGSHIP_PLATFORM_LABEL } from '../../core/ticket';
+import { hallVersion } from '../../core/hallVersion';
 import { trainControl } from '../../trains/scheduler';
 import { rng } from '../concourse/geo';
 
@@ -37,13 +38,18 @@ export const flagshipEntry = (rem: 'BOARDING' | 'DUE'): Entry => ({
 });
 const BLANK: Entry = { time: '', dest: '', plat: '', rem: '' };
 const ROWS = 8;
-/**
- * Until the sister trains run (Phase 8) only the Flagship is listed: the other rows are blank flaps and the random
- * re-flapping of sister departures is off.
- */
-const RANDOM_ENTRIES = false;
+const GRAND_START: readonly Entry[] = [
+  flagshipEntry('BOARDING'),
+  { time: '08:12', dest: 'ELSEWHERE', plat: '1', rem: 'BOARDING' },
+  { time: '08:20', dest: 'HOLLOW BAY', plat: '2', rem: 'ON TIME' },
+  { time: '08:34', dest: 'THE LAST SUMMER', plat: '3', rem: 'ON TIME' },
+  { time: '08:47', dest: 'VESPER FALLS', plat: '4', rem: 'DELAYED' },
+  { time: '09:05', dest: 'ASHGROVE', plat: '1', rem: 'ON TIME' },
+  { time: '09:18', dest: 'HALCYON', plat: '2', rem: 'ON TIME' },
+  { time: '09:30', dest: 'LANTERN SOUND', plat: '4', rem: 'ON TIME' },
+];
 const flagshipStatus = (): 'BOARDING' | 'DUE' => (trainControl.trackStates()[FLAGSHIP_TRACK]?.moving === 'dwelling' ? 'BOARDING' : 'DUE');
-const START: Entry[] = [flagshipEntry('BOARDING'), ...Array.from({ length: ROWS - 1 }, () => ({ ...BLANK }))];
+const CLASSIC_START: readonly Entry[] = [flagshipEntry('BOARDING'), ...Array.from({ length: ROWS - 1 }, () => ({ ...BLANK }))];
 
 export const DESTS = [
   'ELSEWHERE', 'HOLLOW BAY', 'THE LAST SUMMER', 'MERIDIAN', 'VESPER FALLS', 'ASHGROVE', 'HALCYON', 'NOWHERE JUNCTION',
@@ -81,14 +87,15 @@ function pad(s: string, n: number): string {
   return s.length >= n ? s.slice(0, n) : s + ' '.repeat(n - s.length);
 }
 
-export function buildBoard(renderer: THREE.WebGLRenderer): BoardRig {
+export function buildBoard(renderer: THREE.WebGLRenderer, onFlap?: () => void): BoardRig {
+  const isGrand = hallVersion === 'grand';
   const canvas = document.createElement('canvas');
   canvas.width = CW;
   canvas.height = CH;
   const g = canvas.getContext('2d');
   if (!g) throw new Error('2D canvas unavailable');
 
-  const rows: Entry[] = START.map((e) => ({ ...e }));
+  const rows: Entry[] = (isGrand ? GRAND_START : CLASSIC_START).map((e) => ({ ...e }));
   const rand = rng(0x6d657269);
 
   // --- layout ---------------------------------------------------------------------------------------
@@ -208,7 +215,7 @@ export function buildBoard(renderer: THREE.WebGLRenderer): BoardRig {
   // --- animation state ----------------------------------------------------------------------------------
   interface Flap { row: number; t0: number; from: Entry; to: Entry; last: number }
   let flap: Flap | null = null;
-  let nextAt = 14 + rand() * 8;
+  let nextAt = 18 + rand() * 10;
   let lastRow = -1;
   let pendingForce: Entry | null = null;
   let lockedRow = 0; // the Flagship's row: random flaps leave it alone
@@ -249,20 +256,24 @@ export function buildBoard(renderer: THREE.WebGLRenderer): BoardRig {
           flap = { row, t0: f.time, from: { ...rows[row]! }, to: pendingForce, last: -1 };
           status = pendingForce.rem;
           pendingForce = null;
+          onFlap?.();
           return;
         }
         const now = flagshipStatus();
         if (now !== status) {
           status = now;
           flap = { row: 0, t0: f.time, from: { ...rows[0]! }, to: flagshipEntry(now), last: -1 };
+          onFlap?.();
           return;
         }
-        if (RANDOM_ENTRIES && f.time >= nextAt) {
-          let row = Math.floor(rand() * rows.length);
-          if (row === lastRow || row === lockedRow) row = (row + 3) % rows.length;
-          if (row === lockedRow) row = (row + 1) % rows.length;
+        if (isGrand && f.time >= nextAt) {
+          // Gently re-flap one non-Flagship row every ~18..28s; never touch Row 0.
+          let row = 1 + Math.floor(rand() * (rows.length - 1));
+          if (row === lastRow || row === lockedRow) row = 1 + ((row + 2) % (rows.length - 1));
+          if (row === lockedRow) row = 1 + (row % (rows.length - 1));
           lastRow = row;
           flap = { row, t0: f.time, from: { ...rows[row]! }, to: pickEntry(row), last: -1 };
+          onFlap?.();
         }
         return;
       }
@@ -290,7 +301,7 @@ export function buildBoard(renderer: THREE.WebGLRenderer): BoardRig {
         drawRow(flap.row, null, flap.to);
         tex.needsUpdate = true;
         flap = null;
-        nextAt = f.time + 20 + rand() * 20;
+        nextAt = f.time + (isGrand ? 18 + rand() * 10 : 20 + rand() * 20);
       }
     },
   };

@@ -1,0 +1,630 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { BuildContext, FrameInfo } from '../../core/types';
+import { hallKit } from '../../materials/hallKit';
+import { NO_HALL_CAPTURE, tagHallEnv } from '../../lighting/hallEnv';
+import { makeLeatherTexture } from '../hotel/textures';
+import { GRAND_PLACEMENTS, type GrandAssetId, type GrandPlacement } from './layoutData';
+import { buildGrandMurals } from './murals';
+import { applyPalmDraftSway, buildCafeSteam } from './motion';
+
+/**
+ * Restored Grandeur Grand Hall dressing: loads the three Blender GLB packs (`furniture.glb`,
+ * `botany.glb`, `vignettes.glb`), binds every mesh's `userData.mat` to shared `hallKit` +
+ * hall-env-tagged PBR materials and bespoke CanvasTextures (`hallMapPanel`, `hallPaperNews`),
+ * renders repeated props via GPU `InstancedMesh`, and wires murals, palm draft sway, and café steam.
+ */
+
+const FILES = [
+  'hall/furniture.glb',
+  'hall/botany.glb',
+  'hall/vignettes.glb',
+] as const;
+
+/** Exact glTF-local espresso cup top positions on `hall:cafe_terrace` (reported by @vignettes). */
+const CAFE_CUP_LOCALS: ReadonlyArray<readonly [number, number, number]> = [
+  [-1.64, 0.808, 0.20],
+  [1.65, 0.808, 0.20],
+];
+
+/** Steam anchor above the espresso machine inside Coffee & Pastries (east bay x=30, z=38). */
+const SHOP_ESPRESSO_STEAM: ReadonlyArray<readonly [number, number, number]> = [
+  [28.55, 1.38, 37.35],
+];
+
+const SERIF = '"Didot", "Bodoni 72", "Bodoni MT", "Georgia", "Times New Roman", serif';
+
+export interface GrandHallDressing {
+  object: THREE.Group;
+  update(f: FrameInfo): void;
+}
+
+function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  if (!g) throw new Error('2d canvas unavailable');
+  return [c, g];
+}
+
+function finishTexture(c: HTMLCanvasElement, renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  // glTF exports UVs with v=0 at top, v=1 at bottom, so keep flipY = false for upright textures.
+  t.flipY = false;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Gilded Beaux-Arts Grand Meridian Terminal route & hall directory map on dark Prussian-verde ground. */
+function makeMapPanelTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 1600;
+  const [c, g] = makeCanvas(W, H);
+
+  // Rich navy-verdigris background gradient
+  const bg = g.createRadialGradient(W / 2, H * 0.48, 80, W / 2, H * 0.5, H * 0.65);
+  bg.addColorStop(0, '#173836');
+  bg.addColorStop(0.55, '#0f2326');
+  bg.addColorStop(1, '#091419');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, H);
+
+  // Fine cartographic meridian grid
+  g.strokeStyle = 'rgba(218, 179, 98, 0.12)';
+  g.lineWidth = 1.5;
+  for (let x = 96; x < W - 64; x += 64) {
+    g.beginPath();
+    g.moveTo(x, 220);
+    g.lineTo(x, H - 240);
+    g.stroke();
+  }
+  for (let y = 260; y < H - 220; y += 64) {
+    g.beginPath();
+    g.moveTo(64, y);
+    g.lineTo(W - 64, y);
+    g.stroke();
+  }
+
+  // Stepped Art Deco double gilt border
+  g.strokeStyle = '#d9b362';
+  g.lineWidth = 6;
+  g.strokeRect(28, 28, W - 56, H - 56);
+  g.lineWidth = 2;
+  g.strokeRect(44, 44, W - 88, H - 88);
+  for (const [cx, cy] of [[44, 44], [W - 44, 44], [44, H - 44], [W - 44, H - 44]] as const) {
+    g.fillStyle = '#e8c97a';
+    g.beginPath();
+    g.arc(cx, cy, 10, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // Title block
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#e8c97a';
+  g.font = `600 54px ${SERIF}`;
+  g.fillText('GRAND MERIDIAN', W / 2, 108);
+  g.fillStyle = '#c29b4d';
+  g.font = `500 28px ${SERIF}`;
+  g.fillText('MAIN CONCOURSE  ·  ROUTES & SERVICES', W / 2, 162);
+  g.fillStyle = '#d9b362';
+  g.fillRect(140, 198, W - 280, 3);
+  g.fillRect(220, 208, W - 440, 1.5);
+
+  // Subtle radiating meridian sunburst behind the center
+  const ox = W / 2;
+  const oy = 735;
+  g.save();
+  g.strokeStyle = 'rgba(232, 201, 122, 0.14)';
+  g.lineWidth = 1.5;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    g.beginPath();
+    g.moveTo(ox + Math.cos(a) * 110, oy + Math.sin(a) * 110);
+    g.lineTo(ox + Math.cos(a) * 440, oy + Math.sin(a) * 440);
+    g.stroke();
+  }
+  for (const r of [165, 290, 415]) {
+    g.beginPath();
+    g.arc(ox, oy, r, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.restore();
+
+  // Simplified Grand Hall Beaux-Arts floor plan frame
+  g.strokeStyle = 'rgba(234, 218, 192, 0.42)';
+  g.lineWidth = 3;
+  g.strokeRect(180, 280, W - 360, 880);
+  // Central nave dashes
+  g.setLineDash([12, 10]);
+  g.strokeStyle = 'rgba(217, 179, 98, 0.35)';
+  g.strokeRect(320, 340, W - 640, 760);
+  g.setLineDash([]);
+
+  // Poetic gilded route lines radiating from Meridian Hub
+  const routes: Array<{ pts: Array<[number, number]>; label: string; sub: string; lx: number; ly: number; align: CanvasTextAlign; color: string }> = [
+    { pts: [[ox, oy], [ox, 450], [ox, 330]], label: 'THE FLAGSHIP', sub: 'PLATFORMS FW · FE', lx: ox, ly: 298, align: 'center', color: '#f3d284' },
+    { pts: [[ox, oy], [310, 610], [185, 480]], label: 'HOLLOW BAY', sub: 'PLATFORM 1', lx: 185, ly: 446, align: 'left', color: '#d8b468' },
+    { pts: [[ox, oy], [710, 610], [835, 470]], label: 'HALCYON', sub: 'PLATFORM 4', lx: 835, ly: 436, align: 'right', color: '#8cc9bc' },
+    { pts: [[ox, oy], [285, 815], [160, 920]], label: 'VESPER FALLS', sub: 'PLATFORM 2', lx: 160, ly: 956, align: 'left', color: '#a2c1cf' },
+    { pts: [[ox, oy], [735, 815], [860, 920]], label: 'ASHGROVE', sub: 'PLATFORM 3', lx: 860, ly: 956, align: 'right', color: '#d9a46c' },
+    { pts: [[ox, oy], [360, 995], [295, 1110]], label: 'LANTERN SOUND', sub: 'EVENING EXPRESS', lx: 295, ly: 1142, align: 'center', color: '#e2bd78' },
+    { pts: [[ox, oy], [665, 995], [730, 1110]], label: 'ELSEWHERE', sub: 'SLEEPER LINE', lx: 730, ly: 1142, align: 'center', color: '#d5a87a' },
+  ];
+
+  for (const r of routes) {
+    g.strokeStyle = r.color;
+    g.lineWidth = 5;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+    r.pts.forEach(([x, y], i) => (i === 0 ? g.moveTo(x, y) : g.lineTo(x, y)));
+    g.stroke();
+
+    const end = r.pts[r.pts.length - 1]!;
+    g.fillStyle = '#0f2326';
+    g.beginPath();
+    g.arc(end[0], end[1], 14, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = '#f3d284';
+    g.lineWidth = 4;
+    g.stroke();
+
+    g.textAlign = r.align;
+    g.fillStyle = '#f6e7c6';
+    g.font = `600 26px ${SERIF}`;
+    g.fillText(r.label, r.lx, r.ly);
+    g.fillStyle = '#c8a962';
+    g.font = `500 18px ${SERIF}`;
+    g.fillText(r.sub, r.lx, r.ly + 24);
+  }
+
+  // Central Meridian Hub compass rose / Oculus medallion
+  g.fillStyle = '#0d1f22';
+  g.beginPath();
+  g.arc(ox, oy, 76, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#f0cc79';
+  g.lineWidth = 6;
+  g.stroke();
+  g.lineWidth = 2;
+  g.beginPath();
+  g.arc(ox, oy, 60, 0, Math.PI * 2);
+  g.stroke();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+    const len = i % 2 === 0 ? 52 : 34;
+    g.fillStyle = i % 2 === 0 ? '#f0cc79' : '#b88d42';
+    g.beginPath();
+    g.moveTo(ox + Math.cos(a) * len, oy + Math.sin(a) * len);
+    g.lineTo(ox + Math.cos(a + 0.25) * 14, oy + Math.sin(a + 0.25) * 14);
+    g.lineTo(ox + Math.cos(a - 0.25) * 14, oy + Math.sin(a - 0.25) * 14);
+    g.closePath();
+    g.fill();
+  }
+  g.fillStyle = '#0d1f22';
+  g.beginPath();
+  g.arc(ox, oy, 11, 0, Math.PI * 2);
+  g.fill();
+
+  // Directory legend box at the bottom
+  const ly0 = 1235;
+  g.fillStyle = 'rgba(10, 22, 24, 0.72)';
+  g.fillRect(108, ly0, W - 216, 265);
+  g.strokeStyle = '#d9b362';
+  g.lineWidth = 2.5;
+  g.strokeRect(108, ly0, W - 216, 265);
+
+  const items: Array<[string, string]> = [
+    ['BOOKING OFFICE', 'SOUTH-WEST ARCADE'],
+    ['CONCIERGE DESK', 'SOUTH-EAST ARCADE'],
+    ['FIRST CLASS LOUNGE', 'SOUTH BALCONY'],
+    ['NEWSAGENT & FLORIST', 'WEST COLONNADE'],
+    ['CAFÉ & CONVENIENCES', 'EAST COLONNADE'],
+    ['MERIDIAN DEEP METRO', 'NORTH OCULUS'],
+  ];
+  items.forEach(([left, right], i) => {
+    const rowY = ly0 + 36 + i * 38;
+    g.textAlign = 'left';
+    g.fillStyle = '#f3e1b8';
+    g.font = `600 22px ${SERIF}`;
+    g.fillText(left, 146, rowY);
+    g.textAlign = 'right';
+    g.fillStyle = '#c8a55c';
+    g.font = `500 20px ${SERIF}`;
+    g.fillText(right, W - 146, rowY);
+  });
+
+  // Cardinal footer
+  g.textAlign = 'center';
+  g.fillStyle = '#b9934a';
+  g.font = `600 22px ${SERIF}`;
+  g.fillText('N   ·   EST. 1910   ·   MERIDIAN TERMINAL', W / 2, H - 68);
+
+  return finishTexture(c, renderer);
+}
+
+/** Period 1910s broadsheet front page for `hallPaperNews`. */
+function makePaperNewsTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 768;
+  const [c, g] = makeCanvas(W, H);
+
+  // Warm aged newsprint ground
+  g.fillStyle = '#e5dbc2';
+  g.fillRect(0, 0, W, H);
+  // Subtle fold shadow across the center
+  const fold = g.createLinearGradient(0, H * 0.47, 0, H * 0.53);
+  fold.addColorStop(0, 'rgba(60,44,24,0)');
+  fold.addColorStop(0.5, 'rgba(60,44,24,0.14)');
+  fold.addColorStop(1, 'rgba(60,44,24,0)');
+  g.fillStyle = fold;
+  g.fillRect(0, 0, W, H);
+
+  // Masthead rules
+  g.fillStyle = '#1b1610';
+  g.fillRect(36, 28, W - 72, 5);
+  g.fillRect(36, 37, W - 72, 1.5);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `700 68px ${SERIF}`;
+  g.fillText('THE MERIDIAN CHRONICLE', W / 2, 84);
+  g.fillRect(36, 126, W - 72, 2);
+  g.font = `600 18px ${SERIF}`;
+  g.fillStyle = '#3a3022';
+  g.fillText('MORNING EDITION   ·   OCTOBER 1910   ·   GRAND MERIDIAN TERMINAL   ·   ONE PENNY', W / 2, 148);
+  g.fillStyle = '#1b1610';
+  g.fillRect(36, 166, W - 72, 3);
+
+  // Lead headline
+  g.textAlign = 'left';
+  g.font = `700 42px ${SERIF}`;
+  g.fillText('FLAGSHIP PREPARES FOR', 48, 212);
+  g.fillText('GOLDEN HOUR DEPARTURE', 48, 258);
+  g.fillStyle = '#4a3d2b';
+  g.font = `italic 22px ${SERIF}`;
+  g.fillText('Grand Hall restored in honeyed limestone, gilt bronze, and sunlit marble', 48, 294);
+  g.fillStyle = '#1b1610';
+  g.fillRect(48, 314, 580, 2);
+
+  // Vintage engraving box (right side)
+  const ex = 656;
+  const ey = 190;
+  const ew = 320;
+  const eh = 230;
+  const eg = g.createLinearGradient(ex, ey, ex, ey + eh);
+  eg.addColorStop(0, '#c8b896');
+  eg.addColorStop(0.65, '#8f7d5e');
+  eg.addColorStop(1, '#3d3326');
+  g.fillStyle = eg;
+  g.fillRect(ex, ey, ew, eh);
+  // Viaduct arches & locomotive silhouette
+  g.fillStyle = '#241d15';
+  g.fillRect(ex, ey + 118, ew, 14);
+  for (let i = 0; i < 4; i++) {
+    g.fillRect(ex + i * 82, ey + 132, 18, 98);
+    g.beginPath();
+    g.arc(ex + 50 + i * 82, ey + 150, 32, Math.PI, 0, false);
+    g.fill();
+  }
+  g.fillRect(ex + 76, ey + 96, 160, 22);
+  g.beginPath();
+  g.arc(ex + 236, ey + 107, 11, -Math.PI / 2, Math.PI / 2);
+  g.fill();
+  g.strokeStyle = '#1b1610';
+  g.lineWidth = 3;
+  g.strokeRect(ex, ey, ew, eh);
+  g.font = `italic 15px ${SERIF}`;
+  g.fillStyle = '#2a2218';
+  g.textAlign = 'center';
+  g.fillText('The Flagship crossing the west viaduct', ex + ew / 2, ey + eh + 20);
+
+  // Multi-column crisp typeset body lines
+  let seed = 1910;
+  const rnd = (): number => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const cols: Array<[number, number, number]> = [
+    [48, 336, 182],
+    [248, 336, 182],
+    [448, 336, 182],
+    [656, 464, 320],
+  ];
+  g.textAlign = 'left';
+  for (const [cx, cy0, cw] of cols) {
+    let y = cy0;
+    while (y < H - 48) {
+      const gap = rnd() < 0.08;
+      if (gap) { y += 10; continue; }
+      const lw = cw * (0.72 + rnd() * 0.27);
+      g.fillStyle = `rgba(32, 26, 18, ${0.52 + rnd() * 0.25})`;
+      g.fillRect(cx, y, lw, 5.5);
+      y += 13;
+    }
+  }
+  // Vertical column rules
+  g.fillStyle = 'rgba(27, 22, 16, 0.35)';
+  g.fillRect(238, 332, 1.5, H - 376);
+  g.fillRect(438, 332, 1.5, H - 376);
+  g.fillRect(640, 186, 1.5, H - 230);
+
+  // Decorative border frame
+  g.strokeStyle = 'rgba(27, 22, 16, 0.45)';
+  g.lineWidth = 2;
+  g.strokeRect(20, 20, W - 40, H - 40);
+
+  return finishTexture(c, renderer);
+}
+
+/** Builds the complete shared material dictionary covering furniture, botany, and vignettes. */
+function makeHallMaterialMap(ctx: BuildContext): {
+  mats: Record<string, THREE.MeshStandardMaterial>;
+  palmMat: THREE.MeshStandardMaterial;
+} {
+  const { renderer, materials: lib } = ctx;
+  const kit = hallKit(renderer, lib.get('brass'));
+  const woodBase = lib.get('wood');
+  const brassBase = lib.get('brass');
+  const leatherTex = makeLeatherTexture(renderer);
+  const mapTex = makeMapPanelTexture(renderer);
+  const newsTex = makePaperNewsTexture(renderer);
+
+  const env = (name: string, p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial =>
+    tagHallEnv(new THREE.MeshStandardMaterial({ name, ...p }));
+
+  // Clone walnut so we keep its wood texture maps while tuning for rich rubbed French-polish tone.
+  const hallWalnut = tagHallEnv(woodBase.clone());
+  hallWalnut.name = 'hallWalnut';
+  hallWalnut.color.setHex(0xc8a47c);
+  hallWalnut.roughness = 0.38;
+  hallWalnut.metalness = 0;
+  hallWalnut.envMapIntensity = 0.9;
+
+  const hallBrass = env('hallBrass', {
+    color: 0xdcb45c,
+    metalness: 1,
+    roughness: 0.24,
+    roughnessMap: brassBase.roughnessMap,
+    envMapIntensity: 1.35,
+  });
+
+  const hallCastIron = env('hallCastIron', {
+    color: 0x26282a,
+    metalness: 0.85,
+    roughness: 0.48,
+    envMapIntensity: 0.95,
+  });
+
+  const leather = (name: string, color: number, roughness = 0.38): THREE.MeshStandardMaterial =>
+    env(name, {
+      color,
+      map: leatherTex,
+      roughnessMap: leatherTex,
+      roughness,
+      metalness: 0,
+      envMapIntensity: 1.05,
+    });
+
+  const hallGlass = new THREE.MeshStandardMaterial({
+    name: 'hallGlass',
+    color: 0xeaf4f6,
+    transparent: true,
+    opacity: 0.18,
+    roughness: 0.05,
+    metalness: 0.1,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const hallGreenGlass = new THREE.MeshStandardMaterial({
+    name: 'hallGreenGlass',
+    color: 0x0f7543,
+    emissive: new THREE.Color(0x138f52),
+    emissiveIntensity: 1.1,
+    roughness: 0.16,
+    metalness: 0.05,
+    side: THREE.DoubleSide,
+  });
+
+  const hallPalmFrond = env('hallPalmFrond', {
+    color: 0x3b6e32,
+    roughness: 0.56,
+    metalness: 0,
+    envMapIntensity: 0.55,
+    side: THREE.DoubleSide,
+  });
+
+  const mats: Record<string, THREE.MeshStandardMaterial> = {
+    hallWalnut,
+    hallGilt: kit.gilt,
+    hallBrass,
+    hallBronze: kit.bronze,
+    hallCastIron,
+    hallVerde: kit.verde,
+    hallCream: kit.cream,
+    hallOpal: kit.opal,
+    hallBulb: kit.bulb,
+    hallGlass,
+    hallGreenGlass,
+    hallLeatherOxblood: leather('hallLeatherOxblood', 0x5c1a1e, 0.36),
+    hallLeatherGreen: leather('hallLeatherGreen', 0x19422e, 0.38),
+    hallLeatherCognac: leather('hallLeatherCognac', 0x8b4c24, 0.42),
+    hallLeatherDark: leather('hallLeatherDark', 0x241a14, 0.44),
+    hallFabricCream: env('hallFabricCream', { color: 0xe9dec4, roughness: 0.86, metalness: 0, envMapIntensity: 0.4 }),
+    hallFabricBurgundy: env('hallFabricBurgundy', { color: 0x5d141c, roughness: 0.88, metalness: 0, envMapIntensity: 0.4 }),
+    hallPorcelain: env('hallPorcelain', { color: 0xf4eee0, roughness: 0.18, metalness: 0, envMapIntensity: 1.15 }),
+    hallSoil: env('hallSoil', { color: 0x2a1e14, roughness: 0.96, metalness: 0, envMapIntensity: 0.25 }),
+    hallPalmStem: env('hallPalmStem', { color: 0x4b5c2c, roughness: 0.72, metalness: 0, envMapIntensity: 0.35 }),
+    hallPalmFrond,
+    hallFlowerWarm: env('hallFlowerWarm', { color: 0xf2dfc0, roughness: 0.62, metalness: 0, envMapIntensity: 0.45, side: THREE.DoubleSide }),
+    hallFlowerCrimson: env('hallFlowerCrimson', { color: 0x8a1c28, roughness: 0.60, metalness: 0, envMapIntensity: 0.45, side: THREE.DoubleSide }),
+    hallMapPanel: new THREE.MeshStandardMaterial({
+      name: 'hallMapPanel',
+      map: mapTex,
+      emissiveMap: mapTex,
+      emissive: new THREE.Color(0xffe0aa),
+      emissiveIntensity: 0.55,
+      roughness: 0.42,
+      metalness: 0.15,
+    }),
+    hallPaperNews: env('hallPaperNews', {
+      map: newsTex,
+      roughness: 0.88,
+      metalness: 0,
+      envMapIntensity: 0.3,
+    }),
+  };
+
+  return { mats, palmMat: hallPalmFrond };
+}
+
+const NO_SHADOW_MATS = new Set(['hallOpal', 'hallBulb', 'hallGlass', 'hallGreenGlass', 'hallMapPanel']);
+
+/** Transforms local `(lx, ly, lz)` by a `GrandPlacement` to world `[x, y, z]`. */
+function localToWorld(p: GrandPlacement, local: readonly [number, number, number]): [number, number, number] {
+  const c = Math.cos(p.yaw);
+  const s = Math.sin(p.yaw);
+  const baseY = p.y ?? p.level;
+  return [
+    p.x + local[0] * c + local[2] * s,
+    baseY + local[1],
+    p.z - local[0] * s + local[2] * c,
+  ];
+}
+
+/** Collects every Mesh descendant of a GLB node along with its transform relative to `root`. */
+function collectMeshes(root: THREE.Object3D): Array<{ mesh: THREE.Mesh; relMatrix: THREE.Matrix4 }> {
+  root.updateMatrixWorld(true);
+  const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const out: Array<{ mesh: THREE.Mesh; relMatrix: THREE.Matrix4 }> = [];
+  root.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (!m.isMesh) return;
+    const rel = new THREE.Matrix4().multiplyMatrices(rootInv, m.matrixWorld);
+    out.push({ mesh: m, relMatrix: rel });
+  });
+  return out;
+}
+
+export async function buildGrandHallDressing(ctx: BuildContext): Promise<GrandHallDressing> {
+  const root = new THREE.Group();
+  root.name = 'grandHallDressing';
+  root.userData[NO_HALL_CAPTURE] = true;
+
+  const updaters: Array<(f: FrameInfo) => void> = [];
+
+  // 1. Monumental gilded murals & south balcony sconces (independent of GLB loading)
+  try {
+    const murals = buildGrandMurals(ctx);
+    root.add(murals);
+  } catch (e) {
+    console.error('[grandHall] murals failed', e);
+  }
+
+  // 2. Materials + subtle palm draft sway
+  const { mats, palmMat } = makeHallMaterialMap(ctx);
+  try {
+    const sway = applyPalmDraftSway(palmMat);
+    updaters.push((f) => sway.update(f.time));
+  } catch (e) {
+    console.error('[grandHall] palm sway failed', e);
+  }
+
+  // 3. Load all 3 Blender GLB packs in parallel
+  const base = import.meta.env.BASE_URL;
+  const loader = new GLTFLoader();
+  const nodes = new Map<string, THREE.Object3D>();
+  await Promise.all(
+    FILES.map(async (file) => {
+      try {
+        const gltf = await loader.loadAsync(`${base}${file}`);
+        for (const child of gltf.scene.children) {
+          const id = String(child.userData.name ?? child.name);
+          nodes.set(id, child);
+        }
+      } catch (e) {
+        console.error(`[grandHall] failed to load ${file}`, e);
+      }
+    }),
+  );
+
+  // 4. Group placements by asset ID and emit GPU InstancedMeshes for every sub-mesh
+  const byAsset = new Map<GrandAssetId, GrandPlacement[]>();
+  for (const p of GRAND_PLACEMENTS) {
+    const list = byAsset.get(p.asset) ?? [];
+    list.push(p);
+    byAsset.set(p.asset, list);
+  }
+
+  const dummy = new THREE.Matrix4();
+  const instMat = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const scale = new THREE.Vector3(1, 1, 1);
+  const yAxis = new THREE.Vector3(0, 1, 0);
+
+  for (const [assetId, list] of byAsset) {
+    const src = nodes.get(assetId);
+    if (!src) {
+      console.warn(`[grandHall] missing GLB node "${assetId}" (have: ${[...nodes.keys()].join(', ')})`);
+      continue;
+    }
+    const parts = collectMeshes(src);
+    const assetGroup = new THREE.Group();
+    assetGroup.name = assetId;
+    assetGroup.userData[NO_HALL_CAPTURE] = true;
+
+    for (const { mesh, relMatrix } of parts) {
+      const matName = String(mesh.userData.mat ?? (mesh.material as THREE.Material)?.name ?? '');
+      const mat = mats[matName] ?? mats.hallWalnut!;
+      if (!mats[matName]) {
+        console.warn(`[grandHall] unknown mat "${matName}" on ${assetId}/${mesh.userData.name ?? mesh.name}; using hallWalnut`);
+      }
+
+      const inst = new THREE.InstancedMesh(mesh.geometry, mat, list.length);
+      inst.name = `${assetId}:${mesh.userData.name ?? mesh.name}`;
+      inst.userData[NO_HALL_CAPTURE] = true;
+      const casts = !NO_SHADOW_MATS.has(matName);
+      inst.castShadow = casts;
+      inst.receiveShadow = matName !== 'hallBulb' && matName !== 'hallOpal';
+
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i]!;
+        pos.set(p.x, p.y ?? p.level, p.z);
+        quat.setFromAxisAngle(yAxis, p.yaw);
+        dummy.compose(pos, quat, scale);
+        instMat.multiplyMatrices(dummy, relMatrix);
+        inst.setMatrixAt(i, instMat);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      assetGroup.add(inst);
+    }
+
+    root.add(assetGroup);
+  }
+
+  // 5. Rising sunlit coffee steam wisps above café terrace cups + Coffee & Pastries espresso machine
+  try {
+    const terrace = GRAND_PLACEMENTS.find((p) => p.asset === 'hall:cafe_terrace');
+    const steamAnchors: Array<readonly [number, number, number]> = [...SHOP_ESPRESSO_STEAM];
+    if (terrace) {
+      for (const local of CAFE_CUP_LOCALS) steamAnchors.push(localToWorld(terrace, local));
+    }
+    const steam = buildCafeSteam(steamAnchors);
+    root.add(steam.object);
+    updaters.push((f) => steam.update(f));
+  } catch (e) {
+    console.error('[grandHall] cafe steam failed', e);
+  }
+
+  return {
+    object: root,
+    update(f: FrameInfo): void {
+      for (const u of updaters) u(f);
+    },
+  };
+}

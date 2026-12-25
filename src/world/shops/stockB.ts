@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hallVersion } from '../../core/hallVersion';
 import { Frame, rng } from './frame';
 import type { ShopAtlas } from './atlas';
 import { counter, shelf } from './counter';
@@ -61,18 +62,20 @@ export function stockCoffee(f: Frame, atlas: ShopAtlas): void {
   [0.13, 0.1, 0.07].forEach((r, i) => cc.cyl('goods', 0, i * 0.1, 0, r, 0.1, 18, i === 1 ? '#f4d5de' : '#f6efde'));
   cc.ball('goods', 0, 0.33, 0, 0.018, '#b3122a');
 
-  // --- outside: two marble-topped bistro tables with bentwood chairs, coffee set out -----------------------------------------
-  const out = f.at(0, 0, 0);
-  for (const tx of [-1.2, 2.0]) {
-    bistroTable(out, tx, 3.45);
-    bentwoodChair(out, tx - 0.8, 3.45, P / 2 + (tx < 0 ? 0.0 : 0.15));
-    bentwoodChair(out, tx + 0.8, 3.45, -P / 2 + (tx < 0 ? -0.1 : 0.0));
-    cup(out, tx - 0.1, 0.73, 3.4, 0.4, true);
-    plate(out, tx + 0.12, 0.73, 3.52, 0.09, '#f3eee2');
-    pastry(out, tx < 0 ? 1 : 2, tx + 0.12, 0.745, 3.52, 0.7);
+  // --- outside: two marble-topped bistro tables with bentwood chairs, coffee set out (classic only; grand uses hero cafe_terrace) ---
+  if (hallVersion !== 'grand') {
+    const out = f.at(0, 0, 0);
+    for (const tx of [-1.2, 2.0]) {
+      bistroTable(out, tx, 3.45);
+      bentwoodChair(out, tx - 0.8, 3.45, P / 2 + (tx < 0 ? 0.0 : 0.15));
+      bentwoodChair(out, tx + 0.8, 3.45, -P / 2 + (tx < 0 ? -0.1 : 0.0));
+      cup(out, tx - 0.1, 0.73, 3.4, 0.4, true);
+      plate(out, tx + 0.12, 0.73, 3.52, 0.09, '#f3eee2');
+      pastry(out, tx < 0 ? 1 : 2, tx + 0.12, 0.745, 3.52, 0.7);
+    }
+    // one chair pulled out, as if someone has just left
+    bentwoodChair(out, 2.0 - 0.8, 3.45, P / 2 + 0.55);
   }
-  // one chair pulled out, as if someone has just left
-  bentwoodChair(out, 2.0 - 0.8, 3.45, P / 2 + 0.55);
 }
 
 /** Travellers' Conveniences: open alcove. Booths x_l -3.85 / -2.8, lockers centre, shoeshine right, weigher, pillar box. */

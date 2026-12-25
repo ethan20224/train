@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { AudioEngine, FrameInfo, TrainVoice } from '../core/types';
-import { CONCIERGE, CROSS_PLATFORM, KIOSK } from '../layout';
+import { BOARD, CONCIERGE, CROSS_PLATFORM, KIOSK } from '../layout';
 import { GLASS_FLOOR, VESPER } from '../layoutMetro';
+import { hallVersion } from '../core/hallVersion';
 import { lookFactor } from '../core/zones';
 import type { TrainState } from '../metro/timetable';
 import { MetroAudio } from './metroAudio';
@@ -431,6 +432,7 @@ class Engine implements AudioEngine {
   private readonly up = new THREE.Vector3();
   private clockOut: GainNode | null = null;
   private lastSecondHalf = -1;
+  private lastHallKeep = 1;
   private footSide = 1;
 
   constructor(options: AudioEngineOptions = {}) {
@@ -682,15 +684,21 @@ class Engine implements AudioEngine {
     if (!bus || !this.started) return;
     const { ctx } = bus;
     const t = when ?? ctx.currentTime;
+    const px = this.listenerPos.x;
     const py = this.listenerPos.y;
+    const pz = this.listenerPos.z;
     const inMetro = py < -5;
     const onGlassFloor =
       inMetro && Math.abs(py - (VESPER.topY + 1.7)) < 2.2 &&
-      this.listenerPos.x >= GLASS_FLOOR.xMin && this.listenerPos.x <= GLASS_FLOOR.xMax &&
-      this.listenerPos.z >= GLASS_FLOOR.zMin && this.listenerPos.z <= GLASS_FLOOR.zMax;
-    const onPlatform = !inMetro && this.listenerPos.z > CROSS_PLATFORM.zMin;
+      px >= GLASS_FLOOR.xMin && px <= GLASS_FLOOR.xMax &&
+      pz >= GLASS_FLOOR.zMin && pz <= GLASS_FLOOR.zMax;
+    const onPlatform = !inMetro && pz > CROSS_PLATFORM.zMin;
+    const inHall = !inMetro && !onPlatform;
+    const onBalconyCarpet = inHall && py > 5 && Math.abs(px) < 1.8 && pz >= (hallVersion === 'grand' ? 0.2 : 6.9) && pz <= 8.2;
+    const onRunnerCarpet = inHall && py <= 5 && Math.abs(px) < 1.55 && pz >= 0 && pz <= 88;
+    const onCarpet = onBalconyCarpet || onRunnerCarpet;
     const r = Math.random;
-    const level = (0.72 + r() * 0.28) * (onPlatform ? 0.62 : inMetro ? 0.82 : 1);
+    const level = (0.72 + r() * 0.28) * (onPlatform ? 0.62 : inMetro ? 0.82 : onCarpet ? 0.78 : 1);
     const pitch = 0.9 + r() * 0.22;
     this.footSide = -this.footSide;
 
@@ -701,45 +709,45 @@ class Engine implements AudioEngine {
     pan.connect(mix);
     mix.connect(bus.dry);
     const sendG = ctx.createGain();
-    // Surface acoustics: polished hall marble throws longest; deep terrazzo/glass feed the crisp deep reverb.
-    sendG.gain.value = onPlatform ? 0.75 : inMetro ? 0.92 : 1.15;
+    // Surface acoustics: polished hall marble throws longest; woven wool runner absorbs bright slapback.
+    sendG.gain.value = onPlatform ? 0.75 : inMetro ? 0.92 : onCarpet ? 0.52 : 1.15;
     mix.connect(sendG).connect(bus.send);
 
-    // Click: short bandpassed noise transient (marble bright, terrazzo crisp/tight, glass glassy-high, platform dull).
+    // Click: short bandpassed noise transient (marble bright, carpet soft/brushed, terrazzo crisp/tight, glass glassy-high, platform dull).
     const click = ctx.createBufferSource();
     click.buffer = bus.white;
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = onPlatform ? 500 : onGlassFloor ? 2600 : inMetro ? 1200 : 1400;
+    hp.frequency.value = onPlatform ? 500 : onGlassFloor ? 2600 : inMetro ? 1200 : onCarpet ? 320 : 1400;
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = (onPlatform ? 1500 : onGlassFloor ? 4800 : inMetro ? 2550 : 3300) * pitch;
-    bp.Q.value = onPlatform ? 0.8 : onGlassFloor ? 2.5 : inMetro ? 1.5 : 1.3;
+    bp.frequency.value = (onPlatform ? 1500 : onGlassFloor ? 4800 : inMetro ? 2550 : onCarpet ? 980 : 3300) * pitch;
+    bp.Q.value = onPlatform ? 0.8 : onGlassFloor ? 2.5 : inMetro ? 1.5 : onCarpet ? 0.7 : 1.3;
     const cg = ctx.createGain();
-    pluck(cg, t, (onGlassFloor ? 0.72 : 0.55) * level, onPlatform ? 0.03 : inMetro ? 0.017 : 0.022);
+    pluck(cg, t, (onGlassFloor ? 0.72 : onCarpet ? 0.16 : 0.55) * level, onPlatform ? 0.03 : inMetro ? 0.017 : onCarpet ? 0.036 : 0.022);
     click.connect(hp).connect(bp).connect(cg).connect(pan);
     click.start(t, r() * 2, 0.08);
 
-    // Heel knock: mid-band body of the shoe.
+    // Heel knock: mid-band body of the shoe (duller muffled wool on carpet).
     const knock = ctx.createBufferSource();
     knock.buffer = bus.white;
     const kb = ctx.createBiquadFilter();
     kb.type = 'bandpass';
-    kb.frequency.value = (onPlatform ? 520 : onGlassFloor ? 1350 : inMetro ? 680 : 780) * pitch;
-    kb.Q.value = onGlassFloor ? 3.4 : 2.2;
+    kb.frequency.value = (onPlatform ? 520 : onGlassFloor ? 1350 : inMetro ? 680 : onCarpet ? 310 : 780) * pitch;
+    kb.Q.value = onGlassFloor ? 3.4 : onCarpet ? 1.0 : 2.2;
     const kg = ctx.createGain();
-    pluck(kg, t + 0.002, (onGlassFloor ? 0.28 : 0.5) * level, inMetro ? 0.042 : 0.055);
+    pluck(kg, t + 0.002, (onGlassFloor ? 0.28 : onCarpet ? 0.26 : 0.5) * level, inMetro ? 0.042 : onCarpet ? 0.068 : 0.055);
     knock.connect(kb).connect(kg).connect(pan);
     knock.start(t, r() * 2, 0.1);
 
-    // Body thump: low sine dropping in pitch (tighter solid-slab thump on terrazzo, lighter resonant tap on glass).
+    // Body thump: low sine dropping in pitch (deeper cushioned thump on wool runner, lighter tap on glass).
     const thump = ctx.createOscillator();
     thump.type = 'sine';
-    const f0 = (onPlatform ? 85 : onGlassFloor ? 195 : inMetro ? 136 : 118) * pitch;
+    const f0 = (onPlatform ? 85 : onGlassFloor ? 195 : inMetro ? 136 : onCarpet ? 76 : 118) * pitch;
     thump.frequency.setValueAtTime(f0, t);
-    thump.frequency.exponentialRampToValueAtTime(f0 * 0.55, t + 0.08);
+    thump.frequency.exponentialRampToValueAtTime(f0 * (onCarpet ? 0.52 : 0.55), t + 0.08);
     const tg = ctx.createGain();
-    pluck(tg, t, (onGlassFloor ? 0.16 : 0.42) * level, inMetro ? 0.095 : 0.13, 0.002);
+    pluck(tg, t, (onGlassFloor ? 0.16 : onCarpet ? 0.56 : 0.42) * level, inMetro ? 0.095 : onCarpet ? 0.165 : 0.13, onCarpet ? 0.004 : 0.002);
     thump.connect(tg).connect(pan);
     thump.start(t);
     thump.stop(t + 0.25);
@@ -860,6 +868,116 @@ class Engine implements AudioEngine {
     sg.gain.value = reverbSend;
     p.connect(sg).connect(bus.send);
     return input;
+  }
+
+  /** Mechanical split-flap departures board clatter at BOARD.center, echoed warmly through the hall vault. */
+  boardFlap(): void {
+    const bus = this.bus;
+    if (!bus || !this.started || this.lastHallKeep <= 0.005) return;
+    const { ctx } = bus;
+    const t0 = ctx.currentTime + 0.01;
+    const r = Math.random;
+
+    const p = ctx.createPanner();
+    p.panningModel = 'HRTF';
+    p.distanceModel = 'inverse';
+    p.refDistance = 12;
+    p.rolloffFactor = 1.0;
+    p.maxDistance = 300;
+    if (p.positionX) {
+      p.positionX.value = BOARD.center[0];
+      p.positionY.value = BOARD.center[1];
+      p.positionZ.value = BOARD.center[2];
+    } else {
+      (p as unknown as { setPosition(x: number, y: number, z: number): void }).setPosition(
+        BOARD.center[0],
+        BOARD.center[1],
+        BOARD.center[2],
+      );
+    }
+    const out = ctx.createGain();
+    const revSend = ctx.createGain();
+    revSend.gain.value = 2.6;
+    out.connect(p);
+    p.connect(bus.hallDry);
+    p.connect(revSend).connect(bus.hallSend);
+
+    const count = 10 + Math.floor(r() * 7);
+    let remaining = 1 + count;
+    const release = (): void => {
+      remaining -= 1;
+      if (remaining === 0) {
+        out.disconnect();
+        p.disconnect();
+        revSend.disconnect();
+      }
+    };
+
+    // Subtle mechanical flutter bed tying the individual card flips together.
+    const bedDur = 1.4;
+    const bed = ctx.createBufferSource();
+    bed.buffer = bus.white;
+    const bedBp = ctx.createBiquadFilter();
+    bedBp.type = 'bandpass';
+    bedBp.frequency.value = 1850;
+    bedBp.Q.value = 1.2;
+    const bedG = ctx.createGain();
+    bedG.gain.setValueAtTime(0.00001, t0);
+    bedG.gain.linearRampToValueAtTime(0.045, t0 + 0.08);
+    bedG.gain.setValueAtTime(0.04, t0 + bedDur - 0.35);
+    bedG.gain.exponentialRampToValueAtTime(0.00001, t0 + bedDur);
+    bed.connect(bedBp).connect(bedG).connect(out);
+    bed.start(t0, r() * 1.5, bedDur + 0.05);
+    bed.onended = () => {
+      bed.disconnect();
+      bedBp.disconnect();
+      bedG.disconnect();
+      release();
+    };
+
+    // Burst of 10-16 crisp staggered plastic/card clicks over ~1.4s.
+    for (let i = 0; i < count; i++) {
+      const progress = i / Math.max(1, count - 1);
+      const when = t0 + 0.05 + progress * 1.28 + (r() - 0.5) * 0.055;
+      const lvl = 0.24 + r() * 0.16;
+
+      // Crisp plastic/card snap transient.
+      const snap = ctx.createBufferSource();
+      snap.buffer = bus.white;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 1200;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1950 + r() * 1650;
+      bp.Q.value = 1.8 + r() * 1.0;
+      const sg = ctx.createGain();
+      pluck(sg, when, lvl, 0.011 + r() * 0.009, 0.0006);
+      snap.connect(hp).connect(bp).connect(sg).connect(out);
+      snap.start(when, r() * 2, 0.045);
+
+      // Tiny hollow spindle knock inside the metal Solari housing.
+      const body = ctx.createOscillator();
+      body.type = 'triangle';
+      const bf = 420 + r() * 210;
+      body.frequency.setValueAtTime(bf, when);
+      body.frequency.exponentialRampToValueAtTime(bf * 0.45, when + 0.018);
+      const bg = ctx.createGain();
+      pluck(bg, when, lvl * 0.42, 0.018, 0.0005);
+      body.connect(bg).connect(out);
+      body.start(when);
+      body.stop(when + 0.03);
+
+      snap.onended = () => {
+        snap.disconnect();
+        hp.disconnect();
+        bp.disconnect();
+        sg.disconnect();
+        body.disconnect();
+        bg.disconnect();
+        release();
+      };
+    }
   }
 
   /** Concierge brass service bell: a struck bell, inharmonic partials, thrown hard into the hall. */
@@ -1106,6 +1224,7 @@ class Engine implements AudioEngine {
     // Crossfade hall <-> deep zone acoustics using exact same depth curve as DepthLook (lookFactor).
     const depth = lookFactor(p.y);
     const hallKeep = 1 - smooth(0.12, 0.92, depth);
+    this.lastHallKeep = hallKeep;
     this.hallReverbReturn?.gain.setTargetAtTime(0.85 * (1 - depth), now, 0.16);
     this.deepReverbReturn?.gain.setTargetAtTime(0.68 * depth, now, 0.16);
     this.hallAmbientGain?.gain.setTargetAtTime(1 - depth, now, 0.18);

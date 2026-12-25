@@ -1,4 +1,6 @@
+import { hallVersion } from './core/hallVersion';
 import { propObstacles } from './world/props/layout';
+import { grandHallObstacles } from './world/grandHall/layoutData';
 
 import { footbridgeObstacles } from './world/footbridge/data';
 import { shedObstacles } from './world/shed/layoutData';
@@ -27,7 +29,10 @@ export interface PropObstacle {
 }
 
 /** Owned by world/props.ts + world/concourse.ts (concourse, z < 102). Generated from world/props/layout.ts (pure data). */
-export const CONCOURSE_OBSTACLES: readonly PropObstacle[] = propObstacles();
+export const CONCOURSE_OBSTACLES: readonly PropObstacle[] = [
+  ...propObstacles(),
+  ...(hallVersion === 'grand' ? grandHallObstacles() : []),
+];
 
 /** Owned by world/shed.ts (cross platform + islands, z >= 102). */
 export const SHED_OBSTACLES: readonly PropObstacle[] = shedObstacles();

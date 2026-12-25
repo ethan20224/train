@@ -1,3 +1,5 @@
+import { hallVersion } from '../../core/hallVersion';
+
 /**
  * Pure-data prop layout (no three.js) so that obstacles.ts and the renderer share ONE source of truth.
  */
@@ -29,6 +31,8 @@ export function benchPlacements(): BenchPlacement[] {
   for (const side of [-1, 1] as const) {
     for (const c of BAYS) {
       if ((ARMCHAIR_BAYS as readonly number[]).includes(c)) continue;
+      // grand: bay 50 hosts the sunlit side-wall writing table + bench nooks under the arched windows
+      if (hallVersion === 'grand' && c === 50) continue;
       for (const dz of [-1.9, 1.9]) {
         out.push({ x: side * 29.2, z: c + dz, facing: side < 0 ? 1 : -1 });
       }
@@ -56,6 +60,7 @@ function benchCircles(b: BenchPlacement): Circle[] {
 }
 
 export const STANCHION_POSTS: ReadonlyArray<{ x: number; z: number; group: number }> = (() => {
+  if (hallVersion === 'grand') return [];
   const out: Array<{ x: number; z: number; group: number }> = [];
   for (const [gi, side] of ([-1, 1] as const).entries()) {
     for (let i = 0; i < 4; i++) out.push({ x: side * 13.2, z: 23 + i * 1.9, group: gi });
