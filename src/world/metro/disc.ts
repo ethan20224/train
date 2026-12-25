@@ -689,9 +689,6 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
           if (helm.paused) {
             helmRings.hold.emissive.setHex(0xd89a45);
             helmRings.hold.emissiveIntensity = 0.85 + 0.55 * (0.5 + 0.5 * Math.sin(realClock * 3.0));
-          } else if (helm.canHold) {
-            helmRings.hold.emissive.setHex(0xf2ede4);
-            helmRings.hold.emissiveIntensity = 1.05;
           } else {
             helmRings.hold.emissive.setHex(0x9aa4b0);
             helmRings.hold.emissiveIntensity = 0.14;

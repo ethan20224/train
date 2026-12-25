@@ -352,6 +352,7 @@ export interface PedestalAnimState {
   press: number;   // 0..1 button plunge
   active: boolean; // countdown or en-route call
   sealed: boolean; // shelter drill hold
+  paused?: boolean; // secret mid-shaft hold
 }
 
 export interface OculusBuild {
@@ -700,6 +701,9 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials): OculusBu
         if (pedestal.sealed) {
           pedRingMat.emissive.setHex(0xd89a45);
           pedRingMat.emissiveIntensity = 0.55;
+        } else if (pedestal.paused) {
+          pedRingMat.emissive.setHex(0xd89a45);
+          pedRingMat.emissiveIntensity = 0.80 + 0.55 * (0.5 + 0.5 * Math.sin(realClock * 3.0));
         } else if (pedestal.active) {
           pedRingMat.emissive.setHex(0xffe4bd);
           pedRingMat.emissiveIntensity = 0.85 + 0.75 * (0.5 + 0.5 * Math.sin(realClock * 3.8));

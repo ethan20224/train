@@ -286,11 +286,11 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     oculus.update(
       { discY, doors: hallDoors, clamps },
       feet,
-      { press: disc.buttonPress('top'), active: live && topActive, sealed: shelterState.engaged && disc.hold !== 'top' },
+      { press: disc.buttonPress('top'), active: live && topActive, sealed: shelterState.engaged && disc.hold !== 'top', paused: live && disc.paused },
       realClock,
     );
     crossing.updatePedestal(
-      { press: disc.buttonPress('bottom'), active: live && botActive, sealed: shelterState.engaged && disc.hold !== 'bottom' },
+      { press: disc.buttonPress('bottom'), active: live && botActive, sealed: shelterState.engaged && disc.hold !== 'bottom', paused: live && disc.paused },
       realClock,
     );
     syncDiscDisplays(discY);

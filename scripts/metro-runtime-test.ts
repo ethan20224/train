@@ -1,7 +1,7 @@
 // Escalator sensing, disc rides, conveyor walking (Task 4). Run: npm run metro-runtime-test
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
-import { DISC, ESCALATOR, FUNICULAR, HALCYON, LIFTS, OCULUS, OCULUS_CONTROLS, THRESHOLD, VESPER, discBenchCenter, discExteriorButtonPos, discHelmButtonPos, discScreenTransform, escalatorUnits } from '../src/layout';
+import { DISC, ESCALATOR, FUNICULAR, HALCYON, LIFTS, OCULUS, OCULUS_CONTROLS, THRESHOLD, VESPER, discBenchCenter, discExteriorButtonPos, discHelmButtonPos, discHelmCenter, discScreenTransform, escalatorUnits } from '../src/layout';
 import { carryAt, heightAt, setDynamicRegions } from '../src/player/navigation';
 import { walkStep } from '../src/player/walk';
 import { DiscMover, disc } from '../src/metro/disc';
@@ -11,7 +11,7 @@ import {
   LIFT_STOPS, createLifts, liftCallButtonPos, liftDoorDir, liftFloorButtonPos, lifts,
 } from '../src/metro/lifts';
 import { metroDynamicRegions, updateMetroRuntime } from '../src/metro/runtime';
-import { findTarget } from '../src/core/interaction';
+import { findSecretPedestal, findTarget } from '../src/core/interaction';
 
 let passed = 0;
 const test = (n: string, fn: () => void): void => { fn(); passed++; console.log(`ok   ${n}`); };
@@ -162,40 +162,104 @@ test('disc: exterior button countdown, cancel, doorway hold, empty send, ride, r
   setDynamicRegions(metroDynamicRegions);
 });
 
-test('disc: interior Helm buttons, Observatory Hold mid-shaft, shelter drill lockout, and buttonPress pulse', () => {
+test('disc: interior Helm buttons, secret K hold-and-stop (1.0 m clearance + dock cancel/halt), shelter drill lockout, and buttonPress pulse', () => {
   const d = new DiscMover();
   const rider = new Vector3(0, 0, OCULUS.cz);
+  const outside = new Vector3(0, 0, 66);
+
+  near(OCULUS_CONTROLS.holdMinClearance, 1.0, 1e-9, 'holdMinClearance is 1.0 m');
 
   // Already at top cancels active countdown
   assert.equal(d.pressExterior('top'), 'countdown');
   assert.equal(d.pressInterior('top'), 'already');
   assert.equal(d.countdown, 0);
 
-  // Hold rejects while docked or < 3 m from ends
-  assert.equal(d.toggleHold(), false, 'cannot hold while docked');
-  assert.equal(d.pressInterior('bottom'), 'departed');
-  // Step just past top end (< 3 m)
-  for (let t = 0; t < 5 && d.y === 0; t += DT) d.update(DT, rider);
-  assert.ok(d.y > -3, `still within 3 m of top (${d.y.toFixed(2)})`);
-  assert.equal(d.toggleHold(), false, 'rejects hold < 3 m from top');
+  // Idle dock: secretHold is a clean no-op (returns false, no button anim)
+  d.update(0.3, outside);
+  near(d.buttonPress('top'), 0, 1e-9, 'button anim decayed before no-op check');
+  assert.equal(d.secretHold('helm'), false, 'no-op while docked idle (helm)');
+  assert.equal(d.secretHold('top'), false, 'no-op while docked idle (top)');
+  assert.equal(d.buttonPress('top'), 0, 'no button anim on no-op');
 
-  // Move past middle, engage hold -> smoothly decelerates to 0 m/s and holds position
+  // Active 2 s countdown: secretHold cancels cleanly and triggers the pressed pedestal button
+  assert.equal(d.pressExterior('top'), 'countdown');
+  assert.equal(d.secretHold('top'), true, 'secretHold cancels active countdown');
+  assert.equal(d.countdown, 0);
+  assert.equal(d.state, 'idle');
+  near(d.buttonPress('top'), 1, 1e-9, 'top pedestal button plunges on secretHold(top)');
+
+  // Leaving (doors closing & clamps unlocking): secretHold halts cleanly and reopens at departure dock
+  assert.equal(d.pressInterior('bottom'), 'departed');
+  assert.equal(d.leaving, 'top');
+  assert.equal(d.secretHold('top'), true, 'secretHold halts while doors closing');
+  assert.equal(d.docked, 'top');
+  assert.equal(d.leaving, null);
+  for (let t = 0; t < 2.0; t += DT) d.update(DT, outside);
+  assert.equal(d.doorPhase('top'), 1, 'doors reopened after closing halt');
+
+  // Leaving during top clamp unlock phase (doors already shut)
+  assert.equal(d.pressInterior('bottom'), 'departed');
+  for (let t = 0; t < 3.0 && d.doorPhase('top') > 0; t += DT) d.update(DT, outside);
+  d.update(DT, outside); // step one tick into clamp unlock
+  assert.equal(d.leaving, 'top', 'in clamp unlock phase');
+  assert.equal(d.doorPhase('top'), 0, 'doors shut during unlock');
+  assert.ok(d.hallClamps < 1, 'clamps releasing');
+  assert.equal(d.secretHold('bottom'), true, 'secretHold halts during clamp unlock');
+  assert.equal(d.docked, 'top');
+  assert.equal(d.leaving, null);
+  near(d.buttonPress('bottom'), 1, 1e-9, 'bottom pedestal button plunges on secretHold(bottom)');
+  for (let t = 0; t < 3.0; t += DT) d.update(DT, outside);
+  assert.equal(d.hallClamps, 1, 'clamps relocked');
+  assert.equal(d.doorPhase('top'), 1, 'doors reopened after clamp unlock halt');
+
+  // Rejects hold < 1.0 m from top
+  assert.equal(d.pressInterior('bottom'), 'departed');
+  for (let t = 0; t < 5 && d.y === 0; t += DT) d.update(DT, rider);
+  assert.ok(d.y < 0 && d.y > -1.0, `within 1 m of top (${d.y.toFixed(2)})`);
+  assert.equal(d.secretHold('helm'), false, 'rejects hold < 1.0 m from top');
+
+  // Succeeds ~1.2 m clear of top, decelerates smoothly without touching exact y = 0, resumes cleanly
+  for (let t = 0; t < 10 && d.y > -1.2; t += DT) d.update(DT, rider);
+  assert.ok(d.y <= -1.2 && d.y > -2.5, `just clear of top (${d.y.toFixed(2)})`);
+  assert.equal(d.secretHold('top'), true, 'engages hold ~1.2 m from top');
+  assert.equal(d.paused, true);
+  assert.equal(d.state, 'paused');
+  for (let t = 0; t < 6; t += DT) d.update(DT, rider);
+  near(d.velocity, 0, 1e-9, 'decelerated near top to 0 m/s');
+  assert.ok(d.y <= -0.08, `stays clear of exact top dock (${d.y.toFixed(2)})`);
+  assert.equal(d.secretHold('top'), true, 'resumes cleanly from near-top hold');
+  assert.equal(d.paused, false);
+
+  // Mid-shaft hold -> decelerates to 0 m/s -> holds steadily -> resumes via secretHold('helm')
   for (let t = 0; t < 6; t += DT) d.update(DT, rider);
   assert.ok(d.y < -5 && d.y > -65, `mid-shaft at ${d.y.toFixed(2)}`);
   assert.equal(d.canHold(), true);
-  assert.equal(d.toggleHold(), true, 'engaged Observatory Hold');
+  assert.equal(d.secretHold('helm'), true, 'engaged Observatory Hold via helm');
   assert.equal(d.paused, true);
   assert.equal(d.state, 'paused');
+  near(d.buttonPress('helmHold'), 1, 1e-9, 'helm hold button plunges on secretHold(helm)');
   for (let t = 0; t < 6; t += DT) d.update(DT, rider);
   near(d.velocity, 0, 1e-9, 'decelerated smoothly to 0 m/s');
   const heldY = d.y;
   for (let t = 0; t < 3; t += DT) d.update(DT, rider);
   near(d.y, heldY, 1e-9, 'holds position steadily');
 
-  // Resume cleanly via toggleHold and reach bottom
+  // Resume cleanly and test ~1.2 m clear of bottom (plus clamp away from exact -70)
   assert.equal(d.toggleHold(), true, 'resumed Observatory Hold');
   assert.equal(d.paused, false);
-  for (let t = 0; t < 40 && d.docked !== 'bottom'; t += DT) {
+  for (let t = 0; t < 40 && d.y > DISC.bottomY + 1.25; t += DT) {
+    d.update(DT, rider);
+    rider.y = d.y;
+  }
+  assert.ok(d.y >= DISC.bottomY + 1.0 && d.y <= DISC.bottomY + 1.5, `just clear of bottom (${d.y.toFixed(2)})`);
+  assert.equal(d.secretHold('bottom'), true, 'engages hold ~1.2 m from bottom');
+  for (let t = 0; t < 6; t += DT) { d.update(DT, rider); rider.y = d.y; }
+  near(d.velocity, 0, 1e-9, 'decelerated near bottom to 0 m/s');
+  assert.ok(d.y >= DISC.bottomY + 0.08, `stays clear of exact bottom dock (${d.y.toFixed(2)})`);
+  // Resume even if stopped < 1.0 m from bottom
+  d.y = DISC.bottomY + 0.5;
+  assert.equal(d.secretHold('bottom'), true, 'resumes cleanly even < 1.0 m from bottom');
+  for (let t = 0; t < 15 && d.docked !== 'bottom'; t += DT) {
     d.update(DT, rider);
     rider.y = d.y;
   }
@@ -204,17 +268,27 @@ test('disc: interior Helm buttons, Observatory Hold mid-shaft, shelter drill loc
   // Also test resuming from mid-shaft hold by pressing destination/call button
   assert.equal(d.pressInterior('top'), 'departed');
   for (let t = 0; t < 10; t += DT) { d.update(DT, rider); rider.y = d.y; }
-  assert.equal(d.toggleHold(), true);
+  assert.equal(d.secretHold('helm'), true);
   for (let t = 0; t < 6; t += DT) d.update(DT, rider);
   near(d.velocity, 0, 1e-9, 'stopped mid-shaft again');
   assert.equal(d.pressExterior('top'), 'called', 'exterior call resumes paused car');
   for (let t = 0; t < 40 && d.docked !== 'top'; t += DT) { d.update(DT, rider); rider.y = d.y; }
   assert.equal(d.docked, 'top');
 
-  // Shelter drill lockout: hold = 'bottom' seals top dispatch and still delivers car to bottom
+  // Rejects hold < 1.0 m from bottom when departing bottom
+  d.y = DISC.bottomY + 0.5;
+  d.docked = null;
+  d.leaving = null;
+  d.target = 'top';
+  assert.equal(d.secretHold('bottom'), false, 'rejects hold < 1.0 m from bottom');
+
+  // Shelter drill lockout: hold = 'bottom' seals top dispatch & secretHold, and still delivers car to bottom
   d.hold = 'bottom';
   assert.equal(d.pressExterior('top'), 'sealed');
   assert.equal(d.pressInterior('top'), 'sealed');
+  assert.equal(d.secretHold('helm'), false, 'secretHold blocked during shelter seal');
+  assert.equal(d.secretHold('top'), false, 'secretHold(top) blocked during shelter seal');
+  assert.equal(d.secretHold('bottom'), false, 'secretHold(bottom) blocked during shelter seal');
   for (let t = 0; t < 45 && d.docked !== 'bottom'; t += DT) d.update(DT, new Vector3(0, 0, 66));
   assert.equal(d.docked, 'bottom', 'shelter drill delivered car to bottom');
 
@@ -229,13 +303,13 @@ test('disc: interior Helm buttons, Observatory Hold mid-shaft, shelter drill loc
   near(d.buttonPress('bottom'), 0, 1e-9, 'decayed to 0 after ~0.25 s');
 });
 
-test('disc: findTarget returns discCall, discFloor, discHold and explicitly ignores glass display blades', () => {
+test('disc: findTarget hides hold (true secret) while findSecretPedestal matches all 3 pedestals broadly', () => {
   const d = new DiscMover();
   const none = [] as const;
   const noDoor = { ready: false, shut: false, distance: () => 99 };
   const noLever = { ready: false, leverDistance: () => 99 };
 
-  // Top & bottom exterior pedestals -> discCall
+  // Top & bottom exterior pedestals -> discCall, and broad body aim -> findSecretPedestal
   for (const end of ['top', 'bottom'] as const) {
     const ped = end === 'top' ? OCULUS_CONTROLS.topPedestal : OCULUS_CONTROLS.bottomPedestal;
     const btn = discExteriorButtonPos(end);
@@ -243,6 +317,20 @@ test('disc: findTarget returns discCall, discFloor, discHold and explicitly igno
     const eye = { x: feet.x, y: feet.y + 1.65, z: feet.z };
     const dir = new Vector3(btn.x - eye.x, btn.y - eye.y, btn.z - eye.z).normalize();
     assert.deepEqual(findTarget(feet, eye, dir, false, true, none, noDoor, noLever, {}, d), { kind: 'discCall', end }, `discCall ${end}`);
+
+    // Base (+0.25), column (+0.62), head (+0.96) all trigger findSecretPedestal
+    for (const h of [0.25, 0.62, 0.96]) {
+      const look = new Vector3(ped.x - eye.x, ped.y + h - eye.y, ped.z - eye.z).normalize();
+      assert.equal(findSecretPedestal(feet, eye, look, d), end, `secret ${end} at +${h} m`);
+    }
+    // Looking away (opposite direction) -> null
+    const away = dir.clone().negate();
+    assert.equal(findSecretPedestal(feet, eye, away, d), null, `secret ${end} looking away`);
+    // Too far (> 2.8 m) -> null
+    const farFeet = { x: ped.x - 2.4, y: ped.y, z: ped.z - 2.4 };
+    const farEye = { x: farFeet.x, y: farFeet.y + 1.65, z: farFeet.z };
+    const farDir = new Vector3(ped.x - farEye.x, ped.y + 0.62 - farEye.y, ped.z - farEye.z).normalize();
+    assert.equal(findSecretPedestal(farFeet, farEye, farDir, d), null, `secret ${end} too far`);
   }
 
   // Interior Helm top/bottom buttons -> discFloor
@@ -256,7 +344,7 @@ test('disc: findTarget returns discCall, discFloor, discHold and explicitly igno
     assert.deepEqual(findTarget(feetNear, eyeNear, dir, false, true, none, noDoor, noLever, {}, d), { kind: 'discFloor', to, current: to === 'top' }, `discFloor ${to}`);
   }
 
-  // Mid-shaft Helm hold button -> discHold
+  // Mid-shaft Helm third jewel: findTarget NEVER exposes discHold (true secret)
   d.y = -35;
   d.docked = null;
   d.leaving = null;
@@ -265,15 +353,32 @@ test('disc: findTarget returns discCall, discFloor, discHold and explicitly igno
   const feetHold = { x: holdBtn.x - 0.7, y: d.y, z: holdBtn.z + 0.7 };
   const eyeHold = { x: feetHold.x, y: d.y + 1.65, z: feetHold.z };
   const dirHold = new Vector3(holdBtn.x - eyeHold.x, holdBtn.y - eyeHold.y, holdBtn.z - eyeHold.z).normalize();
-  assert.deepEqual(findTarget(feetHold, eyeHold, dirHold, false, true, none, noDoor, noLever, {}, d), { kind: 'discHold', paused: false }, 'discHold mid-shaft');
+  for (const paused of [false, true]) {
+    d.paused = paused;
+    const tHold = findTarget(feetHold, eyeHold, dirHold, false, true, none, noDoor, noLever, {}, d);
+    assert.ok(tHold === null || tHold.kind === 'discFloor', `findTarget hides hold button mid-shaft (paused=${paused})`);
+  }
+  d.paused = false;
 
-  // Looking directly at both glass display blades -> null (zero screen interaction)
+  // Broad body aim on interior Helm (base, column, head) -> 'helm'
+  const hc = discHelmCenter();
+  for (const h of [0.25, 0.62, 0.96]) {
+    const look = new Vector3(hc.x - eyeHold.x, d.y + h - eyeHold.y, hc.z - eyeHold.z).normalize();
+    assert.equal(findSecretPedestal(feetHold, eyeHold, look, d), 'helm', `secret helm at +${h} m`);
+  }
+  assert.equal(findSecretPedestal(feetHold, eyeHold, dirHold.clone().negate(), d), null, 'secret helm looking away');
+  // Standing at car center (> 2.6 m from helm) -> null
+  const lookFromCenter = new Vector3(hc.x - OCULUS.cx, d.y + 0.62 - (d.y + 1.65), hc.z - OCULUS.cz).normalize();
+  assert.equal(findSecretPedestal({ x: OCULUS.cx, y: d.y, z: OCULUS.cz }, { x: OCULUS.cx, y: d.y + 1.65, z: OCULUS.cz }, lookFromCenter, d), null, 'secret helm too far from car center');
+
+  // Looking directly at both glass display blades -> null (zero screen interaction and not a secret pedestal)
   for (const i of [0, 1] as const) {
     const s = discScreenTransform(i);
     const dir = new Vector3(s.x - eyeIn.x, s.y - eyeIn.y, s.z - eyeIn.z).normalize();
     const eyeAtMid = { x: OCULUS.cx, y: d.y + 1.65, z: OCULUS.cz };
     const dirMid = new Vector3(s.x - eyeAtMid.x, d.y + s.y - eyeAtMid.y, s.z - eyeAtMid.z).normalize();
     assert.equal(findTarget({ x: OCULUS.cx, y: d.y, z: OCULUS.cz }, eyeAtMid, dirMid, false, true, none, noDoor, noLever, {}, d), null, `screen${i} returns null`);
+    assert.equal(findSecretPedestal({ x: OCULUS.cx, y: d.y, z: OCULUS.cz }, eyeAtMid, dirMid, d), null, `screen${i} secret returns null`);
     assert.equal(findTarget(feetIn, eyeIn, dir, false, true, none, noDoor, noLever, {}, { ...d, y: 0, docked: 'top', canHold: () => false }), null, `screen${i} returns null while docked`);
   }
 });

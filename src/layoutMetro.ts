@@ -1256,7 +1256,7 @@ const OCULUS_SOUTH = Math.PI * 1.5;
 export const OCULUS_CONTROLS = {
   countdownSeconds: 2.0,
   queuedDwellSeconds: 2.0,
-  holdMinClearance: 3.0,
+  holdMinClearance: 1.0,
   topPedestal: {
     x: -0.98,
     y: 0,
@@ -1334,6 +1334,16 @@ export function discHelmButtonPos(kind: 'top' | 'bottom' | 'hold', discY: number
     x: OCULUS.cx + r * radX + lateral * rightX,
     y: discY + H.buttonY[kind],
     z: OCULUS.cz + r * radZ + lateral * rightZ,
+  };
+}
+
+/** Plan center (x, z) of the interior Helm pedestal inside the Oculus car. */
+export function discHelmCenter(): { x: number; z: number } {
+  const H = OCULUS_CONTROLS.interior.helm;
+  const a = OCULUS_SOUTH + (H.angleDeg * Math.PI) / 180;
+  return {
+    x: OCULUS.cx + H.r * Math.cos(a),
+    z: OCULUS.cz + H.r * Math.sin(a),
   };
 }
 

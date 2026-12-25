@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BOOKING_OFFICE, CONCIERGE, FLAGSHIP_TRACK, GATES, PLAYER } from '../layout';
-import { DISC, LIFTS, OCULUS, OCULUS_CONTROLS, discExteriorButtonPos, discHelmButtonPos } from '../layoutMetro';
+import { DISC, LIFTS, OCULUS, OCULUS_CONTROLS, discExteriorButtonPos, discHelmButtonPos, discHelmCenter } from '../layoutMetro';
 import { disc, type DiscEnd, type DiscState } from '../metro/disc';
 import {
   LIFT_STOPS, LIFT_STOP_LABELS, liftCallButtonPos, liftDoorDir, liftFloorButtonPos, lifts,
@@ -41,8 +41,9 @@ export type Target =
   | { kind: 'sidingDoor' }
   | { kind: 'citadel'; id: string }
   | { kind: 'discCall'; end: DiscEnd }
-  | { kind: 'discFloor'; to: DiscEnd; current: boolean }
-  | { kind: 'discHold'; paused: boolean };
+  | { kind: 'discFloor'; to: DiscEnd; current: boolean };
+
+export type SecretPedestal = 'top' | 'bottom' | 'helm';
 
 export interface DiscTargetSnapshot {
   readonly y: number;
@@ -144,16 +145,13 @@ export function findTarget(
     let bestHelm: Target | null = null;
     let bestDot = 0.86;
     const helmReach = OCULUS_CONTROLS.interior.helm.reach;
-    for (const kind of ['top', 'bottom', 'hold'] as const) {
-      if (kind === 'hold' && !discState.paused && !discState.canHold()) continue;
+    for (const kind of ['top', 'bottom'] as const) {
       const b = discHelmButtonPos(kind, discState.y);
       if (Math.hypot(feet.x - b.x, feet.z - b.z) > helmReach) continue;
       const d = viewDot(eye, fwd, b.x, b.y, b.z);
       if (d > bestDot) {
         bestDot = d;
-        bestHelm = kind === 'hold'
-          ? { kind: 'discHold', paused: discState.paused }
-          : { kind: 'discFloor', to: kind, current: discState.docked === kind && discState.countdown === 0 };
+        bestHelm = { kind: 'discFloor', to: kind, current: discState.docked === kind && discState.countdown === 0 };
       }
     }
     if (bestHelm) return bestHelm;
@@ -216,6 +214,43 @@ export function findTarget(
   return null;
 }
 
+const pedestalBodyDot = (eye: V3, fwd: V3, px: number, pyBase: number, pz: number): number =>
+  Math.max(
+    viewDot(eye, fwd, px, pyBase + 0.25, pz),
+    viewDot(eye, fwd, px, pyBase + 0.62, pz),
+    viewDot(eye, fwd, px, pyBase + 0.96, pz),
+  );
+
+/**
+ * Broad body-aim check for the secret K Hold & Stop across all 3 Oculus lift pedestals
+ * (interior Helm while aboard; top Grand Hall or bottom Crossing exterior pedestal while outside). Pure.
+ */
+export function findSecretPedestal(
+  feet: V3,
+  eye: V3,
+  fwd: V3,
+  discState: DiscTargetSnapshot = disc,
+): SecretPedestal | null {
+  const onOculus = Math.hypot(feet.x - OCULUS.cx, feet.z - OCULUS.cz) <= DISC.r - PLAYER.wallClearance + 0.15
+    && Math.abs(feet.y - discState.y) <= 0.6;
+  if (onOculus) {
+    const h = discHelmCenter();
+    if (Math.hypot(feet.x - h.x, feet.z - h.z) <= 2.6 && pedestalBodyDot(eye, fwd, h.x, discState.y, h.z) > 0.65) {
+      return 'helm';
+    }
+    return null;
+  }
+  let best: { end: DiscEnd; dot: number } | null = null;
+  for (const end of ['top', 'bottom'] as const) {
+    const ped = end === 'top' ? OCULUS_CONTROLS.topPedestal : OCULUS_CONTROLS.bottomPedestal;
+    if (Math.abs(feet.y - ped.y) > 0.8) continue;
+    if (Math.hypot(feet.x - ped.x, feet.z - ped.z) > 2.8) continue;
+    const d = pedestalBodyDot(eye, fwd, ped.x, ped.y, ped.z);
+    if (d > 0.65 && (!best || d > best.dot)) best = { end, dot: d };
+  }
+  return best ? best.end : null;
+}
+
 
 export interface InteractionDeps {
   camera: THREE.PerspectiveCamera;
@@ -238,7 +273,13 @@ export class Interaction {
     this.d = deps;
     if (deps.disabled) return;
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'KeyE' || e.repeat) return;
+      if (e.repeat) return;
+      if (e.code === 'KeyK') {
+        if (this.d.ui.cardVisible || !this.d.isLocked()) return;
+        this.performSecretHold();
+        return;
+      }
+      if (e.code !== 'KeyE') return;
       if (this.d.ui.cardVisible) {
         this.d.ui.dismiss();
         return;
@@ -252,7 +293,7 @@ export class Interaction {
       }
       if (e.button !== 0 || !this.d.isLocked()) return;
       const t = this.currentTarget();
-      if (t && (t.kind === 'discCall' || t.kind === 'discFloor' || t.kind === 'discHold')) {
+      if (t && (t.kind === 'discCall' || t.kind === 'discFloor')) {
         this.perform();
       }
     });
@@ -330,9 +371,6 @@ export class Interaction {
         else ui.setPrompt(to === 'top' ? 'Grand Hall · 0 m' : 'The Crossing · \u221270 m', !this.target.current);
         break;
       }
-      case 'discHold':
-        ui.setPrompt(this.target.paused ? 'Resume journey' : 'Hold mid-shaft', true);
-        break;
     }
   }
 
@@ -388,13 +426,21 @@ export class Interaction {
       this.d.audio.click?.(b.x, b.y, b.z);
       return 'discFloor';
     }
-    if (t.kind === 'discHold') {
-      if (!disc.toggleHold()) return null;
-      const b = discHelmButtonPos('hold', disc.y);
-      this.d.audio.click?.(b.x, b.y, b.z);
-      return 'discHold';
-    }
     return null; // the gate hint is information only
+  }
+
+  /** Secret K Hold & Stop / Resume when broadly facing any Oculus lift pedestal. */
+  performSecretHold(): SecretPedestal | null {
+    if (this.d.disabled) return null;
+    const cam = this.d.camera;
+    cam.getWorldDirection(this.fwd);
+    cam.getWorldPosition(this.eye);
+    const ped = findSecretPedestal(this.d.feet, this.eye, this.fwd);
+    if (!ped) return null;
+    if (!disc.secretHold(ped)) return null;
+    const b = ped === 'helm' ? discHelmButtonPos('hold', disc.y) : discExteriorButtonPos(ped);
+    this.d.audio.click?.(b.x, b.y, b.z);
+    return ped;
   }
 
   /**

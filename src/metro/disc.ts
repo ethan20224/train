@@ -263,17 +263,54 @@ export class DiscMover {
     return 'queued';
   }
 
-  /** Interior Helm Observatory Hold / Resume toggle mid-shaft. */
-  toggleHold(): boolean {
+  /** Secret K Hold & Stop / Resume from any of the three pedestals ('top' | 'bottom' | 'helm'). */
+  secretHold(source: 'top' | 'bottom' | 'helm' = 'helm'): boolean {
+    if (this.hold !== null) return false;
+    const btnKey: DiscButtonKey = source === 'helm' ? 'helmHold' : source;
+
+    // 1. Always allow resuming when already paused (even if deceleration stopped < 1 m from a dock).
     if (this.paused) {
       this.paused = false;
-      this.triggerButton('helmHold');
+      this.triggerButton(btnKey);
       return true;
     }
+
+    // 2. Doors closing or clamps releasing before departure: halt cleanly and reopen at the departure dock.
+    if (this.leaving !== null) {
+      this.docked = this.leaving;
+      this.leaving = null;
+      this.target = this.docked;
+      this.countdown = 0;
+      this.countdownEnd = null;
+      this.queuedCall = null;
+      this.queuedDwell = 0;
+      this.triggerButton(btnKey);
+      return true;
+    }
+
+    // 3. Docked with an active boarding countdown or pending queued return: cancel cleanly.
+    if (this.docked !== null) {
+      if (this.countdown > 0 || this.queuedCall !== null) {
+        this.countdown = 0;
+        this.countdownEnd = null;
+        this.queuedCall = null;
+        this.queuedDwell = 0;
+        this.triggerButton(btnKey);
+        return true;
+      }
+      return false;
+    }
+
+    // 4. Moving mid-shaft: engage Observatory Hold once >= holdMinClearance (1.0 m) clear of both ends.
     if (!this.canHold()) return false;
     this.paused = true;
-    this.triggerButton('helmHold');
+    this.triggerButton(btnKey);
     return true;
+  }
+
+  /** Alias for secretHold('helm'). */
+  toggleHold(): boolean {
+    return this.secretHold('helm');
   }
 
   update(dt: number, p: { x: number; y: number; z: number }): void {
@@ -340,8 +377,9 @@ export class DiscMover {
         if (Math.abs(this.velocity) <= decel) this.velocity = 0;
         else this.velocity -= Math.sign(this.velocity) * decel;
         this.y += this.velocity * dt;
-        if (this.y > DISC.topY) { this.y = DISC.topY; this.velocity = 0; }
-        if (this.y < DISC.bottomY) { this.y = DISC.bottomY; this.velocity = 0; }
+        const pad = 0.08;
+        if (this.y > DISC.topY - pad) { this.y = DISC.topY - pad; this.velocity = 0; }
+        if (this.y < DISC.bottomY + pad) { this.y = DISC.bottomY + pad; this.velocity = 0; }
       } else {
         const ty = endY(this.target);
         const diff = ty - this.y;
