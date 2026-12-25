@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BALCONY, BOOKING_OFFICE, STAIR } from '../../../layout';
+import { BALCONY, BOOKING_OFFICE, LOUNGE_ROOM, STAIR } from '../../../layout';
 import { bookingWindowOutline } from '../../hotel/layoutData';
 import type { MaterialLibrary } from '../../../core/types';
 import { GeoBag, boxMM, latheMeters, lineFrames, sweep, v3, type P2 } from '../../concourse/geo';
@@ -29,9 +29,11 @@ function arcadeWall(bags: Bags): void {
     const prof: P2[] = CORNICE_PROFILE.map(([a, b]): P2 => [a * 0.82, 5.0 + (b - 22.6) * (1.0 / 1.4)]);
     bags.stone.add(sweep(prof, lineFrames(v3(x0, 0, BALCONY.zMax), v3(x1, 0, BALCONY.zMax), v3(0, 0, 1), v3(0, 1, 0)), { caps: true }));
   }
-  // skirting along the south wall on the deck
-  const prof: P2[] = [[0.2, 6.0], [0.2, 6.55], [0.14, 6.62], [0.0, 6.62]];
-  bags.dark.add(sweep(prof, lineFrames(v3(-29.8, 0, 0), v3(29.8, 0, 0), v3(0, 0, 1), v3(0, 1, 0)), { caps: true }));
+  // skirting along the south wall on the deck (interrupted at the lounge doorway + architrave to match shell.ts)
+  const prof: P2[] = [[0.2, 6.0], [0.2, 6.55], [0.14, 6.62], [0.0, 6.62], [0.0, 6.0]];
+  for (const [a, b] of [[-29.8, LOUNGE_ROOM.door.xMin - 0.62], [LOUNGE_ROOM.door.xMax + 0.62, 29.8]] as const) {
+    bags.dark.add(sweep(prof, lineFrames(v3(a, 0, 0), v3(b, 0, 0), v3(0, 0, 1), v3(0, 1, 0)), { caps: true }));
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

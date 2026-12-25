@@ -611,7 +611,8 @@ export function buildLounge(inp: LoungeInput): LoungeResult {
     wood.add(rbx(stile, 0, -th, leafW - stile, 0.22, th, 0.01));
     wood.add(rbx(stile, 1.0, -th, leafW - stile, gy0, th, 0.01));
     wood.add(rbx(stile, gy1, -th, leafW - stile, leafH, th, 0.01));
-    // raised bottom panel (both faces) and glass beads
+    // solid recessed backing board + raised bottom panel (both faces) and glass beads
+    wood.add(bx(stile - 0.005, 0.215, -th * 0.65, leafW - stile + 0.005, 1.005, th * 0.65));
     wood.add(rbx(stile + 0.04, 0.26, -th - 0.014, leafW - stile - 0.04, 0.96, th + 0.014, 0.012));
     for (const zz of [-th - 0.016, th + 0.016]) brass.add(bx(stile + 0.06, 0.28, zz - 0.002, leafW - stile - 0.06, 0.285, zz + 0.002));
     const bead = 0.03;

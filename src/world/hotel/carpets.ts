@@ -50,8 +50,8 @@ function stairRunner(width: number): { positions: number[]; uvs: number[]; index
     idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
     v += dv;
   };
-  // landing strip: in grand, extend gracefully from the lounge brass threshold (z=0.25) to the stair; classic keeps 7.0
-  quad([STAIR.topY + LIFT, hallVersion === 'grand' ? 0.25 : 7.0], [STAIR.topY + LIFT, STAIR.zMin + 0.045]);
+  // landing strip: in grand, extend gracefully from the lounge brass threshold (z=0.025) to the stair; classic keeps 7.0
+  quad([STAIR.topY + LIFT, hallVersion === 'grand' ? 0.025 : 7.0], [STAIR.topY + LIFT, STAIR.zMin + 0.045]);
   for (let k = 0; k < STAIR.risers; k++) {
     const z = STAIR.zMin + STAIR.treadDepth * k + 0.045;
     const top = STAIR.topY - STAIR.riserHeight * (k + 1) + LIFT;
