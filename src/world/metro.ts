@@ -24,6 +24,7 @@ import { buildVoidShell } from './metro/void';
 import { createGhostStation } from './metro/ghostStation';
 import { buildDisc } from './metro/disc';
 import { createDiscDisplays } from './metro/discDisplays';
+import { computeDoorSeamGlow, createDoorEtchingAtlas } from './metro/discDoorArt';
 import { buildMegaLift } from './metro/megaLift';
 import { buildThresholdFixtures } from './metro/gates';
 import { buildBuriedSky } from './metro/sky';
@@ -58,7 +59,7 @@ import { cullStaticMesh, type InstanceCuller } from './metro/instanceCull';
 import { mergeStaticMeshes } from './metro/mergeStatic';
 
 /** Disc height held for a preset's composition. */
-const STAGED_DISC_Y: Partial<Record<PresetName, number>> = { midride: -13, guidearm: -13, mast: -25.9, docked: -70, discglassaway: -70, discsleeve: -9.2, discsleeveside: -9.6, discslot: -4.6, sealiris: -70, sealabove: -70, sealhall: -70, sealhatches: -70, shelterslotsealed: -70, shelteramber: -70, sheltertrain: -70, capsule: -16.2, capsuledeep: -40.5, capsulefloor: -13, discinterior: -34, discscreen: -34 };
+const STAGED_DISC_Y: Partial<Record<PresetName, number>> = { midride: -13, guidearm: -13, mast: -25.9, docked: -70, discglassaway: -70, discsleeve: -9.2, discsleeveside: -9.6, discslot: -4.6, sealiris: -70, sealabove: -70, sealhall: -70, sealhatches: -70, shelterslotsealed: -70, shelteramber: -70, sheltertrain: -70, capsule: -16.2, capsuledeep: -40.5, capsulefloor: -13, discinterior: -34, discscreen: -34, discscreen1910: 0, discscreenwipe: -32, discscreen1: -34 };
 /** Doors and clamps of the hall enclosure [0..1] held for a preset (otherwise: shut and released whenever the disc is staged away). */
 const STAGED_HALL_DOORS: Partial<Record<PresetName, readonly [number, number]>> = { discdrive: [0.42, 1] };
 const CLAMP_SOUND_AT = new THREE.Vector3(OCULUS.cx, DISC.topY + 0.3, OCULUS.cz - 3);
@@ -211,6 +212,10 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   };
 
   const discDisplays = createDiscDisplays(ctx.renderer);
+  const doorEtching = createDoorEtchingAtlas(ctx.renderer);
+  const carDoorGlow = new THREE.Vector3();
+  const topDoorGlow = new THREE.Vector3();
+  const wellDoorGlow = new THREE.Vector3();
   const sinking = buildDisc(ctx.materials, kit, VESPER.topY);
   sinking.group.position.y = disc.y;
   voidGroup.add(sinking.group);
@@ -223,8 +228,8 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   let stagedPreset: PresetName | null = null;
   let clamped = disc.hallClamps === 1;
   const metroAssets = await assetsLoading;
-  sinking.mountInterior(metroAssets, discDisplays);
-  oculus.mountPedestal(metroAssets, discDisplays);
+  sinking.mountInterior(metroAssets, discDisplays, doorEtching);
+  oculus.mountPedestal(metroAssets, discDisplays, doorEtching);
   crossing.mountPedestal(metroAssets, discDisplays);
   const fixtures = buildThresholdFixtures(ctx.materials, kit, {
     assets: metroAssets,
@@ -256,6 +261,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
       dayNightMode: dayNight.mode,
       sunOcclusion: dayNight.state.sunOcclusion,
       shelterEngaged: shelterState.engaged,
+      exhibition: stagedDiscY === null && disc.exhibition,
       realClock,
     }, force);
   };
@@ -266,6 +272,11 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     const live = stagedDiscY === null, floorDoors = live ? disc.doorPhase('bottom') : stagedDiscY === DISC.bottomY ? 1 : 0;
     const held = stagedPreset ? STAGED_HALL_DOORS[stagedPreset] : undefined;
     const hallDoors = held?.[0] ?? (live ? disc.doorPhase('top') : 0), clamps = held?.[1] ?? (live ? disc.hallClamps : 0);
+    const exhibition = live && disc.exhibition;
+    const doorMoving = live && (disc.state === 'countdown' || disc.state === 'closing' || disc.state === 'opening' || disc.state === 'moving');
+    computeDoorSeamGlow(carDoorGlow, { era: 'auto', discY, active: doorMoving, paused: live && disc.paused, sealed: shelterState.engaged, exhibition, realClock });
+    computeDoorSeamGlow(topDoorGlow, { era: '1910', discY, active: live && ((disc.countdown > 0 && disc.countdownEnd === 'top') || disc.leaving === 'top' || (hallDoors > 0.01 && hallDoors < 0.99)), paused: live && disc.paused, sealed: shelterState.engaged && disc.hold !== 'top', exhibition, realClock });
+    computeDoorSeamGlow(wellDoorGlow, { era: '2035', discY, active: live && ((disc.countdown > 0 && disc.countdownEnd === 'bottom') || disc.leaving === 'bottom' || (floorDoors > 0.01 && floorDoors < 0.99)), paused: live && disc.paused, sealed: shelterState.engaged && disc.hold !== 'bottom', exhibition, realClock });
     sinking.update(
       discY,
       floorDoors,
@@ -277,6 +288,9 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
         paused: live ? disc.paused : false,
         canHold: live ? disc.canHold() : false,
         sealed: shelterState.engaged,
+        exhibition,
+        carDoorGlow,
+        wellDoorGlow,
       },
       realClock,
     ); // the car's doors move with those of the landing it stands at
@@ -286,11 +300,11 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     oculus.update(
       { discY, doors: hallDoors, clamps },
       feet,
-      { press: disc.buttonPress('top'), active: live && topActive, sealed: shelterState.engaged && disc.hold !== 'top', paused: live && disc.paused },
+      { press: disc.buttonPress('top'), active: live && topActive, sealed: shelterState.engaged && disc.hold !== 'top', paused: live && disc.paused, exhibition, doorGlow: topDoorGlow },
       realClock,
     );
     crossing.updatePedestal(
-      { press: disc.buttonPress('bottom'), active: live && botActive, sealed: shelterState.engaged && disc.hold !== 'bottom', paused: live && disc.paused },
+      { press: disc.buttonPress('bottom'), active: live && botActive, sealed: shelterState.engaged && disc.hold !== 'bottom', paused: live && disc.paused, exhibition },
       realClock,
     );
     syncDiscDisplays(discY);
@@ -331,7 +345,7 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     ...sinking.wellDeepMaterials, ...megaLift.deepMaterials, ...esc.deepMaterials, ...newels.deepMaterials, ...trainsView.pbrMaterials, ...droplets.deepMaterials, ...mapWall.deepMaterials, ...forest.deepMaterials, ...stream.deepMaterials, ...walks.deepMaterials, ...infoScreens.deepMaterials, ...platformKit.deepMaterials, ...shelter.deepMaterials,
   ];
   for (const m of root.userData.deepMaterials as THREE.Material[]) installWorkLight(m); // the drill's hanging lamps light the whole cavern
-  root.userData.bothZoneMaterials = [...liftsView.bothZoneMaterials, ...funicularView.bothZoneMaterials, ...megaLift.bothZoneMaterials, ...sinking.bothZoneMaterials, discDisplays.material];
+  root.userData.bothZoneMaterials = [...liftsView.bothZoneMaterials, ...funicularView.bothZoneMaterials, ...megaLift.bothZoneMaterials, ...sinking.bothZoneMaterials, discDisplays.material, doorEtching.material];
   const voidMats = new Set<THREE.MeshStandardMaterial>();
   voidGroup.traverse((o) => {
     const mat = (o as THREE.Mesh).material;

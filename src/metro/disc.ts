@@ -79,6 +79,8 @@ export class DiscMover {
   private queuedDwell = 0;
   /** Observatory Hold mid-shaft pause state. */
   paused = false;
+  /** Secret hold-K Exhibition / Observatory slow-ride mode (stays on until toggled off). */
+  exhibition = false;
   /** The end it still stands at while the doors close or clamps unlock. */
   leaving: DiscEnd | null = null;
   private byRider = false;
@@ -313,6 +315,14 @@ export class DiscMover {
     return this.secretHold('helm');
   }
 
+  /** Secret hold-K Exhibition / Observatory slow-ride mode toggle (stays on until toggled off; blocked during shelter seal). */
+  toggleExhibition(source: 'top' | 'bottom' | 'helm' = 'helm'): boolean {
+    if (this.hold !== null) return false;
+    this.exhibition = !this.exhibition;
+    this.triggerButton(source === 'helm' ? 'helmHold' : source);
+    return true;
+  }
+
   update(dt: number, p: { x: number; y: number; z: number }): void {
     const prevY = this.y;
     const pressDecay = dt / BUTTON_PRESS_SECONDS;
@@ -392,9 +402,23 @@ export class DiscMover {
           else this.velocity -= Math.sign(this.velocity) * decel;
           this.y += this.velocity * dt;
         } else {
-          const want = Math.max(DISC.minSpeed, Math.min(DISC.vmax, Math.sqrt(2 * DISC.accel * rem)));
+          const skyDip = Math.exp(-(((this.y - -32) / 4.5) ** 2));
+          const bridgeDip = Math.exp(-(((this.y - -46) / 4.0) ** 2));
+          const slow = this.exhibition && this.hold === null;
+          const maxSpd = slow
+            ? Math.max(0.32, 0.88 - 0.50 * skyDip - 0.42 * bridgeDip)
+            : DISC.vmax;
+          const accel = slow ? 0.25 : DISC.accel;
+          const brakeEnvelope = Math.max(DISC.minSpeed, Math.sqrt(2 * accel * rem));
+          const want = Math.min(maxSpd, brakeEnvelope);
           const curSpd = Math.abs(this.velocity);
-          const nextSpd = curSpd < want ? Math.min(want, curSpd + DISC.accel * dt) : want;
+          let nextSpd: number;
+          if (curSpd < want) {
+            nextSpd = Math.min(want, curSpd + accel * dt);
+          } else {
+            const eased = Math.max(want, curSpd - DISC.accel * 1.2 * dt);
+            nextSpd = Math.min(eased, brakeEnvelope);
+          }
           const move = Math.min(rem, nextSpd * dt);
           this.y += dir * move;
           this.velocity = dir * nextSpd;
