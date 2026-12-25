@@ -134,8 +134,8 @@ export class MetroAudio {
   private readonly discMotorGain: GainNode;
   private readonly discAirGain: GainNode;
   private discPrevY: number = DISC.topY;
-  private discPrevTopOpen = true;
-  private discPrevBotOpen = false;
+  private discPrevTopDoor = disc.doorPhase('top');
+  private discPrevBotDoor = disc.doorPhase('bottom');
   private discActive = false;
 
   private readonly liftVoices: LiftVoice[] = [];
@@ -599,20 +599,24 @@ export class MetroAudio {
       this.discMotorGain.gain.setTargetAtTime(0.045 * move, now, 0.15);
       this.discAirGain.gain.setTargetAtTime(0.055 * move * move, now, 0.18);
 
-      const topOpen = disc.gateOpen('top');
-      if (topOpen !== this.discPrevTopOpen) {
-        this.discPrevTopOpen = topOpen;
-        if (Math.hypot(lx - OCULUS.cx, ly - DISC.topY, lz - (OCULUS.cz - OCULUS.curbOuterR)) < 32) {
-          this.pneumaticSlide(OCULUS.cx, DISC.topY + 0.9, OCULUS.cz - OCULUS.curbOuterR, topOpen, 0.42, 0.085);
+      const topDoor = disc.doorPhase('top');
+      if (Math.hypot(lx - OCULUS.cx, ly - DISC.topY, lz - (OCULUS.cz - OCULUS.curbOuterR)) < 32) {
+        if (this.discPrevTopDoor <= 0.02 && topDoor > 0.02) {
+          this.pneumaticSlide(OCULUS.cx, DISC.topY + 0.9, OCULUS.cz - OCULUS.curbOuterR, true, 0.42, 0.085);
+        } else if (this.discPrevTopDoor >= 0.98 && topDoor < 0.98) {
+          this.pneumaticSlide(OCULUS.cx, DISC.topY + 0.9, OCULUS.cz - OCULUS.curbOuterR, false, 0.42, 0.085);
         }
       }
-      const botOpen = disc.gateOpen('bottom');
-      if (botOpen !== this.discPrevBotOpen) {
-        this.discPrevBotOpen = botOpen;
-        if (Math.hypot(lx - OCULUS.cx, ly - DISC.bottomY, lz - (OCULUS.cz - DISC.wellR)) < 35) {
-          this.pneumaticSlide(OCULUS.cx, DISC.bottomY + 1.0, OCULUS.cz - DISC.wellR, botOpen, 0.42, 0.085);
+      this.discPrevTopDoor = topDoor;
+      const botDoor = disc.doorPhase('bottom');
+      if (Math.hypot(lx - OCULUS.cx, ly - DISC.bottomY, lz - (OCULUS.cz - DISC.wellR)) < 35) {
+        if (this.discPrevBotDoor <= 0.02 && botDoor > 0.02) {
+          this.pneumaticSlide(OCULUS.cx, DISC.bottomY + 1.0, OCULUS.cz - DISC.wellR, true, 0.42, 0.085);
+        } else if (this.discPrevBotDoor >= 0.98 && botDoor < 0.98) {
+          this.pneumaticSlide(OCULUS.cx, DISC.bottomY + 1.0, OCULUS.cz - DISC.wellR, false, 0.42, 0.085);
         }
       }
+      this.discPrevBotDoor = botDoor;
     }
 
     // 4. Twin glass capsule lifts (Lift 0 & Lift 1 — including empty twin passing nearby!)

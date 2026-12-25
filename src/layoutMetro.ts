@@ -1247,6 +1247,142 @@ export function hallValidatorObstacleCircles(): Array<{ x: number; z: number; r:
   return ([-1, 1] as const).map((s) => ({ x: s * HALL_VALIDATOR.x, z: HALL_VALIDATOR.z, r: HALL_VALIDATOR.obstacleR }));
 }
 
+const OCULUS_SOUTH = Math.PI * 1.5;
+
+/**
+ * Manual controls and interior fittings for the Oculus Mega Lift (single source of truth).
+ * Top gangway deliberately carries no static obstacle circle so x in [-0.8, 0.8] stays unobstructed.
+ */
+export const OCULUS_CONTROLS = {
+  countdownSeconds: 2.0,
+  queuedDwellSeconds: 2.0,
+  holdMinClearance: 3.0,
+  topPedestal: {
+    x: -0.98,
+    y: 0,
+    z: 69.55,
+    yaw: 0.42,
+    buttonPos: [-0.957, 0.9244, 69.500] as const,
+    reach: 2.5,
+  },
+  bottomPedestal: {
+    x: -1.78,
+    y: -70,
+    z: 70.00,
+    yaw: 0.42,
+    buttonPos: [-1.780, -68.9645, 70.000] as const,
+    obstacleR: 0.16,
+    reach: 2.5,
+  },
+  interior: {
+    helm: {
+      angleDeg: 27,
+      r: 3.04,
+      buttonY: { top: 0.99, bottom: 0.99, hold: 0.93 },
+      reach: 2.1,
+      obstacleR: 0.22,
+    },
+    screens: {
+      anglesDeg: [-56.25, 56.25] as const,
+      r: 3.22,
+      centerY: 1.46,
+    },
+    bench: {
+      halfAngleDeg: 26,
+      rInner: 2.86,
+      rOuter: 3.26,
+      seatH: 0.45,
+    },
+    railRests: {
+      anglesDeg: [-101.25, 101.25] as const,
+      r: 3.29,
+      y: 1.0,
+    },
+    domeRing: {
+      y: 2.74,
+      rInner: 1.02,
+      rOuter: 1.16,
+    },
+  },
+} as const;
+
+/** Static obstacle circle for the Crossing-level Oculus lift pedestal (none on the top gangway). */
+export function oculusControlObstacleCircles(): Array<{ x: number; z: number; r: number; level: number }> {
+  const b = OCULUS_CONTROLS.bottomPedestal;
+  return [{ x: b.x, z: b.z, r: b.obstacleR, level: VESPER.topY }];
+}
+
+/** World position of the exterior call button for either end of the Oculus Mega Lift. */
+export function discExteriorButtonPos(end: 'top' | 'bottom'): { x: number; y: number; z: number } {
+  const [x, y, z] = (end === 'top' ? OCULUS_CONTROLS.topPedestal : OCULUS_CONTROLS.bottomPedestal).buttonPos;
+  return { x, y, z };
+}
+
+/** World position of one interior Helm button ('top' | 'bottom' | 'hold') when the disc sits at `discY`. */
+export function discHelmButtonPos(kind: 'top' | 'bottom' | 'hold', discY: number): { x: number; y: number; z: number } {
+  const H = OCULUS_CONTROLS.interior.helm;
+  const a = OCULUS_SOUTH + (H.angleDeg * Math.PI) / 180;
+  const radX = Math.cos(a);
+  const radZ = Math.sin(a);
+  // Looking outward from car center toward the helm: right tangent = fwd × up = (-sin a, 0, cos a).
+  const rightX = -radZ;
+  const rightZ = radX;
+  const lateral = kind === 'top' ? -0.055 : kind === 'bottom' ? 0.055 : 0;
+  const inward = -0.03;
+  const r = H.r + inward;
+  return {
+    x: OCULUS.cx + r * radX + lateral * rightX,
+    y: discY + H.buttonY[kind],
+    z: OCULUS.cz + r * radZ + lateral * rightZ,
+  };
+}
+
+/** Plan center and geometry of the north crescent observatory bench inside the Oculus car. */
+export function discBenchCenter(): {
+  x: number;
+  z: number;
+  rInner: number;
+  rOuter: number;
+  halfAngleDeg: number;
+  angle: number;
+} {
+  const B = OCULUS_CONTROLS.interior.bench;
+  const angle = OCULUS_SOUTH + Math.PI;
+  const rMid = (B.rInner + B.rOuter) / 2;
+  return {
+    x: OCULUS.cx + rMid * Math.cos(angle),
+    z: OCULUS.cz + rMid * Math.sin(angle),
+    rInner: B.rInner,
+    rOuter: B.rOuter,
+    halfAngleDeg: B.halfAngleDeg,
+    angle,
+  };
+}
+
+/** Car-local position (y relative to disc floor) and yaw (rotating local +Z toward car axis) of interior ambient glass blade `index`. */
+export function discScreenTransform(index: 0 | 1): {
+  x: number;
+  y: number;
+  z: number;
+  angle: number;
+  angleDeg: number;
+  yaw: number;
+} {
+  const S = OCULUS_CONTROLS.interior.screens;
+  const angleDeg = S.anglesDeg[index];
+  const angle = OCULUS_SOUTH + (angleDeg * Math.PI) / 180;
+  const radX = Math.cos(angle);
+  const radZ = Math.sin(angle);
+  return {
+    x: OCULUS.cx + S.r * radX,
+    y: S.centerY,
+    z: OCULUS.cz + S.r * radZ,
+    angle,
+    angleDeg,
+    yaw: Math.atan2(-radX, -radZ),
+  };
+}
+
 /**
  * Docking ring round the Crossing-floor well: a round dark stone collar, all but flush with the floor, wide enough to carry the four masts;
  * and the cradle ring with buffer blocks in the pit below it.

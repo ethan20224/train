@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { MaterialLibrary } from '../../core/types';
+import type { MaterialLibrary, MaterialName } from '../../core/types';
 import {
-  CAVERN, CROSSING, DISC, DOCK_RING, FUNICULAR, GANGWAY, GLASS_FLOOR, LIFTS, LIFT_SPINE, OCULUS, OPENING_GUARD, PSD, TRENCH, VESPER, liftShaftOutline,
+  CAVERN, CROSSING, DISC, DOCK_RING, FUNICULAR, GANGWAY, GLASS_FLOOR, LIFTS, LIFT_SPINE, OCULUS, OCULUS_CONTROLS, OPENING_GUARD, PSD, TRENCH, VESPER, liftShaftOutline,
 } from '../../layoutMetro';
+import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { trackOf } from '../../metro/tracks';
 import { formatTransomText } from '../../metro/choreography';
 import { LINE_COLORS } from '../../metro/trainModel';
 import { GeoBag, boxMM, sweep, v3, type Frame, type P2 } from '../concourse/geo';
+import type { MetroAssets } from './assets';
+import type { DiscDisplays } from './discDisplays';
 import { GARDEN_TILE, type MetroMaterials } from './materials';
 import { LIFT_DETAIL, cradleGeos, dockingRingGeo, gangwaySillGeo, slotLiners, wellBalustrade, wellHole } from './megaLift';
 import { guardRun } from './openingGuard';
@@ -47,6 +50,12 @@ const CROSSING_DETAIL = {
   trenchCurbTopY: -71.55,
 } as const;
 
+export interface CrossingPedestalState {
+  press: number;   // 0..1 button plunge
+  active: boolean; // countdown or en-route call
+  sealed: boolean; // shelter drill hold
+}
+
 export interface CrossingBuild {
   group: THREE.Group;
   /** Screen door controllers indexed [track0 (eastbound), track1 (westbound)], driven by Phase 4. */
@@ -54,6 +63,10 @@ export interface CrossingBuild {
   deepMaterials: THREE.Material[];
   /** Floor materials lying under the Meridian bridge: they take the flicker of a crossing train (bridgeLight.ts). */
   flickerMaterials: THREE.MeshStandardMaterial[];
+  /** Mount the 2035 pure stainless Crossing-level lift call pedestal beside the well gate (zero bronze/brass). */
+  mountPedestal(assets: MetroAssets, displays: DiscDisplays): THREE.Material[];
+  /** Animate the Crossing pedestal button plunge and backlit halo ring. */
+  updatePedestal(state: CrossingPedestalState, realClock: number): void;
 }
 
 interface Rect2 { x0: number; z0: number; x1: number; z1: number }
@@ -601,10 +614,88 @@ export function buildCrossing(lib: MaterialLibrary, kit: MetroMaterials, rendere
   addM(slabBodyBag.merge(), slabBodyMat, 'crossingSlabBody');
   group.add(psdBank.group, tracks.group);
 
+  const deepMaterials: THREE.Material[] = [stainlessMat, inlayMat, slabBodyMat, glassPanelMat, ...psdBank.deepMaterials, ...tracks.deepMaterials];
+  const BOT_BTN_NORMAL = v3(0, 0.8290, 0.5592).normalize();
+  const BTN_PLUNGE_M = 0.0025;
+  let pedBtn: THREE.Object3D | null = null;
+  let pedBtnBase: THREE.Vector3 | null = null;
+  let pedRingMat: THREE.MeshStandardMaterial | null = null;
+  let pedMounted = false;
+
+  const mountPedestal = (assets: MetroAssets, displays: DiscDisplays): THREE.Material[] => {
+    if (pedMounted) return [];
+    pedMounted = true;
+    const P = OCULUS_CONTROLS.bottomPedestal;
+    const ped = assets.node('oculus:pedestal_bottom').clone(true);
+    ped.name = 'crossingPedestalBottom';
+    ped.position.set(P.x, P.y, P.z);
+    // glTF front is +Z; rotateY(PI - yaw) with yaw=0.42 faces (+sin 0.42, 0, -cos 0.42) toward the approaching walker at z = 66.
+    ped.rotation.set(0, Math.PI - P.yaw, 0);
+
+    const satinMat = (lib.get('metroSteelSatin' as MaterialName) as THREE.MeshStandardMaterial).clone();
+    satinMat.name = 'metroDeepPedestalSatin';
+    const glassBlackMat = (lib.get('metroGlassBlack' as MaterialName) as THREE.MeshStandardMaterial).clone();
+    glassBlackMat.name = 'metroDeepPedestalGlass';
+    pedRingMat = new THREE.MeshStandardMaterial({
+      name: 'metroDeepPedestalRing',
+      color: 0x101419,
+      emissive: 0xe6f1fc,
+      emissiveIntensity: 0.85,
+      roughness: 0.25,
+      metalness: 0.0,
+    });
+    excludeDirectionalLight(pedRingMat);
+
+    const added: THREE.Material[] = [satinMat, glassBlackMat, pedRingMat];
+    deepMaterials.push(...added);
+
+    ped.traverse((o) => {
+      const n = String(o.userData.name ?? o.name);
+      if (n === 'oculus:pedestal_bottom_button') {
+        pedBtn = o;
+        pedBtnBase = o.position.clone();
+      }
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.userData.noShadow = true;
+      if (n === 'oculus:pedestal_bottom_screen') {
+        mesh.geometry = mesh.geometry.clone();
+        displays.applyRegionUVs(mesh.geometry, 'bottomStrip');
+        mesh.material = displays.material;
+      } else if (n === 'oculus:pedestal_bottom_ring') {
+        mesh.material = pedRingMat!;
+      } else {
+        const matName = String(mesh.userData.mat ?? '');
+        // Pure 2035 vocabulary: brushed stainless, satin button, dark stone foot, obsidian glass — zero bronze/brass.
+        if (matName === 'metroSteelBrushed') mesh.material = kit.deep.stainless;
+        else if (matName === 'metroSteelSatin') mesh.material = satinMat;
+        else if (matName === 'metroStoneDark') mesh.material = kit.deepStone.dark;
+        else if (matName === 'metroGlassBlack') mesh.material = glassBlackMat;
+      }
+    });
+    group.add(ped);
+    return added;
+  };
+
   return {
     group,
     psdRows: [psdBank.rows[0]!, psdBank.rows[1]!],
-    deepMaterials: [stainlessMat, inlayMat, slabBodyMat, glassPanelMat, ...psdBank.deepMaterials, ...tracks.deepMaterials],
+    deepMaterials,
     flickerMaterials: [kit.deepStone.garden, kit.deepStone.dark, inlayMat, glassPanelMat],
+    mountPedestal,
+    updatePedestal(state: CrossingPedestalState, realClock: number): void {
+      if (!pedBtn || !pedBtnBase || !pedRingMat) return;
+      pedBtn.position.copy(pedBtnBase).addScaledVector(BOT_BTN_NORMAL, -BTN_PLUNGE_M * state.press);
+      if (state.sealed) {
+        pedRingMat.emissive.setHex(0xd89a45);
+        pedRingMat.emissiveIntensity = 0.55;
+      } else if (state.active) {
+        pedRingMat.emissive.setHex(0xe6f1fc);
+        pedRingMat.emissiveIntensity = 0.85 + 0.75 * (0.5 + 0.5 * Math.sin(realClock * 3.8));
+      } else {
+        pedRingMat.emissive.setHex(0xe6f1fc);
+        pedRingMat.emissiveIntensity = 0.85;
+      }
+    },
   };
 }

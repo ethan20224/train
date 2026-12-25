@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BOOKING_OFFICE, CONCIERGE, FLAGSHIP_TRACK, GATES, PLAYER } from '../layout';
-import { LIFTS } from '../layoutMetro';
+import { DISC, LIFTS, OCULUS, OCULUS_CONTROLS, discExteriorButtonPos, discHelmButtonPos } from '../layoutMetro';
+import { disc, type DiscEnd, type DiscState } from '../metro/disc';
 import {
   LIFT_STOPS, LIFT_STOP_LABELS, liftCallButtonPos, liftDoorDir, liftFloorButtonPos, lifts,
   type LiftSnapshot, type LiftStop,
@@ -38,7 +39,24 @@ export type Target =
   | { kind: 'wicket'; id: WicketId }
   | { kind: 'vaultDoor' }
   | { kind: 'sidingDoor' }
-  | { kind: 'citadel'; id: string };
+  | { kind: 'citadel'; id: string }
+  | { kind: 'discCall'; end: DiscEnd }
+  | { kind: 'discFloor'; to: DiscEnd; current: boolean }
+  | { kind: 'discHold'; paused: boolean };
+
+export interface DiscTargetSnapshot {
+  readonly y: number;
+  readonly docked: DiscEnd | null;
+  readonly leaving: DiscEnd | null;
+  readonly target: DiscEnd;
+  readonly state: DiscState;
+  readonly hold: DiscEnd | null;
+  readonly paused: boolean;
+  readonly countdown: number;
+  readonly countdownEnd: DiscEnd | null;
+  readonly queuedCall: DiscEnd | null;
+  canHold(): boolean;
+}
 
 interface V3 {
   x: number;
@@ -74,6 +92,7 @@ export function findTarget(
   door: { ready: boolean; shut: boolean; distance(feet: V3): number } = shelterDoor,
   shelterLever: { ready: boolean; leverDistance(feet: V3): number } = shelter,
   wickets: Readonly<Record<WicketId, Wicket>> = shelter.seal.wickets,
+  discState: DiscTargetSnapshot = disc,
 ): Target | null {
   // Metro targets (capsule lift floor buttons inside a docked cabin, and call buttons outside closed landing doors)
   for (let i = 0; i < liftState.length; i++) {
@@ -117,6 +136,42 @@ export function findTarget(
     }
   }
   if (bestCall) return { kind: 'liftCall', lift: bestCall.lift, stop: bestCall.stop };
+
+  // Oculus Mega Lift interior Helm buttons (top, bottom, hold) when standing inside the car.
+  const onOculus = Math.hypot(feet.x - OCULUS.cx, feet.z - OCULUS.cz) <= DISC.r - PLAYER.wallClearance + 0.15
+    && Math.abs(feet.y - discState.y) <= 0.6;
+  if (onOculus) {
+    let bestHelm: Target | null = null;
+    let bestDot = 0.86;
+    const helmReach = OCULUS_CONTROLS.interior.helm.reach;
+    for (const kind of ['top', 'bottom', 'hold'] as const) {
+      if (kind === 'hold' && !discState.paused && !discState.canHold()) continue;
+      const b = discHelmButtonPos(kind, discState.y);
+      if (Math.hypot(feet.x - b.x, feet.z - b.z) > helmReach) continue;
+      const d = viewDot(eye, fwd, b.x, b.y, b.z);
+      if (d > bestDot) {
+        bestDot = d;
+        bestHelm = kind === 'hold'
+          ? { kind: 'discHold', paused: discState.paused }
+          : { kind: 'discFloor', to: kind, current: discState.docked === kind && discState.countdown === 0 };
+      }
+    }
+    if (bestHelm) return bestHelm;
+  } else {
+    // Oculus Mega Lift exterior call pedestals at Grand Hall (top) and The Crossing (bottom).
+    let bestDiscCall: { end: DiscEnd; dot: number } | null = null;
+    for (const end of ['top', 'bottom'] as const) {
+      const ped = end === 'top' ? OCULUS_CONTROLS.topPedestal : OCULUS_CONTROLS.bottomPedestal;
+      if (Math.abs(feet.y - ped.y) > 0.8) continue;
+      const b = discExteriorButtonPos(end);
+      if (Math.hypot(feet.x - b.x, feet.z - b.z) > ped.reach) continue;
+      const d = viewDot(eye, fwd, b.x, b.y, b.z);
+      if (d > 0.72 && (!bestDiscCall || d > bestDiscCall.dot)) {
+        bestDiscCall = { end, dot: d };
+      }
+    }
+    if (bestDiscCall) return { kind: 'discCall', end: bestDiscCall.end };
+  }
 
   // the dorm tower's lift: buttons inside the cabin, call buttons on the landings
   const tower = towerLift.aim(feet, eye, fwd);
@@ -190,8 +245,16 @@ export class Interaction {
       }
       if (this.d.isLocked()) this.perform();
     });
-    window.addEventListener('mousedown', () => {
-      if (this.d.ui.cardVisible) this.d.ui.dismiss();
+    window.addEventListener('mousedown', (e) => {
+      if (this.d.ui.cardVisible) {
+        this.d.ui.dismiss();
+        return;
+      }
+      if (e.button !== 0 || !this.d.isLocked()) return;
+      const t = this.currentTarget();
+      if (t && (t.kind === 'discCall' || t.kind === 'discFloor' || t.kind === 'discHold')) {
+        this.perform();
+      }
     });
     tickets.subscribe((t) => this.d.ui.setBadge(t));
   }
@@ -249,6 +312,27 @@ export class Interaction {
         ui.setPrompt(p.text, p.can);
         break;
       }
+      case 'discCall': {
+        const end = this.target.end;
+        if (disc.hold !== null && disc.hold !== end) ui.setPrompt('Lift held · station sealed', false);
+        else if (disc.leaving === end) ui.setPrompt('Reopen doors', true);
+        else if (disc.docked === end) {
+          if (disc.countdown > 0 && disc.countdownEnd === end) ui.setPrompt('Cancel departure', true);
+          else ui.setPrompt('Send lift', true);
+        } else if (disc.docked === null && !disc.paused && disc.target === end) ui.setPrompt('Lift arriving', false);
+        else if (disc.queuedCall === end) ui.setPrompt('Call queued', false);
+        else ui.setPrompt('Call lift', true);
+        break;
+      }
+      case 'discFloor': {
+        const to = this.target.to;
+        if (disc.hold !== null && disc.hold !== to) ui.setPrompt('Lift held · station sealed', false);
+        else ui.setPrompt(to === 'top' ? 'Grand Hall · 0 m' : 'The Crossing · \u221270 m', !this.target.current);
+        break;
+      }
+      case 'discHold':
+        ui.setPrompt(this.target.paused ? 'Resume journey' : 'Hold mid-shaft', true);
+        break;
     }
   }
 
@@ -288,6 +372,28 @@ export class Interaction {
     if (t.kind === 'switch') return shelter.toggle() ? 'switch' : null;
     if (t.kind === 'wicket') return shelter.seal.wickets[t.id].press(this.d.feet) ? 'wicket' : null;
     if (t.kind === 'shelterDoor') return shelterDoor.press() ? 'shelterDoor' : null;
+    if (t.kind === 'discCall') {
+      const res = disc.pressExterior(t.end);
+      if (res === 'sealed' || res === 'arriving') return null;
+      const b = discExteriorButtonPos(t.end);
+      this.d.audio.click?.(b.x, b.y, b.z);
+      return 'discCall';
+    }
+    if (t.kind === 'discFloor') {
+      if (t.current) return null;
+      const wasCountdown = disc.docked === t.to && disc.countdown > 0;
+      const res = disc.pressInterior(t.to);
+      if (res === 'sealed' || res === 'arriving' || (res === 'already' && !wasCountdown)) return null;
+      const b = discHelmButtonPos(t.to, disc.y);
+      this.d.audio.click?.(b.x, b.y, b.z);
+      return 'discFloor';
+    }
+    if (t.kind === 'discHold') {
+      if (!disc.toggleHold()) return null;
+      const b = discHelmButtonPos('hold', disc.y);
+      this.d.audio.click?.(b.x, b.y, b.z);
+      return 'discHold';
+    }
     return null; // the gate hint is information only
   }
 

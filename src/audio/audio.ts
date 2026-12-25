@@ -1009,6 +1009,44 @@ class Engine implements AudioEngine {
     this.metroAudio.pneumaticSlide(x, y, z, open, 0.35, 0.085);
   }
 
+  /** Crisp ~18 ms precision mechanical switch detent (no musical chime), positional. */
+  click(x: number, y: number, z: number): void {
+    const bus = this.bus;
+    if (!bus || !this.started) return;
+    const { ctx } = bus;
+    const t = ctx.currentTime + 0.002;
+    const out = this.oneShotOut(bus, new THREE.Vector3(x, y, z), 1.8, 0.25);
+
+    const imp = ctx.createBufferSource();
+    imp.buffer = bus.white;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2400;
+    const ig = ctx.createGain();
+    pluck(ig, t, 0.11, 0.012, 0.0004);
+    imp.connect(hp).connect(ig).connect(out);
+    imp.start(t, Math.random() * 2, 0.025);
+
+    const body = ctx.createOscillator();
+    body.type = 'sine';
+    body.frequency.setValueAtTime(1460, t);
+    body.frequency.exponentialRampToValueAtTime(1320, t + 0.018);
+    const bg = ctx.createGain();
+    pluck(bg, t, 0.07, 0.018, 0.0005);
+    body.connect(bg).connect(out);
+    body.start(t);
+    body.stop(t + 0.032);
+
+    imp.onended = () => {
+      imp.disconnect();
+      hp.disconnect();
+      ig.disconnect();
+      body.disconnect();
+      bg.disconnect();
+      out.disconnect();
+    };
+  }
+
   setMetroTrainsProvider(fn: () => readonly TrainState[]): void {
     this.trainsProvider = fn;
     this.metroAudio?.setTrainsProvider(fn);

@@ -15,7 +15,10 @@ const opt = (name, fallback) => {
   const hit = argv.find((a) => a.startsWith(`--${name}=`));
   return hit ? hit.slice(name.length + 3) : fallback;
 };
-const blender = opt('blender', '/Applications/Blender.app/Contents/MacOS/Blender');
+const defaultBlender = existsSync('/Applications/Blender.app/Contents/MacOS/Blender')
+  ? '/Applications/Blender.app/Contents/MacOS/Blender'
+  : '/opt/homebrew/bin/blender';
+const blender = opt('blender', defaultBlender);
 const set = opt('set', 'flagship');
 if (!['flagship', 'metro'].includes(set)) {
   console.error(`Unknown --set=${set}. Valid: flagship, metro`);
@@ -32,12 +35,16 @@ const METRO_LIMITS = {
   'esc:newel': 8000,
   'rib:a': 3000, 'rib:b': 3000, 'rib:portal_a': 3000, 'rib:portal_b': 3000, 'rib:panel': 2500, 'rib:skirting': 1500,
   'bench:south': 6000,
+  'oculus:pedestal_top': 3500, 'oculus:pedestal_bottom': 2500,
+  'oculus:screen_blade': 2000, 'oculus:helm': 3500, 'oculus:bench': 4500, 'oculus:rail_rest': 1000, 'oculus:dome_ring': 2000,
 };
 const METRO_ASSETS = [
   { name: 'gate', script: 'scripts/blender/assets/metro/gate.py', outputs: ['gate.glb'], tris: 'gate:cabinet', trisKeys: ['gate:cabinet', 'gate:leaf', 'gate:leaf_wide', 'gate:totem'] },
   { name: 'newel', script: 'scripts/blender/assets/metro/newel.py', outputs: ['newel.glb'], tris: 'esc:newel' },
   { name: 'rib', script: 'scripts/blender/assets/metro/rib.py', outputs: ['rib.glb'], tris: 'rib:a', trisKeys: ['rib:a', 'rib:b', 'rib:portal_a', 'rib:portal_b', 'rib:panel', 'rib:skirting'] },
   { name: 'bench', script: 'scripts/blender/assets/metro/bench.py', outputs: ['bench.glb'], tris: 'bench:south' },
+  { name: 'oculus_controls', script: 'scripts/blender/assets/metro/oculus_controls.py', outputs: ['oculus_controls.glb'], tris: 'oculus:pedestal_top', trisKeys: ['oculus:pedestal_top', 'oculus:pedestal_bottom'] },
+  { name: 'oculus_interior', script: 'scripts/blender/assets/metro/oculus_interior.py', outputs: ['oculus_interior.glb'], tris: 'oculus:screen_blade', trisKeys: ['oculus:screen_blade', 'oculus:helm', 'oculus:bench', 'oculus:rail_rest', 'oculus:dome_ring'] },
 ];
 const LIMITS = set === 'metro' ? METRO_LIMITS : { 'asset:sofa': 40000, 'asset:tree': 150000 };
 const ALL_ASSETS = set === 'metro' ? METRO_ASSETS : [

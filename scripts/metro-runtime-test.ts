@@ -1,10 +1,10 @@
 // Escalator sensing, disc rides, conveyor walking (Task 4). Run: npm run metro-runtime-test
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
-import { DISC, ESCALATOR, FUNICULAR, HALCYON, LIFTS, OCULUS, THRESHOLD, VESPER, escalatorUnits } from '../src/layout';
+import { DISC, ESCALATOR, FUNICULAR, HALCYON, LIFTS, OCULUS, OCULUS_CONTROLS, THRESHOLD, VESPER, discBenchCenter, discExteriorButtonPos, discHelmButtonPos, discScreenTransform, escalatorUnits } from '../src/layout';
 import { carryAt, heightAt, setDynamicRegions } from '../src/player/navigation';
 import { walkStep } from '../src/player/walk';
-import { disc } from '../src/metro/disc';
+import { DiscMover, disc } from '../src/metro/disc';
 import { escalators } from '../src/metro/escalators';
 import { funicular } from '../src/metro/funicular';
 import {
@@ -57,41 +57,293 @@ test('standing at the end of a conveyor: stable position, no runaway velocity', 
   near(feet.z, z0, 0.01, 'stable'); assert.ok(Math.hypot(vel.x, vel.z) < 0.05, `own velocity ${vel.x},${vel.z}`);
 });
 
-test('disc: step on, wait 2 s, ride to the Crossing floor, step off south', () => {
+test('disc: full manual — no auto-depart after 5 s aboard, no auto-call near gate', () => {
+  const d = new DiscMover();
+  setDynamicRegions(() => d.regions());
+  const aboard = new Vector3(0, 0, OCULUS.cz);
+  for (let t = 0; t < 6.5; t += DT) d.update(DT, aboard);
+  assert.equal(d.docked, 'top', 'standing aboard > 5 s never auto-departs');
+  assert.equal(d.state, 'idle', 'remains idle');
+  assert.equal(d.y, DISC.topY, 'still at top');
+
+  // Send to bottom via Helm button; then stand near top gate (2 m and 6 m away)
+  assert.equal(d.pressInterior('bottom'), 'departed');
+  for (let t = 0; t < 40 && d.docked !== 'bottom'; t += DT) d.update(DT, new Vector3(0, VESPER.topY, 66));
+  assert.equal(d.docked, 'bottom');
+
+  for (const z of [OCULUS.cz - 10.0, OCULUS.cz - 6.0]) { // ~6 m and ~2 m from curb/gate
+    const waiter = new Vector3(0, 0, z);
+    for (let t = 0; t < 10; t += DT) d.update(DT, waiter);
+    assert.equal(d.docked, 'bottom', `no auto-call when standing at z=${z}`);
+    assert.equal(d.y, DISC.bottomY, 'still parked at bottom');
+  }
+  // Restore global metro regions for subsequent tests
+  setDynamicRegions(metroDynamicRegions);
+});
+
+test('disc: exterior button countdown, cancel, doorway hold, empty send, ride, reopen, opposite call, queued return', () => {
+  const d = new DiscMover();
+  setDynamicRegions(() => d.regions());
+  const outside = new Vector3(0, 0, 66);
+  const vel = { x: 0, z: 0 };
+
+  // Press exterior at docked floor -> 2.0 s countdown
+  assert.equal(d.pressExterior('top'), 'countdown');
+  assert.equal(d.countdownEnd, 'top');
+  assert.ok(d.countdown > 1.9 && d.countdown <= OCULUS_CONTROLS.countdownSeconds, 'countdown started at 2.0 s');
+  assert.equal(d.state, 'countdown');
+
+  // Press again -> cancels countdown
+  assert.equal(d.pressExterior('top'), 'cancelled');
+  assert.equal(d.countdown, 0);
+  assert.equal(d.countdownEnd, null);
+  assert.equal(d.state, 'idle');
+
+  // Start countdown again; player stands in doorway -> countdown holds
+  assert.equal(d.pressExterior('top'), 'countdown');
+  const inDoor = new Vector3(0, 0, 70.4);
+  for (let t = 0; t < 3.0; t += DT) d.update(DT, inDoor);
+  assert.ok(d.countdown > 1.8 && d.docked === 'top', 'doorway presence holds countdown');
+
+  // Clear doorway -> after 2.0 s closes doors, releases clamps, departs EMPTY to bottom
+  for (let t = 0; t < 2.2; t += DT) d.update(DT, outside);
+  assert.equal(d.docked, null, 'left top after countdown');
+  assert.equal(d.leaving, 'top', 'closing doors first');
+  // Exterior press while doors closing aborts departure and reopens doors
+  assert.equal(d.pressExterior('top'), 'reopened');
+  assert.equal(d.docked, 'top');
+  for (let t = 0; t < 2.0; t += DT) d.update(DT, outside);
+  assert.equal(d.doorPhase('top'), 1, 'doors reopened cleanly');
+
+  // Full empty departure after 2.0 s countdown
+  assert.equal(d.pressExterior('top'), 'countdown');
+  for (let t = 0; t < 40 && d.docked !== 'bottom'; t += DT) d.update(DT, outside);
+  assert.equal(d.docked, 'bottom', 'departed empty and reached bottom');
+  assert.equal(d.y, DISC.bottomY);
+
+  // Exterior button at opposite floor calls car immediately
+  assert.equal(d.pressExterior('top'), 'called');
+  for (let t = 0; t < 40 && d.docked !== 'top'; t += DT) d.update(DT, outside);
+  assert.equal(d.docked, 'top');
+  for (let t = 0; t < 2.0; t += DT) d.update(DT, outside);
+  assert.equal(d.doorPhase('top'), 1);
+
+  // Step inside within 2.0 s countdown -> carries rider safely to opposite floor
+  const feet = new Vector3(0, 0, 68);
+  assert.equal(d.pressExterior('top'), 'countdown');
+  for (let t = 0; t < 1.0; t += DT) {
+    d.update(DT, feet);
+    const dir = new Vector3(0 - feet.x, 0, OCULUS.cz - feet.z);
+    if (dir.length() > 0.05) walkStep(feet, vel, { x: dir.normalize().x * 3.2, z: dir.normalize().z * 3.2 }, DT);
+  }
+  for (let t = 0; t < 40 && d.docked !== 'bottom'; t += DT) {
+    d.update(DT, feet);
+    const c = carryAt(feet.x, feet.z, feet.y);
+    if (c) { feet.x += c.x; feet.y += c.y; feet.z += c.z; }
+  }
+  assert.equal(d.docked, 'bottom');
+  near(feet.y, DISC.bottomY, 1e-6, 'rider carried safely after stepping in during countdown');
+
+  // Moving away -> press exterior at departure floor queues call, finishes opposite floor, dwells ~2.0 s, returns automatically
+  const awayFeet = new Vector3(0, VESPER.topY, 66);
+  assert.equal(d.pressInterior('top'), 'departed');
+  for (let t = 0; t < 5; t += DT) d.update(DT, awayFeet);
+  assert.ok(d.y > DISC.bottomY + 2 && d.y < DISC.topY - 2, 'mid-shaft heading up');
+  assert.equal(d.pressExterior('bottom'), 'queued', 'queued while moving away');
+  assert.equal(d.queuedCall, 'bottom');
+  let reachedTop = false, sawOpenAtTop = false, leftTopAgain = false;
+  for (let t = 0; t < 80 && !(leftTopAgain && d.docked === 'bottom'); t += DT) {
+    d.update(DT, awayFeet);
+    if (!reachedTop && d.docked === 'top') reachedTop = true;
+    if (reachedTop && d.docked === 'top' && d.doorPhase('top') === 1) sawOpenAtTop = true;
+    if (sawOpenAtTop && d.docked === null && d.target === 'bottom') leftTopAgain = true;
+  }
+  assert.ok(reachedTop && sawOpenAtTop && leftTopAgain && d.docked === 'bottom', 'finished opposite floor, opened doors, dwelled ~2 s, returned to calling floor');
+  setDynamicRegions(metroDynamicRegions);
+});
+
+test('disc: interior Helm buttons, Observatory Hold mid-shaft, shelter drill lockout, and buttonPress pulse', () => {
+  const d = new DiscMover();
+  const rider = new Vector3(0, 0, OCULUS.cz);
+
+  // Already at top cancels active countdown
+  assert.equal(d.pressExterior('top'), 'countdown');
+  assert.equal(d.pressInterior('top'), 'already');
+  assert.equal(d.countdown, 0);
+
+  // Hold rejects while docked or < 3 m from ends
+  assert.equal(d.toggleHold(), false, 'cannot hold while docked');
+  assert.equal(d.pressInterior('bottom'), 'departed');
+  // Step just past top end (< 3 m)
+  for (let t = 0; t < 5 && d.y === 0; t += DT) d.update(DT, rider);
+  assert.ok(d.y > -3, `still within 3 m of top (${d.y.toFixed(2)})`);
+  assert.equal(d.toggleHold(), false, 'rejects hold < 3 m from top');
+
+  // Move past middle, engage hold -> smoothly decelerates to 0 m/s and holds position
+  for (let t = 0; t < 6; t += DT) d.update(DT, rider);
+  assert.ok(d.y < -5 && d.y > -65, `mid-shaft at ${d.y.toFixed(2)}`);
+  assert.equal(d.canHold(), true);
+  assert.equal(d.toggleHold(), true, 'engaged Observatory Hold');
+  assert.equal(d.paused, true);
+  assert.equal(d.state, 'paused');
+  for (let t = 0; t < 6; t += DT) d.update(DT, rider);
+  near(d.velocity, 0, 1e-9, 'decelerated smoothly to 0 m/s');
+  const heldY = d.y;
+  for (let t = 0; t < 3; t += DT) d.update(DT, rider);
+  near(d.y, heldY, 1e-9, 'holds position steadily');
+
+  // Resume cleanly via toggleHold and reach bottom
+  assert.equal(d.toggleHold(), true, 'resumed Observatory Hold');
+  assert.equal(d.paused, false);
+  for (let t = 0; t < 40 && d.docked !== 'bottom'; t += DT) {
+    d.update(DT, rider);
+    rider.y = d.y;
+  }
+  assert.equal(d.docked, 'bottom');
+
+  // Also test resuming from mid-shaft hold by pressing destination/call button
+  assert.equal(d.pressInterior('top'), 'departed');
+  for (let t = 0; t < 10; t += DT) { d.update(DT, rider); rider.y = d.y; }
+  assert.equal(d.toggleHold(), true);
+  for (let t = 0; t < 6; t += DT) d.update(DT, rider);
+  near(d.velocity, 0, 1e-9, 'stopped mid-shaft again');
+  assert.equal(d.pressExterior('top'), 'called', 'exterior call resumes paused car');
+  for (let t = 0; t < 40 && d.docked !== 'top'; t += DT) { d.update(DT, rider); rider.y = d.y; }
+  assert.equal(d.docked, 'top');
+
+  // Shelter drill lockout: hold = 'bottom' seals top dispatch and still delivers car to bottom
+  d.hold = 'bottom';
+  assert.equal(d.pressExterior('top'), 'sealed');
+  assert.equal(d.pressInterior('top'), 'sealed');
+  for (let t = 0; t < 45 && d.docked !== 'bottom'; t += DT) d.update(DT, new Vector3(0, 0, 66));
+  assert.equal(d.docked, 'bottom', 'shelter drill delivered car to bottom');
+
+  // buttonPress damped pulse decays 1 -> 0 over ~0.25 s
+  d.hold = null;
+  d.pressExterior('bottom');
+  near(d.buttonPress('bottom'), 1, 1e-9, 'starts at 1');
+  d.update(0.125, new Vector3(0, VESPER.topY, 66));
+  const mid = d.buttonPress('bottom');
+  assert.ok(mid > 0.1 && mid < 0.5, `damped mid pulse ${mid.toFixed(3)}`);
+  d.update(0.15, new Vector3(0, VESPER.topY, 66));
+  near(d.buttonPress('bottom'), 0, 1e-9, 'decayed to 0 after ~0.25 s');
+});
+
+test('disc: findTarget returns discCall, discFloor, discHold and explicitly ignores glass display blades', () => {
+  const d = new DiscMover();
+  const none = [] as const;
+  const noDoor = { ready: false, shut: false, distance: () => 99 };
+  const noLever = { ready: false, leverDistance: () => 99 };
+
+  // Top & bottom exterior pedestals -> discCall
+  for (const end of ['top', 'bottom'] as const) {
+    const ped = end === 'top' ? OCULUS_CONTROLS.topPedestal : OCULUS_CONTROLS.bottomPedestal;
+    const btn = discExteriorButtonPos(end);
+    const feet = { x: btn.x - 0.8, y: ped.y, z: btn.z - 0.9 };
+    const eye = { x: feet.x, y: feet.y + 1.65, z: feet.z };
+    const dir = new Vector3(btn.x - eye.x, btn.y - eye.y, btn.z - eye.z).normalize();
+    assert.deepEqual(findTarget(feet, eye, dir, false, true, none, noDoor, noLever, {}, d), { kind: 'discCall', end }, `discCall ${end}`);
+  }
+
+  // Interior Helm top/bottom buttons -> discFloor
+  const feetIn = { x: OCULUS.cx, y: 0, z: OCULUS.cz };
+  const eyeIn = { x: OCULUS.cx, y: 1.65, z: OCULUS.cz };
+  for (const to of ['top', 'bottom'] as const) {
+    const hb = discHelmButtonPos(to, 0);
+    const feetNear = { x: hb.x - 0.7, y: 0, z: hb.z + 0.7 };
+    const eyeNear = { x: feetNear.x, y: 1.65, z: feetNear.z };
+    const dir = new Vector3(hb.x - eyeNear.x, hb.y - eyeNear.y, hb.z - eyeNear.z).normalize();
+    assert.deepEqual(findTarget(feetNear, eyeNear, dir, false, true, none, noDoor, noLever, {}, d), { kind: 'discFloor', to, current: to === 'top' }, `discFloor ${to}`);
+  }
+
+  // Mid-shaft Helm hold button -> discHold
+  d.y = -35;
+  d.docked = null;
+  d.leaving = null;
+  d.paused = false;
+  const holdBtn = discHelmButtonPos('hold', d.y);
+  const feetHold = { x: holdBtn.x - 0.7, y: d.y, z: holdBtn.z + 0.7 };
+  const eyeHold = { x: feetHold.x, y: d.y + 1.65, z: feetHold.z };
+  const dirHold = new Vector3(holdBtn.x - eyeHold.x, holdBtn.y - eyeHold.y, holdBtn.z - eyeHold.z).normalize();
+  assert.deepEqual(findTarget(feetHold, eyeHold, dirHold, false, true, none, noDoor, noLever, {}, d), { kind: 'discHold', paused: false }, 'discHold mid-shaft');
+
+  // Looking directly at both glass display blades -> null (zero screen interaction)
+  for (const i of [0, 1] as const) {
+    const s = discScreenTransform(i);
+    const dir = new Vector3(s.x - eyeIn.x, s.y - eyeIn.y, s.z - eyeIn.z).normalize();
+    const eyeAtMid = { x: OCULUS.cx, y: d.y + 1.65, z: OCULUS.cz };
+    const dirMid = new Vector3(s.x - eyeAtMid.x, d.y + s.y - eyeAtMid.y, s.z - eyeAtMid.z).normalize();
+    assert.equal(findTarget({ x: OCULUS.cx, y: d.y, z: OCULUS.cz }, eyeAtMid, dirMid, false, true, none, noDoor, noLever, {}, d), null, `screen${i} returns null`);
+    assert.equal(findTarget(feetIn, eyeIn, dir, false, true, none, noDoor, noLever, {}, { ...d, y: 0, docked: 'top', canHold: () => false }), null, `screen${i} returns null while docked`);
+  }
+});
+
+test('disc: bench & helm walkable exclusion at y = 0, -35, -70 while glass ring & doorway stay clear', () => {
+  const d = new DiscMover();
+  setDynamicRegions(() => d.regions());
+  const bench = discBenchCenter();
+  const H = OCULUS_CONTROLS.interior.helm;
+  const ha = Math.PI * 1.5 + (H.angleDeg * Math.PI) / 180;
+  const hx = OCULUS.cx + H.r * Math.cos(ha), hz = OCULUS.cz + H.r * Math.sin(ha);
+  for (const y of [0, -35, -70]) {
+    d.y = y;
+    d.update(0, new Vector3(0, 0, 20));
+    assert.equal(heightAt(bench.x, bench.z, y), null, `bench excluded at y=${y}`);
+    assert.equal(heightAt(hx, hz, y), null, `helm excluded at y=${y}`);
+    for (let r = 1.56; r <= 2.45; r += 0.22) {
+      for (let a = 0; a < Math.PI * 2; a += 0.45) {
+        assert.equal(heightAt(OCULUS.cx + r * Math.cos(a), OCULUS.cz + r * Math.sin(a), y), y, `glass ring clear at y=${y}, r=${r.toFixed(2)}`);
+      }
+    }
+    for (const a of [0, Math.PI * 0.25, Math.PI * 0.75, Math.PI, Math.PI * 1.25]) {
+      assert.equal(heightAt(OCULUS.cx + 2.60 * Math.cos(a), OCULUS.cz + 2.60 * Math.sin(a), y), y, `outer glass ring clear at y=${y}, a=${a.toFixed(2)}`);
+    }
+  }
+  d.y = 0;
+  d.update(0, new Vector3(0, 0, 20));
+  for (const x of [-0.79, -0.4, 0, 0.4, 0.79]) {
+    assert.equal(heightAt(x, OCULUS.cz - 3.2, 0), 0, `doorway clear at x=${x}`);
+  }
+  setDynamicRegions(metroDynamicRegions);
+});
+
+test('disc: manual ride down, manual return, doors shut while away, gangway safety, dt spikes', () => {
   const feet = new Vector3(0, 0, 60); const vel = { x: 0, z: 0 };
   assert.equal(disc.docked, 'top');
   run(feet, vel, new Vector3(0, 0, OCULUS.cz), 6);
+  assert.ok(Math.hypot(feet.x - OCULUS.cx, feet.z - OCULUS.cz) < 1.0, `rider boarded before pressing bottom (z=${feet.z.toFixed(2)})`);
+  assert.equal(disc.pressInterior('bottom'), 'departed');
   run(feet, vel, null, 40);
   assert.equal(disc.docked, 'bottom'); near(feet.y, DISC.bottomY, 1e-6, 'rider arrived');
   run(feet, vel, new Vector3(0, 0, 66), 6);
   near(feet.y, VESPER.topY, 1e-6, 'on the floor'); assert.ok(feet.z < 68, 'walked off');
-});
 
-test('disc comes to a player waiting at the other end; the glass doors at the end of the gangway are shut while it is away', () => {
-  const feet = new Vector3(0, 0, 60); const vel = { x: 0, z: 0 };
+  // Glass doors at the end of the gangway are shut while away; manual call brings it back
   assert.equal(disc.docked, 'bottom'); assert.equal(heightAt(0, 70.4, 0), null, 'glass doors shut'); assert.equal(heightAt(0, 68, 0), 0, 'the gangway up to them stays open');
-  run(feet, vel, null, 40);
+  assert.equal(disc.pressExterior('top'), 'called');
+  const waiter = new Vector3(0, 0, 60); const wvel = { x: 0, z: 0 };
+  run(waiter, wvel, null, 40);
   assert.equal(disc.docked, 'top'); assert.equal(heightAt(0, 70.4, 0), 0, 'glass doors open');
-});
 
-test('gangway never traps: a player on the gangway when the disc is called away can walk back', () => {
-  const feet = new Vector3(0, 0, 68); const vel = { x: 0, z: 0 };
-  run(feet, vel, null, 0.5);
-  const caller = new Vector3(0, VESPER.topY, 66); // far end
-  for (let t = 0; t < 1; t += DT) { disc.update(DT, caller); }
+  // Gangway never traps when called away
+  const gfeet = new Vector3(0, 0, 68); const gvel = { x: 0, z: 0 };
+  run(gfeet, gvel, null, 0.5);
+  assert.equal(disc.pressExterior('bottom'), 'called');
+  const caller = new Vector3(0, VESPER.topY, 66);
+  for (let t = 0; t < 1; t += DT) disc.update(DT, caller);
   assert.equal(disc.docked, null, 'disc left to fetch the far caller');
-  run(feet, vel, new Vector3(0, 0, 60), 4);
-  near(feet.z, 60, 0.2, 'walked back off the gangway'); near(feet.y, 0, 1e-6, 'still on the hall floor');
+  run(gfeet, gvel, new Vector3(0, 0, 60), 4);
+  near(gfeet.z, 60, 0.2, 'walked back off the gangway'); near(gfeet.y, 0, 1e-6, 'still on the hall floor');
   for (let t = 0; t < 40; t += DT) disc.update(DT, caller);
-});
 
-test('large dt spikes while riding keep the rider on the disc', () => {
-  for (let t = 0; t < 40; t += DT) disc.update(DT, new Vector3(0, 0, 66)); // bring it to the top
+  // Large dt spikes while riding keep the rider on the disc
+  assert.equal(disc.pressExterior('top'), 'called');
+  for (let t = 0; t < 40; t += DT) disc.update(DT, new Vector3(0, 0, 66));
   assert.equal(disc.docked, 'top');
-  const feet = new Vector3(0, 0, OCULUS.cz); const vel = { x: 0, z: 0 };
-  run(feet, vel, null, 2.2);
-  run(feet, vel, null, 40, 0.05);
-  assert.equal(disc.docked, 'bottom'); near(feet.y, DISC.bottomY, 1e-6, 'rider still on the disc');
+  const rfeet = new Vector3(0, 0, OCULUS.cz); const rvel = { x: 0, z: 0 };
+  assert.equal(disc.pressInterior('bottom'), 'departed');
+  run(rfeet, rvel, null, 40, 0.05);
+  assert.equal(disc.docked, 'bottom'); near(rfeet.y, DISC.bottomY, 1e-6, 'rider still on the disc');
 });
 
 // ---- Capsule lifts (P3-8a) ------------------------------------------------------------------------

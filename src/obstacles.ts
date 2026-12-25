@@ -5,7 +5,7 @@ import { shedObstacles } from './world/shed/layoutData';
 import { hotelObstacles } from './world/hotel/layoutData';
 import { platformObstacles } from './world/platformEnds/data';
 import { shopObstacles } from './world/shops/layoutData';
-import { HALCYON, HALL_VALIDATOR, MEGA_LIFT, THRESHOLD, VESPER, boardObstacleCircles, hallValidatorObstacleCircles, halcyonPlanterObstacleCircles, infoScreenObstacleCircles, kitObstacleCircles, megaLiftObstacleCircles, thresholdBenchObstacleCircles, totemObstacleCircles, trestleObstacleCircles } from './layoutMetro';
+import { HALCYON, HALL_VALIDATOR, MEGA_LIFT, THRESHOLD, VESPER, boardObstacleCircles, hallValidatorObstacleCircles, halcyonPlanterObstacleCircles, infoScreenObstacleCircles, kitObstacleCircles, megaLiftObstacleCircles, oculusControlObstacleCircles, thresholdBenchObstacleCircles, totemObstacleCircles, trestleObstacleCircles } from './layoutMetro';
 
 /**
  * Collidable props that are not part of the spec layout (benches, lamp posts, signs, ...).
@@ -63,4 +63,6 @@ export const METRO_OBSTACLES: readonly PropObstacle[] = [
   ...trestleObstacleCircles().map((c) => ({ ...c, level: VESPER.topY })),
   // Bronze scan steles at the hall gangway (world/metro/oculus.ts).
   ...hallValidatorObstacleCircles().map((c) => ({ ...c, level: HALL_VALIDATOR.y })),
+  // Oculus lift exterior control pedestal on the Crossing collar (no static obstacle on top gangway).
+  ...oculusControlObstacleCircles(),
 ];

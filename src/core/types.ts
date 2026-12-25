@@ -153,6 +153,8 @@ export interface AudioEngine {
   gate(position: THREE.Vector3, open: boolean): void;
   /** Phase 5 (P5-1): Threshold speed-gate soft pneumatic glass slide at world (x, y, z). */
   speedGate?(x: number, y: number, z: number, open: boolean): void;
+  /** Precision mechanical switch detent at world (x, y, z) (Oculus lift controls). */
+  click?(x: number, y: number, z: number): void;
   /** Phase 5 (P5-1): register live metro train state reader for positional metro train voices. */
   setMetroTrainsProvider?(fn: () => readonly import('../metro/timetable').TrainState[]): void;
   /** Shelter drill (src/audio/shelterAudio.ts): register the live state of its machinery. */

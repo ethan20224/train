@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../src/core/types';
-import { DISC, DISC_DETAIL as DD, DISC_GLASS as DG, ESCALATOR_BANDS, LANDINGS, MEGA_LIFT, OCULUS, PLAYER, VESPER } from '../src/layout';
+import { DISC, DISC_DETAIL as DD, DISC_GLASS as DG, ESCALATOR_BANDS, LANDINGS, MEGA_LIFT, OCULUS, OCULUS_CONTROLS, PLAYER, VESPER, discBenchCenter } from '../src/layout';
 import { DiscMover, HALL_PIER_END_Z } from '../src/metro/disc';
 import { carryAt, heightAt, resolve, setDynamicRegions } from '../src/player/navigation';
 import { applyWorldUVs } from '../src/materials/library';
@@ -28,12 +28,18 @@ function step(d: DiscMover, feet: THREE.Vector3, to: THREE.Vector3 | null, speed
   const v = new V(to.x - feet.x, 0, to.z - feet.z), l = v.length();
   if (l > 1e-3) feet.copy(resolve(feet, feet.clone().addScaledVector(v, Math.min(1, (speed * DT) / l))));
 }
-/** Runs the disc down to the Crossing with nobody aboard. */
-const sendAway = (d: DiscMover): void => { for (let t = 0; t < 40 && d.docked !== 'bottom'; t += DT) d.update(DT, CROSSING); assert.equal(d.docked, 'bottom'); };
+/** Runs the disc down to the Crossing with nobody aboard via the manual interior/exterior button. */
+const sendAway = (d: DiscMover): void => {
+  if (d.docked === 'top') assert.equal(d.pressInterior('bottom'), 'departed');
+  else if (d.docked !== 'bottom') d.pressExterior('bottom');
+  for (let t = 0; t < 40 && d.docked !== 'bottom'; t += DT) d.update(DT, CROSSING);
+  assert.equal(d.docked, 'bottom');
+};
 
 test('leaving: the doors shut, then the clamps let go, then it moves', () => {
   const d = fresh();
   assert.ok(d.doorPhase('top') === 1 && d.hallClamps === 1 && d.gateOpen('top'), 'boots docked, locked and open');
+  assert.equal(d.pressInterior('bottom'), 'departed');
   let t = 0, shutAt = NaN, freeAt = NaN, moveAt = NaN;
   for (; t < 6 && Number.isNaN(moveAt); t += DT) {
     d.update(DT, CROSSING);
@@ -52,6 +58,7 @@ test('arriving: clamps first, then doors; never open unless it stands locked at 
   sendAway(d);
   const feet = new V(0, 0, 66);
   let sawLock = false;
+  assert.equal(d.pressExterior('top'), 'called');
   for (let t = 0; t < 45; t += DT) {
     d.update(DT, feet);
     if (d.doorPhase('top') > 0) assert.ok(d.y === DISC.topY && d.hallClamps === 1 && d.docked === 'top', `doors ${d.doorPhase('top')} at y ${d.y}`);
@@ -77,18 +84,25 @@ test('doors shut: nobody gets past them from the gangway, and the hole is not wa
   }
 });
 
-test('boarding from the gangway and leaving again; the empty disc comes to someone waiting at the glass', () => {
+test('boarding from the gangway and leaving again; manual call brings empty disc, Helm sends it', () => {
   const d = fresh();
   sendAway(d);
   const feet = new V(0.6, 0, 60);
-  for (let t = 0; t < 45; t += DT) step(d, feet, new V(0.6, 0, 69.8));
-  assert.equal(d.docked, 'top', 'called from the end of the gangway');
+  for (let t = 0; t < 10; t += DT) step(d, feet, new V(0.6, 0, 69.8));
+  assert.equal(d.docked, 'bottom', 'approaching gate never auto-calls');
+  assert.equal(d.pressExterior('top'), 'called');
+  for (let t = 0; t < 45; t += DT) step(d, feet, null);
+  assert.equal(d.docked, 'top', 'called by exterior button');
   for (let t = 0; t < 2.5; t += DT) step(d, feet, new V(0, 0, cz));
   assert.ok(Math.hypot(feet.x - cx, feet.z - cz) < 0.5 && feet.y === 0, 'aboard');
+  for (let t = 0; t < 6; t += DT) step(d, feet, null);
+  assert.equal(d.docked, 'top', 'standing aboard never auto-departs');
+  assert.equal(d.pressInterior('bottom'), 'departed');
   for (let t = 0; t < 40; t += DT) step(d, feet, null);
   assert.ok(d.docked === 'bottom' && Math.abs(feet.y - DISC.bottomY) < 1e-6, 'rode down');
   for (let t = 0; t < 2; t += DT) step(d, feet, new V(0, 0, 60));
   for (let t = 0; t < 2.5; t += DT) step(d, feet, new V(0, 0, cz));
+  assert.equal(d.pressInterior('top'), 'departed');
   for (let t = 0; t < 40; t += DT) step(d, feet, null);
   assert.ok(d.docked === 'top' && Math.abs(feet.y) < 1e-6, 'rode up');
   for (let t = 0; t < 5; t += DT) step(d, feet, new V(0, 0, 60));
@@ -101,7 +115,7 @@ test('at the Crossing the doors wait too, and shut before the car leaves', () =>
   for (let t = 0; t < 2; t += DT) d.update(DT, CROSSING);
   assert.ok(d.doorPhase('bottom') === 1 && d.doorPhase('top') === 0);
   const hall = new V(0, 0, 66), feet = new V(0, VESPER.topY, cz - 3.7);
-  d.update(DT, hall); // called up while someone stands in the doorway
+  assert.equal(d.pressExterior('top'), 'called'); // called up while someone stands in the doorway
   for (let t = 0; t < 2; t += DT) step(d, feet, null);
   assert.ok(d.docked === 'bottom' && d.doorPhase('bottom') === 1 && d.y === DISC.bottomY, 'held');
   for (let t = 0; t < 4; t += DT) step(d, feet, new V(0, VESPER.topY, 64));
@@ -110,10 +124,10 @@ test('at the Crossing the doors wait too, and shut before the car leaves', () =>
   assert.ok(d.y > DISC.bottomY);
 });
 
-test('nobody is caught: the doors wait for someone in the doorway and reopen for a rider who steps off', () => {
+test('nobody is caught: the doors wait for someone in the doorway and reopen on exterior press or step-off', () => {
   for (const z of [70.0, 70.4, 70.8]) {
     const d = fresh(), feet = new V(0, 0, z);
-    d.update(DT, CROSSING); // called away
+    assert.equal(d.pressExterior('bottom'), 'called'); // called away while player in doorway
     assert.equal(d.docked, null);
     for (let t = 0; t < 3; t += DT) step(d, feet, null);
     assert.ok(d.doorPhase('top') === 1 && d.y === 0, `held open at z ${z}`);
@@ -121,8 +135,11 @@ test('nobody is caught: the doors wait for someone in the doorway and reopen for
     assert.ok(feet.z < 61, `walked off from z ${z}`);
   }
   const d = fresh(), feet = new V(0, 0, cz - 2.6);
-  for (let t = 0; d.docked === 'top' && t < 4; t += DT) step(d, feet, null);
+  assert.equal(d.pressExterior('top'), 'countdown');
+  for (let t = 0; t < 2.2; t += DT) step(d, feet, null);
   assert.ok(d.docked === null && d.y === 0, 'about to leave');
+  assert.equal(d.pressExterior('top'), 'reopened', 'exterior button while closing aborts and reopens');
+  assert.equal(d.docked, 'top');
   for (let t = 0; t < 3; t += DT) step(d, feet, new V(0, 0, 60));
   assert.ok(d.docked === 'top' && feet.z < 66, 'stepped off in time');
   // random strolls round the doorway at every moment of the cycle never end off the floor
@@ -130,9 +147,10 @@ test('nobody is caught: the doors wait for someone in the doorway and reopen for
   const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const e = fresh(), p = new V(0, 0, 66);
   for (let i = 0; i < 400; i++) {
+    if (i % 50 === 0 && e.docked === 'top') e.pressExterior('bottom');
     const to = new V(rnd() * 3 - 1.5, 0, 66 + rnd() * 10);
     for (let k = 0; k < 40; k++) { step(e, p, to, 6); assert.notEqual(heightAt(p.x, p.z, p.y) ?? (e.doorPhase('top') > 0 ? 0 : null), null, `lost at ${p.toArray()} doors ${e.doorPhase('top')}`); }
-    if (p.y < -30) { p.set(0, 0, 66); for (let t = 0; t < 45; t += DT) e.update(DT, FAR.clone().setZ(66)); }
+    if (p.y < -30) { p.set(0, 0, 66); e.pressExterior('top'); for (let t = 0; t < 45; t += DT) e.update(DT, FAR.clone().setZ(66)); }
   }
 });
 
@@ -216,8 +234,33 @@ test('glass floor: a clear ring between medallion and band, under it the shaft',
     if (q < g0 + DD.frit + 0.035 || q > g1 - DD.frit - 0.035 || p.y > 0.5) continue;
     assert.ok(Math.abs(t - Math.round(t)) * (Math.PI / 4) * q < 0.02, `something opaque under the glass at r ${q.toFixed(2)} y ${p.y.toFixed(2)}`);
   }
-  fresh();
-  for (let r = 0; r <= 3; r += 0.3) for (let a = 0; a < 6.28; a += 0.4) assert.equal(heightAt(cx + r * Math.cos(a), cz + r * Math.sin(a), 0), 0, 'the whole floor is walkable');
+  const d = fresh();
+  const bench = discBenchCenter();
+  const H = OCULUS_CONTROLS.interior.helm;
+  const ha = Math.PI * 1.5 + (H.angleDeg * Math.PI) / 180;
+  const hx = cx + H.r * Math.cos(ha), hz = cz + H.r * Math.sin(ha);
+  for (const y of [0, -35, -70]) {
+    d.y = y;
+    d.update(0, FAR);
+    // Glass floor ring: r = 1.56..2.45 m is 100% open at every angle; r = 2.45..2.64 m is open outside bench/helm shoulder clearance
+    for (let r = 1.56; r <= 2.45; r += 0.22) {
+      for (let a = 0; a < Math.PI * 2; a += 0.35) {
+        assert.equal(heightAt(cx + r * Math.cos(a), cz + r * Math.sin(a), y), y, `glass ring walkable at y=${y}, r=${r.toFixed(2)}`);
+      }
+    }
+    for (const a of [0, Math.PI * 0.25, Math.PI * 0.75, Math.PI, Math.PI * 1.25]) {
+      assert.equal(heightAt(cx + 2.60 * Math.cos(a), cz + 2.60 * Math.sin(a), y), y, `outer glass ring clear at y=${y}, a=${a.toFixed(2)}`);
+    }
+    // North crescent bench & interior helm footprints are excluded at every height
+    assert.equal(heightAt(bench.x, bench.z, y), null, `bench excluded at y=${y}`);
+    assert.equal(heightAt(hx, hz, y), null, `helm excluded at y=${y}`);
+  }
+  // Doorway x in [-0.8, 0.8] stays completely clear at y = 0
+  d.y = 0;
+  d.update(0, FAR);
+  for (const x of [-0.79, -0.4, 0, 0.4, 0.79]) {
+    assert.equal(heightAt(x, cz - 3.2, 0), 0, `doorway clear at x=${x}`);
+  }
 });
 
 test('sleeve: clear of L1, the escalators, the crown and the mast rails; the arm slots are open to the foot', () => {

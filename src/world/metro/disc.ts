@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { MaterialLibrary } from '../../core/types';
-import { CROSSING, DISC, DISC_DETAIL as DD, OCULUS, SKY } from '../../layoutMetro';
+import type { MaterialLibrary, MaterialName } from '../../core/types';
+import { CROSSING, DISC, DISC_DETAIL as DD, OCULUS, OCULUS_CONTROLS, SKY, discScreenTransform } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { GeoBag, sweep, v3, type Frame, type P2 } from '../concourse/geo';
+import type { MetroAssets } from './assets';
+import type { DiscDisplays } from './discDisplays';
 import { vertexGlow } from './glow';
 import type { MetroMaterials } from './materials';
 import { DISC_MACHINE, glazing } from './discGlass';
@@ -94,6 +96,15 @@ const isArm = (a: number): boolean => ARMS.some((q) => Math.abs(Math.sin((a - q)
 const DOME = { r0: 3.26, y0: 2.5, r1: 0.92, rise: 0.36 } as const;
 const domeY = (r: number): number => DOME.y0 + DOME.rise * (1 - Math.max(0, (r - DOME.r1) / (DOME.r0 - DOME.r1)) ** 2);
 
+export interface DiscHelmState {
+  press: { helmTop: number; helmBottom: number; helmHold: number };
+  docked: 'top' | 'bottom' | null;
+  target: 'top' | 'bottom';
+  paused: boolean;
+  canHold: boolean;
+  sealed: boolean;
+}
+
 export interface DiscVisuals {
   /** Everything that moves with the disc (world y = disc.y). */
   group: THREE.Group;
@@ -101,8 +112,12 @@ export interface DiscVisuals {
   wellGate: THREE.Group;
   /** Deep-environment materials owned by wellGate (for metro.userData.deepMaterials). */
   wellDeepMaterials: THREE.Material[];
+  /** Interior materials shared across void and deep zones (populated by mountInterior). */
+  bothZoneMaterials: THREE.Material[];
+  /** Mount sculpted interior hero pieces (screen blades, Helm lectern, north crescent bench, rail rests, dome compass ring). */
+  mountInterior(assets: MetroAssets, displays: DiscDisplays): THREE.Material[];
   /** Per displayed frame: height, and the door phases (0 shut, 1 open) of the well gate at the Crossing and of the car itself. */
-  update(y: number, wellGate: number, carDoors: number): void;
+  update(y: number, wellGate: number, carDoors: number, helm?: DiscHelmState, realClock?: number): void;
 }
 
 /** Eased open fraction of the leaves for a phase. */
@@ -159,6 +174,14 @@ const _leafMat = new THREE.Matrix4();
 /** Direct sun on the car's metal and paint: none in the hall and the void (the car is not in the static shadow map, so the low hall sun would burn on it), all of it under the buried sky. */
 const uSun = { value: 0 };
 const sunAt = (y: number): number => { const t = Math.min(1, Math.max(0, (SKY.y + 1 - y) / 3)); return t * t * (3 - 2 * t); };
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+const smoothRange = (a: number, b: number, x: number): number => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+/** Century-Shift interior crown/hub rim light: 0 = 1910 warm ivory at Grand Hall, 1 = 2035 warm-neutral 3900 K below Buried Sky; dims through dark bedrock (-10..-22 m). */
+const uEraT = { value: 0 };
+const uEraDim = { value: 1 };
+const HELM_BTN_NORMAL = v3(0, 0.8480, 0.5299).normalize();
+const HELM_PLUNGE_M = 0.0025;
+
 function sunByHeight(mat: THREE.MeshStandardMaterial): void {
   const call = 'getDirectionalLightInfo( directionalLight, directLight );', chunk = THREE.ShaderChunk.lights_fragment_begin;
   if (!chunk.includes(call)) throw new Error('disc: three.js light chunk changed');
@@ -172,6 +195,45 @@ function sunByHeight(mat: THREE.MeshStandardMaterial): void {
   };
   const key = mat.customProgramCacheKey.bind(mat);
   mat.customProgramCacheKey = () => `${key()}|carSun`;
+}
+
+/** Modulates emissive vertices tagged with aEraRing = 1 (interior crown & hub light rings) for the Century-Shift transition. */
+function eraShift(mat: THREE.MeshStandardMaterial): void {
+  const prev = mat.onBeforeCompile.bind(mat);
+  const needle = 'totalEmissiveRadiance += vColor.rgb * vgGlow;';
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    if (!shader.fragmentShader.includes(needle)) throw new Error('disc: vertexGlow chunk changed');
+    shader.uniforms.uEraT = uEraT;
+    shader.uniforms.uEraDim = uEraDim;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aEraRing;\nvarying float vEraRing;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vEraRing = aEraRing;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uEraT;\nuniform float uEraDim;\nvarying float vEraRing;')
+      .replace(
+        needle,
+        'totalEmissiveRadiance += mix(vColor.rgb, mix(vColor.rgb, vec3(2.35, 2.24, 2.10), uEraT) * uEraDim, vEraRing) * vgGlow;',
+      );
+  };
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => `${key()}|eraShift`;
+}
+
+const eraTagged = (g: THREE.BufferGeometry, k: 0 | 1): THREE.BufferGeometry => {
+  g.setAttribute('aEraRing', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(k), 1));
+  return g;
+};
+
+/** Clone a library material preserving shader hooks (antiTile, darkenStone, brushSteel), gated by disc-height sun mask. */
+function cloneCarMat(lib: MaterialLibrary, name: MaterialName, tag: string): THREE.MeshStandardMaterial {
+  const src = lib.get(name) as THREE.MeshStandardMaterial;
+  const c = src.clone();
+  c.name = `${tag}:${name}`;
+  c.onBeforeCompile = src.onBeforeCompile;
+  c.customProgramCacheKey = src.customProgramCacheKey;
+  sunByHeight(c);
+  return c;
 }
 
 /** Angle (rad) each barrier leaf has slid from closed. */
@@ -210,6 +272,7 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   const brassCol = hallBrass.color.clone();
   hallBrass.color.set(0xffffff);
   vertexGlow(hallBrass);
+  eraShift(hallBrass);
   slideLeaves(hallBrass);
   sunByHeight(hallBrass);
   hallBrass.side = THREE.DoubleSide;
@@ -373,10 +436,10 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
     for (const g of arm.dark) tyreBag.add(g, mastFrame(a));
   }
   const parts = [
-    leafed(tinted(brass.merge(), B)!, 0), leafed(tinted(bronze.merge(), [B[0] * 0.5, B[1] * 0.36, B[2] * 0.24])!, 0), leafed(lightG, 0), leafed(rimG, 0),
-    leafed(tinted(steelBag.merge(), [0.66, 0.645, 0.62])!, 0), leafed(tinted(tyreBag.merge(), [0.03, 0.03, 0.032])!, 0),
-    leafed(hubG, 0), ...lampG, leafed(tinted(seat.merge(), STEEL)!, 0), leafed(tinted(satin.merge(), STEEL)!, 0), leafed(tinted(frit.merge(), [0.045, 0.047, 0.05])!, 0),
-    leafed(tinted(leafSteel[0].merge(), STEEL)!, 1), leafed(tinted(leafSteel[1].merge(), STEEL)!, -1),
+    eraTagged(leafed(tinted(brass.merge(), B)!, 0), 0), eraTagged(leafed(tinted(bronze.merge(), [B[0] * 0.5, B[1] * 0.36, B[2] * 0.24])!, 0), 0), eraTagged(leafed(lightG, 0), 0), eraTagged(leafed(rimG, 0), 0),
+    eraTagged(leafed(tinted(steelBag.merge(), [0.66, 0.645, 0.62])!, 0), 0), eraTagged(leafed(tinted(tyreBag.merge(), [0.03, 0.03, 0.032])!, 0), 0),
+    eraTagged(leafed(hubG, 0), 0), ...lampG.map((g) => eraTagged(g, 1)), eraTagged(leafed(tinted(seat.merge(), STEEL)!, 0), 0), eraTagged(leafed(tinted(satin.merge(), STEEL)!, 0), 0), eraTagged(leafed(tinted(frit.merge(), [0.045, 0.047, 0.05])!, 0), 0),
+    eraTagged(leafed(tinted(leafSteel[0].merge(), STEEL)!, 1), 0), eraTagged(leafed(tinted(leafSteel[1].merge(), STEEL)!, -1), 0),
   ];
   add(mergeGeometries(parts, false), hallBrass, 'discMetal');
   const paintMat = (lib.get('metroWhitePaint') as THREE.MeshStandardMaterial).clone();
@@ -445,12 +508,196 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   const setCarLeaves = (p: number): void => { uLeaf.value = BR.gapHalf * 1.03 * gateOpenFraction(p); };
   setCarLeaves(carPhase);
   setWellLeaves(0);
+
+  // Sculpted interior handles (populated when mountInterior is called after GLB load)
+  const bothZoneMaterials: THREE.Material[] = [];
+  let interiorMounted = false;
+  let domeRing: THREE.Object3D | null = null;
+  let helmBtns: { top: THREE.Object3D; bottom: THREE.Object3D; hold: THREE.Object3D } | null = null;
+  let helmBase: { top: THREE.Vector3; bottom: THREE.Vector3; hold: THREE.Vector3 } | null = null;
+  let helmRings: { top: THREE.MeshStandardMaterial; bottom: THREE.MeshStandardMaterial; hold: THREE.MeshStandardMaterial } | null = null;
+
+  const mountInterior = (assets: MetroAssets, displays: DiscDisplays): THREE.Material[] => {
+    if (interiorMounted) return bothZoneMaterials;
+    interiorMounted = true;
+
+    const interiorGroup = new THREE.Group();
+    interiorGroup.name = 'discInterior';
+
+    const matMap = new Map<string, THREE.MeshStandardMaterial>();
+    const getMat = (name: string): THREE.MeshStandardMaterial => {
+      const hit = matMap.get(name);
+      if (hit) return hit;
+      const m = cloneCarMat(lib, name as MaterialName, 'discInt');
+      matMap.set(name, m);
+      bothZoneMaterials.push(m);
+      return m;
+    };
+
+    const benchGlowMat = new THREE.MeshStandardMaterial({
+      name: 'discInt:benchGlow',
+      color: 0x2a1d12,
+      emissive: 0xffd2a1,
+      emissiveIntensity: 1.4,
+      roughness: 0.4,
+      metalness: 0.0,
+    });
+    excludeDirectionalLight(benchGlowMat);
+    bothZoneMaterials.push(benchGlowMat);
+
+    const makeRingMat = (name: string, emissive: number): THREE.MeshStandardMaterial => {
+      const m = new THREE.MeshStandardMaterial({
+        name,
+        color: 0x18181a,
+        emissive,
+        emissiveIntensity: 0.8,
+        roughness: 0.25,
+        metalness: 0.0,
+      });
+      excludeDirectionalLight(m);
+      bothZoneMaterials.push(m);
+      return m;
+    };
+    const ringTopMat = makeRingMat('discInt:helmRingTop', 0xffe0b2);
+    const ringBotMat = makeRingMat('discInt:helmRingBottom', 0xe6f0fa);
+    const ringHoldMat = makeRingMat('discInt:helmRingHold', 0xf2ede4);
+    helmRings = { top: ringTopMat, bottom: ringBotMat, hold: ringHoldMat };
+
+    const bindMesh = (mesh: THREE.Mesh, regionMap?: Record<string, 'screen0' | 'screen1' | 'helmDial'>): void => {
+      mesh.userData.noShadow = true;
+      const n = String(mesh.userData.name ?? mesh.name);
+      const region = regionMap?.[n];
+      if (region) {
+        mesh.geometry = mesh.geometry.clone();
+        displays.applyRegionUVs(mesh.geometry, region);
+        mesh.material = displays.material;
+        return;
+      }
+      if (n === 'oculus:bench_glow') { mesh.material = benchGlowMat; return; }
+      if (n === 'oculus:helm_ring_top') { mesh.material = ringTopMat; return; }
+      if (n === 'oculus:helm_ring_bottom') { mesh.material = ringBotMat; return; }
+      if (n === 'oculus:helm_ring_hold') { mesh.material = ringHoldMat; return; }
+      const matName = String(mesh.userData.mat ?? '');
+      if (matName && matName !== 'metroEmit') mesh.material = getMat(matName);
+    };
+
+    const nodeName = (o: THREE.Object3D): string => String(o.userData.name ?? o.name);
+
+    // 1. Two live architectural glass display blades at SOUTH ±56.25°, r = 3.22 m, facing inward (+Z -> car center)
+    const bladeSrc = assets.node('oculus:screen_blade');
+    for (const idx of [0, 1] as const) {
+      const tr = discScreenTransform(idx);
+      const blade = bladeSrc.clone(true);
+      blade.name = `discScreenBlade${idx}`;
+      blade.position.set(tr.x, 0, tr.z);
+      blade.rotation.set(0, tr.yaw, 0);
+      const regionKey = idx === 0 ? 'screen0' : 'screen1';
+      blade.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) bindMesh(o as THREE.Mesh, { 'oculus:screen_face': regionKey });
+      });
+      interiorGroup.add(blade);
+    }
+
+    // 2. Interior Helm lectern at SOUTH + 27°, r = 3.04 m, facing inward (+Z -> car center)
+    const H = OCULUS_CONTROLS.interior.helm;
+    const helmAngle = SOUTH + (H.angleDeg * Math.PI) / 180;
+    const helmNode = assets.node('oculus:helm').clone(true);
+    helmNode.name = 'discHelm';
+    helmNode.position.set(CX + H.r * Math.cos(helmAngle), 0, CZ + H.r * Math.sin(helmAngle));
+    helmNode.rotation.set(0, Math.atan2(-Math.cos(helmAngle), -Math.sin(helmAngle)), 0);
+    let bTop: THREE.Object3D | null = null;
+    let bBot: THREE.Object3D | null = null;
+    let bHold: THREE.Object3D | null = null;
+    helmNode.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) bindMesh(o as THREE.Mesh, { 'oculus:helm_dial': 'helmDial' });
+      const n = nodeName(o);
+      if (n === 'oculus:helm_btn_top') bTop = o;
+      else if (n === 'oculus:helm_btn_bottom') bBot = o;
+      else if (n === 'oculus:helm_btn_hold') bHold = o;
+    });
+    if (bTop && bBot && bHold) {
+      helmBtns = { top: bTop, bottom: bBot, hold: bHold };
+      helmBase = {
+        top: (bTop as THREE.Object3D).position.clone(),
+        bottom: (bBot as THREE.Object3D).position.clone(),
+        hold: (bHold as THREE.Object3D).position.clone(),
+      };
+    }
+    interiorGroup.add(helmNode);
+
+    // 3. Floating crescent observatory bench: glTF arc is centered at -Z (SOUTH), rotate Math.PI around +Y -> NORTH (+Z)
+    const benchNode = assets.node('oculus:bench').clone(true);
+    benchNode.name = 'discBench';
+    benchNode.position.set(CX, 0, CZ);
+    benchNode.rotation.set(0, Math.PI, 0);
+    benchNode.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) bindMesh(o as THREE.Mesh);
+    });
+    interiorGroup.add(benchNode);
+
+    // 4. East & West sculpted viewing-rest rail cuffs (glTF arc centered at -Z; rotateY(-deg) moves -Z to SOUTH + deg)
+    const restSrc = assets.node('oculus:rail_rest');
+    for (const [i, deg] of OCULUS_CONTROLS.interior.railRests.anglesDeg.entries()) {
+      const rest = restSrc.clone(true);
+      rest.name = `discRailRest${i}`;
+      rest.position.set(CX, 0, CZ);
+      rest.rotation.set(0, (-deg * Math.PI) / 180, 0);
+      rest.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) bindMesh(o as THREE.Mesh);
+      });
+      interiorGroup.add(rest);
+    }
+
+    // 5. Overhead kinetic dome compass ring (centered at car axis, y = 2.74 m)
+    domeRing = assets.node('oculus:dome_ring').clone(true);
+    domeRing.name = 'discDomeRing';
+    domeRing.position.set(CX, OCULUS_CONTROLS.interior.domeRing.y, CZ);
+    domeRing.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) bindMesh(o as THREE.Mesh);
+    });
+    interiorGroup.add(domeRing);
+
+    group.add(interiorGroup);
+    return bothZoneMaterials;
+  };
+
   return {
     group, wellGate,
     wellDeepMaterials: [wellStainless],
-    update(y: number, well: number, car: number): void {
+    bothZoneMaterials,
+    mountInterior,
+    update(y: number, well: number, car: number, helm?: DiscHelmState, realClock = 0): void {
       group.position.y = y;
       uSun.value = sunAt(y);
+      uEraT.value = smoothRange(-30, -34, y);
+      uEraDim.value = 1 - 0.62 * smoothRange(-4, -12, y) * (1 - smoothRange(-22, -31, y));
+      if (domeRing) domeRing.rotation.y = (y / DISC.bottomY) * TAU * 1.5;
+      if (helm && helmBtns && helmBase && helmRings) {
+        helmBtns.top.position.copy(helmBase.top).addScaledVector(HELM_BTN_NORMAL, -HELM_PLUNGE_M * helm.press.helmTop);
+        helmBtns.bottom.position.copy(helmBase.bottom).addScaledVector(HELM_BTN_NORMAL, -HELM_PLUNGE_M * helm.press.helmBottom);
+        helmBtns.hold.position.copy(helmBase.hold).addScaledVector(HELM_BTN_NORMAL, -HELM_PLUNGE_M * helm.press.helmHold);
+
+        if (helm.sealed) {
+          helmRings.top.emissive.setHex(0xd89a45); helmRings.top.emissiveIntensity = 0.5;
+          helmRings.bottom.emissive.setHex(0xd89a45); helmRings.bottom.emissiveIntensity = 0.5;
+          helmRings.hold.emissive.setHex(0xd89a45); helmRings.hold.emissiveIntensity = 0.35;
+        } else {
+          helmRings.top.emissive.setHex(0xffe0b2);
+          helmRings.top.emissiveIntensity = helm.docked === 'top' ? 0.22 : (helm.target === 'top' && helm.docked === null ? 1.55 : 0.85);
+          helmRings.bottom.emissive.setHex(0xe6f0fa);
+          helmRings.bottom.emissiveIntensity = helm.docked === 'bottom' ? 0.22 : (helm.target === 'bottom' && helm.docked === null ? 1.55 : 0.85);
+          if (helm.paused) {
+            helmRings.hold.emissive.setHex(0xd89a45);
+            helmRings.hold.emissiveIntensity = 0.85 + 0.55 * (0.5 + 0.5 * Math.sin(realClock * 3.0));
+          } else if (helm.canHold) {
+            helmRings.hold.emissive.setHex(0xf2ede4);
+            helmRings.hold.emissiveIntensity = 1.05;
+          } else {
+            helmRings.hold.emissive.setHex(0x9aa4b0);
+            helmRings.hold.emissiveIntensity = 0.14;
+          }
+        }
+      }
       if (car !== carPhase) { carPhase = car; setCarLeaves(car); }
       if (well !== phase) { phase = well; setWellLeaves(well); }
     },

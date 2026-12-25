@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { MaterialLibrary } from '../../core/types';
-import { ESCALATOR, FLIGHTS, GANGWAY, HALL_VALIDATOR as HV, OCULUS, OCULUS_DETAIL as OD, THROAT, voidRadiusAt } from '../../layoutMetro';
+import type { MaterialLibrary, MaterialName } from '../../core/types';
+import { ESCALATOR, FLIGHTS, GANGWAY, HALL_VALIDATOR as HV, OCULUS, OCULUS_CONTROLS, OCULUS_DETAIL as OD, THROAT, voidRadiusAt } from '../../layoutMetro';
+import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { GeoBag, at, boxMM, gridLathe, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
+import type { MetroAssets } from './assets';
+import type { DiscDisplays } from './discDisplays';
 import { ENCLOSURE_DECK_END, ENCLOSURE_PARAPET_END, buildDiscGlass } from './discGlass';
 import { hdrFromKelvin, type MetroMaterials } from './materials';
 
@@ -345,10 +348,18 @@ function addValidators(bronze: GeoBag, brass: GeoBag): { mesh: THREE.Mesh; set(i
 // ---------------------------------------------------------------------------------------------
 // builder
 // ---------------------------------------------------------------------------------------------
+export interface PedestalAnimState {
+  press: number;   // 0..1 button plunge
+  active: boolean; // countdown or en-route call
+  sealed: boolean; // shelter drill hold
+}
+
 export interface OculusBuild {
   group: THREE.Group;
+  /** Mount the Grand Hall 1910-2035 fluted bronze lift call pedestal beside the gangway glass doors. */
+  mountPedestal(assets: MetroAssets, displays: DiscDisplays): void;
   /** Per displayed frame: the disc's height with the doors and clamps of its enclosure; the validators wake as the player nears. */
-  update(lift: { discY: number; doors: number; clamps: number }, feet: { x: number; y: number; z: number }): void;
+  update(lift: { discY: number; doors: number; clamps: number }, feet: { x: number; y: number; z: number }, pedestal?: PedestalAnimState, realClock?: number): void;
 }
 
 export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials): OculusBuild {
@@ -619,10 +630,84 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials): OculusBu
   gate.setOpen(1);
   const enclosure = buildDiscGlass(lib);
   group.add(enclosure.group);
+
+  const TOP_BTN_NORMAL = v3(0, 0.8090, 0.5878).normalize();
+  const BTN_PLUNGE_M = 0.0025;
+  let pedBtn: THREE.Object3D | null = null;
+  let pedBtnBase: THREE.Vector3 | null = null;
+  let pedRingMat: THREE.MeshStandardMaterial | null = null;
+  let pedMounted = false;
+
+  const mountPedestal = (assets: MetroAssets, displays: DiscDisplays): void => {
+    if (pedMounted) return;
+    pedMounted = true;
+    const P = OCULUS_CONTROLS.topPedestal;
+    const ped = assets.node('oculus:pedestal_top').clone(true);
+    ped.name = 'oculusPedestalTop';
+    ped.position.set(P.x, P.y, P.z);
+    // glTF front is +Z; rotateY(PI - yaw) with yaw=0.42 faces (+sin 0.42, 0, -cos 0.42) toward the approaching walker on the gangway.
+    ped.rotation.set(0, Math.PI - P.yaw, 0);
+
+    const satinSrc = lib.get('metroSteelSatin' as MaterialName) as THREE.MeshStandardMaterial;
+    const satinMat = satinSrc.clone();
+    satinMat.name = 'oculusPedestalTopSatin';
+    const glassSrc = lib.get('metroGlassBlack' as MaterialName) as THREE.MeshStandardMaterial;
+    const glassMat = glassSrc.clone();
+    glassMat.name = 'oculusPedestalTopGlass';
+    pedRingMat = new THREE.MeshStandardMaterial({
+      name: 'oculusPedestalTopRing',
+      color: 0x221a12,
+      emissive: 0xffe4bd,
+      emissiveIntensity: 0.85,
+      roughness: 0.25,
+      metalness: 0.0,
+    });
+    excludeDirectionalLight(pedRingMat);
+
+    ped.traverse((o) => {
+      const n = String(o.userData.name ?? o.name);
+      if (n === 'oculus:pedestal_top_button') {
+        pedBtn = o;
+        pedBtnBase = o.position.clone();
+      }
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.userData.noShadow = true;
+      if (n === 'oculus:pedestal_top_screen') {
+        mesh.geometry = mesh.geometry.clone();
+        displays.applyRegionUVs(mesh.geometry, 'topStrip');
+        mesh.material = displays.material;
+      } else if (n === 'oculus:pedestal_top_ring') {
+        mesh.material = pedRingMat!;
+      } else {
+        const matName = String(mesh.userData.mat ?? '');
+        if (matName === 'castIron') mesh.material = hallBronze;
+        else if (matName === 'brass') mesh.material = hallBrass;
+        else if (matName === 'metroSteelSatin') mesh.material = satinMat;
+        else if (matName === 'metroGlassBlack') mesh.material = glassMat;
+      }
+    });
+    group.add(ped);
+  };
+
   return {
     group,
-    update(lift, feet): void {
+    mountPedestal,
+    update(lift, feet, pedestal, realClock = 0): void {
       enclosure.update(lift.discY, lift.doors, lift.clamps);
+      if (pedestal && pedBtn && pedBtnBase && pedRingMat) {
+        pedBtn.position.copy(pedBtnBase).addScaledVector(TOP_BTN_NORMAL, -BTN_PLUNGE_M * pedestal.press);
+        if (pedestal.sealed) {
+          pedRingMat.emissive.setHex(0xd89a45);
+          pedRingMat.emissiveIntensity = 0.55;
+        } else if (pedestal.active) {
+          pedRingMat.emissive.setHex(0xffe4bd);
+          pedRingMat.emissiveIntensity = 0.85 + 0.75 * (0.5 + 0.5 * Math.sin(realClock * 3.8));
+        } else {
+          pedRingMat.emissive.setHex(0xffe4bd);
+          pedRingMat.emissiveIntensity = 0.85;
+        }
+      }
       const nowS = performance.now() / 1000;
       const dt = Math.min(0.1, nowS - lastS); // REAL time: they must work at ?timescale=0 too
       lastS = nowS;

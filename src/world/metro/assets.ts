@@ -12,7 +12,14 @@ export interface MetroAssets {
   node(name: string): THREE.Object3D;
 }
 
-const FILES = ['metro/threshold/gate.glb', 'metro/threshold/rib.glb', 'metro/threshold/bench.glb', 'metro/threshold/newel.glb'];
+const FILES = [
+  'metro/threshold/gate.glb',
+  'metro/threshold/rib.glb',
+  'metro/threshold/bench.glb',
+  'metro/threshold/newel.glb',
+  'metro/threshold/oculus_controls.glb',
+  'metro/threshold/oculus_interior.glb',
+];
 
 export async function loadMetroAssets(ctx: BuildContext): Promise<MetroAssets> {
   const base = import.meta.env.BASE_URL;
