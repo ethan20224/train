@@ -303,63 +303,6 @@ test('disc: interior Helm buttons, secret K hold-and-stop (1.0 m clearance + doc
   near(d.buttonPress('bottom'), 0, 1e-9, 'decayed to 0 after ~0.25 s');
 });
 
-test('disc: secret Exhibition Mode slow ride (~90 s), Buried Sky & Bridge slowdowns, smooth mid-ride easing, hold & seal', () => {
-  const d = new DiscMover();
-  const rider = new Vector3(0, 0, OCULUS.cz);
-
-  // Toggle from each source triggers matching button press
-  assert.equal(d.exhibition, false);
-  assert.equal(d.toggleExhibition('top'), true);
-  assert.equal(d.exhibition, true);
-  near(d.buttonPress('top'), 1, 1e-9, 'top button pulse');
-  assert.equal(d.toggleExhibition('bottom'), true);
-  assert.equal(d.exhibition, false);
-  near(d.buttonPress('bottom'), 1, 1e-9, 'bottom button pulse');
-  assert.equal(d.toggleExhibition('helm'), true);
-  assert.equal(d.exhibition, true);
-  near(d.buttonPress('helmHold'), 1, 1e-9, 'helm hold button pulse');
-
-  // Full top -> bottom Exhibition ride takes 80..115 s and slows near -32 m and -46 m
-  assert.equal(d.pressInterior('bottom'), 'departed');
-  let elapsed = 0;
-  let spdSky = Infinity;
-  let spdBridge = Infinity;
-  while (d.docked !== 'bottom' && elapsed < 140) {
-    d.update(DT, rider);
-    rider.y = d.y;
-    elapsed += DT;
-    if (Math.abs(d.y - -32) < 0.5) spdSky = Math.min(spdSky, Math.abs(d.velocity));
-    if (Math.abs(d.y - -46) < 0.5) spdBridge = Math.min(spdBridge, Math.abs(d.velocity));
-  }
-  assert.equal(d.docked, 'bottom', 'exhibition ride reached bottom');
-  assert.ok(elapsed >= 80 && elapsed <= 125, `exhibition ride duration ${elapsed.toFixed(1)} s`);
-  assert.ok(spdSky < 0.50, `slowed at Buried Sky (${spdSky.toFixed(2)} m/s)`);
-  assert.ok(spdBridge < 0.56, `slowed at Meridian Bridge (${spdBridge.toFixed(2)} m/s)`);
-  assert.equal(d.exhibition, true, 'stays active until toggled off');
-
-  // Toggling Exhibition ON mid-ride at 3.0 m/s eases smoothly (never snaps in one frame)
-  assert.equal(d.toggleExhibition('helm'), true);
-  assert.equal(d.exhibition, false);
-  assert.equal(d.pressInterior('top'), 'departed');
-  for (let t = 0; t < 10; t += DT) { d.update(DT, rider); rider.y = d.y; }
-  assert.ok(Math.abs(d.velocity) > 2.5, `at cruising speed (${d.velocity.toFixed(2)})`);
-  const prevSpd = Math.abs(d.velocity);
-  assert.equal(d.toggleExhibition('helm'), true);
-  d.update(DT, rider);
-  assert.ok(Math.abs(d.velocity) < prevSpd && Math.abs(d.velocity) > 2.0, `eased smoothly (${Math.abs(d.velocity).toFixed(2)} m/s)`);
-
-  // Secret K hold freezes and resumes cleanly during Exhibition Mode
-  assert.equal(d.secretHold('helm'), true);
-  for (let t = 0; t < 5; t += DT) { d.update(DT, rider); rider.y = d.y; }
-  near(d.velocity, 0, 1e-9, 'frozen inside exhibition ride');
-  assert.equal(d.secretHold('helm'), true);
-  assert.equal(d.paused, false);
-
-  // Shelter seal blocks toggleExhibition and restores normal speed
-  d.hold = 'bottom';
-  assert.equal(d.toggleExhibition('helm'), false, 'blocked during shelter seal');
-});
-
 test('disc: findTarget hides hold (true secret) while findSecretPedestal matches all 3 pedestals broadly', () => {
   const d = new DiscMover();
   const none = [] as const;
@@ -417,26 +360,25 @@ test('disc: findTarget hides hold (true secret) while findSecretPedestal matches
   }
   d.paused = false;
 
-  // Anywhere inside the car (facing any direction, including away from helm, bench, glass floor, or display blades) -> 'helm'
+  // Broad body aim on interior Helm (base, column, head) -> 'helm'
   const hc = discHelmCenter();
   for (const h of [0.25, 0.62, 0.96]) {
     const look = new Vector3(hc.x - eyeHold.x, d.y + h - eyeHold.y, hc.z - eyeHold.z).normalize();
     assert.equal(findSecretPedestal(feetHold, eyeHold, look, d), 'helm', `secret helm at +${h} m`);
   }
-  assert.equal(findSecretPedestal(feetHold, eyeHold, dirHold.clone().negate(), d), 'helm', 'secret helm works looking away');
+  assert.equal(findSecretPedestal(feetHold, eyeHold, dirHold.clone().negate(), d), null, 'secret helm looking away');
+  // Standing at car center (> 2.6 m from helm) -> null
   const lookFromCenter = new Vector3(hc.x - OCULUS.cx, d.y + 0.62 - (d.y + 1.65), hc.z - OCULUS.cz).normalize();
-  assert.equal(findSecretPedestal({ x: OCULUS.cx, y: d.y, z: OCULUS.cz }, { x: OCULUS.cx, y: d.y + 1.65, z: OCULUS.cz }, lookFromCenter, d), 'helm', 'secret helm from car center');
-  assert.equal(findSecretPedestal({ x: OCULUS.cx, y: d.y, z: OCULUS.cz }, { x: OCULUS.cx, y: d.y + 1.65, z: OCULUS.cz }, new Vector3(0, -1, 0), d), 'helm', 'secret helm looking straight down at glass floor');
-  assert.equal(findSecretPedestal({ x: OCULUS.cx, y: d.y, z: OCULUS.cz + 2.2 }, { x: OCULUS.cx, y: d.y + 1.65, z: OCULUS.cz + 2.2 }, new Vector3(0, 0, 1), d), 'helm', 'secret helm by north bench looking outward');
+  assert.equal(findSecretPedestal({ x: OCULUS.cx, y: d.y, z: OCULUS.cz }, { x: OCULUS.cx, y: d.y + 1.65, z: OCULUS.cz }, lookFromCenter, d), null, 'secret helm too far from car center');
 
-  // Looking directly at both glass display blades -> findTarget returns null (zero screen interaction), while K works anywhere inside
+  // Looking directly at both glass display blades -> null (zero screen interaction and not a secret pedestal)
   for (const i of [0, 1] as const) {
     const s = discScreenTransform(i);
     const dir = new Vector3(s.x - eyeIn.x, s.y - eyeIn.y, s.z - eyeIn.z).normalize();
     const eyeAtMid = { x: OCULUS.cx, y: d.y + 1.65, z: OCULUS.cz };
     const dirMid = new Vector3(s.x - eyeAtMid.x, d.y + s.y - eyeAtMid.y, s.z - eyeAtMid.z).normalize();
     assert.equal(findTarget({ x: OCULUS.cx, y: d.y, z: OCULUS.cz }, eyeAtMid, dirMid, false, true, none, noDoor, noLever, {}, d), null, `screen${i} returns null`);
-    assert.equal(findSecretPedestal({ x: OCULUS.cx, y: d.y, z: OCULUS.cz }, eyeAtMid, dirMid, d), 'helm', `screen${i} inside car still allows secret K`);
+    assert.equal(findSecretPedestal({ x: OCULUS.cx, y: d.y, z: OCULUS.cz }, eyeAtMid, dirMid, d), null, `screen${i} secret returns null`);
     assert.equal(findTarget(feetIn, eyeIn, dir, false, true, none, noDoor, noLever, {}, { ...d, y: 0, docked: 'top', canHold: () => false }), null, `screen${i} returns null while docked`);
   }
 });

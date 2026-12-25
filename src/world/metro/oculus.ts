@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary, MaterialName } from '../../core/types';
-import { DISC_GLASS as DG, ESCALATOR, FLIGHTS, GANGWAY, HALL_VALIDATOR as HV, OCULUS, OCULUS_CONTROLS, OCULUS_DETAIL as OD, THROAT, voidRadiusAt } from '../../layoutMetro';
+import { ESCALATOR, FLIGHTS, GANGWAY, HALL_VALIDATOR as HV, OCULUS, OCULUS_CONTROLS, OCULUS_DETAIL as OD, THROAT, voidRadiusAt } from '../../layoutMetro';
 import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { GeoBag, at, boxMM, gridLathe, latheMeters, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import type { MetroAssets } from './assets';
 import type { DiscDisplays } from './discDisplays';
-import { buildDoorEtchingPair, type DoorEtchingAtlas, type DoorEtchingPair } from './discDoorArt';
-import { ENCLOSURE_DECK_END, ENCLOSURE_PARAPET_END, buildDiscGlass, doorAngle } from './discGlass';
+import { ENCLOSURE_DECK_END, ENCLOSURE_PARAPET_END, buildDiscGlass } from './discGlass';
 import { hdrFromKelvin, type MetroMaterials } from './materials';
 
 /**
@@ -354,14 +353,12 @@ export interface PedestalAnimState {
   active: boolean; // countdown or en-route call
   sealed: boolean; // shelter drill hold
   paused?: boolean; // secret mid-shaft hold
-  exhibition?: boolean; // secret slow observatory ride mode
-  doorGlow?: THREE.Vector3; // recessed seam light color for the Grand Hall glass doors
 }
 
 export interface OculusBuild {
   group: THREE.Group;
-  /** Mount the Grand Hall 1910-2035 fluted bronze lift call pedestal and optional split-compass door etching. */
-  mountPedestal(assets: MetroAssets, displays: DiscDisplays, doorEtching?: DoorEtchingAtlas): void;
+  /** Mount the Grand Hall 1910-2035 fluted bronze lift call pedestal beside the gangway glass doors. */
+  mountPedestal(assets: MetroAssets, displays: DiscDisplays): void;
   /** Per displayed frame: the disc's height with the doors and clamps of its enclosure; the validators wake as the player nears. */
   update(lift: { discY: number; doors: number; clamps: number }, feet: { x: number; y: number; z: number }, pedestal?: PedestalAnimState, realClock?: number): void;
 }
@@ -640,26 +637,11 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials): OculusBu
   let pedBtn: THREE.Object3D | null = null;
   let pedBtnBase: THREE.Vector3 | null = null;
   let pedRingMat: THREE.MeshStandardMaterial | null = null;
-  let topDoorEtching: DoorEtchingPair | null = null;
   let pedMounted = false;
 
-  const mountPedestal = (assets: MetroAssets, displays: DiscDisplays, doorEtching?: DoorEtchingAtlas): void => {
+  const mountPedestal = (assets: MetroAssets, displays: DiscDisplays): void => {
     if (pedMounted) return;
     pedMounted = true;
-    if (doorEtching) {
-      topDoorEtching = buildDoorEtchingPair({
-        radius: DG.leafR + 0.011,
-        yBottom: 0.10,
-        yTop: 2.34,
-        gapAngle: 0.0012,
-        endAngle: ((DG.doorHalfDeg + 0.95) * Math.PI) / 180 - 0.034 / DG.leafR,
-        bandIndex: 0,
-        material: doorEtching.material,
-        pivotCenter: [CX, CZ],
-        name: 'oculusTopDoorEtching',
-      });
-      group.add(topDoorEtching.group);
-    }
     const P = OCULUS_CONTROLS.topPedestal;
     const ped = assets.node('oculus:pedestal_top').clone(true);
     ped.name = 'oculusPedestalTop';
@@ -713,8 +695,7 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials): OculusBu
     group,
     mountPedestal,
     update(lift, feet, pedestal, realClock = 0): void {
-      enclosure.update(lift.discY, lift.doors, lift.clamps, pedestal?.doorGlow);
-      topDoorEtching?.setOpen(doorAngle(lift.doors));
+      enclosure.update(lift.discY, lift.doors, lift.clamps);
       if (pedestal && pedBtn && pedBtnBase && pedRingMat) {
         pedBtn.position.copy(pedBtnBase).addScaledVector(TOP_BTN_NORMAL, -BTN_PLUNGE_M * pedestal.press);
         if (pedestal.sealed) {
@@ -723,9 +704,6 @@ export function buildOculus(lib: MaterialLibrary, kit: MetroMaterials): OculusBu
         } else if (pedestal.paused) {
           pedRingMat.emissive.setHex(0xd89a45);
           pedRingMat.emissiveIntensity = 0.80 + 0.55 * (0.5 + 0.5 * Math.sin(realClock * 3.0));
-        } else if (pedestal.exhibition) {
-          pedRingMat.emissive.setHex(0x9ec4e8);
-          pedRingMat.emissiveIntensity = 0.62 + 0.30 * (0.5 + 0.5 * Math.sin(realClock * 1.6));
         } else if (pedestal.active) {
           pedRingMat.emissive.setHex(0xffe4bd);
           pedRingMat.emissiveIntensity = 0.85 + 0.75 * (0.5 + 0.5 * Math.sin(realClock * 3.8));

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BOOKING_OFFICE, CONCIERGE, FLAGSHIP_TRACK, GATES, PLAYER } from '../layout';
-import { DISC, LIFTS, OCULUS, OCULUS_CONTROLS, discExteriorButtonPos, discHelmButtonPos } from '../layoutMetro';
+import { DISC, LIFTS, OCULUS, OCULUS_CONTROLS, discExteriorButtonPos, discHelmButtonPos, discHelmCenter } from '../layoutMetro';
 import { disc, type DiscEnd, type DiscState } from '../metro/disc';
 import {
   LIFT_STOPS, LIFT_STOP_LABELS, liftCallButtonPos, liftDoorDir, liftFloorButtonPos, lifts,
@@ -222,9 +222,8 @@ const pedestalBodyDot = (eye: V3, fwd: V3, px: number, pyBase: number, pz: numbe
   );
 
 /**
- * Broad body-aim check for the secret K Hold & Stop across the Oculus lift:
- * anywhere inside the car (facing any direction) returns 'helm';
- * outside, broadly facing the top Grand Hall or bottom Crossing pedestal returns 'top' or 'bottom'. Pure.
+ * Broad body-aim check for the secret K Hold & Stop across all 3 Oculus lift pedestals
+ * (interior Helm while aboard; top Grand Hall or bottom Crossing exterior pedestal while outside). Pure.
  */
 export function findSecretPedestal(
   feet: V3,
@@ -234,7 +233,13 @@ export function findSecretPedestal(
 ): SecretPedestal | null {
   const onOculus = Math.hypot(feet.x - OCULUS.cx, feet.z - OCULUS.cz) <= DISC.r - PLAYER.wallClearance + 0.15
     && Math.abs(feet.y - discState.y) <= 0.6;
-  if (onOculus) return 'helm';
+  if (onOculus) {
+    const h = discHelmCenter();
+    if (Math.hypot(feet.x - h.x, feet.z - h.z) <= 2.6 && pedestalBodyDot(eye, fwd, h.x, discState.y, h.z) > 0.65) {
+      return 'helm';
+    }
+    return null;
+  }
   let best: { end: DiscEnd; dot: number } | null = null;
   for (const end of ['top', 'bottom'] as const) {
     const ped = end === 'top' ? OCULUS_CONTROLS.topPedestal : OCULUS_CONTROLS.bottomPedestal;
@@ -263,35 +268,15 @@ export class Interaction {
   private lastBell = -10;
   private readonly fwd = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
-  private kDown = false;
-  private kHoldFired = false;
-  private kTimer: number | null = null;
 
   constructor(deps: InteractionDeps) {
     this.d = deps;
     if (deps.disabled) return;
-    const clearK = (): void => {
-      if (this.kTimer !== null) {
-        window.clearTimeout(this.kTimer);
-        this.kTimer = null;
-      }
-      this.kDown = false;
-      this.kHoldFired = false;
-    };
-    window.addEventListener('blur', clearK);
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       if (e.code === 'KeyK') {
         if (this.d.ui.cardVisible || !this.d.isLocked()) return;
-        this.kDown = true;
-        this.kHoldFired = false;
-        if (this.kTimer !== null) window.clearTimeout(this.kTimer);
-        this.kTimer = window.setTimeout(() => {
-          this.kTimer = null;
-          if (!this.kDown || this.d.ui.cardVisible || !this.d.isLocked()) return;
-          this.kHoldFired = true;
-          this.performSecretExhibition();
-        }, 750);
+        this.performSecretHold();
         return;
       }
       if (e.code !== 'KeyE') return;
@@ -300,12 +285,6 @@ export class Interaction {
         return;
       }
       if (this.d.isLocked()) this.perform();
-    });
-    window.addEventListener('keyup', (e) => {
-      if (e.code !== 'KeyK') return;
-      const fireTap = this.kDown && !this.kHoldFired && !this.d.ui.cardVisible && this.d.isLocked();
-      clearK();
-      if (fireTap) this.performSecretHold();
     });
     window.addEventListener('mousedown', (e) => {
       if (this.d.ui.cardVisible) {
@@ -450,7 +429,7 @@ export class Interaction {
     return null; // the gate hint is information only
   }
 
-  /** Secret K Hold & Stop / Resume when inside the lift or broadly facing either exterior pedestal. */
+  /** Secret K Hold & Stop / Resume when broadly facing any Oculus lift pedestal. */
   performSecretHold(): SecretPedestal | null {
     if (this.d.disabled) return null;
     const cam = this.d.camera;
@@ -461,22 +440,6 @@ export class Interaction {
     if (!disc.secretHold(ped)) return null;
     const b = ped === 'helm' ? discHelmButtonPos('hold', disc.y) : discExteriorButtonPos(ped);
     this.d.audio.click?.(b.x, b.y, b.z);
-    return ped;
-  }
-
-  /** Secret hold-K Exhibition slow-ride toggle (anywhere inside lift, or broadly facing top/bottom pedestal). */
-  performSecretExhibition(): SecretPedestal | null {
-    if (this.d.disabled) return null;
-    const cam = this.d.camera;
-    cam.getWorldDirection(this.fwd);
-    cam.getWorldPosition(this.eye);
-    const ped = findSecretPedestal(this.d.feet, this.eye, this.fwd);
-    if (!ped) return null;
-    if (!disc.toggleExhibition(ped)) return null;
-    const b = ped === 'helm' ? discHelmButtonPos('hold', disc.y) : discExteriorButtonPos(ped);
-    // Quiet tactile double-click mechanical detent confirming Exhibition Mode without HUD text
-    this.d.audio.click?.(b.x, b.y, b.z);
-    window.setTimeout(() => this.d.audio.click?.(b.x, b.y, b.z), 95);
     return ped;
   }
 

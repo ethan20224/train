@@ -6,7 +6,6 @@ import { excludeDirectionalLight } from '../../lighting/sunMask';
 import { GeoBag, sweep, v3, type Frame, type P2 } from '../concourse/geo';
 import type { MetroAssets } from './assets';
 import type { DiscDisplays } from './discDisplays';
-import { buildDoorEtchingPair, type DoorEtchingAtlas, type DoorEtchingPair } from './discDoorArt';
 import { vertexGlow } from './glow';
 import type { MetroMaterials } from './materials';
 import { DISC_MACHINE, glazing } from './discGlass';
@@ -104,9 +103,6 @@ export interface DiscHelmState {
   paused: boolean;
   canHold: boolean;
   sealed: boolean;
-  exhibition?: boolean;
-  carDoorGlow?: THREE.Vector3;
-  wellDoorGlow?: THREE.Vector3;
 }
 
 export interface DiscVisuals {
@@ -118,8 +114,8 @@ export interface DiscVisuals {
   wellDeepMaterials: THREE.Material[];
   /** Interior materials shared across void and deep zones (populated by mountInterior). */
   bothZoneMaterials: THREE.Material[];
-  /** Mount sculpted interior hero pieces (screen blades, Helm lectern, north crescent bench, rail rests, dome compass ring) and split-compass door etchings. */
-  mountInterior(assets: MetroAssets, displays: DiscDisplays, doorEtching?: DoorEtchingAtlas): THREE.Material[];
+  /** Mount sculpted interior hero pieces (screen blades, Helm lectern, north crescent bench, rail rests, dome compass ring). */
+  mountInterior(assets: MetroAssets, displays: DiscDisplays): THREE.Material[];
   /** Per displayed frame: height, and the door phases (0 shut, 1 open) of the well gate at the Crossing and of the car itself. */
   update(y: number, wellGate: number, carDoors: number, helm?: DiscHelmState, realClock?: number): void;
 }
@@ -183,7 +179,6 @@ const smoothRange = (a: number, b: number, x: number): number => { const t = cla
 /** Century-Shift interior crown/hub rim light: 0 = 1910 warm ivory at Grand Hall, 1 = 2035 warm-neutral 3900 K below Buried Sky; dims through dark bedrock (-10..-22 m). */
 const uEraT = { value: 0 };
 const uEraDim = { value: 1 };
-const uCarDoorGlow = { value: new THREE.Vector3(0.42, 0.36, 0.27) };
 const HELM_BTN_NORMAL = v3(0, 0.8480, 0.5299).normalize();
 const HELM_PLUNGE_M = 0.0025;
 
@@ -211,22 +206,21 @@ function eraShift(mat: THREE.MeshStandardMaterial): void {
     if (!shader.fragmentShader.includes(needle)) throw new Error('disc: vertexGlow chunk changed');
     shader.uniforms.uEraT = uEraT;
     shader.uniforms.uEraDim = uEraDim;
-    shader.uniforms.uCarDoorGlow = uCarDoorGlow;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aEraRing;\nvarying float vEraRing;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vEraRing = aEraRing;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uEraT;\nuniform float uEraDim;\nuniform vec3 uCarDoorGlow;\nvarying float vEraRing;')
+      .replace('#include <common>', '#include <common>\nuniform float uEraT;\nuniform float uEraDim;\nvarying float vEraRing;')
       .replace(
         needle,
-        'if (vEraRing > 1.5) { totalEmissiveRadiance += uCarDoorGlow; diffuseColor.rgb = vec3(0.06); } else { totalEmissiveRadiance += mix(vColor.rgb, mix(vColor.rgb, vec3(2.35, 2.24, 2.10), uEraT) * uEraDim, vEraRing) * vgGlow; }',
+        'totalEmissiveRadiance += mix(vColor.rgb, mix(vColor.rgb, vec3(2.35, 2.24, 2.10), uEraT) * uEraDim, vEraRing) * vgGlow;',
       );
   };
   const key = mat.customProgramCacheKey.bind(mat);
   mat.customProgramCacheKey = () => `${key()}|eraShift`;
 }
 
-const eraTagged = (g: THREE.BufferGeometry, k: 0 | 1 | 2): THREE.BufferGeometry => {
+const eraTagged = (g: THREE.BufferGeometry, k: 0 | 1): THREE.BufferGeometry => {
   g.setAttribute('aEraRing', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(k), 1));
   return g;
 };
@@ -319,7 +313,6 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   const paint = new GeoBag(lib, 'metroWhitePaint', 1);
   const satin = new GeoBag(lib, 'brass'), lamp: THREE.BufferGeometry[] = [];
   const leafSteel = [new GeoBag(lib, 'brass'), new GeoBag(lib, 'brass')] as const;
-  const leafGlow = [new GeoBag(lib, 'brass'), new GeoBag(lib, 'brass')] as const;
   const leafGlassBag = [new GeoBag(lib, 'glass', 1), new GeoBag(lib, 'glass', 1)] as const;
   {
     const sec = (x0: number, x1: number, y0: number, y1: number, r: number): P2[] => filleted([[x0, y0, r], [x1, y0, r], [x1, y1, r], [x0, y1, r]], 3);
@@ -370,24 +363,13 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
     const tube: P2[] = Array.from({ length: 12 }, (_, i): P2 => [0.018 * Math.cos((i / 12) * TAU), DD.railHeight + 0.018 * Math.sin((i / 12) * TAU)]);
     run(satin, tube, DD.railR, s0 + 0.03, s1 - 0.03);
     for (const a of MULLIONS) satin.add(rbox(0.075, 0.012, 0.012, DD.railR + 0.042, DD.railHeight - 0.012, 0, 0.004), mastFrame(a));
-    // leaves: glass in a slim satin frame, outside the fixed glass, with sculpted brushed-stainless pull-bars & recessed seam edge-light
+    // leaves: glass in a slim satin frame, outside the fixed glass
     const mid = 0.0015 / BR.leafR, st = 0.026 / BR.leafR, T = BR.leafTop;
     for (const [k, a0, a1] of [[0, SOUTH + mid, s0 + 0.012], [1, s1 - TAU - 0.012, SOUTH - mid]] as const) {
-      const s = k === 0 ? 1 : -1;
       run(leafSteel[k], sec(-0.011, 0.011, T - 0.045, T, 0.005), BR.leafR, a0, a1);
       run(leafSteel[k], sec(-0.011, 0.011, 0.012, 0.085, 0.005), BR.leafR, a0, a1);
       for (const a of [a0 + st / 2, a1 - st / 2]) post(leafSteel[k], BR.leafR, a, 0.026, 0.022, 0.012, T);
       run(leafGlassBag[k], sec(-0.006, 0.006, 0.075, T - 0.035, 0.002), BR.leafR, a0 + st - 0.001, a1 - st + 0.001);
-      // Sculpted brushed-stainless vertical pull-bar on the meeting edge (outside + subtle flush inner reveal)
-      const pullM = mastFrame(SOUTH + s * (0.092 / BR.leafR));
-      const cyl = (rad: number, h: number, yMid: number, xOff: number): THREE.BufferGeometry =>
-        new THREE.CylinderGeometry(rad, rad, h, 12).translate(xOff, yMid, 0);
-      leafSteel[k].add(cyl(0.0105, 0.68, 1.14, BR.leafR + 0.024), pullM);
-      for (const cy of [0.825, 1.455]) leafSteel[k].add(cyl(0.0145, 0.024, cy, BR.leafR + 0.024), pullM);
-      for (const sy of [0.88, 1.40]) leafSteel[k].add(rbox(0.026, 0.014, 0.014, BR.leafR + 0.011, sy, 0, 0.003), pullM);
-      leafSteel[k].add(rbox(0.008, 0.68, 0.018, BR.leafR - 0.012, 1.14, 0, 0.003), pullM);
-      // Whisper-thin recessed vertical seam edge-light strip (emits uCarDoorGlow via aEraRing = 2, zero extra draw calls!)
-      leafGlow[k].add(rbox(0.020, 2.18, 0.005, BR.leafR, 1.19, 0, 0.001), mastFrame(SOUTH + s * (mid + 0.003 / BR.leafR)));
     }
   }
 
@@ -458,7 +440,6 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
     eraTagged(leafed(tinted(steelBag.merge(), [0.66, 0.645, 0.62])!, 0), 0), eraTagged(leafed(tinted(tyreBag.merge(), [0.03, 0.03, 0.032])!, 0), 0),
     eraTagged(leafed(hubG, 0), 0), ...lampG.map((g) => eraTagged(g, 1)), eraTagged(leafed(tinted(seat.merge(), STEEL)!, 0), 0), eraTagged(leafed(tinted(satin.merge(), STEEL)!, 0), 0), eraTagged(leafed(tinted(frit.merge(), [0.045, 0.047, 0.05])!, 0), 0),
     eraTagged(leafed(tinted(leafSteel[0].merge(), STEEL)!, 1), 0), eraTagged(leafed(tinted(leafSteel[1].merge(), STEEL)!, -1), 0),
-    eraTagged(leafed(tinted(leafGlow[0].merge(), [2, 2, 2])!, 1), 2), eraTagged(leafed(tinted(leafGlow[1].merge(), [2, 2, 2])!, -1), 2),
   ];
   add(mergeGeometries(parts, false), hallBrass, 'discMetal');
   const paintMat = (lib.get('metroWhitePaint') as THREE.MeshStandardMaterial).clone();
@@ -496,90 +477,35 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
     roughness: 0.22,
     envMapIntensity: 1.25,
   });
-  const wellDoorGlowMat = new THREE.MeshStandardMaterial({
-    name: 'metroDeepWellGateSeamGlow',
-    color: 0x0e1218,
-    emissive: 0x6b7b8e,
-    emissiveIntensity: 1.0,
-    roughness: 0.25,
-    metalness: 0.0,
-  });
-  excludeDirectionalLight(wellDoorGlowMat);
-
-  // Separate non-mirrored West (-X) and East (+X) leaf hardware so pull-bars & seam edge-lights sit ONLY on the inner meeting edge (zero bronze/brass)
-  const buildWellLeafExtras = (side: -1 | 1): { frame: THREE.BufferGeometry; glow: THREE.BufferGeometry } => {
-    const bare = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
-      const o = g.index ? g.toNonIndexed() : g;
-      for (const k of Object.keys(o.attributes)) if (k !== 'position' && k !== 'normal') o.deleteAttribute(k);
-      if (!o.getAttribute('normal')) o.computeVertexNormals();
-      return o;
-    };
-    const pullA = SOUTH + side * (-leafHalf + 0.092 / rLeaf);
-    const seamA = SOUTH + side * (-leafHalf + 0.004 / rLeaf);
-    const localFrame = (a: number): THREE.Matrix4 => {
-      const c = Math.cos(a), s = Math.sin(a);
-      return new THREE.Matrix4().makeBasis(v3(c, 0, s), v3(0, 1, 0), v3(-s, 0, c));
-    };
-    const pM = localFrame(pullA);
-    const parts: THREE.BufferGeometry[] = [bare(leafProto.frame.clone())];
-    parts.push(bare(new THREE.CylinderGeometry(0.0115, 0.0115, 0.74, 12).translate(rLeaf - 0.028, 1.15, 0).applyMatrix4(pM)));
-    for (const cy of [0.805, 1.495]) parts.push(bare(new THREE.CylinderGeometry(0.0155, 0.0155, 0.024, 12).translate(rLeaf - 0.028, cy, 0).applyMatrix4(pM)));
-    for (const sy of [0.86, 1.44]) parts.push(bare(rbox(0.032, 0.015, 0.015, rLeaf - 0.014, sy, 0, 0.003).applyMatrix4(pM)));
-    parts.push(bare(rbox(0.008, 0.74, 0.018, rLeaf + 0.017, 1.15, 0, 0.003).applyMatrix4(pM)));
-    const frame = mergeGeometries(parts, false)!;
-    for (const p of parts) p.dispose();
-    const glow = bare(rbox(0.028, 2.02, 0.006, rLeaf, 1.12, 0, 0.001).applyMatrix4(localFrame(seamA)));
-    return { frame, glow };
-  };
-
-  const westExtras = buildWellLeafExtras(-1);
-  const eastExtras = buildWellLeafExtras(1);
-  const westFrame = new THREE.Mesh(westExtras.frame, wellStainless);
-  const eastFrame = new THREE.Mesh(eastExtras.frame, wellStainless);
-  const westGlow = new THREE.Mesh(westExtras.glow, wellDoorGlowMat);
-  const eastGlow = new THREE.Mesh(eastExtras.glow, wellDoorGlowMat);
-  westFrame.name = 'wellGateFrameWest';
-  eastFrame.name = 'wellGateFrameEast';
-  westGlow.name = 'wellGateGlowWest';
-  eastGlow.name = 'wellGateGlowEast';
-  for (const m of [westFrame, eastFrame, westGlow, eastGlow]) m.userData.noShadow = true;
-
+  const leafFrames = new THREE.InstancedMesh(leafProto.frame, wellStainless, 2);
+  leafFrames.name = 'wellGateLeafFrames';
+  leafFrames.userData.noShadow = true;
   const leafGlass = new THREE.InstancedMesh(leafProto.glass, kit.deep.glass, 2);
   leafGlass.name = 'wellGateLeafGlass';
   leafGlass.renderOrder = (kit.deep.glass.userData.renderOrder as number) ?? 2;
   leafGlass.userData.noShadow = true;
   // Bounding sphere covering the full ring diameter so sliding leaves never frustum-cull early
   const ringSphere = new THREE.Sphere(new THREE.Vector3(0, LIFT_DETAIL.wellGlass.height / 2, 0), rLeaf + 1);
-  for (const m of [westFrame, eastFrame, westGlow, eastGlow, leafGlass]) m.geometry.boundingSphere = ringSphere.clone();
+  leafFrames.boundingSphere = ringSphere.clone();
   leafGlass.boundingSphere = ringSphere.clone();
-  wellGate.add(westFrame, eastFrame, westGlow, eastGlow, leafGlass);
-
-  let wellDoorEtching: DoorEtchingPair | null = null;
-  let carDoorEtching: DoorEtchingPair | null = null;
+  wellGate.add(leafFrames, leafGlass);
 
   const setWellLeaves = (open01: number): void => {
     const t = open01 * open01 * (3 - 2 * open01); // smooth ease in-out, like the car's own doors
     const travel = gapHalf * 1.02 * t;
     // Positive rotateY swings SOUTH toward WEST (-x); negative rotateY swings SOUTH toward EAST (+x).
-    const westRot = +(leafHalf + travel);
-    const eastRot = -(leafHalf + travel);
-    westFrame.rotation.y = westRot;
-    westGlow.rotation.y = westRot;
-    eastFrame.rotation.y = eastRot;
-    eastGlow.rotation.y = eastRot;
-    _leafMat.makeRotationY(westRot);
+    _leafMat.makeRotationY(+(leafHalf + travel));
+    leafFrames.setMatrixAt(0, _leafMat);
     leafGlass.setMatrixAt(0, _leafMat);
-    _leafMat.makeRotationY(eastRot);
+    _leafMat.makeRotationY(-(leafHalf + travel));
+    leafFrames.setMatrixAt(1, _leafMat);
     leafGlass.setMatrixAt(1, _leafMat);
+    leafFrames.instanceMatrix.needsUpdate = true;
     leafGlass.instanceMatrix.needsUpdate = true;
-    wellDoorEtching?.setOpen(travel);
   };
 
   let phase = 0, carPhase = 1; // the car boots docked at the top
-  const setCarLeaves = (p: number): void => {
-    uLeaf.value = BR.gapHalf * 1.03 * gateOpenFraction(p);
-    carDoorEtching?.setOpen(uLeaf.value);
-  };
+  const setCarLeaves = (p: number): void => { uLeaf.value = BR.gapHalf * 1.03 * gateOpenFraction(p); };
   setCarLeaves(carPhase);
   setWellLeaves(0);
 
@@ -591,41 +517,12 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
   let helmBase: { top: THREE.Vector3; bottom: THREE.Vector3; hold: THREE.Vector3 } | null = null;
   let helmRings: { top: THREE.MeshStandardMaterial; bottom: THREE.MeshStandardMaterial; hold: THREE.MeshStandardMaterial } | null = null;
 
-  const mountInterior = (assets: MetroAssets, displays: DiscDisplays, doorEtching?: DoorEtchingAtlas): THREE.Material[] => {
+  const mountInterior = (assets: MetroAssets, displays: DiscDisplays): THREE.Material[] => {
     if (interiorMounted) return bothZoneMaterials;
     interiorMounted = true;
 
     const interiorGroup = new THREE.Group();
     interiorGroup.name = 'discInterior';
-
-    if (doorEtching) {
-      carDoorEtching = buildDoorEtchingPair({
-        radius: BR.leafR - 0.0085,
-        yBottom: 0.10,
-        yTop: 2.30,
-        gapAngle: 0.0015 / BR.leafR,
-        endAngle: BR.gapHalf - 0.026 / BR.leafR,
-        bandIndex: 1,
-        material: doorEtching.material,
-        pivotCenter: [CX, CZ],
-        name: 'discCarDoorEtching',
-      });
-      carDoorEtching.setOpen(uLeaf.value);
-      interiorGroup.add(carDoorEtching.group);
-
-      wellDoorEtching = buildDoorEtchingPair({
-        radius: rLeaf + 0.008,
-        yBottom: 0.10,
-        yTop: LIFT_DETAIL.wellGlass.height - 0.06,
-        gapAngle: 0.004 / rLeaf,
-        endAngle: gapHalf - 0.032 / rLeaf,
-        bandIndex: 2,
-        material: doorEtching.material,
-        name: 'crossingWellDoorEtching',
-      });
-      wellDoorEtching.setOpen(gapHalf * 1.02 * (phase * phase * (3 - 2 * phase)));
-      wellGate.add(wellDoorEtching.group);
-    }
 
     const matMap = new Map<string, THREE.MeshStandardMaterial>();
     const getMat = (name: string): THREE.MeshStandardMaterial => {
@@ -766,17 +663,14 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
 
   return {
     group, wellGate,
-    wellDeepMaterials: [wellStainless, wellDoorGlowMat],
+    wellDeepMaterials: [wellStainless],
     bothZoneMaterials,
     mountInterior,
     update(y: number, well: number, car: number, helm?: DiscHelmState, realClock = 0): void {
       group.position.y = y;
       uSun.value = sunAt(y);
       uEraT.value = smoothRange(-30, -34, y);
-      const baseDim = 1 - 0.62 * smoothRange(-4, -12, y) * (1 - smoothRange(-22, -31, y));
-      uEraDim.value = helm?.exhibition ? baseDim * 0.58 : baseDim;
-      if (helm?.carDoorGlow) uCarDoorGlow.value.copy(helm.carDoorGlow);
-      if (helm?.wellDoorGlow) wellDoorGlowMat.emissive.setRGB(helm.wellDoorGlow.x, helm.wellDoorGlow.y, helm.wellDoorGlow.z);
+      uEraDim.value = 1 - 0.62 * smoothRange(-4, -12, y) * (1 - smoothRange(-22, -31, y));
       if (domeRing) domeRing.rotation.y = (y / DISC.bottomY) * TAU * 1.5;
       if (helm && helmBtns && helmBase && helmRings) {
         helmBtns.top.position.copy(helmBase.top).addScaledVector(HELM_BTN_NORMAL, -HELM_PLUNGE_M * helm.press.helmTop);
@@ -795,9 +689,6 @@ export function buildDisc(lib: MaterialLibrary, kit: MetroMaterials, wellY: numb
           if (helm.paused) {
             helmRings.hold.emissive.setHex(0xd89a45);
             helmRings.hold.emissiveIntensity = 0.85 + 0.55 * (0.5 + 0.5 * Math.sin(realClock * 3.0));
-          } else if (helm.exhibition) {
-            helmRings.hold.emissive.setHex(0x9ec4e8);
-            helmRings.hold.emissiveIntensity = 0.55 + 0.25 * (0.5 + 0.5 * Math.sin(realClock * 1.6));
           } else {
             helmRings.hold.emissive.setHex(0x9aa4b0);
             helmRings.hold.emissiveIntensity = 0.14;

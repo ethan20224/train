@@ -82,30 +82,23 @@ interface Motion {
   lift?: V;
 }
 const uDrive = { value: new THREE.Vector3() };
-const uDoorGlow = { value: new THREE.Vector3(0.42, 0.36, 0.27) };
 const ZERO: V = [0, 0, 0];
 
-function kinematic(mat: THREE.MeshStandardMaterial, withDoorGlow = false): void {
+function kinematic(mat: THREE.MeshStandardMaterial): void {
   const prev = mat.onBeforeCompile.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prev(shader, renderer);
     shader.uniforms.uDrive = uDrive;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-attribute vec3 aPivot; attribute vec3 aAxis; attribute vec3 aSpin; attribute vec3 aLift;${withDoorGlow ? ' attribute float aDoorGlow; varying float vDoorGlow;' : ''}
+attribute vec3 aPivot; attribute vec3 aAxis; attribute vec3 aSpin; attribute vec3 aLift;
 uniform vec3 uDrive;
 vec3 kTurn(vec3 v, float a) { float c = cos(a), s = sin(a); return v * c + cross(aAxis, v) * s + aAxis * dot(aAxis, v) * (1.0 - c); }`)
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  float kA = dot(aSpin, uDrive);\n  objectNormal = kTurn(objectNormal, kA);')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n  transformed = aPivot + kTurn(transformed - aPivot, kA);\n  transformed.y += dot(aLift, uDrive);${withDoorGlow ? '\n  vDoorGlow = aDoorGlow;' : ''}`);
-    if (withDoorGlow) {
-      shader.uniforms.uDoorGlow = uDoorGlow;
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uDoorGlow;\nvarying float vDoorGlow;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  if (vDoorGlow > 0.5) { totalEmissiveRadiance += uDoorGlow; diffuseColor.rgb = vec3(0.06); }');
-    }
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed = aPivot + kTurn(transformed - aPivot, kA);\n  transformed.y += dot(aLift, uDrive);');
   };
   const key = mat.customProgramCacheKey.bind(mat);
-  mat.customProgramCacheKey = () => `${key()}|discMachine${withDoorGlow ? 'G' : ''}`;
+  mat.customProgramCacheKey = () => `${key()}|discMachine`;
 }
 
 /** Clear face on, reflecting toward grazing angles (Schlick), so the cylinder shows its curve; polished pane edges (`edges`: vertex colour 0) show pale green. `rim`: strength and power. */
@@ -130,13 +123,13 @@ export function glazing(mat: THREE.MeshPhysicalMaterial, edges = true, rim: read
 }
 
 type RGB = readonly [number, number, number];
-const SATIN: RGB = [0.7, 0.7, 0.69], BRIGHT: RGB = [0.86, 0.86, 0.85], GUN: RGB = [0.15, 0.155, 0.165], WHITE: RGB = [1, 1, 1], CHAMPAGNE_BRASS: RGB = [0.78, 0.63, 0.36];
+const SATIN: RGB = [0.7, 0.7, 0.69], BRIGHT: RGB = [0.86, 0.86, 0.85], GUN: RGB = [0.15, 0.155, 0.165], WHITE: RGB = [1, 1, 1], FRIT: RGB = [0.9, 0.92, 0.92];
 
-/** Collects parts of one material: position, normal and colour; `moving` bags also carry the motion attributes and optional door seam glow flag. */
+/** Collects parts of one material: position, normal and colour; `moving` bags also carry the motion attributes. */
 class Bag {
   private readonly parts: THREE.BufferGeometry[] = [];
   constructor(private readonly moving = false) {}
-  add(g: THREE.BufferGeometry, M: THREE.Matrix4 | null = null, rgb: RGB = SATIN, k: Motion = {}, glow = 0): this {
+  add(g: THREE.BufferGeometry, M: THREE.Matrix4 | null = null, rgb: RGB = SATIN, k: Motion = {}): this {
     const o = bare(g.clone());
     if (M) o.applyMatrix4(M);
     const n = o.getAttribute('position').count;
@@ -150,7 +143,6 @@ class Bag {
       const p = k.pivot ? v3(...k.pivot) : v3(CX, 0, CZ), a = v3(...(k.axis ?? [0, 1, 0]));
       if (M && k.pivot) { p.applyMatrix4(M); a.transformDirection(M); }
       fill('aPivot', [p.x, p.y, p.z]); fill('aAxis', [a.x, a.y, a.z]); fill('aSpin', k.spin ?? ZERO); fill('aLift', k.lift ?? ZERO);
-      o.setAttribute('aDoorGlow', new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1));
     }
     this.parts.push(o);
     return this;
@@ -380,8 +372,8 @@ vec2 chAt(float s) {
 // ---------------------------------------------------------------------------------------------
 export interface DiscGlassBuild {
   group: THREE.Group;
-  /** Per displayed frame: disc height, door phase, clamps (src/metro/disc.ts), and optional vertical seam edge-light glow. */
-  update(discY: number, doors: number, clamps: number, doorGlow?: THREE.Vector3): void;
+  /** Per displayed frame: disc height, door phase, clamps (src/metro/disc.ts). */
+  update(discY: number, doors: number, clamps: number): void;
   stats: { calls: number; triangles: number };
 }
 
@@ -476,13 +468,15 @@ export function discGlassShapes(): DiscGlassShapes {
     mover.add(arcBar(box2(-0.014, 0.014, LT - 0.06, LT, 0.006), DG.leafR, p0, p1), null, SATIN, k);
     for (const a of [p0 + st / 2, p1 - st / 2]) mover.add(rbox(0.026, LT - L0 - 0.02, 0.034, DG.leafR, (LT + L0) / 2, 0, 0.006), mastFrame(a), SATIN, k);
     pane(DG.leafR, L0 + 0.07, LT - 0.045, p0 + st - 0.001, p1 - st + 0.001, k);
-    // Whisper recessed vertical seam edge-light strip along the inner meeting stile
-    mover.add(rbox(0.028, 2.22, 0.0055, DG.leafR, 1.22, 0, 0.001), mastFrame(SOUTH + s * (lo + 0.004 / DG.leafR)), WHITE, k, 1);
-    // Sculpted warm champagne-brass vertical pull-bar framing the meeting edge (machined end caps, collars, twin standoffs)
-    const pull = mastFrame(SOUTH + (s * 0.098) / DG.leafR);
-    mover.add(rod(0.012, 0.78, 1.52, 'y', DG.leafR + 0.044, 0, 0, 14), pull, CHAMPAGNE_BRASS, k);
-    for (const cy of [0.81, 1.49]) mover.add(rod(0.0165, cy - 0.014, cy + 0.014, 'y', DG.leafR + 0.044, 0, 0, 14), pull, CHAMPAGNE_BRASS, k);
-    for (const sy of [0.86, 1.44]) mover.add(rod(0.0085, 0, 0.042, 'x', DG.leafR + 0.004, sy, 0, 10), pull, CHAMPAGNE_BRASS, k);
+    // marks that make the glass visible: two dotted lines fired into it, at eye and hip height
+    const dot = new THREE.CylinderGeometry(0.0085, 0.0085, 0.001, 10).rotateZ(Math.PI / 2);
+    for (const y of [1.02, 1.52]) for (let i = 1; i * 0.045 < (leafLen - 2 * st) * DG.leafR; i++) {
+      mover.add(dot.clone().translate(DG.leafR + tg + 0.0008, y, 0), mastFrame((s > 0 ? p0 : p1) + s * (st + (i * 0.045) / DG.leafR)), FRIT, k);
+    }
+    // pull bar at the meeting edge
+    const pull = mastFrame(SOUTH + (s * 0.105) / DG.leafR);
+    mover.add(rod(0.011, 0.86, 1.32, 'y', DG.leafR + 0.05, 0, 0, 14), pull, BRIGHT, k);
+    for (const y of [0.92, 1.26]) mover.add(rod(0.007, 0, 0.045, 'x', DG.leafR + 0.006, y, 0, 10), pull, BRIGHT, k);
     // hangers: a plate, two wheels on the track, and for the second leaf an arm up to the upper rack
     const yUp = DOOR_Y + DOOR_GEAR_R;
     for (const d of [7, 16.5]) {
@@ -704,7 +698,7 @@ export function buildDiscGlass(lib: MaterialLibrary): DiscGlassBuild {
   const moverMat = steelHall.clone();
   moverMat.name = 'discGlassMachine';
   excludeDirectionalLight(moverMat); // it moves through the static shadow map: the hall's sky and lamps light it, not the unshadowed sun
-  kinematic(moverMat, true);
+  kinematic(moverMat);
   const unsunned = (): THREE.MeshStandardMaterial => { const m = steelHall.clone(); excludeDirectionalLight(m); return m; };
   const ropeMat = ropeMaterial(unsunned());
   ropeMat.name = 'discGlassRope'; ropeMat.vertexColors = false; ropeMat.color.set(0x8f9092); ropeMat.roughness = 0.42;
@@ -747,10 +741,7 @@ export function buildDiscGlass(lib: MaterialLibrary): DiscGlassBuild {
   group.add(chain);
   calls++; triangles += (link.getAttribute('position').count / 3) * nLinks;
 
-  const update = (discY: number, doors: number, clamps: number, doorGlow?: THREE.Vector3): void => {
-    uDrive.value.set(discY, doorAngle(doors), clamps * clamps * (3 - 2 * clamps));
-    if (doorGlow) uDoorGlow.value.copy(doorGlow);
-  };
+  const update = (discY: number, doors: number, clamps: number): void => { uDrive.value.set(discY, doorAngle(doors), clamps * clamps * (3 - 2 * clamps)); };
   update(DISC.topY, 1, 1);
   return { group, update, stats: { calls, triangles } };
 }
