@@ -29,22 +29,39 @@ export const WAY_IDS = PIECES.slice(0, VILLAGE ? 6 : 7).map((_, i) => `way${i}`)
 
 /** Cage lamps on the wall opposite the handrail, about every 6.6 m. */
 interface Fit { readonly at: P3; readonly out: P3; readonly run: number }
+interface RunCut { /** full-cross-section omissions [world s0, world s1] */ readonly omit: ReadonlyArray<readonly [number, number]>; /** doorway openings on local +z (north on Run 1, east on Run 9): [world s0, world s1] */ readonly doors: ReadonlyArray<readonly [number, number]>; readonly doorH: number }
+const CUTS: Readonly<Partial<Record<number, RunCut>>> = {
+  0: { omit: [[136.05, 139.25]], doors: [], doorH: 2.25 },
+  1: { omit: [[3.5, 10.5]], doors: [[0.9, 2.4], [11.6, 13.1]], doorH: 2.25 },
+  9: { omit: [[93.75, 90.55], [68.0, 61.0]], doors: [[70.25, 68.75], [60.2, 58.7]], doorH: 2.25 },
+};
+const inside = (s: number, [a, b]: readonly [number, number], pad = 0): boolean => s >= Math.min(a, b) - pad && s <= Math.max(a, b) + pad;
 const FITS: readonly Fit[] = RUNS.flatMap((r, i): Fit[] => {
   const len = Math.abs(r.to - r.from), n = Math.max(len < 4 ? 0 : 1, Math.round(len / 6.6)), sg = Math.sign(r.to - r.from);
   return Array.from({ length: n }, (_, q): Fit => { const t = (q + 0.5) / n, s = r.from + sg * len * t, y = r.yFrom + (r.yTo - r.yFrom) * t + 1.92, o = D.half - 0.02; return { run: i, at: r.axis === 'x' ? [s, y, r.across + o] : [r.across + o, y, s], out: r.axis === 'x' ? [0, 0, -1] : [-1, 0, 0] }; });
+});
+/** Restored only: drop cage lamps inside omitted hulls/chambers and shift the two that sit right next to bypass jambs onto clean concrete wall. */
+const ACTIVE_FITS: readonly Fit[] = !VILLAGE ? FITS : FITS.flatMap((f): Fit[] => {
+  const c = CUTS[f.run], r = RUNS[f.run]; if (!c || !r) return [f];
+  let s = r.axis === 'x' ? f.at[0] : f.at[2];
+  if (c.omit.some((o) => inside(s, o, 0.1))) return [];
+  if (f.run === 1 && s > 13 && s < 13.6) s = 14.8;
+  if (f.run === 9 && s > 60 && s < 61) s = 58.05;
+  if (c.doors.some((d) => inside(s, d, 0.18))) return [];
+  return [{ ...f, at: r.axis === 'x' ? [s, f.at[1], f.at[2]] : [f.at[0], f.at[1], s] }];
 });
 const PAD_FITS: readonly Fit[] = PADS.map(([x, z, y], i): Fit => (i === 0 ? { run: -1, at: [x - L + 0.02, y + 2.15, z], out: [1, 0, 0] } : i === 1 ? { run: -1, at: [x + L - 0.02, y + 2.15, z], out: [-1, 0, 0] } : { run: -1, at: [x, y + 2.4, z - L + 0.02], out: [0, 0, 1] }));
 
 export function buildWay(i: number): Kit {
   const k = new Kit(`way${i}`, i === 5 || i === 0 ? 1024 : 512, 71 + i), piece = PIECES[i]!;
   k.prime();
-  for (const q of piece.runs) run(k, RUNS[q]!);
+  for (const q of piece.runs) run(k, RUNS[q]!, q);
   for (const q of piece.pads) pad(k, q);
-  for (const f of [...FITS.filter((f) => piece.runs.includes(f.run)), ...PAD_FITS.filter((_, q) => piece.pads.includes(q))]) k.at(f.at[0], f.at[1], f.at[2], Math.atan2(f.out[0], f.out[2]), () => k.cage(0, 0, 0, 0.0));
+  for (const f of [...ACTIVE_FITS.filter((f) => piece.runs.includes(f.run)), ...PAD_FITS.filter((_, q) => piece.pads.includes(q))]) k.at(f.at[0], f.at[1], f.at[2], Math.atan2(f.out[0], f.out[2]), () => k.cage(0, 0, 0, 0.0));
   // light: every fitting near this piece, the closest eight
   const ends = piece.runs.map((q) => RUNS[q]!), lo = (a: number, b: number, v: number): number => Math.max(0, Math.min(a, b) - v, v - Math.max(a, b));
   const dist = (p: P3): number => Math.min(...ends.map((r) => (r.axis === 'x' ? Math.hypot(lo(r.from, r.to, p[0]), p[2] - r.across) : Math.hypot(lo(r.from, r.to, p[2]), p[0] - r.across))));
-  const near = [...FITS, ...PAD_FITS].map((f, n) => ({ f, d: dist(f.at), n })).filter((e) => e.d < 9).sort((a, b) => a.d - b.d).slice(0, 8);
+  const near = [...ACTIVE_FITS, ...PAD_FITS].map((f, n) => ({ f, d: dist(f.at), n })).filter((e) => e.d < 9).sort((a, b) => a.d - b.d).slice(0, 8);
   k.lamps.length = 0;
   k.lamps.push(...near.map(({ f, n }): Lamp => ({ a: [f.at[0] + f.out[0] * 0.3, f.at[1], f.at[2] + f.out[2] * 0.3], color: TUNGSTEN, power: 9 * [1, 0.8, 1.1, 0.65, 0.95, 1][n % 6]!, reach: 9.5 })));
   if (i === 0) signs0(k);
@@ -53,11 +70,36 @@ export function buildWay(i: number): Kit {
   return k;
 }
 
-function run(k: Kit, r: Flight): void {
+const subtract = (len: number, holes: ReadonlyArray<readonly [number, number]>): Array<readonly [number, number]> => {
+  let out: Array<readonly [number, number]> = [[0, len]];
+  for (const [a, b] of holes) out = out.flatMap(([p, q]) => (b <= p || a >= q ? [[p, q] as const] : [...(a > p + 1e-4 ? [[p, a] as const] : []), ...(b < q - 1e-4 ? [[b, q] as const] : [])]));
+  return out;
+};
+const archDoor = (doorH: number, seg = 18, foot = -0.4): { profile: P2[]; arc: P2[]; aTop: number } => {
+  const h = D.half, r = D.crown - D.spring, tTop = Math.asin(Math.min(1, Math.max(0, (doorH - D.spring) / r))), aTop = h * Math.cos(tTop), profile: P2[] = [[-h, foot], [-h, D.spring]];
+  for (let i = 1; i < seg; i++) { const a = Math.PI - (Math.PI * i) / seg; if (a <= tTop) break; profile.push([h * Math.cos(a), D.spring + r * Math.sin(a)]); }
+  profile.push([aTop, doorH]);
+  const arc: P2[] = [];
+  for (let i = 0; i <= 8; i++) { const a = (tTop * i) / 8; arc.push([h * Math.cos(a), D.spring + r * Math.sin(a)]); }
+  return { profile, arc, aTop };
+};
+function run(k: Kit, r: Flight, idx: number): void {
   const sg = Math.sign(r.to - r.from), len = Math.abs(r.to - r.from), drop = r.yFrom - r.yTo, slope = (r.yTo - r.yFrom) / (r.to - r.from), stair = drop > 0 && drop / len > 0.3, conc = S.concrete;
-  k.bag.add(sweep(arch(0, 18, -0.4), frames(r, [[r.from, r.yFrom], [r.to, r.yTo]]), { smooth: 40 }), conc, undefined, 'keep');
-  const n = Math.max(1, Math.round(len / 3.3)); // construction joints: a shallow rib at each lift
-  for (let i = 1; i < n; i++) { const s = r.from + (sg * len * i) / n, y = r.yFrom + (r.yTo - r.yFrom) * (i / n), w = 0.11; k.bag.add(sweep(arch(0.05, 18, -0.05), frames(r, [[s - w, y - slope * w], [s + w, y + slope * w]]), { smooth: 40 }), tint(conc, 1.12), undefined, 'keep'); for (const e of [-1, 1]) { const a = arch(0.05), b = arch(-0.01), pos: number[] = []; for (let q = 0; q + 1 < a.length; q++) for (const [t, h] of [a[q]!, a[q + 1]!, b[q + 1]!, a[q]!, b[q + 1]!, b[q]!]) { const ss = s + e * w, yy = y + slope * e * w + h; pos.push(...(r.axis === 'x' ? [ss, yy, r.across + t] : [r.across + t, yy, ss])); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); k.bag.add(g, tint(conc, 0.95)); } }
+  const spec = VILLAGE ? CUTS[idx] : undefined;
+  const toU = (span: readonly [number, number]): readonly [number, number] => { const a = (span[0] - r.from) * sg, b = (span[1] - r.from) * sg; return [Math.min(a, b), Math.max(a, b)]; };
+  const omitU = spec ? spec.omit.map(toU) : [], doorsU = spec ? spec.doors.map(toU) : [], keepU = spec ? subtract(len, omitU) : [[0, len] as const];
+  const fullU = spec ? subtract(len, [...omitU, ...doorsU]) : keepU, rib = (s: number, y: number): void => { const w = 0.11; k.bag.add(sweep(arch(0.05, 18, -0.05), frames(r, [[s - w, y - slope * w], [s + w, y + slope * w]]), { smooth: 40 }), tint(conc, 1.12), undefined, 'keep'); for (const e of [-1, 1]) { const a = arch(0.05), b = arch(-0.01), pos: number[] = []; for (let q = 0; q + 1 < a.length; q++) for (const [t, h] of [a[q]!, a[q + 1]!, b[q + 1]!, a[q]!, b[q + 1]!, b[q]!]) { const ss = s + e * w, yy = y + slope * e * w + h; pos.push(...(r.axis === 'x' ? [ss, yy, r.across + t] : [r.across + t, yy, ss])); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); k.bag.add(g, tint(conc, 0.95)); } };
+  if (!spec) {
+    k.bag.add(sweep(arch(0, 18, -0.4), frames(r, [[r.from, r.yFrom], [r.to, r.yTo]]), { smooth: 40 }), conc, undefined, 'keep');
+    const n = Math.max(1, Math.round(len / 3.3)); // construction joints: a shallow rib at each lift
+    for (let i = 1; i < n; i++) rib(r.from + (sg * len * i) / n, r.yFrom + (r.yTo - r.yFrom) * (i / n));
+  } else {
+    const ad = archDoor(spec.doorH, 18, -0.4);
+    for (const [u0, u1] of fullU) k.bag.add(sweep(arch(0, 18, -0.4), frames(r, [[r.from + sg * u0, r.yFrom], [r.from + sg * u1, r.yFrom]]), { smooth: 40 }), conc, undefined, 'keep');
+    for (const [u0, u1] of doorsU) k.bag.add(sweep(ad.profile, frames(r, [[r.from + sg * u0, r.yFrom], [r.from + sg * u1, r.yFrom]]), { smooth: 40 }), conc, undefined, 'keep');
+    const n = Math.max(1, Math.round(len / 3.3));
+    for (let i = 1; i < n; i++) { const u = (len * i) / n; if (omitU.some((o) => inside(u, o, 0.12)) || doorsU.some((d) => inside(u, d, 0.15))) continue; rib(r.from + sg * u, r.yFrom); }
+  }
   // everything else in a frame that walks down the run: +x forward, y from the start's floor, z across
   const ry = r.axis === 'x' ? (sg > 0 ? 0 : Math.PI) : sg > 0 ? -Math.PI / 2 : Math.PI / 2, at = r.axis === 'x' ? [r.from, r.across] as const : [r.across, r.from] as const, H = D.half;
   k.at(at[0], r.yFrom, at[1], ry, () => {
@@ -68,12 +110,35 @@ function run(k: Kit, r: Flight): void {
       k.add(new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth: 2 * H + 0.1, bevelEnabled: false }).translate(0, 0, -H - 0.05), { ...S.screed, r: 0.75 });
       for (let q = 0; q < STEPS; q++) k.box((q + 1) * t - 0.05, -rise * (q + 0.5) - 0.012, -H + 0.12, (q + 1) * t + 0.006, -rise * (q + 0.5) + 0.004, H - 0.12, q % 8 === 7 ? { c: [0.5, 0.33, 0.05], r: 0.6, m: 0, p: PAT.chipped } : S.galv, 0.002); // steel nosing, every eighth painted
     } else {
-      const g = new THREE.BufferGeometry(), a = [0, 0, -H - 0.02], b = [len, -drop, -H - 0.02], c = [len, -drop, H + 0.02], d = [0, 0, H + 0.02]; g.setAttribute('position', new THREE.Float32BufferAttribute([a, d, c, a, c, b].flat(), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([[0, 0], [0, 2 * H], [len, 2 * H], [0, 0], [len, 2 * H], [len, 0]].flat(), 2)); g.computeVertexNormals(); k.add(g, S.screed, 0, 0, 0, 0, 0, 0, 'keep');
+      for (const [u0, u1] of keepU) { const g = new THREE.BufferGeometry(), a = [u0, 0, -H - 0.02], b = [u1, (-drop * u1) / len, -H - 0.02], c = [u1, (-drop * u1) / len, H + 0.02], d = [u0, (-drop * u0) / len, H + 0.02]; g.setAttribute('position', new THREE.Float32BufferAttribute([a, d, c, a, c, b].flat(), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([[u0, 0], [u0, 2 * H], [u1, 2 * H], [u0, 0], [u1, 2 * H], [u1, 0]].flat(), 2)); g.computeVertexNormals(); k.add(g, S.screed, 0, 0, 0, 0, 0, 0, 'keep'); }
       if (drop > 0) for (let x = 0.6; x < len; x += 0.75) k.add(cut(-0.03, 0, -H + 0.25, 0.03, 0.022, H - 0.25, 0.006), S.timberV, x, Y(x), 0, 0, 0, Math.atan2(-drop, len)); // cleats of the barrow ramp
       k.box(0, Y(0) - (drop > 0 ? 9 : 0), 0, 0.001, Y(0) - (drop > 0 ? 9 : 0) + 0.001, 0.001, S.screed, 0);
-      if (drop === 0 && len > 3) for (const s of [-1, 1]) k.box(0, 0.001, s * (H - 0.17) - 0.05, len, 0.008, s * (H - 0.17) + 0.05, tint(S.galv, 0.35), 0.001); // drains
+      if (drop === 0 && len > 3) for (const [u0, u1] of keepU) if (!spec || u1 - u0 > 0.4) for (const s of [-1, 1]) k.box(u0, 0.001, s * (H - 0.17) - 0.05, u1, 0.008, s * (H - 0.17) + 0.05, tint(S.galv, 0.35), 0.001); // drains
     }
-    const line = (z: number, y: number, rr: number, s: Surf): void => { k.rod([0, y, z], [len, Y(len) + y, z], rr, s, 8); for (let x = 0.6; x < len; x += 2.2) k.box(x - 0.012, Y(x) + y - 0.02, Math.min(z, Math.sign(z) * H), x + 0.012, Y(x) + y + 0.02, Math.max(z, Math.sign(z) * H), S.galv, 0.003); };
+    if (spec && doorsU.length) {
+      const ad = archDoor(spec.doorH, 18, -0.4), cap = tint(conc, 0.92);
+      for (const [d0, d1] of doorsU) {
+        k.face([d0, spec.doorH, ad.aTop], [d1, spec.doorH, ad.aTop], [d1, spec.doorH, H], [d0, spec.doorH, H], cap, d0, ad.aTop); // dormer soffit facing down
+        for (const [xFace, flip] of [[d0, false], [d1, true]] as const) {
+          const pos: number[] = [], nor: number[] = [], uv: number[] = [], C: P3 = [xFace, spec.doorH, H], nx = flip ? -1 : 1;
+          for (let q = 0; q + 1 < ad.arc.length; q++) {
+            const p0: P3 = [xFace, ad.arc[q]![1], ad.arc[q]![0]], p1: P3 = [xFace, ad.arc[q + 1]![1], ad.arc[q + 1]![0]], tri = flip ? [C, p1, p0] : [C, p0, p1];
+            for (const p of tri) { pos.push(...p); nor.push(nx, 0, 0); uv.push(p[2], p[1]); }
+          }
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); k.add(g, cap, 0, 0, 0, 0, 0, 0, 'keep');
+        }
+      }
+    }
+    const line = (z: number, y: number, rr: number, s: Surf): void => {
+      if (!spec) { k.rod([0, y, z], [len, Y(len) + y, z], rr, s, 8); for (let x = 0.6; x < len; x += 2.2) k.box(x - 0.012, Y(x) + y - 0.02, Math.min(z, Math.sign(z) * H), x + 0.012, Y(x) + y + 0.02, Math.max(z, Math.sign(z) * H), S.galv, 0.003); return; }
+      const segs = z > 0 ? fullU : keepU;
+      for (const [u0, u1] of segs) {
+        if (u1 - u0 < 0.4) continue;
+        k.rod([u0, y, z], [u1, y, z], rr, s, 8);
+        if (u1 - u0 < 1.6) { const xm = (u0 + u1) / 2; k.box(xm - 0.012, y - 0.02, Math.min(z, Math.sign(z) * H), xm + 0.012, y + 0.02, Math.max(z, Math.sign(z) * H), S.galv, 0.003); }
+        else for (let x = u0 + 0.6; x < u1 - 0.25; x += 2.2) k.box(x - 0.012, y - 0.02, Math.min(z, Math.sign(z) * H), x + 0.012, y + 0.02, Math.max(z, Math.sign(z) * H), S.galv, 0.003);
+      }
+    };
     line(-lamp * (H - 0.1), 0.95, 0.021, S.timber); line(lamp * (H - 0.08), 1.62, 0.03, S.glossGreen); line(lamp * (H - 0.07), 1.5, 0.018, S.copper); line(lamp * (H - 0.05), 2.02, 0.011, S.rubber); line(-lamp * (H - 0.07), 1.6, 0.013, S.rubber); line(-lamp * (H - 0.07), 1.64, 0.013, S.rubber);
   });
 }
@@ -100,7 +165,7 @@ function signs0(k: Kit): void {
 }
 /** Half way: seats let down from the wall, blankets, somebody's drawings. */
 function level(k: Kit): void {
-  const x = 66.4, y = -65.2; k.at(x - D.half, y, 76, Math.PI / 2, () => {
+  const x = 66.4, y = -65.2; k.at(x - D.half, y, VILLAGE ? 79.2 : 76, Math.PI / 2, () => {
     for (let i = 0; i < 8; i++) { const u = -7 + i * 2 + (i > 3 ? 0.6 : 0); k.box(u - 0.8, 0.43, 0.01, u + 0.8, 0.465, 0.3, S.timber, 0.006); for (const q of [-0.6, 0.6]) k.pipe([[u + q, 0.44, 0.27], [u + q, 0.16, 0.02]], 0.01, S.galv, 0.02); if (i % 3 === 1) folded(k, u + 0.4, 0.465, 0.15, 0.36, 0.24, 2, wool(i)); if (i === 4) lantern(k, u - 0.3, 0.465, 0.15); }
     framed(k, 0.55, 0.73, 330, HORN, -8.6, 1.5); framed(k, 0.55, 0.73, 330, WATER, 9.2, 1.5); for (let i = 0; i < 5; i++) k.print(0.36, 0.26, 300, crayon(i * 2 + 1), -2.6 + i * 0.44, 1.32 + 0.04 * Math.sin(i * 4), 0.006, 0, 0, 0.06 * Math.sin(i * 5));
     k.print(2.2, 0.36, 200, (g, w, h) => { text(g, 'HALF WAY. SIT DOWN.', w / 2, h / 2, h * 0.7, '#d9ceb0', { max: w * 0.95 }); wear(g, w, h, 0.8); }, 3.4, 1.4, 0.006, 0, 0, 0, undefined, { r: 0.85 }); framed(k, 0.4, 0.52, 330, sheetOfPaper('WALKED TODAY', ['Ada|4 times', 'Fox|11 times', 'Fox|stop']), -5.4, 1.45);

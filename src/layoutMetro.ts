@@ -2153,7 +2153,7 @@ export const CITADEL = {
   /** Stairwell openings in the airlock's floor and the landing's: [x0, x1, z0, z1]. */
   wells: { airlock: [24.6, 29.3, 47, 49.4], landing: [64.2, 69.6, 47, 49.4] },
   /** Tunnel: floor, half width, spring and crown over the floor; its middle runs along z[0], swings out to z[1] and back, smoothly between the bends. */
-  tunnel: { y: CIT_G, half: 1.2, spring: 1.35, crown: 2.55, x0: 30.6, x1: 63.6, z: [48.2, 51.4], bends: [34.5, 43, 45.5, 53.5], /** a length only a person fits through: x from, to, half width, clear height */ squeeze: [54.8, 61.8, 0.34, 1.62] },
+  tunnel: { y: CIT_G, half: 1.2, spring: 1.35, crown: 2.55, x0: 30.6, x1: 63.6, z: [48.2, 51.4], bends: [34.5, 43, 45.5, 52.5], /** a length only a person fits through: x from, to, half width, clear height */ squeeze: [54.8, 61.8, 0.34, 1.62] },
   /** [name, axis walked, at, clear width, wall from, to] */
   lockDoors: [
     ['d1', 'x', 49.4, 2.6, 77.4, 78], ['d2', 'x', 49.4, 1.6, 86.4, 87], ['d3', 'x', 49.4, 1.4, 90.2, 90.8], ['d4', 'x', 49.4, 1.4, 94, 94.6], ['d5', 'x', 49.4, 1.4, 99, 99.6],
