@@ -1,3 +1,4 @@
+import { greatLock } from '../greatLock/state';
 import * as THREE from 'three';
 import { Bag, S, block } from '../bag';
 import { shelter } from '../control';
@@ -104,7 +105,7 @@ export function createWings(renderer: THREE.WebGLRenderer, env: THREE.Texture): 
     update(dt, camera, stands, seen) {
       const eye = camera.position, inside = wingPlace(eye); let busy = false;
       for (const w of wings) {
-        const near = stands && ((inside !== null && WING_ROOMS[w.id].includes(inside)) || box3[w.id].distanceToPoint(eye) < NEAR[w.id]);
+        const near = stands && ((inside !== null && WING_ROOMS[w.id].includes(inside)) || box3[w.id].distanceToPoint(eye) < NEAR[w.id] || (VILLAGE && greatLock.stage !== null && (w.id === 'armoury' || w.id === 'library'))); // whoever is in the Great Lock comes out beside them: ready before the wash, so nothing stutters in it
         if (near) { w.alone = 0; if (w.state === 'none') void load(w); } else if (w.state !== 'none' && (w.alone += dt) > KEEP) { clear(w); if (w.id === 'vault') { wingDoors.vaultWanted = false; wingDoors.vault01 = 0; } }
       }
       if (shown) { shown.traverse((o) => { o.frustumCulled = true; }); shown = null; }

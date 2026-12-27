@@ -1,3 +1,4 @@
+import { greatLock } from '../greatLock/state';
 import * as THREE from 'three';
 import * as lock from '../greatLock';
 import { Bag, S, block } from '../bag';
@@ -25,7 +26,7 @@ export interface CitadelView {
   update(dt: number, camera: THREE.PerspectiveCamera, stands: boolean, seen: (n: ZoneId | Neighbour) => boolean): void;
   prepare(camera: THREE.PerspectiveCamera, seen: (n: ZoneId | Neighbour) => boolean): Promise<void>;
   drop(): void;
-  snapshot(): { built: ZoneId[]; drawn: ZoneId[]; day: string };
+  snapshot(): { built: ZoneId[]; drawn: ZoneId[]; day: string; lock: { stage: number | null; verdict: string; cycles: number; doors: Record<string, string> } };
 }
 const MODULES: Readonly<Record<ZoneId, ZoneModule>> = { tunnel: lock.tunnel, lock: lock.hall, life, cave, store };
 interface Zone { id: ZoneId; state: 'none' | 'loading' | 'ready'; arrived: boolean; ticket: number; alone: number; worker: Worker | null; queue: PackedPiece[]; pieces: Map<string, LivePiece>; group: THREE.Group; live: ZoneLive | null }
@@ -37,6 +38,8 @@ export function createCitadel(renderer: THREE.WebGLRenderer): CitadelView {
   const quiet = (o: THREE.Object3D): void => { o.traverse((c) => { c.userData.noShadow = c.userData.noCapture = true; }); };
   const dot = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); dot.colorSpace = THREE.SRGBColorSpace; dot.needsUpdate = true; const one = new THREE.InstancedMesh(tri(), speck.material, 1); one.setColorAt(0, new THREE.Color(1, 1, 1));
   const warm: THREE.Object3D[] = [new THREE.Mesh(tri(), speck.material), new THREE.Mesh(tri(), speck.print(dot)), one, ...Object.values(MODULES).flatMap((m) => m.warm())]; for (const o of warm) { quiet(o); o.userData.warmupVisible = true; }
+  // the shared material is dear and these spaces stand behind one another: depth goes down first, and every pixel is lit once (as in the dorm tower)
+  const blind = new THREE.MeshBasicMaterial({ name: 'citadelDepth', colorWrite: false, side: THREE.DoubleSide, fog: false, polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 1 }); { const o = new THREE.Mesh(tri(), blind); quiet(o); o.userData.warmupVisible = true; warm.push(o); }
   const program = (speck.material.customProgramCacheKey as () => string)();
   const zones: Zone[] = ZONE_IDS.map((id) => { const g = new THREE.Group(); g.name = `citadel_${id}`; g.visible = false; group.add(g); citadelState.built[id] = false; return { id, state: 'none', arrived: false, ticket: 0, alone: 0, worker: null, queue: [], pieces: new Map(), group: g, live: null }; });
   // steel shutters across the openings of what is not there yet
@@ -48,14 +51,14 @@ export function createCitadel(renderer: THREE.WebGLRenderer): CitadelView {
   const put = (z: Zone, p: PackedPiece, host?: string): THREE.Group => {
     const own = host ? z.pieces.get(host)! : null, g = new THREE.Group(); g.name = `citadel_${p.id}`;
     const rig: Rig = own?.rig ?? createRig(`citadel_${p.id}`, p.lamps, { more: CITADEL_MORE, env, program, envGain: p.mood?.env ?? 0.9, ambient: p.mood?.ambient ?? [1.85, 1.28, 0.78], haze: p.mood?.haze ?? [0.034, 0.022, 0.012, 0.011], volume: p.volume ?? null });
-    if (p.room.index.length) g.add(new THREE.Mesh(unpack!(p.room), rig.material));
+    if (p.room.index.length) { const geo = unpack!(p.room), o = new THREE.Mesh(geo, rig.material); g.add(o); if (!host) { const d = new THREE.Mesh(geo, blind); d.renderOrder = -20; d.name = 'depth'; g.add(d); } }
     if (p.print && p.sheet) { const t = new THREE.Texture(p.sheet as TexImageSource as HTMLCanvasElement); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.flipY = !(typeof ImageBitmap !== 'undefined' && p.sheet instanceof ImageBitmap); t.needsUpdate = true; renderer.initTexture(t); const ink = rig.print(t); ink.depthWrite = false; g.add(new THREE.Mesh(unpack!(p.print), ink)); }
     for (const m of p.many) { const n = m.matrices.length / 16, o = new THREE.InstancedMesh(unpack!(m.geo), rig.material, n); o.instanceMatrix = new THREE.InstancedBufferAttribute(m.matrices, 16); o.instanceColor = new THREE.InstancedBufferAttribute(m.colors, 3); o.name = m.name; o.computeBoundingSphere(); g.add(o); }
     quiet(g); if (!host) g.traverse((o) => { o.matrixAutoUpdate = false; }); z.group.add(g); z.pieces.set(p.id, { group: g, rig, data: p }); return g;
   };
   const clear = (z: Zone): void => {
     z.ticket++; z.worker?.terminate(); z.worker = null; z.queue = []; z.arrived = false; z.state = 'none'; citadelState.built[z.id] = false; z.live?.dispose(); z.live = null; z.group.visible = false;
-    for (const p of z.pieces.values()) { p.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; if (mat.map) { (mat.map.image as Partial<ImageBitmap>).close?.(); mat.map.dispose(); } mat.dispose(); if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose(); }); p.rig.dispose(); p.group.removeFromParent(); } z.pieces.clear();
+    for (const p of z.pieces.values()) { p.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; if (mat.map) { (mat.map.image as Partial<ImageBitmap>).close?.(); mat.map.dispose(); } if (mat !== (blind as THREE.Material)) mat.dispose(); if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose(); }); p.rig.dispose(); p.group.removeFromParent(); } z.pieces.clear();
   };
   const defs = new Map<string, PieceDef>();
   const here = async (z: Zone, mine: number, pause: boolean): Promise<void> => { const { PIECES } = await BUILDERS[z.id](), { buildZonePiece } = await import('./make'); for (const [id, d] of Object.entries(PIECES)) { if (mine !== z.ticket) return; z.queue.push(buildZonePiece(id, d)); if (pause) await new Promise((go) => setTimeout(go, 30)); } z.arrived = true; };
@@ -97,6 +100,6 @@ export function createCitadel(renderer: THREE.WebGLRenderer): CitadelView {
     },
     async prepare(camera, seen) { stageView(typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('cam')); for (const z of zones) if (z.state === 'none' && (citadelPlace(camera.position) === z.id || boxes[z.id].distanceToPoint(camera.position) < Math.min(20, NEAR[z.id]))) { await load(z, true); for (let p = z.queue.shift(); p; p = z.queue.shift()) put(z, p, defs.get(p.id)?.host); finish(z); } group.updateMatrixWorld(true); updateSky(0); show(seen, 0, camera); },
     drop() { for (const z of zones) if (z.state !== 'none') clear(z); for (const { m } of shutters) m.visible = false; },
-    snapshot: () => ({ built: zones.filter((z) => z.state === 'ready').map((z) => z.id), drawn: zones.filter((z) => z.group.visible).map((z) => z.id), day: daylight.mode }),
+    snapshot: () => ({ built: zones.filter((z) => z.state === 'ready').map((z) => z.id), drawn: zones.filter((z) => z.group.visible).map((z) => z.id), day: daylight.mode, lock: { stage: greatLock.stage, verdict: greatLock.verdict, cycles: greatLock.cycles, doors: Object.fromEntries(Object.entries(greatLock.doors).map(([id, d]) => [id, d.phase])) } }),
   };
 }

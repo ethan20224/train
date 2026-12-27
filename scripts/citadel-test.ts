@@ -100,3 +100,26 @@ test('furniture stands in its room and leaves every doorway a metre free', () =>
 { const n = 4000, p = at(82, L, F), t0 = performance.now(); for (let i = 0; i < n; i++) resolve(p, new Vector3(p.x + 0.07, p.y, p.z + 0.03)); console.log(`     resolve(): ${(((performance.now() - t0) / n) * 1000).toFixed(1)} microseconds a step, ${citadelRegions().length} regions of the citadel`); }
 void SHELTER; void PLAYER; void LOCK_TIMING; void G;
 if (process.argv.includes('--nav')) { console.log(`\n${passed} citadel checks passed (ground only)`); process.exit(0); }
+
+// ---- what is built -----------------------------------------------------------------------------------------------------------------------------
+{
+  const ink = new Proxy({}, { get: (_t, k) => (k === 'measureText' ? (t: string) => ({ width: t.length * 5 }) : String(k).startsWith('create') ? () => ({ addColorStop: () => undefined }) : ['fillStyle', 'strokeStyle', 'font'].includes(String(k)) ? '' : () => undefined), set: () => true });
+  (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class { width = 1; height = 1; getContext(): unknown { return ink; } };
+  const { BUILDERS } = await import('../src/world/metro/shelter/citadel/zones'), { buildZonePiece } = await import('../src/world/metro/shelter/citadel/make'), { ZONE_BOX } = await import('../src/world/metro/shelter/citadel/plan');
+  const MOST = { tunnel: 0.25e6, lock: 0.9e6, life: 0.8e6, cave: 1.3e6, store: 0.7e6 } as const, sizes: string[] = [];
+  for (const z of ZONE_IDS) {
+    const { PIECES } = await BUILDERS[z](), b = ZONE_BOX[z]; let tris = 0, draws = 0;
+    for (const [id, d] of Object.entries(PIECES)) {
+      const p = buildZonePiece(id, d, false), pos = p.room.position; assert.ok(pos.every(Number.isFinite) && p.many.every((m) => m.matrices.every(Number.isFinite) && m.geo.position.every(Number.isFinite)), `${id}: broken numbers`); assert.ok(!d.host || PIECES[d.host], `${id}: no such host`);
+      if (!d.host) for (let i = 0; i < pos.length; i += 3) assert.ok(pos[i]! > b.x0 - 4.5 && pos[i]! < b.x1 + 1 && pos[i + 1]! > b.y0 - 4 && pos[i + 1]! < b.y1 + 1 && pos[i + 2]! > b.z0 - 3.6 && pos[i + 2]! < b.z1 + 1, `${id}: something at (${pos[i]!.toFixed(1)}, ${(pos[i + 1]! - F).toFixed(1)}, ${pos[i + 2]!.toFixed(1)}) is outside its space`);
+      tris += p.room.index.length / 3 + (p.print?.index.length ?? 0) / 3 + p.many.reduce((n, m) => n + (m.geo.index.length / 3) * (m.matrices.length / 16), 0); draws += 1 + (p.print ? 1 : 0) + p.many.length;
+    }
+    assert.ok(tris < MOST[z], `${z}: ${tris} triangles`); sizes.push(`${z} ${(tris / 1e3).toFixed(0)} thousand in ${draws} draws`);
+  }
+  test('every piece of every space builds: finite, inside its space, lit by a host that exists, within its triangle budget', () => undefined); console.log(`     ${sizes.join('; ')}`);
+  const { buildLocalPiece, buildWingPiece } = await import('../src/world/metro/shelter/wings/build'), { WING_PIECES, inHinge } = await import('../src/world/metro/shelter/wings/pieceList');
+  test('the wings are the same pieces, 38.3 m further east; the siding and the parts that hang on the vault\u2019s hinge are not moved', () => { for (const id of Object.values(WING_PIECES).flat()) { const a = buildLocalPiece(id).room.position, w = buildWingPiece(id).room.position, dx = id.startsWith('siding') || inHinge(id) ? 0 : CITADEL.shift; assert.equal(a.length, w.length); for (let i = 0; i < a.length; i += 299 * 3) assert.ok(Math.abs(w[i]! - a[i]! - dx) < 1e-3 && w[i + 1] === a[i + 1] && w[i + 2] === a[i + 2], id); } });
+  const { dayAt, daylight } = await import('../src/world/metro/shelter/daylight/state');
+  test('the indoor day: smooth all the way round, noon neutral and brightest, evening amber; a drill puts it out', () => { let was = { ...dayAt(0) }; for (let h = 0; h <= 24.0001; h += 0.02) { const d = dayAt(h); assert.ok(Math.abs(d.level - was.level) < 0.02, `a jump at ${h.toFixed(2)}`); was = { ...d }; } assert.ok(Math.abs(dayAt(24).level - dayAt(0).level) < 1e-9 && dayAt(12).level === 1); const e = dayAt(18).colour; assert.ok(e[0] > 1.5 * e[1] && e[1] > 1.5 * e[2]); const n = dayAt(12).colour; assert.ok(n[2] / n[0] > 0.88 && n[2] <= n[0]); daylight.stage('noon'); daylight.update(0, 1); assert.ok(daylight.uniform.value.x < 0.09); daylight.update(0, 0); assert.equal(daylight.uniform.value.x, 1); });
+}
+console.log(`\n${passed} citadel checks passed`);
