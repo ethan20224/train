@@ -185,6 +185,8 @@ export interface SectionPlan {
   pits?: Rect2[];
   /** The Dome's lining and ceiling edge are built by a section module (sections/lounge/dome.ts). */
   domeByModule?: boolean;
+  /** Parts of the top ceiling a section module builds itself. */
+  topCeilingGaps?: Rect2[];
   /** z of cross walls a section module builds at void ends: wall runs stop there without caps. */
   crossWallZ?: number[];
   /**
@@ -781,7 +783,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
   if (tower) {
     // C2: under slab 2 inside the deck-3 zone, and the top ceiling outside it
     pieces.push({ y: Cl[1], region: { x0: -3, x1: 3, z0: plan.za, z1: plan.zb }, holes: [...holesOf(2).map((h) => ({ ...h, z0: Math.max(h.z0, plan.za3), z1: Math.min(h.z1, plan.zb3) }))], wells: [] });
-    pieces.push({ y: Cl[2], region: zoneRect(2), holes: [], wells: topWells });
+    pieces.push({ y: Cl[2], region: zoneRect(2), holes: plan.topCeilingGaps ?? [], wells: topWells });
   } else {
     pieces.push({ y: Cl[1], region: zoneRect(1), holes: [], wells: topWells });
   }

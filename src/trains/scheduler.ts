@@ -134,11 +134,14 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   }
   const windowMeshes: THREE.Mesh[][] = lodNodes.map(() => []);
   const rubberMeshes: THREE.Mesh[] = [];
+  /** Stand-in rooms behind the ends' glass: they yield to the real interior like the windows. */
+  const endRoomMeshes: THREE.Mesh[][] = lodNodes.map(() => []);
   lodNodes.forEach((l, i) => {
     l.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       if (m.material === exteriorMats.windows) windowMeshes[i]!.push(m);
+      if (m.name.endsWith('-endRoom')) endRoomMeshes[i]!.push(m);
       if (m.material === exteriorMats.rubber) rubberMeshes.push(m);
     });
   });
@@ -150,6 +153,7 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     },
     onVisible: (i, on) => {
       for (const m of windowMeshes[i]!) m.material = on ? yieldGlass : exteriorMats.windows;
+      for (const m of endRoomMeshes[i]!) m.visible = !on;
     },
     compile: (g) => {
       if (!compileScene) return;

@@ -47,13 +47,19 @@ export type InteriorMatName =
   | 'velvet'
   | 'amberGlow'
   | 'bottles'
-  | 'crystal';
+  | 'crystal'
+  | 'coveWash'
+  | 'sternRug'
+  | 'books'
+  | 'riverStone'
+  | 'teak';
 
 export const INTERIOR_MATS: readonly InteriorMatName[] = [
   'flagshipWalnut', 'flagshipTravertine', 'flagshipPlaster', 'flagshipBoucle', 'brass', 'wool', 'woolBorder', 'bronze', 'glassInterior', 'shadowGap',
   'leather', 'lampShade', 'painting', 'fern', 'moss', 'gardenStone', 'rock', 'bark', 'champagne',
   'leatherDark', 'leatherOxblood', 'trunkCanvas', 'stoneDark', 'alabaster', 'porcelain', 'silver', 'petal', 'petalWarm', 'leafGreen',
   'woolNight', 'barMarble', 'lacquer', 'velvet', 'amberGlow', 'bottles', 'crystal',
+  'coveWash', 'sternRug', 'books', 'riverStone', 'teak',
 ];
 
 /** Library material each interior material derives from (shared tile size / texture set). */
@@ -94,6 +100,11 @@ export const INTERIOR_BASE: Record<InteriorMatName, MaterialName> = {
   amberGlow: 'flagshipPlaster',
   bottles: 'glass',
   crystal: 'glass',
+  coveWash: 'flagshipPlaster',
+  sternRug: 'flagshipBoucle',
+  books: 'flagshipPlaster',
+  riverStone: 'flagshipTravertine',
+  teak: 'flagshipWalnut',
 };
 
 export interface InteriorMaterials {
@@ -367,6 +378,81 @@ function nightMaterials(lib: MaterialLibrary, derived: Map<InteriorMatName, PBRM
   }
 }
 
+/**
+ * Book bindings, an 8 x 4 atlas: muted cloth and leather spines with gilt bands and a title block; the last cell is
+ * page edges. Cells are sampled spine-up (v 0 = foot).
+ */
+export const BOOK_CELLS = 31;
+function booksCanvas(c: CanvasRenderingContext2D, w: number, h: number): void {
+  let seed = 23;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const cloth = ['#2f3b2c', '#6b3f22', '#c8b590', '#27303a', '#8a5a2c', '#3b2a1e', '#a98a55', '#4d5138', '#d8ccb0', '#54301f', '#1f2a24', '#94724a', '#74644c', '#3a3a34', '#b0763a', '#5d2f26'];
+  const cw = w / 8;
+  const ch = h / 4;
+  for (let k = 0; k < 32; k++) {
+    const x = (k % 8) * cw;
+    const y = Math.floor(k / 8) * ch;
+    if (k === BOOK_CELLS) {
+      c.fillStyle = '#e6d9ba';
+      c.fillRect(x, y, cw, ch);
+      for (let q = 0; q < 60; q++) {
+        c.fillStyle = `rgba(120,95,60,${0.05 + rnd() * 0.16})`;
+        c.fillRect(x + rnd() * cw, y, 0.6 + rnd(), ch);
+      }
+      continue;
+    }
+    c.fillStyle = cloth[k % cloth.length]!;
+    c.fillRect(x, y, cw, ch);
+    for (let q = 0; q < 240; q++) {
+      c.fillStyle = `rgba(${rnd() > 0.5 ? '255,235,200' : '20,12,6'},${0.03 + rnd() * 0.05})`;
+      c.fillRect(x + rnd() * cw, y + rnd() * ch, 1 + rnd() * 3, 1 + rnd() * 6);
+    }
+    const pale = k % cloth.length === 2 || k % cloth.length === 8;
+    const ink = pale ? '#5a3a1e' : '#d9b36a';
+    c.fillStyle = ink;
+    const bands = 1 + Math.floor(rnd() * 3);
+    for (let b = 0; b < bands; b++) {
+      const t = 0.07 + b * 0.035;
+      c.fillRect(x, y + ch * t, cw, ch * 0.009);
+      c.fillRect(x, y + ch * (1 - t), cw, ch * 0.009);
+    }
+    // title block: a contrasting label or bare gilt lettering, author's name lower down
+    if (rnd() > 0.45) {
+      c.fillStyle = pale ? '#6b4a28' : 'rgba(18,12,8,0.6)';
+      c.fillRect(x, y + ch * 0.2, cw, ch * 0.17);
+    }
+    c.fillStyle = ink;
+    const lines = 2 + Math.floor(rnd() * 2);
+    for (let l = 0; l < lines; l++) {
+      const len = 0.35 + rnd() * 0.4;
+      for (let q = 0; q < 7; q++) if (rnd() > 0.15) c.fillRect(x + cw * (0.5 - len / 2 + (len * q) / 7), y + ch * (0.225 + l * 0.045), (cw * len) / 9, ch * 0.02);
+    }
+    for (let q = 0; q < 5; q++) c.fillRect(x + cw * (0.3 + q * 0.085), y + ch * 0.72, cw * 0.055, ch * 0.016);
+  }
+}
+
+/** The drawing-room rug: a deep green field with carved arcs, a camel band and a cream line round the edge. */
+function rugCanvas(c: CanvasRenderingContext2D, w: number, h: number): void {
+  // drawn in edge-distance space: u runs round the rug, v from the edge (0) to the spine (1)
+  let seed = 5;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  c.fillStyle = '#38513a';
+  c.fillRect(0, 0, w, h);
+  const band = (v0: number, v1: number, col: string): void => {
+    c.fillStyle = col;
+    c.fillRect(0, h * (1 - v1), w, h * (v1 - v0));
+  };
+  band(0, 0.045, '#2a3b2b');
+  band(0.045, 0.125, '#b98d55');
+  band(0.125, 0.14, '#2a3b2b');
+  band(0.175, 0.19, '#e4d3ae');
+  for (let k = 0; k < 6; k++) band(0.3 + k * 0.12, 0.308 + k * 0.12, k % 2 ? '#2b3e2d' : '#54704f');
+  for (let i = 0; i < 9000; i++) {
+    c.fillStyle = `rgba(${rnd() > 0.5 ? '230,220,180' : '10,16,8'},${0.03 + rnd() * 0.07})`;
+    c.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2);
+  }
+}
+
 /** One interior material set per library (clones are made once and shared by every section). */
 export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
   const hit = cache.get(lib);
@@ -445,6 +531,35 @@ export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
   derived.set('rock', tint('columnMarble', 'flagshipRock', 0x8d857a, 1.0));
   derived.set('painting', canvasMat('flagshipPainting', paintingCanvas, false));
   derived.set('fern', canvasMat('flagshipFern', fernCanvas, true));
+  // the Stern: a ceiling washed by its hidden cove (u 0 at the lit edge), the rug, book bindings, hearth stones, deck teak
+  {
+    const m = tint('flagshipPlaster', 'flagshipCoveWash', 0xffffff, 1.0);
+    if ('emissive' in m) {
+      const glow = canvasMat('coveWashGlow', (c, w, h) => {
+        const g = c.createLinearGradient(0, 0, w, 0);
+        g.addColorStop(0, '#ffd9a0');
+        g.addColorStop(0.18, '#c98d4c');
+        g.addColorStop(0.5, '#6d451f');
+        g.addColorStop(1, '#2e1c0e');
+        c.fillStyle = g;
+        c.fillRect(0, 0, w, h);
+      }, false).map;
+      m.map = m.normalMap = null;
+      m.color.set(0xe8d6b4);
+      m.emissive = new THREE.Color(0xffffff);
+      m.emissiveMap = glow;
+      m.emissiveIntensity = glow ? 0.9 : 0;
+    }
+    derived.set('coveWash', m);
+  }
+  {
+    const m = tint('flagshipBoucle', 'flagshipSternRug', 0xffffff, 1.0);
+    m.map = canvasMat('rugMap', rugCanvas, false).map;
+    derived.set('sternRug', m);
+  }
+  derived.set('books', canvasMat('flagshipBooks', booksCanvas, false));
+  derived.set('riverStone', tint('flagshipTravertine', 'flagshipRiverStone', 0x6a5d52, 0.75));
+  derived.set('teak', tint('flagshipWalnut', 'flagshipTeak', 0xf2d9b4, 0.72));
   // dark lacquered bronze: the brass with a deeper, browner colour and a satin finish
   derived.set('bronze', tint('brass', 'flagshipBronze', 0x5b3d22, 0.38));
   // champagne: pale satin metal for slim glazing bars

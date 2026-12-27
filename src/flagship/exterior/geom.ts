@@ -6,8 +6,10 @@ import { BRUSH_TILE, type FlagshipExteriorMaterials } from './materials';
  * parametric grids with analytic (finite-difference) normals, so neighbouring surfaces built from the same analytic
  * description shade seamlessly. Everything is train-local (x, y above the rail, z from the nose).
  */
-export type Bucket = 'bronze' | 'champagne' | 'brass' | 'glass' | 'skirt' | 'rubber' | 'interior' | 'windows';
-export const BUCKETS: readonly Bucket[] = ['bronze', 'skirt', 'champagne', 'brass', 'rubber', 'interior', 'windows', 'glass'];
+export type Bucket = 'bronze' | 'champagne' | 'brass' | 'glass' | 'skirt' | 'rubber' | 'interior' | 'endRoom' | 'windows';
+export const BUCKETS: readonly Bucket[] = ['bronze', 'skirt', 'champagne', 'brass', 'rubber', 'interior', 'endRoom', 'windows', 'glass'];
+/** 'endRoom': a stand-in room behind an end's glass, in its own mesh so it can yield to the real interior. */
+const FAKE_ROOMS: readonly Bucket[] = ['interior', 'endRoom'];
 
 export type V3 = [number, number, number];
 export type RGB = [number, number, number];
@@ -206,7 +208,7 @@ export function bucketShapes(bk: Buckets, name: string, origin?: THREE.Vector3, 
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(src.nor), 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(src.uv), 2));
-    if (b === 'interior') {
+    if (FAKE_ROOMS.includes(b)) {
       if (src.col.length !== src.pos.length) throw new Error(`flagship ${name}: interior bucket without colours`);
       geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(src.col), 3));
     }
@@ -232,10 +234,10 @@ export function shapesToGroup(shapes: BucketShapes, mats: FlagshipExteriorMateri
   for (const b of BUCKETS) {
     const geo = shapes[b];
     if (!geo) continue;
-    const mesh = new THREE.Mesh(geo, mats[b]);
+    const mesh = new THREE.Mesh(geo, mats[b === 'endRoom' ? 'interior' : b]);
     mesh.name = `${name}-${b}`;
     mesh.castShadow = false; // trains never bake into the static sun map
-    mesh.receiveShadow = b !== 'glass' && b !== 'interior' && b !== 'windows';
+    mesh.receiveShadow = b !== 'glass' && !FAKE_ROOMS.includes(b) && b !== 'windows';
     mesh.userData.noShadow = true;
     if (b === 'glass') mesh.renderOrder = 2;
     g.add(mesh);

@@ -34,6 +34,8 @@ export interface StairSpec {
   zFoot: number;
   /** Door numbers for the lobby's closed doors. */
   labels: string[];
+  /** 'up': the Deck-3 lobby runs on as a hall to a wall at this z, built by the section's own module. */
+  hallTo?: number;
 }
 
 export interface StairInfo {
@@ -140,7 +142,7 @@ export function buildStair(ctx: ShellContext, info: StairInfo): Region[] {
     rail(ctx, x1 - 0.07, x1, zA - 0.3, zB + 0.3, handY);
     planarRun(trim, east, SKIRT, F[1], zA - STAIR.landing, zA, false, false, true);
     // ---- Deck-3 lobby at the head of the flight
-    const zL1 = Math.min(zB + STAIR.lobby, ctx.plan.zb3);
+    const zL1 = spec.hallTo ?? Math.min(zB + STAIR.lobby, ctx.plan.zb3);
     const yD = F[2];
     const w3 = (y: number): number => ctx.w(y, (zB + zL1) / 2);
     const head: Plane = { axis: 'z', at: zB, dir: 1 };
@@ -150,7 +152,7 @@ export function buildStair(ctx: ShellContext, info: StairInfo): Region[] {
     planarWall(ctx, head, x1, 3, F[2], Cl[2], F[2] + IX.datum, [hE], DOOR.reveal);
     lobbyJoinery(ctx, head, -w3(F[2]), x0, [hW], F[2]);
     lobbyJoinery(ctx, head, x1, w3(F[2]), [hE], F[2]);
-    if (zL1 < ctx.plan.zb3 - 1e-6) {
+    if (spec.hallTo === undefined && zL1 < ctx.plan.zb3 - 1e-6) {
       const far: Plane = { axis: 'z', at: zL1, dir: -1 };
       const hF = door(ctx, far, 0, yD, spec.labels[2] ?? '', 1.5, 2.15);
       planarWall(ctx, far, -3, 3, F[2], Cl[2], F[2] + IX.datum, [hF], DOOR.reveal);
