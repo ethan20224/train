@@ -196,6 +196,7 @@ export class TicketUI {
   private readonly badge: HTMLDivElement;
   private state: CardState = 'idle';
   private timers: number[] = [];
+  private noteTimer: number | null = null;
   private promptKey = '';
 
   constructor() {
@@ -253,6 +254,10 @@ export class TicketUI {
   private clearTimers(): void {
     for (const t of this.timers) window.clearTimeout(t);
     this.timers = [];
+    if (this.noteTimer !== null) {
+      window.clearTimeout(this.noteTimer);
+      this.noteTimer = null;
+    }
   }
 
   /** The message, then the printed ticket sliding up; it holds ~4.5 s (or until dismiss()) and shrinks to the badge. */
@@ -317,6 +322,18 @@ export class TicketUI {
     this.badge.innerHTML = `<div class="t">First Class · ${esc(t.serial)}</div><div class="d">${esc(t.destination)}</div><div class="p">Platform ${esc(t.platform)} · ${esc(t.departs)}${t.suite ? ` · ${esc(t.suite)}` : ''}</div>`;
     // While the big card is up (or sliding in) the badge appears only after it lands.
     if (this.state === 'idle') this.badge.classList.add('show');
+  }
+
+  /** Show a brief solo poetic note near the bottom of the screen (skipped while the ticket card is open). */
+  showNote(text: string, ms = 4200): void {
+    if (this.state !== 'idle') return;
+    if (this.noteTimer !== null) window.clearTimeout(this.noteTimer);
+    this.note.textContent = text;
+    this.note.classList.add('solo', 'show');
+    this.noteTimer = window.setTimeout(() => {
+      this.note.classList.remove('show');
+      this.noteTimer = null;
+    }, ms);
   }
 
   /** Test / debug introspection. */

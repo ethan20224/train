@@ -26,7 +26,7 @@ export interface CitadelView {
   update(dt: number, camera: THREE.PerspectiveCamera, stands: boolean, seen: (n: ZoneId | Neighbour) => boolean): void;
   prepare(camera: THREE.PerspectiveCamera, seen: (n: ZoneId | Neighbour) => boolean): Promise<void>;
   drop(): void;
-  snapshot(): { built: ZoneId[]; drawn: ZoneId[]; day: string; lock: { stage: number | null; verdict: string; cycles: number; doors: Record<string, string> } };
+  snapshot(): { built: ZoneId[]; drawn: ZoneId[]; day: string; lock: { stage: number | null; verdict: string; cycles: number; check: boolean; frost: Record<string, number>; doors: Record<string, string> } };
 }
 const MODULES: Readonly<Record<ZoneId, ZoneModule>> = { tunnel: lock.tunnel, lock: lock.hall, life, cave, store };
 interface Zone { id: ZoneId; state: 'none' | 'loading' | 'ready'; arrived: boolean; ticket: number; alone: number; worker: Worker | null; queue: PackedPiece[]; pieces: Map<string, LivePiece>; group: THREE.Group; live: ZoneLive | null }
@@ -100,6 +100,6 @@ export function createCitadel(renderer: THREE.WebGLRenderer): CitadelView {
     },
     async prepare(camera, seen) { stageView(typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('cam')); for (const z of zones) if (z.state === 'none' && (citadelPlace(camera.position) === z.id || boxes[z.id].distanceToPoint(camera.position) < Math.min(20, NEAR[z.id]))) { await load(z, true); for (let p = z.queue.shift(); p; p = z.queue.shift()) put(z, p, defs.get(p.id)?.host); finish(z); } group.updateMatrixWorld(true); updateSky(0); show(seen, 0, camera); },
     drop() { for (const z of zones) if (z.state !== 'none') clear(z); for (const { m } of shutters) m.visible = false; },
-    snapshot: () => ({ built: zones.filter((z) => z.state === 'ready').map((z) => z.id), drawn: zones.filter((z) => z.group.visible).map((z) => z.id), day: daylight.mode, lock: { stage: greatLock.stage, verdict: greatLock.verdict, cycles: greatLock.cycles, doors: Object.fromEntries(Object.entries(greatLock.doors).map(([id, d]) => [id, d.phase])) } }),
+    snapshot: () => ({ built: zones.filter((z) => z.state === 'ready').map((z) => z.id), drawn: zones.filter((z) => z.group.visible).map((z) => z.id), day: daylight.mode, lock: { stage: greatLock.stage, verdict: greatLock.verdict, cycles: greatLock.cycles, check: greatLock.run.check.done, frost: { ...greatLock.frost01 }, doors: Object.fromEntries(Object.entries(greatLock.doors).map(([id, d]) => [id, d.phase])) } }),
   };
 }

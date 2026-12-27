@@ -20,9 +20,9 @@ export { ceilingY, crossY, vaultY, LX, LH };
 export const RIBS: readonly number[] = Array.from({ length: 11 }, (_, i) => VAULT.x0 + VAULT.bay * (i + 1));
 
 /** Light that belongs to no piece alone: the day through the panels on either side, over the landing, and the warm lines at the springing. */
-const sky = (a: P3, b: P3 | null, power: number, reach: number): Lamp => ({ a, ...(b ? { b } : {}), color: [1, 0.96, 0.9], power, reach, cut: 0.04, sky: true });
+const sky = (a: P3, b: P3 | null, power: number, reach: number): Lamp => ({ a, ...(b ? { b } : {}), color: [1, 0.92, 0.8], power, reach, cut: 0.04, sky: true });
 export const LIGHT = {
-  skyS: sky([67.5, F + 8.5, 39.6], [103, F + 8.5, 39.6], 150, 17), skyN: sky([80.5, F + 8.5, 51.2], [103, F + 8.5, 51.2], 135, 17), skyL: sky([70.8, F + 9.3, 51.6], null, 120, 15),
+  skyS: sky([67.5, F + 8.5, 39.6], [103, F + 8.5, 39.6], 128, 17), skyN: sky([80.5, F + 8.5, 51.2], [103, F + 8.5, 51.2], 118, 17), skyL: sky([70.8, F + 9.3, 51.6], null, 120, 15),
   /** What a pale floor gives back to the vault (only the vault itself is lit by it). */
   liftS: { a: [68, F + 3.0, 39.8], b: [102.4, F + 3.0, 39.8], color: [1, 0.96, 0.9], power: 62, reach: 15, sky: true } as Lamp, liftN: { a: [68, F + 3.0, 51], b: [102.4, F + 3.0, 51], color: [1, 0.96, 0.9], power: 62, reach: 15, sky: true } as Lamp,
   coveS: { a: [66, F + 6.0, 34.9], b: [104.4, F + 6.0, 34.9], color: [1, 0.74, 0.44], power: 5, reach: 11 } as Lamp, coveN: { a: [79.5, F + 6.0, 55.9], b: [104.4, F + 6.0, 55.9], color: [1, 0.74, 0.44], power: 5, reach: 11 } as Lamp,

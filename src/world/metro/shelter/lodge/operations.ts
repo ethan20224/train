@@ -17,7 +17,7 @@ import { falloutScreen } from '../backstory';
 
 // ---- the command centre: the old guard -------------------------------------------------------------------------------------------------
 export function command(k: Lodge): void {
-  const P = FURN.command; k.mood = MOOD.command; k.with('chairs', 'trays', 'rug', 'plan', 'desk lamps'); analog.command(k); dress(k, 'command', { crown: 3.12 });
+  const P = FURN.command; k.mood = MOOD.command; k.with('chairs', 'trays', 'rug', 'plan', 'desk lamps'); analog.command(k); dress(k, 'command'); k.glows.push({ a: [24, F + 3.7, 28], b: [35.6, F + 3.7, 28], color: LAMP, power: 10, reach: 4 }, { a: [24, F + 3.7, 38.4], b: [35.6, F + 3.7, 38.4], color: LAMP, power: 10, reach: 4 });
   k.flat(7.4, 5.0, 100, rug('#24402c', '#cdb684', '#7a2c18', '#141a14'), 29.8, F + 0.006, 33.0);
   for (const [z, a] of [[30.3, 0.2], [33.4, -0.15], [36.3, 0.35]] as const) k.at(23.42, F, z, 0, () => leatherChair(k, 0, 0, -Math.PI / 2 + a));
   k.at(25.8, F, 38.5, 0, () => leatherChair(k, 0, 0, 0.2)); k.at(33.6, F, 38.35, 0, () => leatherChair(k, 0, 0, 0.12)); k.at(36.2, F, 38.3, 0, () => leatherChair(k, 0, 0, -0.35, G.leatherDark));
@@ -88,7 +88,7 @@ function taskChair(k: Lodge, x: number, z: number, ry: number): void {
 }
 export function warRoom(k: Lodge): void {
   const r = ROOMS.radio, H = r.h, P = FURN.radio, Y0 = 0.99, YH = 1.74, YC = Y0 + YH / 2; k.mood = MOOD.war;
-  shell(k, 'radio', { beams: 'z', pitch: 2.8 }); dress(k, 'radio', {});
+  shell(k, 'radio', {}); dress(k, 'radio');
   onWall(k, 'radio', 'n', () => { // the glass wall: one dark sheet, the pictures inside it
     k.box(21.62, 0.8, 0, 29.98, 2.84, 0.05, G.graphite, 0.01); k.box(21.72, Y0 - 0.05, 0.05, 29.88, Y0 + YH + 0.05, 0.062, G.blackGlass, 0.004); k.box(21.72, 2.8, 0.05, 29.88, 2.81, 0.066, { c: LED, r: 0.5, m: 0, e: 2.4 }, 0);
     const z = 0.0635; k.screen(1.85, YH, 330, systems, 22.75, YC, z); k.screen(3.24, YH, 330, nightMap(true), 25.38, YC, z); k.screen(1.52, YH * 0.62, 330, railways, 27.86, Y0 + YH * 0.69, z); k.screen(1.52, YH * 0.35, 420, falloutScreen, 27.86, Y0 + YH * 0.175, z); k.screen(1.1, YH, 330, people, 29.24, YC, z);
@@ -118,9 +118,9 @@ export function warRoom(k: Lodge): void {
     k.lamp(c - 0.8, 1.12, d + 0.05, 1.9, { to: [c + 0.8, 1.12, d + 0.05], reach: 2.2, color: [0.5, 0.78, 1] });
   });
   for (const [[x, z], a] of [[ROUND.radio.chair0, 2.75], [ROUND.radio.chair1, 3.35]] as const) k.at(x, F, z, 0, () => taskChair(k, 0, 0, a));
-  // light: two lines under the concrete, fins between, and what comes off the glass
+  // light: two lines under the walnut, and what comes off the glass
   for (const z of [22.3, 24.5]) { k.box(22.2, F + 2.62, z - 0.05, 29.4, F + 2.69, z + 0.05, G.graphite, 0.006); k.box(22.24, F + 2.612, z - 0.032, 29.36, F + 2.622, z + 0.032, { c: LED, r: 0.5, m: 0, e: 3.4 }, 0); for (const x of [22.6, 25.8, 29.0]) k.rod([x, F + 2.69, z], [x, F + H, z], 0.003, G.alloy, 4); k.lamp(22.5, F + 2.58, z, 10, { to: [29.1, F + 2.58, z], color: COOL, reach: 6, cut: 0.02 }); }
-  for (let i = 0; i < 11; i++) k.box(22.0 + i * 0.76, F + 2.7, 21.5, 22.03 + i * 0.76, F + 2.9, 25.4, { c: [0.03, 0.034, 0.04], r: 0.96, m: 0, p: 7 }, 0.004);
+  k.glows.push({ a: [22.6, F + 3.1, 23.2], b: [29, F + 3.1, 23.2], color: LAMP, power: 8, reach: 3.4 });
   k.lamp(22.2, F + 1.85, 21.6, 5, { to: [29.4, F + 1.85, 21.3], color: [0.5, 0.74, 1], reach: 4.2 });
   onWall(k, 'radio', 'w', (sg) => k.at(sg * 23.5, 0, 0, 0, () => { k.box(-1.35, 1.05, 0, 1.35, 2.45, 0.045, G.graphite, 0.01); k.box(-1.31, 1.09, 0.045, 1.31, 2.41, 0.053, G.blackGlass, 0.003); k.screen(1.6, 1.22, 300, duty, -0.44, 1.75, 0.0545); k.screen(0.86, 0.58, 300, camera, 0.82, 2.07, 0.0545); k.live(MORE.trace, 0.86, 0.54, 0.82, 1.43, 0.0545, [0.3, 0.72, 1], 8); }));
   for (const [side, u] of [['w', 25.75], ['w', 20.75], ['e', 21.2]] as const) onWall(k, 'radio', side, (sg) => k.box(sg * u - 0.012, 0.2, 0, sg * u + 0.012, 2.8, 0.012, { c: LED, r: 0.5, m: 0, e: 1.5 }, 0));

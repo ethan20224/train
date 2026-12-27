@@ -5,30 +5,64 @@ import { quad, text } from '../print';
 import { GILT, Kit, type Draw, type Own, type P3 } from '../rooms/kit';
 import { drape } from '../rooms/props';
 import { onWall, sideOf, type Hole, type Openings, type Side } from '../rooms/shell';
-import { DRESS, G, LAMP, atHome, type Dress, type WindowAt } from './finish';
+import { F } from '../rooms/kit';
+import { DISTRICT, DRESS, G, LAMP, atHome, wearing, type Dress, type WindowAt } from './finish';
 import { MORE } from './patterns';
 
+/** What is overhead in a room (roof.ts). */
+export interface Roof { /** underside at (x, z), world height */ readonly at: (x: number, z: number) => number; readonly build: (k: Kit) => void; /** height over the floor it springs at, and the axis whose end walls carry the moulding across */ readonly spring?: number; readonly across?: 'x' | 'z' }
+/** The curved parts of a room. roof.ts hands them in when it is loaded: it is built on citadel/kit.ts, which is itself built on this file. */
+export interface Curves { roof(id: RoomId): Roof | undefined; corners(k: Lodge, id: RoomId, d: Dress, holes: (s: Side) => readonly Hole[]): void; /** `off`: what the wall's own surface is shifted by along u */ door(k: Lodge, h: Hole, trim: Surf, wall: Surf, off: number): void }
+let curves: Curves | null = null;
+export const curveWith = (c: Curves): void => { curves = c; };
 /** How far a light-box window is set into the wall (rooms keep 0.6 m of rock between them). */
 const DEEP = 0.24;
 const SIDES = ['n', 's', 'w', 'e'] as const, OUT: Readonly<Record<Side, 1 | -1>> = { n: 1, s: -1, w: -1, e: 1 };
 
 /** Builds a room of the Restored refuge: the shared builder's parts in warm finishes, and what a home has on top. */
 export class Lodge extends Kit {
+  /** What is overhead in the room being built, and the height (world) the shared builders think its lid has: cords and rods reach up from there. */
+  roof: Roof | null = null; private lid = 0;
+  /** Leaves out a printed thing of the shared builder that something else has taken the place of. */
+  omit?: (w: number, h: number) => boolean;
+  /** Likewise whatever it stands at a place on the floor (x, z). */
+  skip?: (x: number, z: number) => boolean;
+  override at(x: number, y: number, z: number, ry: number, fn: () => void): void { if (!this.skip?.(x, z)) super.at(x, y, z, ry, fn); }
   constructor(name: string, sheetSize: number, seed: number) {
     super(name, sheetSize, seed);
-    this.bag.finish = atHome;
-    this.dressing = (id, o, extra) => {
-      const d = DRESS[id]; if (!d) return [o, extra];
+    this.bag.finish = name in DISTRICT ? wearing(DISTRICT[name as RoomId]) : atHome;
+    this.dressing = (id, given, extra) => {
+      const d = DRESS[id]; if (!d) return [given, extra];
+      const { beams: _b, vault: _v, ...o } = given, roof = curves?.roof(id); if (roof) { this.roof = roof; this.lid = F + ROOMS[id].h; roof.build(this); }
       const holes: Partial<Record<Side, Hole[]>> = {}; for (const s of SIDES) holes[s] = [...(extra[s] ?? [])];
       for (const w of d.windows ?? []) holes[w.side]!.push({ u: OUT[w.side] * w.at, w: w.w, h: w.sill + w.h, sill: w.sill, kind: 'none', depth: 0 });
-      return [{ ...o, ...d }, holes as Openings];
+      return [{ ...o, ...d, open: true }, holes as Openings];
     };
   }
   with(...own: Own[]): this { this.own = new Set(own); return this; }
+  /** Local height of what is overhead at (x, z) of the current frame; `top` where there is only a flat lid. */
+  over(x: number, z: number, top: number): number { if (!this.roof) return top; const w = this.world(x, top, z); return top + this.roof.at(w[0], w[2]) - w[1]; }
+  /** Uprights that end at the lid go on to the vault. */
+  private reach(a: P3, b: P3): readonly [P3, P3] {
+    if (!this.roof || Math.abs(a[0] - b[0]) > 0.03 || Math.abs(a[2] - b[2]) > 0.03) return [a, b]; const up = a[1] > b[1], hi = up ? a : b, y = this.world(...hi)[1]; if (y < this.lid - 0.06 || y > this.lid + 0.12) return [a, b];
+    const q: P3 = [hi[0], this.over(hi[0], hi[2], hi[1]) + 0.02, hi[2]]; return up ? [q, b] : [a, q];
+  }
+  override rod(a: P3, b: P3, r: number, s: Surf, seg?: number): void { const [p, q] = this.reach(a, b); super.rod(p, q, r, s, seg); }
+  override pipe(pts: readonly P3[], r: number, s: Surf, bent?: number, seg?: number): void { if (pts.length < 2) return super.pipe(pts, r, s, bent, seg); const [p, q] = this.reach(pts[0]!, pts[1]!); super.pipe([p, q, ...pts.slice(2)], r, s, bent, seg); }
+  override print(...a: Parameters<Kit['print']>): void { if (!this.omit?.(a[0], a[1])) super.print(...a); }
+  /** No tubes at home: where the shared builder has a batten there is a brass bar with opal globes along it, and the same light from it. */
+  override batten(x: number, y: number, z: number, len: number, top: number, power: number, o: { ry?: number; color?: P3; reach?: number; cut?: number } = {}): void {
+    if (!this.roof) return super.batten(x, y, z, len, top, power, o); // the garrison keeps its own
+    this.at(x, y, z, o.ry ?? 0, () => {
+      const n = Math.max(2, Math.round(len / 0.75)), h = 0.3; this.rod([-len / 2, h, 0], [len / 2, h, 0], 0.013, G.brass, 8); for (const q of [-1, 1]) this.add(new THREE.SphereGeometry(0.022, 10, 8), G.brass, (q * len) / 2, h, 0);
+      for (let i = 0; i < n; i++) { const a = -len / 2 + (len * (i + 0.5)) / n; this.rod([a, h, 0], [a, 0.15, 0], 0.008, G.brass, 6); this.turn([[0.03, 0.17], [0.055, 0.15], [0.06, 0.125], [0.05, 0.115]], G.brass, a, 0, 0, 16); this.turn([[0.05, 0.12], [0.1, 0.095], [0.122, 0.05], [0.125, 0.01], [0.105, -0.045], [0.06, -0.08], [0, -0.09]], { c: [1, 0.79, 0.54], r: 0.3, m: 0, e: 2.3, p: PAT.lit }, a, 0, 0, 22); }
+      for (const q of [-0.32, 0.32]) this.rod([q * len, h, 0], [q * len, this.over(q * len, 0, top - y), 0], 0.006, G.brass, 6); if (power > 0) this.lamps.push({ a: this.world(-len / 2 + 0.1, -0.12, 0), b: this.world(len / 2 - 0.1, -0.12, 0), color: LAMP, power, reach: o.reach ?? 7 });
+    });
+  }
 
   /** Lamps burn at 2700 K here, under the same enamel or a brass rim. */
   override dish(x: number, y: number, z: number, top: number, power: number, o: { r?: number; reach?: number; color?: P3; cut?: number; paint?: Surf } = {}): void {
-    super.dish(x, y, z, top, power, { ...o, color: LAMP, cut: Math.min(o.cut ?? 0.3, 0.16) }); const r = o.r ?? 0.2;
+    super.dish(x, y, z, this.over(x, z, top), power, { ...o, color: LAMP, cut: Math.min(o.cut ?? 0.3, 0.16) }); const r = o.r ?? 0.2;
     this.add(new THREE.TorusGeometry(r, 0.006, 6, 30).rotateX(Math.PI / 2), G.brass, x, y, z);
   }
   override cage(x: number, y: number, z: number, power: number, o: { reach?: number; color?: P3; ry?: number } = {}): void { this.at(x, y, z, o.ry ?? 0, () => sconce(this, 0, 0, power, o.reach ?? 5)); }
@@ -82,7 +116,7 @@ export function lanternHead(k: Lodge, s = 1): void {
 export function pendant(k: Lodge, x: number, y: number, z: number, top: number, power: number, o: { r?: number; reach?: number; kind?: 'drum' | 'dome' | 'brass'; to?: P3; cut?: number } = {}): void {
   const r = o.r ?? 0.24, shade = o.kind ?? 'drum';
   const one = (px: number, pz: number): void => {
-    k.rod([px, y + r * 0.7, pz], [px, top, pz], 0.005, S.rubber, 5); k.turn([[0.05, 0], [0.05, -0.018], [0.012, -0.05]], G.brass, px, top, pz, 14);
+    const lid = k.over(px, pz, top); k.rod([px, y + r * 0.7, pz], [px, lid, pz], 0.005, S.rubber, 5); k.turn([[0.05, 0], [0.05, -0.018], [0.012, -0.05]], G.brass, px, lid, pz, 14);
     if (shade === 'brass') { k.turn([[0.03, r * 0.85], [0.06, r * 0.76], [r * 0.72, r * 0.48], [r * 0.96, r * 0.12], [r, 0]], G.brass, px, y, pz, 28); k.turn([[r * 0.98, 0.002], [r * 0.9, r * 0.12], [r * 0.66, r * 0.44], [0.05, r * 0.7]], { c: [0.95, 0.74, 0.48], r: 0.6, m: 0, e: 0.8 }, px, y, pz, 28); }
     else if (shade === 'dome') { k.turn([[0.04, r * 0.95], [r * 0.5, r * 0.84], [r * 0.86, r * 0.5], [r, 0]], { c: [0.72, 0.42, 0.17], r: 0.8, m: 0, p: MORE.knit, e: 0.32 }, px, y, pz, 26); for (let i = 0; i < 5; i++) { const a = [0.1, 0.32, 0.54, 0.74, 0.9][i]!, q = r * Math.cos(Math.asin(a)); k.add(new THREE.TorusGeometry(q, 0.005, 4, 26).rotateX(Math.PI / 2), G.oakS, px, y + a * r, pz); } }
     else { k.add(turn([[r, -r * 0.4], [r * 0.86, r * 0.55]], 40), { c: [0.96, 0.7, 0.42], r: 0.85, m: 0, e: 1.25, p: PAT.lit }, px, y + r * 0.4, pz); k.turn([[r * 0.85, r * 0.94], [r * 0.985, 0.004]], { c: [1, 0.78, 0.5], r: 0.9, m: 0, e: 0.85 }, px, y, pz, 40); for (let q = 0; q < 3; q++) k.rod([px, y + r * 0.9, pz], [px + r * 0.86 * Math.cos(q * 2.094), y + r * 0.93, pz + r * 0.86 * Math.sin(q * 2.094)], 0.0025, G.brass, 5); k.turn([[0.016, r * 0.42], [0.018, r * 0.5], [0.014, r * 0.7], [0.006, r * 0.74]], G.brass, px, y, pz, 14); for (const [q, v] of [[r, 0], [r * 0.86, r * 0.95]] as const) k.add(new THREE.TorusGeometry(q, 0.005, 5, 30).rotateX(Math.PI / 2), G.brass, px, y + v, pz); }
@@ -104,13 +138,15 @@ export function banker(k: Lodge, x: number, y: number, z: number, ry = 0, power 
   });
 }
 
+/** Where each wall's surface starts (rooms/shell.ts). */
+const SHIFT: Readonly<Record<Side, number>> = { n: 0.37, s: 11.9, w: 23.3, e: 35.7 };
 // ---- openings and trims ------------------------------------------------------------------------------------------------------------
 const holesOf = (id: RoomId, side: Side, d: Dress): Hole[] => [
   ...DOORS.filter((q) => (q.a === id || q.b === id) && sideOf(id, q) === side).map((q): Hole => ({ u: OUT[side] * q.at, w: q.w, h: q.h, sill: q.sill, kind: q.kind, depth: (q.p1 - q.p0) / 2 })),
   ...(d.windows ?? []).filter((w) => w.side === side).map((w): Hole => ({ u: OUT[side] * w.at, w: w.w, h: w.sill + w.h, sill: w.sill, kind: 'none', depth: 0 })),
 ];
 /** Skirting, rail, picture rail and door casings, then the windows. `gaps`: stretches of wall [side, from, to] (world) where something else covers it. */
-export function dress(k: Lodge, id: RoomId, o: { crown?: number; railGaps?: ReadonlyArray<readonly [Side, number, number]>; casing?: boolean; extra?: Partial<Record<Side, readonly Hole[]>> } = {}): void {
+export function dress(k: Lodge, id: RoomId, o: { railGaps?: ReadonlyArray<readonly [Side, number, number]>; casing?: boolean; extra?: Partial<Record<Side, readonly Hole[]>> } = {}): void {
   const d = DRESS[id]!, r = ROOMS[id], t = d.trim, rail = d.dado?.[0];
   for (const side of SIDES) onWall(k, id, side, (sg) => {
     const [u0, u1] = side === 'n' || side === 's' ? [r.x0, r.x1] : [r.z0, r.z1], lo = Math.min(sg * u0, sg * u1), hi = Math.max(sg * u0, sg * u1), holes = [...holesOf(id, side, d), ...(o.extra?.[side] ?? [])];
@@ -122,13 +158,15 @@ export function dress(k: Lodge, id: RoomId, o: { crown?: number; railGaps?: Read
     const gaps = (o.railGaps ?? []).filter((q) => q[0] === side).map(([, a, b]) => [Math.min(sg * a, sg * b), Math.max(sg * a, sg * b)] as const);
     board(0, 0.15, 0.02, t); board(0.15, 0.165, 0.012, t);
     if (rail) { board(rail - 0.012, rail + 0.03, 0.036, t, gaps); board(rail - 0.04, rail - 0.012, 0.018, t, gaps); }
-    if (o.crown) board(o.crown, o.crown + 0.07, 0.024, t);
-    if (o.casing !== false) for (const h of holes) if (h.kind === 'open' || h.kind === 'curtain' || h.kind === 'glass') casing(k, h, t);
+    const f = k.roof, ends = f?.across === 'x' ? side === 'w' || side === 'e' : f?.across === 'z' ? side === 'n' || side === 's' : false;
+    if (ends) { board(f!.spring! - 0.1, f!.spring! + 0.036, 0.03, t); board(f!.spring! - 0.03, f!.spring! + 0.03, 0.062, t); }
+    if (o.casing !== false) for (const h of holes) if (h.kind === 'glass') casing(k, h, t); else if (h.kind === 'open' || h.kind === 'curtain') curves?.door(k, h, t, d.wall ?? G.plaster, SHIFT[side]);
   });
+  curves?.corners(k, id, d, (s) => holesOf(id, s, d).concat(o.extra?.[s] ?? []));
   const ws = d.windows ?? []; // one view runs on from window to window along a wall; another wall looks elsewhere
   ws.forEach((w, i) => onWall(k, id, w.side, (sg) => k.at(sg * w.at, 0, 0, 0, () => lightWindow(k, w, 45.9 + (w.side === ws[0]!.side ? sg * (w.at - ws[ws.length > 2 ? 1 : 0]!.at) : 1.9 + i)))));
 }
-/** Oak lining and architrave round an opening. */
+/** Oak lining and architrave round a window onto the next room. */
 function casing(k: Lodge, h: Hole, t: Surf): void {
   const a = h.u - h.w / 2, b = h.u + h.w / 2, y0 = h.sill, d = h.depth, w = 0.1;
   for (const [x, s] of [[a, 1], [b, -1]] as const) { k.box(x, y0, -d, x + s * 0.014, h.h, 0.02, t, 0.003); k.box(x - s * w, h.sill > 0 ? y0 - 0.06 : 0, 0, x + s * 0.002, h.h + 0.002, 0.03, t, 0.007); }

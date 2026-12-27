@@ -11,5 +11,5 @@ export const CITADEL_MORE: RigMore = {
   glsl: `${LODGE.glsl.replace('vec3 shMore(', 'vec3 shRefuge(')}
 ${LOCK_GLSL}${LIFE_GLSL}${CAVE_GLSL}${STORE_GLSL}
 vec3 shMore(int id, vec2 uv, vec3 c) {
-  if (id < 70) return shRefuge(id, uv, c); if (id < 80) return shLock(id, uv, c); if (id < 90) return shLife(id, uv, c); if (id < 100) return shCave(id, uv, c); return shStore(id, uv, c); }`,
+  if (id < 70) return shRefuge(id, uv, c); if (id < 80) return shLock(id, uv, c); if (id < 90) return shLife(id, uv, c); if (id < 100) return shCave(id, uv, c); if (id >= 110) return shTrap(id, uv, c); return shStore(id, uv, c); }`,
 };

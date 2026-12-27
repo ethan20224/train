@@ -12,6 +12,7 @@ import { TEX } from '../pbr';
 export const MORE = {
   floor: 20, floorV: 21, herring: 22, bead: 23, panel: 24, panelPaint: 25, beadPaint: 26, plaster: 27, quilt: 28, gingham: 29, plaid: 30, view: 31,
   composite: 32, carpet: 33, setts: 34, awning: 35, bark: 36, knit: 37, water: 38, screen: 40, trace: 41, bars: 42, flow: 43, sweep: 44,
+  quarry: 45, rock: 46, enamel: 47, chequer: 49, limewash: 50, felt: 51, flags: 52, glazed: 53,
 } as const;
 
 /** x golden hour, y night, z seconds. */
@@ -158,9 +159,48 @@ vec3 shMore(int id, vec2 uv, vec3 c) {
   return c;
 }`;
 
+/** What the districts are made of (lodge/finish.ts): quarry tile, worked rock, riveted enamel, power-station chequer, limewash, felt, flagstones, glazed brick. 48 is the ceiling panel. */
+const DISTRICT = /* glsl */ `
+vec3 shDistrict(int id, vec2 uv, vec3 c) {
+  float px = max(length(fwidth(uv)), 1e-5), near = smoothstep(0.02, 0.004, px), grime = 1.0 - smoothstep(0.12, 0.62, shAo); shG = shTex(${TEX.grunge}, uv); float walked = smoothstep(0.5, 0.95, shAo) * smoothstep(0.34, 0.6, shG.r);
+  if (id == 45) { // red quarry tile 0.2 m, waxed: every one fired a little differently, dark ones from the back of the kiln
+    vec2 g = uv / 0.2, i = floor(g), f = fract(g) * 0.2, e = min(f, 0.2 - f); float h = shHash(i), h2 = shHash(i + 11.0), j = smoothstep(0.0042 + px, 0.0018, min(e.x, e.y)) * smoothstep(0.09, 0.03, px);
+    c *= shLay(${TEX.clay}, uv + i * vec2(0.31, 0.17), 1.0, 0.7, 0.3, false) * (0.76 + 0.46 * h) * (0.84 + 0.3 * shG.r); c = mix(c, c * vec3(0.66, 0.6, 0.62), step(0.87, h2)); c = mix(c, c * vec3(1.18, 1.12, 0.95), step(h2, 0.14)); c = mix(c, vec3(0.3, 0.24, 0.17) * (0.55 + 0.8 * shG.b), 0.82 * j);
+    shSl += near * (0.42 * vec2(shEase(f.x, 0.2, 0.008), shEase(f.y, 0.2, 0.008)) + 0.035 * (vec2(h, h2) - 0.5)); c *= (1.0 - 0.36 * grime) * (1.0 + 0.12 * walked); shRough += 0.36 * j - 0.16 * walked * (1.0 - j) + 0.18 * shG.g + 0.2 * grime;
+  } else if (id == 46) { // limestone left as the pick left it, damp in the hollows, moss where the water comes
+    vec2 q = mat2(0.86, 0.51, -0.51, 0.86) * uv; float s = 0.0; for (int k = 0; k < 2; k++) { float m = k == 0 ? 1.0 : 1.9; vec2 g = q * vec2(8.0, 30.0) * m + 0.6 * shNoise(q * 5.0 + float(k) * 7.0); g.x += 0.5 * mod(floor(g.y), 2.0); vec2 i = floor(g), t = fract(g) - vec2(0.5, 0.5 + 0.3 * (shHash(i) - 0.5)); float w = smoothstep(0.5, 0.1, abs(t.x)) * smoothstep(0.34, 0.0, abs(t.y)) * step(0.28, shHash(i + 4.0)); s = max(s, w * (k == 0 ? 1.0 : 0.6)); }
+    float n = shFbm(uv * 1.3), n2 = shFbm(uv * 0.42 + 11.0), t = shLay(${TEX.stone}, uv, 0.7, 2.6, 0.6, false), bed = shNoise(vec2(uv.x * 0.35, uv.y * 3.2 + 1.6 * n2)); shH -= 0.006 * s * smoothstep(0.012, 0.003, px); c *= t * (0.62 + 0.66 * n) * (0.88 + 0.24 * shG.r) * (0.86 + 0.28 * bed); c = mix(c, c * vec3(1.18, 0.98, 0.74), smoothstep(0.42, 0.68, n2)); c *= 1.0 + 0.24 * (s - 0.35) * smoothstep(0.03, 0.006, px);
+    float moss = smoothstep(0.5, 0.86, shFbm(uv * vec2(1.7, 0.9) + 3.0) + 0.5 * (shG.b - 0.5) + 0.2 * grime + 0.1 * (0.5 - bed)); c = mix(c, vec3(0.13, 0.155, 0.05) * (0.5 + 1.0 * shG.a) * (0.7 + 0.6 * n), 0.6 * moss); c *= 1.0 - 0.36 * grime; shRough += 0.1 * (shG.b - 0.5) - 0.22 * smoothstep(0.56, 0.7, bed) * (1.0 - moss);
+  } else if (id == 47) { // enamelled steel sheets 0.8 x 0.7 m under riveted straps; the enamel has gone at some of the rivets
+    vec2 z = vec2(0.8, 0.7), g = uv / z, i = floor(g), f = fract(g) * z, e = min(f, z - f); bool up = e.x < e.y; float d = min(e.x, e.y), a = up ? f.y : f.x, side = up ? sign(f.x - 0.4) : sign(f.y - 0.35), h = shHash(i);
+    vec2 q = vec2(d - 0.019, (fract(a / 0.1) - 0.5) * 0.1); float r = length(q), stud = smoothstep(0.0095 + px, 0.0085, r), strap = smoothstep(0.038 + px * 0.5, 0.036, d); vec2 dome = -q / max(r, 1e-4) * smoothstep(0.003, 0.008, r) * step(r, 0.0098); dome.x *= -side; vec2 lip = vec2(side * -0.7 * smoothstep(0.004, 0.0, abs(d - 0.037)), 0.0);
+    float t = shLay(${TEX.paint}, up ? uv.yx : uv, 1.0, 1.1, 0.4, up); c *= t * (0.86 + 0.26 * shG.r) * (0.94 + 0.12 * h) * (1.0 - 0.14 * strap); vec2 s = near * (1.1 * dome + lip); shSl += up ? s : s.yx; c *= 1.0 - 0.5 * near * smoothstep(0.004 + px, 0.0, abs(d - 0.04)) - 0.3 * near * smoothstep(0.003, 0.0, abs(r - 0.0105));
+    float chip = smoothstep(0.03, 0.006, r) * step(0.8, shHash(i * 7.0 + floor(a / 0.1) + (up ? 0.0 : 50.0))) * smoothstep(0.45, 0.6, shG.b); c = mix(c, vec3(0.1, 0.045, 0.022), 0.8 * chip); shRough += 0.4 * chip + 0.12 * shG.g + 0.1 * grime; c = mix(c, c * 1.35 + 0.01, 0.4 * stud * near); c *= (1.0 - 0.3 * grime) * (1.0 - 0.2 * smoothstep(0.3, 0.0, uv.y) * (0.5 + shG.b));
+  } else if (id == 49) { // power-station floor: chequered tile 0.3 m, cream and the surface's own colour, a dull path walked through the wax
+    vec2 g = uv / 0.3, i = floor(g), f = fract(g) * 0.3, e = min(f, 0.3 - f); float h = shHash(i), h2 = shHash(i + 17.0), k = mod(i.x + i.y, 2.0), far = smoothstep(0.3, 0.12, px), j = smoothstep(0.0022 + px, 0.0006, min(e.x, e.y)) * smoothstep(0.05, 0.016, px);
+    vec3 pale = vec3(0.52, 0.47, 0.37); c = mix(mix(c, pale, 0.5), k > 0.5 ? c : pale, far); c *= shLay(${TEX.stone}, uv + i * 0.41, 1.0, 0.45, 0.4, false) * (0.86 + 0.22 * h) * (0.8 + 0.36 * shG.r); c *= 1.0 - 0.6 * j; float corner = step(0.93, h2) * smoothstep(0.09, 0.07, length(f - 0.3 * step(0.5, h)) + 0.03 * shG.b); c = mix(c, vec3(0.2, 0.17, 0.13), 0.6 * corner);
+    shSl += near * (0.25 * vec2(shEase(f.x, 0.3, 0.004), shEase(f.y, 0.3, 0.004)) + 0.014 * (vec2(h, h2) - 0.5)); shRough += 0.3 * j + 0.24 * (shG.r - 0.5) + 0.25 * shG.g + 0.14 * grime + 0.3 * corner; c *= 1.0 - 0.36 * grime;
+  } else if (id == 50) { // limewash over lime plaster: thin coats crossed with a wide brush, chalky where they dried last, deeper where they pooled
+    vec4 m = shTex(${TEX.grunge}, uv * 0.21 + 0.3), m2 = shTex(${TEX.grunge}, uv * 0.8 + 0.6); float t = shLay(${TEX.plaster}, uv, 1.0, 1.15, 0.35, false); vec2 b = mat2(0.82, 0.57, -0.57, 0.82) * uv; float k = smoothstep(0.03, 0.008, px), st = mix(0.5, 0.5 * shNoise(b * vec2(2.2, 30.0)) + 0.5 * shNoise(b.yx * vec2(2.6, 36.0) + 9.0), k);
+    c *= t * (0.86 + 0.24 * m.r) * (0.955 + 0.09 * st); c = mix(c, c * vec3(1.1, 0.95, 0.72), 0.55 * smoothstep(0.4, 0.66, m.b) * smoothstep(1.0, 1.5, c.r / max(c.b, 0.01))); c = mix(c, vec3(dot(c, vec3(0.35, 0.45, 0.2))) * vec3(1.42, 1.24, 0.98), 0.26 * smoothstep(0.56, 0.74, m2.r) * (0.7 + 0.6 * st)); c *= 1.0 - 0.3 * grime * vec3(0.75, 0.95, 1.15); shRough += 0.05 * (m2.r - 0.5);
+  } else if (id == 51) { // boiled wool over wadding, sewn into upright channels 0.15 m wide
+    float f = fract(uv.x / 0.15), s = min(f, 1.0 - f) * 0.15, k = smoothstep(0.03, 0.006, px), h = shHash(vec2(floor(uv.x / 0.15), 3.0)); shSl.x += k * 0.85 * (f < 0.5 ? 1.0 : -1.0) * smoothstep(0.075, 0.0, s) * (0.35 + 0.65 * smoothstep(0.05, 0.0, s)); float t = shLay(${TEX.wool}, uv, 1.0, 1.3, 0.2, false);
+    c *= t * (0.94 + 0.1 * h) * (0.88 + 0.24 * shG.r) * (0.5 + 0.5 * smoothstep(0.0, 0.022, s)) * (1.0 - 0.2 * grime); c += c * 0.7 * pow(1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.0); shSl.y += 0.05 * k * (shNoise(uv * vec2(30.0, 9.0)) - 0.5) * smoothstep(0.03, 0.0, s);
+  } else if (id == 52) { // flagstones 0.62 x 0.42 in running bond, worn hollow, thyme and moss in the joints
+    vec2 z = vec2(0.62, 0.42), g = uv / z; float row = floor(g.y); g.x += 0.5 * mod(row, 2.0) + 0.22 * (shHash(vec2(row, 2.0)) - 0.5); vec2 i = floor(g), f = fract(g) * z, e = min(f, z - f) - 0.006 * shNoise(uv * 14.0); float h = shHash(i), h2 = shHash(i + 5.0), j = smoothstep(0.014 + px, 0.006, min(e.x, e.y));
+    c *= shLay(${TEX.stone}, uv + i * 0.37, 1.0, 1.3, 0.5, false) * (0.7 + 0.52 * h) * (0.8 + 0.4 * shG.r); c = mix(c, c * vec3(1.12, 0.94, 0.78), h2); float moss = clamp(j + 0.55 * smoothstep(0.05, 0.0, min(e.x, e.y)) * smoothstep(0.5, 0.66, shG.b) + 0.35 * grime * smoothstep(0.45, 0.6, shG.r), 0.0, 1.0); c = mix(c, vec3(0.07, 0.115, 0.026) * (0.4 + 1.2 * shG.a), 0.85 * moss);
+    shSl += near * (0.6 * vec2(shEase(f.x, z.x, 0.014), shEase(f.y, z.y, 0.014)) + 0.03 * (vec2(h, h2) - 0.5)); shRough += 0.25 * moss - 0.18 * walked * (1.0 - moss) + 0.1 * (h - 0.5); c *= 1.0 - 0.3 * grime;
+  } else { // 53: pale glazed brick, half bond, laid with thin joints; the glaze pools and crazes
+    vec2 z = vec2(0.225, 0.075), g = uv / z; g.x += 0.5 * mod(floor(g.y), 2.0); vec2 i = floor(g), f = fract(g) * z, e = min(f, z - f); float h = shHash(i), h2 = shHash(i + 9.0), far = smoothstep(0.05, 0.02, px), j = smoothstep(0.0032 + px, 0.0012, min(e.x, e.y)) * far;
+    c *= shLay(${TEX.glaze}, uv + i * 0.21, 1.0, 1.2, 0.4, false) * (0.86 + 0.2 * h) * (0.9 + 0.18 * shG.r); c = mix(c, c * vec3(0.86, 0.8, 0.66), step(0.9, h2)); c = mix(c, vec3(0.24, 0.21, 0.16) * (0.6 + 0.8 * shG.b), 0.7 * j); shSl += near * (0.5 * vec2(shEase(f.x, z.x, 0.006), shEase(f.y, z.y, 0.006)) + 0.04 * (vec2(h, h2) - 0.5)); shRough += 0.5 * j + 0.12 * shG.g; c *= 1.0 - 0.32 * grime;
+  }
+  return c;
+}`;
+
 /** The patterns without the ceiling panels of the indoor day: the dorm tower builds on these. */
 export const LODGE_BASE = GLSL;
 export const LODGE: RigMore = {
   key: '|lodge', lamps: 12, uniforms: { uShSky: sky }, day: daylight.uniform,
-  glsl: `${GLSL.replace('vec3 shMore(', 'vec3 shMoreHome(')}\n${PANEL_GLSL}vec3 shMore(int id, vec2 uv, vec3 c) { return id == ${DAY_PANEL} ? shDayPanel(uv, c) : shMoreHome(id, uv, c); }`,
+  glsl: `${GLSL.replace('vec3 shMore(', 'vec3 shMoreHome(')}\n${PANEL_GLSL}${DISTRICT}
+vec3 shMore(int id, vec2 uv, vec3 c) { return id == ${DAY_PANEL} ? shDayPanel(uv, c) : id >= 45 && id < 60 ? shDistrict(id, uv, c) : shMoreHome(id, uv, c); }`,
 };

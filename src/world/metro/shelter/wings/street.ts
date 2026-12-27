@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import { S, tint, type Surf } from '../bag';
-import { G, LAMP, MOOD } from '../lodge/finish';
+import { D, G, LAMP, MOOD } from '../lodge/finish';
 import { lanternHead, signboard, streetLamp, type Lodge } from '../lodge/kit';
-import { awning, planter, shopfront, streetBench } from '../lodge/props';
+import { marker } from '../lodge/markers';
+import { awning, blooms, chalk, hangingPlant, planter, shopfront, streetBench } from '../lodge/props';
+import { barrel, doorArch, roundCorners } from '../lodge/roof';
 import { archway } from '../citadel/kit';
 import { drawEmblem, text, wear } from '../print';
 import { framed } from '../rooms/entrance';
 import { type Draw, type Kit } from '../rooms/kit';
 import { bunting, fairy } from '../rooms/living';
-import { bench, run, tray } from '../rooms/props';
-import { GLOWS, HOME, METAL, STEEL, board, glow, hall, side, words } from './kit';
+import { bench, plant, run, tray } from '../rooms/props';
+import type { Hole, Side } from '../rooms/shell';
+import { GLOWS, HOME, METAL, STEEL, board, glow, hall, holesOf, side, words } from './kit';
 import { WR } from './local';
 
 /** East Street: the main street goes on past the Deep Way's foot, with the city vault's round door closing the view. A piece of the refuge itself. */
@@ -37,12 +40,29 @@ function marquee(k: Kit, w: number): void {
 }
 const sphere = (r: number): THREE.BufferGeometry => new THREE.SphereGeometry(r, 7, 5);
 
+/** Restored: the street's barrel on brick arches goes on here, with arched doorways, rounded corners and a plate at every wing's door. */
+function vaulted(k: Lodge): void {
+  const roof = barrel(R, { axis: 'x', spring: 3.1, crown: 4.6, skin: D.ochrePale, ends: D.ochre, from: R.h, ribs: { at: [73.4, 78.2, 83.0, 87.8, 92.6], w: 0.4, d: 0.15, s: D.brick, brick: true, foot: D.limestone }, cornice: G.oakS }, Y), OUT = { n: 1, s: -1, w: -1, e: 1 } as const, sides = ['n', 's', 'w', 'e'] as const; roof.build(k); k.roof = roof;
+  const gaps = Object.fromEntries(sides.map((q) => [q, [...holesOf('east', q), ...(q === 'w' ? [{ u: OUT.w * (R.z0 + R.z1) / 2, w: 3, h: 3.1, sill: 0, kind: 'none', depth: 0.3 } as Hole] : [])]])) as Record<Side, Hole[]>;
+  for (const q of sides) side(k, R, q, (sg) => {
+    const [a, b] = q === 'n' || q === 's' ? [R.x0, R.x1] : [R.z0, R.z1], lo = Math.min(sg * a, sg * b), hi = Math.max(sg * a, sg * b), board = (y0: number, y1: number, d: number): void => { let x = lo; for (const [p, t] of [...gaps[q].filter((h) => h.h > y0).map((h) => [h.u - h.w / 2 - 0.12, h.u + h.w / 2 + 0.12] as const).sort((m, n) => m[0] - n[0]), [hi, hi] as const]) { if (p - x > 0.03) k.box(x, y0, 0, Math.min(p, hi), y1, d, G.oakS, 0.005); x = Math.max(x, t); } };
+    board(0, 0.15, 0.02); board(1.188, 1.23, 0.036); board(1.16, 1.188, 0.018); if (q === 'w' || q === 'e') { board(3.0, 3.136, 0.03); board(3.07, 3.13, 0.062); }
+    for (const h of gaps[q]) if (h.kind === 'open' || h.kind === 'curtain') doorArch(k, h, G.oakS, D.ochre, { n: 0.37, s: 11.9, w: 23.3, e: 35.7 }[q]);
+  });
+  roundCorners(k, { r: R, y: Y, R: 0.36, top: 4.6, dado: [1.2, G.oakPanel], wall: D.ochre, trim: G.oakS, spring: 3.1, free: (q, at) => gaps[q].every((h) => Math.abs(OUT[q] * h.u - at) > h.w / 2 + 0.4) });
+  side(k, R, 'n', (sg) => { marker(k, 'library', sg * 78.55, 1.72); marker(k, 'pictures', sg * 88.2, 1.72); }); side(k, R, 's', (sg) => { marker(k, 'army', sg * 75.35, 1.72); }); side(k, R, 'e', (sg) => { marker(k, 'vault', sg * 40.7 + 0.03, 1.72, 0.15); });
+  for (const [x, z] of [[70.4, 41.05], [81.3, 43.8], [95.3, 41.1]] as const) k.at(x, Y + 3.55, z, x, () => hangingPlant(k, 1.05));
+  // window boxes, and what the class has made of the long wall
+  side(k, R, 's', (sg) => { for (const x of [71.0, 90.3]) k.at(sg * x, 1.36, 0, 0, () => { k.box(-0.5, 0, 0, 0.5, 0.18, 0.18, G.oak, 0.006); for (let i = 0; i < 4; i++) k.at(-0.36 + i * 0.24, 0.13, 0.09, i, () => plant(k, 0, -0.06, 0, 0.3, i % 3, S.soil)); blooms(k, -0.42, 0.42, 0.25, 0.13, 18, x); }); for (const [x, i] of [[80.6, 3], [81.5, 0], [85.0, 6], [85.9, 2]] as const) k.print(0.62, 0.56, 300, chalk(i), sg * x, 0.62 + 0.07 * Math.sin(x * 7), 0.0145, 0, 0, 0.05 * Math.sin(x * 3), `chalk${i}`, { r: 0.98 }); });
+  side(k, R, 'n', (sg) => { for (const [x, i] of [[80.4, 5], [86.4, 7]] as const) k.print(0.7, 0.56, 300, chalk(i), sg * x, 0.64, 0.0145, 0, 0, 0.04, `chalk${i}`, { r: 0.98 }); });
+}
+
 export function eastStreet(k: Kit): void {
   if (HOME) k.mood = MOOD.street;
-  hall(k, 'east', HOME ? { wall: G.plaster, dado: [1.2, G.greenPanel], floor: G.setts, beams: 'z', pitch: 2.62, trim: G.oakS, crown: 3.1 } : { dado: [1.25, S.glossGreen], beams: 'z', pitch: 2.62 });
+  hall(k, 'east', HOME ? { wall: D.ochre, dado: [1.2, G.oakPanel], floor: G.setts, ceil: null } : { dado: [1.25, S.glossGreen], beams: 'z', pitch: 2.62 });
   const c = (R.z0 + R.z1) / 2, top = Y + R.h;
   if (HOME) {
-    const l = k as Lodge; for (const [x, p] of [[71.6, 11], [79.6, 11], [84.9, 9], [93.6, 11]] as const) { k.rod([x, Y + 2.86, c], [x, top, c], 0.007, G.iron, 6); k.at(x, Y + 2.86, c, 0.4, () => lanternHead(l, 1.45)); l.glow(3.2, 3.2, x, Y + 0.012, c, 0.16, LAMP, -Math.PI / 2); k.lamp(x, Y + 2.52, c, p, { reach: 7, color: LAMP }); }
+    const l = k as Lodge; vaulted(l); for (const [x, p] of [[71.6, 11], [79.6, 11], [84.9, 9], [93.6, 11]] as const) { k.rod([x, Y + 2.86, c], [x, l.over(x, c, top), c], 0.007, G.iron, 6); k.at(x, Y + 2.86, c, 0.4, () => lanternHead(l, 1.45)); l.glow(3.2, 3.2, x, Y + 0.012, c, 0.16, LAMP, -Math.PI / 2); k.lamp(x, Y + 2.52, c, p, { reach: 7, color: LAMP }); }
     for (let i = 0; i < 9; i++) { const a = 69.2 + i * 2.95, b = a + 2.95; if (a > 87 && a < 93) continue; const [p, q] = i % 2 ? [R.z0 + 0.12, R.z1 - 0.12] : [R.z1 - 0.12, R.z0 + 0.12]; fairy(k, [a, Y + 3.18, p], [b, Y + 3.18, q], 7, 0.2); if (i % 2 === 0) bunting(k, [a, Y + 3.23, q], [b, Y + 3.23, p], 9, 0.24); }
   } else {
     for (const [i, x] of [71.6, 77.6, 84.4, 94.2].entries()) k.dish(x, Y + 2.62, c, top, [17, 15, 18, 16][i]!, { reach: 8, cut: 0.26 });
@@ -62,7 +82,7 @@ export function eastStreet(k: Kit): void {
   });
   // the way on, and the way back
   side(k, R, 'e', (sg) => k.at(sg * c, 0, 0, 0, () => { if (!HOME) k.print(2.7, 0.3, 300, board('City Vault', 'WHAT WE COULD NOT LEAVE BEHIND'), 0, 3.29, 0.012, 0, 0, 0, undefined, { r: 0.28 }); else k.print(2.6, 0.22, 320, signboard('The Vault of the City'), 0, 3.375, 0.04); }));
-  if (HOME) side(k, R, 'w', (sg) => k.at(sg * c, 0, 0, 0, () => { archway(k, 3, 3.1, 0.3, { wall: G.plaster, lining: G.greenPanel, trim: G.oakS, trimW: 0.16, trimD: 0.06, floor: G.setts }); k.print(2.6, 0.24, 300, signboard('The Great Lock', 'THE UNDERCROFT   MAIN STREET   WAYS OUT'), 0, 3.375, 0.03); }));
+  if (HOME) side(k, R, 'w', (sg) => k.at(sg * c, 0, 0, 0, () => { archway(k, 3, 3.1, 0.3, { wall: D.ochre, lining: G.oakPanel, trim: G.oakS, trimW: 0.16, trimD: 0.06, floor: G.setts }); k.print(2.6, 0.24, 300, signboard('The Great Lock', 'THE UNDERCROFT   MAIN STREET   WAYS OUT'), 0, 3.375, 0.03); marker(k as Lodge, 'gate', -1.72, 1.78, 0.15); }));
   else side(k, R, 'w', (sg) => k.at(sg * c, 0, 0, 0, () => k.print(2.2, 0.32, 300, board('Main Street', 'THE SQUARE   CANTEEN   THE TOWER'), 0, 2.68, 0.02, 0, 0, 0, undefined, { r: 0.35 })));
 }
 /** Bench and foot notes aside, what plays: three posters, flat colours and one shape each. */

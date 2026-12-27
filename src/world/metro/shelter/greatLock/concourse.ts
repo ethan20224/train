@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { rng } from '../../../concourse/geo';
-import { S, block, tint, type Surf } from '../bag';
+import { PAT, S, block, plate, tint, type Surf } from '../bag';
 import { ROCK, SAGE, SAGE_DARK, STEEL, WHITE, archway, ground, mould, patch, rock, rounded, block2, type Citadel, type V } from '../citadel/kit';
 import { G, LAMP } from '../lodge/finish';
 import { banker, sconce, signboard } from '../lodge/kit';
@@ -10,10 +10,12 @@ import { text } from '../print';
 import { openBook } from '../rooms/command';
 import { crayon, rug, sheetOfPaper, type Draw, type P3 } from '../rooms/kit';
 import { framed } from '../rooms/entrance';
-import { basket, books, folded, lantern, mug, plant, wool } from '../rooms/props';
+import { basket, books, boots, folded, lantern, mug, plant, wool } from '../rooms/props';
 import { loaf } from '../rooms/services';
 import { cushion } from '../rooms/cloth';
-import { FLOOR, RIB, emblem, letters, sideWall } from './hall';
+import { RIB, emblem, letters, sideWall } from './hall';
+import { BOARD } from './board';
+import { LOCK } from './patterns';
 import { FEET, F, HALLS, NOOKS, VAULT } from './plan';
 import { LIGHT } from './shape';
 
@@ -52,15 +54,31 @@ function nook(k: Citadel, x: number, i: number): void {
     k.flat(1.7, 0.9, 120, rug(i ? '#6d2a1c' : '#2a4531', '#d6c193', '#8a5a22', '#17201a'), 0.0, 0.012, 0.3, 0); k.lamp(0, 1.8, -0.72, 6.5, { reach: 4.6, color: LAMP });
   });
 }
+const COURT: Surf = { c: [0.6, 0.5, 0.37], r: 0.27, m: 0, p: LOCK.court };
+/** Where the all-safe board hangs: its enamel, brass and lamps. The words on it are index.ts's, because they change. */
+function board(k: Citadel): void {
+  const B = BOARD; k.at(B.x, F, R.z0, 0, () => { k.add(plate(rounded(-B.w / 2 - 0.14, B.y - B.h / 2 - 0.14, B.w / 2 + 0.14, B.y + B.h / 2 + 0.14, 0.16, 6), 0.09, 0.03), G.oakS); k.add(plate(rounded(-B.w / 2 - 0.04, B.y - B.h / 2 - 0.04, B.w / 2 + 0.04, B.y + B.h / 2 + 0.04, 0.1, 6), 0.03, 0.01), G.brass, 0, 0, 0.09); k.box(-B.w / 2, B.y - B.h / 2, 0.1, B.w / 2, B.y + B.h / 2, 0.125, { c: [0.035, 0.06, 0.045], r: 0.24, m: 0, p: PAT.glaze }, 0.01);
+    for (const s of [-1, 0, 1]) { k.pipe([[s * 1.45, B.y + B.h / 2 + 0.1, 0.05], [s * 1.45, B.y + B.h / 2 + 0.42, 0.1], [s * 1.45, B.y + B.h / 2 + 0.44, 0.4], [s * 1.45, B.y + B.h / 2 + 0.36, 0.5]], 0.012, G.brass, 0.12); k.turn([[0.03, 0.09], [0.06, 0.07], [0.1, 0], [0.095, 0.002], [0.05, 0.06]], G.brass, s * 1.45, B.y + B.h / 2 + 0.27, 0.5, 22); k.add(new THREE.SphereGeometry(0.035, 12, 8), { c: LAMP, r: 0.4, m: 0, e: 6 }, s * 1.45, B.y + B.h / 2 + 0.3, 0.5); } k.glow(4.6, 0.9, 0, B.y + B.h / 2 + 0.12, 0.13, 0.3); });
+}
+/** Two long seats along the glass, and what people have left on them for a minute. */
+function seats(k: Citadel): void {
+  for (const [i, f] of [FEET.concourse.seatW, FEET.concourse.seatE].entries()) { const w = f.x1 - f.x0, wool1: Surf = { ...S.wool, c: i ? [0.4, 0.2, 0.08] : [0.16, 0.235, 0.15] }; k.at((f.x0 + f.x1) / 2, F, f.z1, Math.PI, () => {
+    k.shade(-w / 2, w / 2, 0.05, 0.66); for (const s of [-1, 0, 1]) { const x = s * (w / 2 - 0.09); k.box(x - 0.04, 0, 0.08, x + 0.04, 0.4, 0.62, G.oakS, 0.014); k.box(x - 0.035, 0.36, 0.06, x + 0.035, 0.96, 0.13, G.oakS, 0.012); } k.add(block(-w / 2, 0.36, 0.08, w / 2, 0.41, 0.66, 0.016), G.oak); for (const y of [0.56, 0.72, 0.88]) k.box(-w / 2 + 0.02, y - 0.05, 0.1, w / 2 - 0.02, y + 0.05, 0.13, G.oakS, 0.012); for (const s of [-1, 1]) { k.box(s * (w / 2 - 0.13), 0.6, 0.08, s * (w / 2 - 0.03), 0.64, 0.64, G.oakS, 0.012); k.box(s * (w / 2 - 0.1), 0.4, 0.56, s * (w / 2 - 0.05), 0.61, 0.62, G.oakS, 0.01); }
+    for (let q = 0; q < 3; q++) { const a = -w / 2 + 0.14 + ((w - 0.28) * q) / 3; k.add(cushion(a + 0.01, 0.41, 0.14, a + (w - 0.28) / 3 - 0.01, 0.51, 0.65, 0.04, 0.014, q + i), wool1); } k.add(cushion(-0.2, 0, -0.06, 0.2, 0.34, 0.06, 0.05, 0.03, 4 + i), i ? G.checkGreen : G.plaidRust, w / 2 - 0.42, 0.52, 0.25, 0.3, -0.2); k.at(-w / 2 + 0.55, 0.52, 0.62, 0, () => thrown(k, 0.44, 0.3, i ? G.plaidGreen : G.knit, i + 6));
+    if (i) { books(k, 0.1, 0.34, 0.515, 0.42, 6); mug(k, 0.52, 0.515, 0.4, [0.5, 0.16, 0.07], 1); boots(k, -0.3, 0, 0.84, 0.2, G.leatherTan, 0.62); } else { basket(k, 0.2, 0.515, 0.38, 0.19, 0.16, wool(4)); k.at(-0.32, 0.515, 0.38, 0.3, () => folded(k, 0, 0, 0, 0.34, 0.26, 2, G.plaidRust, 0.1)); k.rod([w / 2 + 0.06, 0.02, 0.2], [w / 2 - 0.02, 0.86, 0.1], 0.013, S.bakelite, 8); k.pipe([[w / 2 - 0.02, 0.84, 0.1], [w / 2 - 0.03, 0.95, 0.09], [w / 2 - 0.03, 0.96, 0.2]], 0.013, G.oakS, 0.05); }
+  }); k.at((f.x0 + f.x1) / 2, F, f.z0 - 0.62, 0, () => k.flat(2.0, 0.95, 120, rug(i ? '#6d2a1c' : '#2a4531', '#d6c193', '#8a5a22', '#17201a'), 0, 0.007, 0, 0)); }
+  // a child's scooter against the tree's seat, a ball that got away
+  k.at(79.2, F, 38.9, 0.5, () => { k.box(-0.26, 0.09, -0.05, 0.26, 0.115, 0.05, S.enamelRed, 0.01); for (const x of [-0.31, 0.31]) k.add(new THREE.TorusGeometry(0.065, 0.02, 8, 20), S.rubber, x, 0.085, 0); k.rod([0.29, 0.09, 0], [0.22, 0.68, 0], 0.013, S.enamelRed, 8); k.rod([0.22, 0.68, -0.15], [0.22, 0.68, 0.15], 0.013, G.brass, 8); }); k.add(new THREE.SphereGeometry(0.11, 22, 16), S.enamelRed, 90.3, F + 0.11, 37.2);
+}
 /** The six steps, for whoever is waiting for somebody: drawn as a line with a stop for each. */
 const how: Draw = (g, w, h) => {
-  g.fillStyle = '#ece4cd'; g.fillRect(0, 0, w, h); g.fillStyle = '#2c3d2e'; g.fillRect(0, 0, w, h * 0.2); text(g, 'HOW WE COME HOME', w / 2, h * 0.105, h * 0.1, '#efe3c2', { spacing: 0.2, max: w * 0.9 }); const n = [['1', 'BOOTS, COAT, BAG'], ['2', 'THE ARCH'], ['3', 'AIR'], ['4', 'WARM WATER'], ['5', 'CLEAN CLOTHES'], ['6', 'HOME']] as const, y = h * 0.5; g.strokeStyle = '#6f8a66'; g.lineWidth = h * 0.03; g.beginPath(); g.moveTo(w * 0.09, y); g.lineTo(w * 0.91, y); g.stroke();
+  g.fillStyle = '#ece4cd'; g.fillRect(0, 0, w, h); g.fillStyle = '#2c3d2e'; g.fillRect(0, 0, w, h * 0.2); text(g, 'HOW WE COME HOME', w / 2, h * 0.105, h * 0.1, '#efe3c2', { spacing: 0.2, max: w * 0.9 }); const n = [['1', 'BOOTS, COAT, BAG'], ['2', 'WATER, CHECK, ARCH'], ['3', 'AIR'], ['4', 'WARM WATER'], ['5', 'CLEAN CLOTHES'], ['6', 'HOME']] as const, y = h * 0.5; g.strokeStyle = '#6f8a66'; g.lineWidth = h * 0.03; g.beginPath(); g.moveTo(w * 0.09, y); g.lineTo(w * 0.91, y); g.stroke();
   n.forEach(([d, s], i) => { const x = w * (0.09 + i * 0.164), r = h * 0.13; g.fillStyle = i === 5 ? '#c98a34' : '#3f5a40'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.strokeStyle = '#ece4cd'; g.lineWidth = r * 0.12; g.beginPath(); g.arc(x, y, r * 0.84, 0, 7); g.stroke(); text(g, d, x, y + r * 0.04, r * 1.1, '#fff6dc', { spacing: 0 }); text(g, s, x, h * 0.74, h * 0.052, '#2a251c', { spacing: 0.04, max: w * 0.155 }); }); text(g, 'It takes about a minute. The water is from the hot spring. Nobody is ever sent away.', w / 2, h * 0.9, h * 0.052, '#5a4a30', { weight: 500, spacing: 0.02, max: w * 0.92 });
 };
 
 export function concourse(k: Citadel): void {
   k.mood = { ambient: [0.7, 0.62, 0.5], haze: [0.045, 0.038, 0.028, 0.0035], env: 0.85 }; k.lamps.push(LIGHT.skyS, LIGHT.skyN, LIGHT.coveS);
-  ground(k, R.x0, R.x1, R.z0, R.z1 + 0.05, F, FLOOR); const nk = NOOKS.x.map((x) => [x - NOOKS.w / 2, x + NOOKS.w / 2, NOOKS.h] as const); sideWall(k, R.z0, 1, R.x0, R.x1, [nk[0]!, [A.x0, A.x1, A.h], nk[1]!]); NOOKS.x.forEach((x, i) => nook(k, x, i)); island(k, FEET.concourse.islandW, 2); island(k, FEET.concourse.islandE, 8);
+  ground(k, R.x0, R.x1, R.z0, R.z1 + 0.05, F, COURT); const nk = NOOKS.x.map((x) => [x - NOOKS.w / 2, x + NOOKS.w / 2, NOOKS.h] as const); sideWall(k, R.z0, 1, R.x0, R.x1, [nk[0]!, [A.x0, A.x1, A.h], nk[1]!]); NOOKS.x.forEach((x, i) => nook(k, x, i)); island(k, FEET.concourse.islandW, 2); island(k, FEET.concourse.islandE, 8);
 
   // the arch to the Undercroft: white stone that turns to raw rock on the way, and warm light beyond
   k.at((A.x0 + A.x1) / 2, F, R.z0, 0, () => {
@@ -74,7 +92,8 @@ export function concourse(k: Citadel): void {
   // what hangs on the wall between them
   k.at(78.4, F, R.z0, 0, () => { framed(k, 3.0, 1.35, 300, how, 0, 2.25); for (const s of [-1, 1]) sconce(k, s * 2.0, 2.3, 0); });
   k.at(91.6, F, R.z0, 0, () => { corkboard(k, 2.9, 1.35, 2.2, [[crayon(2), 0.44, 0.32, -1.1, 0.3], [crayon(0), 0.44, 0.32, -0.55, 0.22], [crayon(7), 0.42, 0.31, 0.98, 0.32], [crayon(3), 0.42, 0.3, -1.05, -0.32], [crayon(6), 0.42, 0.3, 1.02, -0.22], [sheetOfPaper('CAME IN THIS WEEK', ['Mon|3, and a dog', 'Tue|nobody', 'Wed|the Hales', 'Thu|11 from Low Tide', 'Fri|one, singing']), 0.42, 0.52, 0.02, 0.2], [sheetOfPaper('PLEASE', ['Whoever found', 'a brown glove on the', 'landing: it is Mr. Osei\u2019s.', 'The left one.'], { hand: true, paper: '#e3d9b8' }), 0.34, 0.26, 0.5, 0.18], [sheetOfPaper('ON THE DOOR', ['Early|Ines', 'Late|Otto', 'Night|E. Marsh']), 0.32, 0.3, -0.45, -0.3], [crayon(4), 0.4, 0.29, 0.4, -0.32]], [[0, 1], [5, 6]]); k.print(2.4, 0.2, 260, letters('Look who came home', '#5a6e55'), 0, 3.05, 0.006); for (const s of [-1, 1]) sconce(k, s * 2.0, 2.3, 0); });
-  for (const x of [66.6, 102.2]) k.at(x, F, R.z0, 0, () => { sconce(k, 0, 2.3, 0); });
+  for (const x of [66.6]) k.at(x, F, R.z0, 0, () => { sconce(k, 0, 2.3, 0); });
+  board(k); seats(k);
   // welcome table by the last door: tea, blankets, bread, a book to write one's name in
   k.at((FEET.concourse.welcome.x0 + FEET.concourse.welcome.x1) / 2, F, R.z1 - 0.03, Math.PI, () => {
     const w = 1.96, d = 0.72, y = 0.86; k.shade(-w / 2, w / 2, 0.1, d + 0.1); k.add(block(-w / 2, y - 0.045, 0.1, w / 2, y, d + 0.12, 0.014), G.oak); for (const s of [-1, 1]) for (const z of [0.18, d + 0.04]) k.turn([[0.026, 0], [0.032, 0.05], [0.024, 0.12], [0.034, 0.55], [0.028, 0.8]], G.oakS, s * (w / 2 - 0.09), 0, z, 12); k.box(-w / 2 + 0.08, y - 0.15, d + 0.02, w / 2 - 0.08, y - 0.045, d + 0.05, G.oakS); k.box(-w / 2 + 0.1, 0.2, 0.18, w / 2 - 0.1, 0.225, d, G.oak); for (let i = 0; i < 4; i++) folded(k, -0.68 + i * 0.45, 0.225, 0.44, 0.38, 0.4, 3 + (i % 2), [G.plaidGreen, G.knit, G.plaidRust, wool(1)][i]!);
@@ -86,7 +105,8 @@ export function concourse(k: Citadel): void {
   // four hoops of opal light hung low over the floor: the hall has its day above, and this under it
   for (const x of [69.45, 80.0, 90.0, 100.95]) k.at(x, F + 4.7, 39.6, 0, () => { k.add(new THREE.TorusGeometry(1.15, 0.075, 12, 72).rotateX(Math.PI / 2), OPAL(1.9)); k.add(new THREE.TorusGeometry(1.15, 0.05, 8, 72).scale(1, 1, 1).rotateX(Math.PI / 2), G.brass, 0, 0.062, 0); for (let i = 0; i < 3; i++) { const a = i * 2.094; k.rod([1.15 * Math.cos(a), 0.08, 1.15 * Math.sin(a)], [0, 2.3, 0], 0.008, G.brass, 6); k.turn([[0.03, -0.02], [0.045, 0.03], [0.02, 0.09]], G.brass, 1.15 * Math.cos(a), 0.05, 1.15 * Math.sin(a), 12); } k.turn([[0.02, -0.06], [0.06, 0], [0.05, 0.05], [0.02, 0.1]], G.brass, 0, 2.3, 0, 16); k.rod([0, 2.3, 0], [0, 6.2, 0], 0.01, G.brass, 7); });
   k.lamp(69.5, F + 4.4, 39.6, 17, { reach: 9, color: LAMP, to: [101, F + 4.4, 39.6] });
-  for (const [x, s] of [[65.3, 1], [105.1, -1]] as const) k.lamp(x, F + 2.7, 42.4, 7, { reach: 5.5, color: LAMP, to: [x + s * 0.6, F + 2.7, 42.4] });
+  for (const [x, s] of [[65.3, 1]] as const) k.lamp(x, F + 2.7, 42.4, 7, { reach: 5.5, color: LAMP, to: [x + s * 0.6, F + 2.7, 42.4] });
+  k.lamp(101.7, F + 3.7, 34.4, 7, { reach: 4.6, color: LAMP });
   k.lamp(87.6, F + 3.4, 47.2, 6, { reach: 8, color: [0.86, 1, 0.86] }); // the arch's glow through the glass: index.ts gives it its colour
 }
 /** Which lamp of a piece is the scan arch's. */

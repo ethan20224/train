@@ -11,7 +11,7 @@ import { boots, coat, wheel } from '../rooms/props';
 import { FLOOR, PANELS, RIB, emblem, letters } from './hall';
 import { archGlow } from './landing';
 import { LOCK } from './patterns';
-import { DOORS, F, FEET, HALLS, LINE, STATION, VAULT } from './plan';
+import { CHECK, DOORS, F, FEET, HALLS, LINE, POOL, STATION, VAULT } from './plan';
 import { ARCH, LIGHT } from './shape';
 
 /** The dirty zone under the open vault, the arch it leads to, and the wash plant that stands behind the whole line: copper, enamel, steam. */
@@ -22,12 +22,12 @@ const hoopIn = (p: readonly V[]) => (i: number): V => { const a = p[Math.max(0, 
 export function line(k: Citadel): void {
   k.mood = { ambient: [0.7, 0.62, 0.5], haze: [0.045, 0.038, 0.028, 0.0035], env: 0.9 }; k.lamps.push(LIGHT.skyN, LIGHT.skyS);
   dirty(k); arch(k);
-  k.lamp(80.4, F + 3.2, LINE + 0.6, 17, { reach: 8, color: LAMP, to: [83.6, F + 3.2, LINE + 0.6] }); k.lamp(80.9, F + 1.5, 46.4, 4, { reach: 3, color: LAMP });
-  archGlow(k, 88.6, 2.6, LINE, 7, 6); archGlow(k, 84.0, 3.4, LINE, 15, 13);
+  k.lamp(80.4, F + 3.2, LINE + 0.6, 17, { reach: 8, color: LAMP, to: [83.6, F + 3.2, LINE + 0.6] }); k.lamp(81.4, F + 1.7, 48.0, 5, { reach: 3.4, color: LAMP });
+  archGlow(k, 88.6, 2.6, LINE, 7, 6); archGlow(k, 82.6, 3.9, LINE, 13, 12);
 }
 function dirty(k: Citadel): void {
   const studs: Surf = { c: [0.155, 0.2, 0.15], r: 0.6, m: 0, p: LOCK.studs }, t = FEET.dirty.trough, su = FEET.dirty.suits, ch = FEET.dirty.chute;
-  ground(k, 78, 86.4, D.z0 - 0.05, VAULT.z1, F, FLOOR, [[78.3, 86.1, 48.3, 50.5]]); k.box(78.28, F - 0.01, 48.28, 86.12, F + 0.012, 50.52, STEEL, 0.004); ground(k, 78.32, 86.08, 48.32, 50.48, F + 0.0135, studs); // the mat people walk in on
+  ground(k, 78, 86.4, POOL.z[1] + 0.1, VAULT.z1, F, FLOOR, [[78.3, 83.1, 49.75, 52.3], [CHECK.x0 - 0.2, 86.4, CHECK.z0, CHECK.z1]]); k.box(78.28, F - 0.01, 49.73, 83.12, F + 0.012, 52.32, STEEL, 0.004); ground(k, 78.32, 83.08, 49.77, 52.28, F + 0.0135, studs); // the mat people walk in on
   // boot trough: shallow, wide, steel; brushes stand up in it (index.ts turns them), a rail to hold
   k.at((t.x0 + t.x1) / 2, F, (t.z0 + t.z1) / 2, 0, () => {
     const w = t.x1 - t.x0, d = t.z1 - t.z0, h = 0.34, x = w / 2, z = d / 2; k.shade(-x, x, -z, z); for (const s of [-1, 1]) { k.box(-x, 0, s * z, x, h, s * (z - 0.07), STEEL, 0.025); k.box(s * x, 0, -z, s * (x - 0.07), h, z, STEEL, 0.025); } k.face([-x + 0.05, 0.05, z - 0.05], [x - 0.05, 0.05, z - 0.05], [x - 0.05, 0.05, -z + 0.05], [-x + 0.05, 0.05, -z + 0.05], tint(STEEL, 0.5)); k.face([-x + 0.06, 0.2, z - 0.06], [x - 0.06, 0.2, z - 0.06], [x - 0.06, 0.2, -z + 0.06], [-x + 0.06, 0.2, -z + 0.06], { c: [0.23, 0.33, 0.3], r: 0.08, m: 0, p: LOCK.water });
@@ -37,14 +37,14 @@ function dirty(k: Citadel): void {
   // a low wall behind: coats on the running rail, boots under them, the hatch the bags go down
   k.at((78 + 86.4) / 2, F, D.z1, Math.PI, () => {
     const w = 8.4, X = (x: number): number => -(x - 82.2), h = 2.35; k.box(-w / 2, 0, -0.14, w / 2, h, 0, ENAMEL, 0.02); k.box(-w / 2, h, -0.18, w / 2, h + 0.09, 0.04, RIB, 0.03); k.box(-w / 2, 0, 0, w / 2, 0.16, 0.03, SAGE_DARK, 0.006); k.box(-w / 2, 1.32, 0, w / 2, 1.38, 0.03, STEEL, 0.006);
-    k.rod([X(su.x1), 1.98, 0.32], [X(su.x0), 1.98, 0.32], 0.026, STEEL, 12); for (let i = 0; i <= 4; i++) { const x = X(su.x0) + ((X(su.x1) - X(su.x0)) * i) / 4; k.pipe([[x, 2.2, 0], [x, 2.2, 0.32], [x, 2.0, 0.32]], 0.012, SAGE_DARK, 0.06); } for (let i = 0; i < 9; i++) { if (i === 5) continue; const x = X(su.x1) + 0.28 + i * 0.56; k.pipe([[x, 2.02, 0.32], [x + 0.02, 2.05, 0.32], [x + 0.03, 1.97, 0.32], [x, 1.9, 0.32]], 0.005, STEEL, 0.02, 6); k.at(x, 1.89, 0.3, 0.12 * Math.sin(i * 5), () => coat(k, 0, 0, 0, i % 3 === 1 ? { c: [0.62, 0.58, 0.47], r: 0.8, m: 0 } : i % 3 ? { c: [0.24, 0.3, 0.2], r: 0.75, m: 0 } : { c: [0.46, 0.3, 0.1], r: 0.7, m: 0 }, 1.05, 0.46)); if (i % 2) boots(k, x, 0.13, 0.3, 0.05 * i, i % 4 === 1 ? S.rubber : S.leather, 1); }
-    k.box(X(su.x1), 0.08, 0.05, X(su.x0), 0.12, 0.56, STEEL, 0.006); for (let i = 0; i < 24; i++) k.box(X(su.x1) + 0.06 + i * 0.215, 0.12, 0.07, X(su.x1) + 0.1 + i * 0.215, 0.128, 0.54, tint(STEEL, 0.6), 0.002);
+    k.rod([X(su.x1), 1.98, 0.32], [X(su.x0), 1.98, 0.32], 0.026, STEEL, 12); for (let i = 0; i <= 4; i++) { const x = X(su.x0) + ((X(su.x1) - X(su.x0)) * i) / 4; k.pipe([[x, 2.2, 0], [x, 2.2, 0.32], [x, 2.0, 0.32]], 0.012, SAGE_DARK, 0.06); } for (let i = 0; i < 4; i++) { const x = X(su.x1) + 0.28 + i * 0.56; k.pipe([[x, 2.02, 0.32], [x + 0.02, 2.05, 0.32], [x + 0.03, 1.97, 0.32], [x, 1.9, 0.32]], 0.005, STEEL, 0.02, 6); k.at(x, 1.89, 0.3, 0.12 * Math.sin(i * 5), () => coat(k, 0, 0, 0, i % 3 === 1 ? { c: [0.62, 0.58, 0.47], r: 0.8, m: 0 } : i % 3 ? { c: [0.24, 0.3, 0.2], r: 0.75, m: 0 } : { c: [0.46, 0.3, 0.1], r: 0.7, m: 0 }, 1.05, 0.46)); if (i % 2) boots(k, x, 0.13, 0.3, 0.05 * i, i % 4 === 1 ? S.rubber : S.leather, 1); }
+    k.box(X(su.x1), 0.08, 0.05, X(su.x0), 0.12, 0.56, STEEL, 0.006); for (let i = 0; i < 11; i++) k.box(X(su.x1) + 0.06 + i * 0.215, 0.12, 0.07, X(su.x1) + 0.1 + i * 0.215, 0.128, 0.54, tint(STEEL, 0.6), 0.002);
     k.at(X((ch.x0 + ch.x1) / 2), 0, 0, 0, () => { k.add(block(-0.62, 0, 0, 0.62, 1.95, 0.5, 0.09), SAGE); k.add(plate([[-0.42, 0.78], [0.42, 0.78], [0.42, 1.52], [-0.42, 1.52]], 0.03, 0.012), STEEL, 0, 0, 0.49); k.box(-0.36, 0.84, 0.505, 0.36, 1.46, 0.525, S.bakeliteBlack, 0.01); k.print(0.86, 0.18, 330, signboard('Bags'), 0, 1.7, 0.503); k.print(0.7, 0.24, 330, (g, W, H) => { text(g, 'THEY GO ON A LITTLE TRAIN', W / 2, H * 0.35, H * 0.26, '#e6dcba', { spacing: 0.04, max: W }); text(g, 'AND WAIT FOR YOU INSIDE', W / 2, H * 0.72, H * 0.26, '#e6dcba', { spacing: 0.04, max: W }); }, 0, 0.52, 0.503); });
-    k.at(X(84.12), 1.62, 0.02, 0, () => clipboard(k)); for (const x of [X(79.4), X(82.2)]) { k.print(1.2, 0.16, 300, letters(x < 0 ? 'HANG IT HERE' : 'COATS', '#4e614a'), x, 1.6, 0.004, 0, 0, 0, undefined, { r: 0.6 }); }
+    k.at(X(83.1), 1.62, 0.02, 0, () => clipboard(k)); k.print(1.2, 0.16, 300, letters('HANG IT HERE', '#4e614a'), X(79.7), 2.24, 0.004, 0, 0, 0, undefined, { r: 0.6 });
   });
-  for (const x of [80.4, 83.6]) globe(k, x, F + 3.35, LINE + 0.6, 0.19, F + 8.9, 0);
+  for (const x of [79.9, 82.3]) globe(k, x, F + 3.35, LINE + 0.6, 0.19, F + 8.9, 0);
   // ferns along the glass, where nobody walks
-  k.at(84.3, F, D.z0 + 0.08, 0, () => planter(k, 3.2, 0.5, 0.42, 0.75, SAGE)); k.at(88.6, F, D.z0 + 0.08, 0, () => planter(k, 3.0, 0.5, 0.42, 0.62, SAGE));
+  k.at(88.6, F, D.z0 + 0.08, 0, () => planter(k, 3.0, 0.5, 0.42, 0.62, SAGE));
 }
 /** Checklist on a string, two things ticked. */
 export function clipboard(k: Citadel): void { k.rod([0, 0.3, 0.01], [0.02, 0.17, 0.02], 0.002, S.linen, 4); k.box(-0.12, -0.17, 0, 0.12, 0.17, 0.012, G.oakS, 0.006); k.box(-0.045, 0.14, 0.01, 0.045, 0.175, 0.026, STEEL, 0.004); k.print(0.21, 0.29, 700, checklist, 0, -0.012, 0.0135, 0, 0, 0.01, undefined, { r: 0.8 }); k.rod([0.07, 0.16, 0.022], [0.115, -0.03, 0.03], 0.0035, S.enamelRed, 6); }

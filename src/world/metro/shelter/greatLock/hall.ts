@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { P2 } from '../../../concourse/geo';
-import { PAT, plate, type Surf } from '../bag';
-import { SAGE, SAGE_DARK, STEEL, WHITE, archway, bend, block2, dayPanel, mould, patch, roll, type Citadel, type V } from '../citadel/kit';
+import { PAT, plate, rivet, type Surf } from '../bag';
+import { SAGE, SAGE_DARK, STEEL, WHITE, archway, bend, block2, mould, patch, roll, type Citadel, type V } from '../citadel/kit';
 import { DAY_PANEL } from '../daylight/panel';
 import { G, LAMP } from '../lodge/finish';
-import { drawEmblem } from '../print';
+import { drawEmblem, text } from '../print';
+import { BRONZE } from './pool';
 import { clock } from '../rooms/command';
 import type { Draw, P3 } from '../rooms/kit';
 import { LOCK } from './patterns';
@@ -37,8 +38,13 @@ export function vault(k: Citadel): void {
   mould(k, Array.from({ length: 45 }, (_, i): V => { const x = crossX((Math.PI * i) / 44); return [x, F + crossY(x), VAULT.z1 - 0.1]; }), (i) => { const a = (Math.PI * i) / 44, p = crossX(Math.max(0, a - 0.02)), q = crossX(Math.min(Math.PI, a + 0.02)), dx = q - p, dy = crossY(q) - crossY(p), l = Math.hypot(dx, dy) || 1; return [dy / l, -dx / l, 0]; }, () => [0, 0, 1], block2(0.24, 0.18, 0.04), RIB);
 
   // the day: a panel in every bay on both sides, a big round one over the landing
-  const bay = (x: number, a: number): void => { const [z, y] = vaultAt(a), [nz, ny] = vaultIn(a); k.at(x, F + y, z, 0, () => k.tilt(new THREE.Matrix4().makeRotationX(Math.atan2(-ny, nz)), () => dayPanel(k, 1.9, 1.75, 3.1))); };
-  for (let i = 0; i < 12; i++) { const x = X0 + VAULT.bay * (i + 0.5); bay(x, 1.02); if (x > land.x1 + 0.6) bay(x, Math.PI - 1.02); }
+  const lantern = (x: number, a0: number, a1: number): void => {
+    const n = 12, half = 0.24, L = vaultLen(a1) - vaultLen(a0), at = (v: number, w: number, d: number): V => { const a = a0 + (a1 - a0) * v, [z, y] = vaultAt(a), [nz, ny] = vaultIn(a); return [x + w, F + y + ny * d, z + nz * d]; }, line = Array.from({ length: n + 1 }, (_, i) => i / n), out = (i: number): V => { const [nz, ny] = vaultIn(a0 + (a1 - a0) * (i / n)); return [0, ny, nz]; };
+    const m = 6; patch(k, m, n, (u, v) => { const q = -1 + 2 * u; return at(v, half * q, 0.16 + 0.1 * Math.sqrt(Math.max(0, 1 - q * q))); }, { c: [half, L / 2, 3.5], r: 0.3, m: 0, p: DAY_PANEL }, (u, v) => [half * (-1 + 2 * u), L * (v - 0.5)]); // opal, bowed like the vault
+    for (const s of [-1, 1]) { mould(k, line.map((v) => at(v, s * (half + 0.045), 0.02)), out, () => [1, 0, 0], block2(0.09, 0.2, 0.03), RIB); mould(k, line.map((v) => at(v, s * (half + 0.012), 0.06)), out, () => [1, 0, 0], block2(0.022, 0.13, 0.006), G.brass); }
+    for (const v of [0, 0.25, 0.5, 0.75, 1]) k.rod(at(v, -half - 0.08, 0.19), at(v, half + 0.08, 0.19), v % 1 ? 0.012 : 0.03, G.brass, 8);
+  };
+  for (let i = 0; i < 12; i++) { const x = X0 + VAULT.bay * (i + 0.5); lantern(x, 0.7, 1.3); if (x > land.x1 + 0.6) lantern(x, Math.PI - 1.3, Math.PI - 0.7); }
   k.at(LX, F + VAULT.cross - 0.03, 52.6, 0, () => k.tilt(new THREE.Matrix4().makeRotationX(Q), () => { oculus(k, 1.9); }));
   for (const [x, ry] of [[X0 + 0.02, Q], [X1 - 0.02, -Q]] as const) k.at(x, F + 9.15, AXIS, ry, () => oculus(k, 1.25));
 
@@ -77,12 +83,16 @@ export const emblem = (color = '#d9b36a'): Draw => (g, w, h) => drawEmblem(g, w 
 function screen(k: Citadel): void {
   const z = (GLASS[0]! + GLASS[1]!) / 2, top = 11.5, half = VAULT.bay / 2, n = 24, y = (v: number): number => F + v, out = DOORS.out, d6 = DOORS.d6;
   const inDoor = (x: number): boolean => Math.abs(x - out.at) < out.w / 2 + 0.05 || Math.abs(x - d6.at) < d6.w / 2 + 0.05;
-  for (let i = 0; i <= n; i++) { const x = X0 + half * i, main = i % 2 === 0, w = main ? 0.075 : 0.04, d = main ? 0.15 : 0.09, y0 = inDoor(x) ? 2.62 : 0; if (i === 0 || i === n) { k.box(x + (i ? -0.1 : 0), y(0), z - 0.14, x + (i ? 0 : 0.1), y(top), z + 0.14, SAGE_DARK, 0.012); continue; }
-    k.box(x - w, y(y0), z - 0.03, x + w, y(top), z + 0.03, SAGE, 0.01); k.box(x - 0.014, y(y0), z - d, x + 0.014, y(top), z + d, SAGE, 0.005); for (const s of [-1, 1]) k.box(x - w * 0.8, y(y0), z + s * d - 0.012, x + w * 0.8, y(top), z + s * d + 0.012, SAGE, 0.005); if (main) for (const s of [-1, 1]) { k.box(x - 0.11, y(y0), z + s * 0.17 - 0.03, x + 0.11, y(y0 + 0.3), z + s * 0.17 + 0.03, STEEL, 0.008); } }
-  for (const [v, t] of [[2.62, 0.055], [5.6, 0.075], [8.4, 0.045]] as const) k.box(X0, y(v) - t, z - 0.075, X1, y(v) + t, z + 0.075, SAGE, 0.01); k.box(X0, y(top) - 0.05, z - 0.16, X1, y(11.85), z + 0.16, RIB, 0.02);
+  for (let i = 0; i <= n; i++) { const x = X0 + half * i, main = i % 2 === 0, w = main ? 0.075 : 0.04, y0 = inDoor(x) ? 2.62 : 0; if (i === 0 || i === n) { k.box(x + (i ? -0.1 : 0), y(0), z - 0.14, x + (i ? 0 : 0.1), y(top), z + 0.14, SAGE_DARK, 0.012); continue; }
+    // a spine of steel through both leaves, a pressure plate of bronze over each, bolts down the plates
+    k.box(x - w * 0.55, y(y0), z - 0.13, x + w * 0.55, y(top), z + 0.13, SAGE_DARK, 0.006); for (const s of [-1, 1]) { k.box(x - w, y(y0), z + s * 0.118 - 0.013, x + w, y(top), z + s * 0.118 + 0.013, BRONZE, 0.008); k.box(x - w * 0.42, y(y0), z + s * 0.14 - 0.014, x + w * 0.42, y(top), z + s * 0.14 + 0.014, main ? BRONZE : SAGE, 0.007); for (let v = y0 + 0.5; v < (main ? 8.2 : 5.4); v += 0.62) k.many('plateBolt', (b) => b.add(rivet(0.019), G.brass), x + (main ? w * 0.72 : 0), y(v), z + s * (main ? 0.131 : 0.154), s > 0 ? 0 : Math.PI); if (main) { for (let v = y0 + 0.5; v < 8.2; v += 0.62) k.many('plateBolt', (b) => b.add(rivet(0.019), G.brass), x - w * 0.72, y(v), z + s * 0.131, s > 0 ? 0 : Math.PI); k.box(x - 0.12, y(y0), z + s * 0.165 - 0.028, x + 0.12, y(y0 + 0.34), z + s * 0.165 + 0.028, BRONZE, 0.01); } } }
+  for (const [v, t] of [[2.62, 0.05], [5.6, 0.07], [8.4, 0.045]] as const) { k.box(X0, y(v) - t * 0.6, z - 0.12, X1, y(v) + t * 0.6, z + 0.12, SAGE_DARK, 0.006); for (const s of [-1, 1]) k.box(X0, y(v) - t, z + s * 0.12 - 0.013, X1, y(v) + t, z + s * 0.12 + 0.013, BRONZE, 0.008); } k.box(X0, y(top) - 0.05, z - 0.16, X1, y(11.85), z + 0.16, RIB, 0.02);
+  // the thick edges of the glass, green the way thick glass is, and a slim warm line in the gap at the foot and at the head
+  for (const s of [-1, 1]) for (const v of [0.262, 2.55, 2.69]) k.box(X0, y(v) - 0.008, z + s * 0.095 - 0.016, X1, y(v) + 0.008, z + s * 0.095 + 0.016, { c: [0.09, 0.3, 0.2], r: 0.12, m: 0, e: 0.14 }, 0.002); for (const v of [0.246, 2.545]) k.box(X0, y(v), z - 0.02, X1, y(v) + 0.016, z + 0.02, { c: LAMP, r: 0.5, m: 0, e: 2.7 }, 0.003);
+  for (const [x, s] of [[70.3, -1], [91.3, -1], [71.95, 1]] as const) k.at(x, F + 1.32, z + s * 0.118, s > 0 ? 0 : Math.PI, () => { k.box(-0.3, -0.085, 0, 0.3, 0.085, 0.012, G.brass, 0.005); k.print(0.56, 0.14, 500, (g, W, H) => { g.fillStyle = '#b08d4a'; g.fillRect(0, 0, W, H); text(g, 'ARMOURED GLASS', W / 2, H * 0.34, H * 0.34, '#3a2a10', { spacing: 0.14, max: W * 0.92 }); text(g, 'TWO LEAVES', W / 2, H * 0.72, H * 0.24, '#3a2a10', { spacing: 0.24, max: W * 0.8 }); }, 0, 0, 0.0135, 0, 0, 0, 'armoured', { r: 0.34, m: 0.6 }); });
   for (let i = 0; i < n; i++) { const c = X0 + half * (i + 0.5), r = half / 2 - 0.05; k.add(new THREE.TorusGeometry(r, 0.032, 6, 20, Math.PI), SAGE, c, y(top - 0.12 - r), z); k.add(plate([[-r - 0.05, 0], ...Array.from({ length: 13 }, (_, q): P2 => [-r * Math.cos((Math.PI * q) / 12), r * Math.sin((Math.PI * q) / 12)]), [r + 0.05, 0], [r + 0.05, r + 0.13], [-r - 0.05, r + 0.13]], 0.02, 0), SAGE, c, y(top - 0.12 - r), z - 0.01); }
   // kerb, open at the two doors; the doors' own frames
-  let a: number = X0; for (const [p, q] of [[out.at - out.w / 2 - 0.06, out.at + out.w / 2 + 0.06], [d6.at - d6.w / 2 - 0.1, d6.at + d6.w / 2 + 0.1], [X1, X1]] as const) { if (p > a) { k.box(a, F, GLASS[0]! - 0.05, p, F + 0.2, GLASS[1]! + 0.05, { c: [0.5, 0.47, 0.4], r: 0.35, m: 0, p: LOCK.terrazzo }, 0.02); k.box(a, F + 0.2, z - 0.06, p, F + 0.235, z + 0.06, STEEL, 0.006); } a = q; }
+  let a: number = X0; for (const [p, q] of [[out.at - out.w / 2 - 0.06, out.at + out.w / 2 + 0.06], [d6.at - d6.w / 2 - 0.1, d6.at + d6.w / 2 + 0.1], [X1, X1]] as const) { if (p > a) { k.box(a, F, GLASS[0]! - 0.04, p, F + 0.2, GLASS[1]! + 0.04, { c: [0.5, 0.47, 0.4], r: 0.35, m: 0, p: LOCK.terrazzo }, 0.02); k.box(a, F + 0.2, z - 0.06, p, F + 0.235, z + 0.06, STEEL, 0.006); } a = q; }
   for (const d of [out]) for (const s of [-1, 1]) k.box(d.at + s * (d.w / 2) - (s > 0 ? 0 : 0.07), F, z - 0.1, d.at + s * (d.w / 2) + (s > 0 ? 0.07 : 0), F + 2.62, z + 0.1, SAGE_DARK, 0.01);
 }
 export const FLOOR: Surf = { c: [0.71, 0.665, 0.58], r: 0.24, m: 0, p: LOCK.terrazzo };

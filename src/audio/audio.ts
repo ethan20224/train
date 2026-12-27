@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AudioEngine, FrameInfo, TrainVoice } from '../core/types';
-import { BOARD, CONCIERGE, CROSS_PLATFORM, KIOSK } from '../layout';
+import { BOARD, CONCIERGE, CROSS_PLATFORM, KIOSK, LOUNGE_ROOM } from '../layout';
 import { GLASS_FLOOR, VESPER } from '../layoutMetro';
 import { hallVersion } from '../core/hallVersion';
 import { lookFactor } from '../core/zones';
@@ -694,11 +694,13 @@ class Engine implements AudioEngine {
       pz >= GLASS_FLOOR.zMin && pz <= GLASS_FLOOR.zMax;
     const onPlatform = !inMetro && pz > CROSS_PLATFORM.zMin;
     const inHall = !inMetro && !onPlatform;
-    const onBalconyCarpet = inHall && py > 5 && Math.abs(px) < 1.8 && pz >= (hallVersion === 'grand' ? 0.2 : 6.9) && pz <= 8.2;
+    const isGrand = hallVersion === 'grand';
+    const inLounge = isGrand && inHall && py > 4.5 && pz < -1.8 && pz >= LOUNGE_ROOM.zMin - 0.2 && Math.abs(px) <= LOUNGE_ROOM.xMax + 0.2;
+    const onBalconyCarpet = inHall && py > 5 && Math.abs(px) < 1.8 && pz >= (isGrand ? 0.2 : 6.9) && pz <= 8.2;
     const onRunnerCarpet = inHall && py <= 5 && Math.abs(px) < 1.55 && pz >= 0 && pz <= 88;
-    const onCarpet = onBalconyCarpet || onRunnerCarpet;
+    const onCarpet = onBalconyCarpet || onRunnerCarpet || inLounge;
     const r = Math.random;
-    const level = (0.72 + r() * 0.28) * (onPlatform ? 0.62 : inMetro ? 0.82 : onCarpet ? 0.78 : 1);
+    const level = (0.72 + r() * 0.28) * (onPlatform ? 0.62 : inMetro ? 0.82 : inLounge ? 0.68 : onCarpet ? 0.78 : 1);
     const pitch = 0.9 + r() * 0.22;
     this.footSide = -this.footSide;
 
@@ -709,8 +711,8 @@ class Engine implements AudioEngine {
     pan.connect(mix);
     mix.connect(bus.dry);
     const sendG = ctx.createGain();
-    // Surface acoustics: polished hall marble throws longest; woven wool runner absorbs bright slapback.
-    sendG.gain.value = onPlatform ? 0.75 : inMetro ? 0.92 : onCarpet ? 0.52 : 1.15;
+    // Surface acoustics: polished hall marble throws longest; woven wool runner/lounge carpet absorbs bright slapback.
+    sendG.gain.value = onPlatform ? 0.75 : inMetro ? 0.92 : inLounge ? 0.28 : onCarpet ? 0.52 : 1.15;
     mix.connect(sendG).connect(bus.send);
 
     // Click: short bandpassed noise transient (marble bright, carpet soft/brushed, terrazzo crisp/tight, glass glassy-high, platform dull).
@@ -980,6 +982,142 @@ class Engine implements AudioEngine {
     }
   }
 
+  /** Soft weighted brass-latch click + quiet hydraulic air hush when the First-Class Lounge doors swing. */
+  loungeDoor(opening: boolean): void {
+    const bus = this.bus;
+    if (!bus || !this.started) return;
+    const { ctx } = bus;
+    const t = ctx.currentTime + 0.004;
+    const out = this.oneShotOut(bus, new THREE.Vector3(0, LOUNGE_ROOM.floorY + 1.3, -1.0), 3.0, 0.28);
+
+    // Weighted brass latch click.
+    const latch = ctx.createOscillator();
+    latch.type = 'triangle';
+    latch.frequency.setValueAtTime(opening ? 920 : 760, t);
+    latch.frequency.exponentialRampToValueAtTime(opening ? 480 : 390, t + 0.028);
+    const lg = ctx.createGain();
+    pluck(lg, t, 0.14, 0.032, 0.001);
+    latch.connect(lg).connect(out);
+    latch.start(t);
+    latch.stop(t + 0.06);
+
+    const tick = ctx.createBufferSource();
+    tick.buffer = bus.white;
+    const thp = ctx.createBiquadFilter();
+    thp.type = 'bandpass';
+    thp.frequency.value = opening ? 2200 : 1750;
+    thp.Q.value = 1.6;
+    const tg = ctx.createGain();
+    pluck(tg, t, 0.1, 0.018, 0.0005);
+    tick.connect(thp).connect(tg).connect(out);
+    tick.start(t, Math.random() * 2, 0.04);
+
+    // Quiet hydraulic door-closer air hush.
+    const air = ctx.createBufferSource();
+    air.buffer = bus.brown;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(opening ? 420 : 520, t + 0.03);
+    bp.frequency.exponentialRampToValueAtTime(opening ? 680 : 320, t + 0.56);
+    bp.Q.value = 0.85;
+    const ag = ctx.createGain();
+    ag.gain.setValueAtTime(0.00001, t + 0.02);
+    ag.gain.linearRampToValueAtTime(0.11, t + 0.14);
+    ag.gain.exponentialRampToValueAtTime(0.00001, t + 0.6);
+    air.connect(bp).connect(ag).connect(out);
+    air.start(t + 0.02, Math.random() * 2, 0.64);
+    air.onended = () => {
+      air.disconnect();
+      bp.disconnect();
+      ag.disconnect();
+      tick.disconnect();
+      thp.disconnect();
+      tg.disconnect();
+      latch.disconnect();
+      lg.disconnect();
+      out.disconnect();
+    };
+  }
+
+  /** Delicate brass claim-tag clink + subtle leather/wool rustle at the lounge valet. */
+  valetTag(): void {
+    const bus = this.bus;
+    if (!bus || !this.started) return;
+    const { ctx } = bus;
+    const t = ctx.currentTime + 0.005;
+    const out = ctx.createGain();
+    out.gain.value = 1;
+    out.connect(bus.dry);
+    const sg = ctx.createGain();
+    sg.gain.value = 0.24;
+    out.connect(sg).connect(bus.send);
+
+    // Subtle wool/leather brush.
+    const brush = ctx.createBufferSource();
+    brush.buffer = bus.white;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(750, t);
+    bp.frequency.exponentialRampToValueAtTime(1450, t + 0.18);
+    bp.Q.value = 0.8;
+    const bg = ctx.createGain();
+    bg.gain.setValueAtTime(0.00001, t);
+    bg.gain.linearRampToValueAtTime(0.09, t + 0.045);
+    bg.gain.exponentialRampToValueAtTime(0.00001, t + 0.22);
+    brush.connect(bp).connect(bg).connect(out);
+    brush.start(t, Math.random() * 2, 0.26);
+
+    // Two tiny brass claim-tag disc clinks.
+    const pings: ReadonlyArray<readonly [dt: number, freq: number, lvl: number, decay: number]> = [
+      [0.08, 3180, 0.095, 0.22],
+      [0.14, 4720, 0.055, 0.16],
+    ];
+    for (const [dt, f, lvl, dec] of pings) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      pluck(g, t + dt, lvl, dec, 0.0008);
+      o.connect(g).connect(out);
+      o.start(t + dt);
+      o.stop(t + dt + dec + 0.05);
+    }
+    brush.onended = () => {
+      brush.disconnect();
+      bp.disconnect();
+      bg.disconnect();
+      sg.disconnect();
+      out.disconnect();
+    };
+  }
+
+  /** Warmer, softer, intimate hotel brass reception bell inside the First-Class Lounge. */
+  loungeBell(): void {
+    const bus = this.bus;
+    if (!bus || !this.started) return;
+    const { ctx } = bus;
+    const t = ctx.currentTime + 0.005;
+    const f0 = 1320 + Math.random() * 140;
+    const out = this.oneShotOut(bus, new THREE.Vector3(5.35, LOUNGE_ROOM.floorY + 1.06, -5.25), 2.5, 0.52);
+    const partials: ReadonlyArray<readonly [ratio: number, level: number, decay: number]> = [
+      [1, 0.19, 1.85],
+      [2.76, 0.11, 1.1],
+      [5.4, 0.048, 0.55],
+    ];
+    for (const [ratio, level, decay] of partials) {
+      for (const detune of [1, 1.0038]) {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.value = f0 * ratio * detune;
+        const g = ctx.createGain();
+        pluck(g, t, level * 0.55, decay, 0.0014);
+        o.connect(g).connect(out);
+        o.start(t);
+        o.stop(t + decay + 0.12);
+      }
+    }
+  }
+
   /** Concierge brass service bell: a struck bell, inharmonic partials, thrown hard into the hall. */
   bell(): void {
     const bus = this.bus;
@@ -1224,12 +1362,15 @@ class Engine implements AudioEngine {
     // Crossfade hall <-> deep zone acoustics using exact same depth curve as DepthLook (lookFactor).
     const depth = lookFactor(p.y);
     const hallKeep = 1 - smooth(0.12, 0.92, depth);
+    // Restored Grandeur: smooth hush when stepping inside the carpeted First-Class Lounge behind the glass doors.
+    const loungeMix =
+      hallVersion === 'grand' && p.y > 4.5 && Math.abs(p.x) < LOUNGE_ROOM.xMax + 0.2 ? smooth(-1.1, -2.5, p.z) : 0;
     this.lastHallKeep = hallKeep;
-    this.hallReverbReturn?.gain.setTargetAtTime(0.85 * (1 - depth), now, 0.16);
+    this.hallReverbReturn?.gain.setTargetAtTime(0.85 * (1 - depth) * (1 - 0.72 * loungeMix), now, 0.2);
     this.deepReverbReturn?.gain.setTargetAtTime(0.68 * depth, now, 0.16);
-    this.hallAmbientGain?.gain.setTargetAtTime(1 - depth, now, 0.18);
-    this.hallDryGain?.gain.setTargetAtTime(hallKeep, now, 0.18);
-    this.hallSendGain?.gain.setTargetAtTime(hallKeep, now, 0.18);
+    this.hallAmbientGain?.gain.setTargetAtTime((1 - depth) * (1 - 0.65 * loungeMix), now, 0.22);
+    this.hallDryGain?.gain.setTargetAtTime(hallKeep * (1 - 0.55 * loungeMix), now, 0.22);
+    this.hallSendGain?.gain.setTargetAtTime(hallKeep * (1 - 0.78 * loungeMix), now, 0.22);
 
     this.scheduleClock(f.time, hallKeep > 0.005);
     for (const v of this.voices) {

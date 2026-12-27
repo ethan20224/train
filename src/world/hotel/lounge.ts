@@ -50,6 +50,8 @@ export interface LoungeInput {
   shapes: LoungeShapes;
   mats: LoungeMaterials;
   stoneMat: THREE.Material;
+  /** Optional audio callback fired when the etched-glass doors start opening (true) or closing (false). */
+  onDoorMove?: (opening: boolean) => void;
 }
 
 export interface LoungeResult {
@@ -711,10 +713,12 @@ export function buildLounge(inp: LoungeInput): LoungeResult {
     const level = Math.abs(p.y - (FLOOR + 1.7)) < 2.4;
     const d = Math.hypot(p.x - doorCenter.x, p.z - doorCenter.z);
     const near = level && d < 3.0;
+    const prevTarget = target;
     if (near) {
       target = 1;
       leftAt = timeNow;
     } else if (target === 1 && timeNow - leftAt > 1.5) target = 0;
+    if (target !== prevTarget) inp.onDoorMove?.(target === 1);
     if (open !== target) {
       const step = f.dt / 0.6;
       open = target > open ? Math.min(target, open + step) : Math.max(target, open - step);

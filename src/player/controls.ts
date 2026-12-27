@@ -3,6 +3,7 @@ import { PointerLockControls } from 'three/addons/controls/PointerLockControls.j
 import { PLAYER, START_POSE } from '../layout';
 import type { AudioEngine } from '../core/types';
 import { carryAt, heightAt } from './navigation';
+import { postureAt, type Posture } from './posture';
 import { walkStep } from './walk';
 
 /**
@@ -34,6 +35,8 @@ export class PlayerControls {
   private readonly keys = new Set<string>();
   private readonly velocity = { x: 0, z: 0 };
   private eyeY = 0;
+  private posture: Posture | null = null;
+  private roll = 0;
   private bobPhase = 0; // in steps; integer crossings = foot contacts
   private bobAmount = 0; // 0..1 smoothed speed factor
   private enabled = true;
@@ -115,10 +118,11 @@ export class PlayerControls {
       if (this.any(KEYS_LEFT)) s -= 1;
     }
     const running = locked && this.any(KEYS_RUN);
-    const speed = running ? PLAYER.runSpeed : PLAYER.walkSpeed;
+    const p = (this.posture = postureAt(this.feet)), speed = (running ? PLAYER.runSpeed : PLAYER.walkSpeed) * (p ? p.pace : 1);
     this.desired.set(this.forward.x * f + this.right.x * s, this.forward.z * f + this.right.z * s);
     if (this.desired.lengthSq() > 1) this.desired.normalize();
     this.desired.multiplyScalar(speed);
+    if (p?.line !== undefined && this.desired.lengthSq() > 0) this.desired.y += Math.max(-0.8, Math.min(0.8, (p.line - this.feet.z) * 4)) * speed;
 
     const moved = walkStep(this.feet, this.velocity, { x: this.desired.x, z: this.desired.y }, dt, this.nextFeet);
 
@@ -127,8 +131,14 @@ export class PlayerControls {
 
   private syncCamera(dt: number, moved: number): void {
     const ground = heightAt(this.feet.x, this.feet.z, this.feet.y) ?? this.feet.y;
-    const targetEye = ground + PLAYER.eyeHeight;
+    const targetEye = Math.min(ground + PLAYER.eyeHeight, this.posture?.head ?? Infinity);
     this.eyeY = dt > 0 ? this.eyeY + (targetEye - this.eyeY) * (1 - Math.exp(-EYE_SMOOTH_RATE * dt)) : targetEye;
+
+    const lean = this.posture?.roll ?? 0;
+    if (lean !== 0 || this.roll !== 0) { // shoulder first through a narrow place
+      this.roll += (lean - this.roll) * (1 - Math.exp(-4 * dt)); if (lean === 0 && Math.abs(this.roll) < 1e-4) this.roll = 0;
+      this.camera.rotation.z = this.roll;
+    }
 
     // Head-bob: advance by distance travelled; a foot contact occurs at each integer phase crossing.
     const speedNow = dt > 0 ? moved / dt : 0;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BOOKING_OFFICE, CONCIERGE, FLAGSHIP_TRACK, GATES, PLAYER } from '../layout';
+import { BOOKING_OFFICE, CONCIERGE, FLAGSHIP_TRACK, GATES, LOUNGE_ROOM, PLAYER } from '../layout';
+import { hallVersion } from './hallVersion';
 import { DISC, LIFTS, OCULUS, OCULUS_CONTROLS, discExteriorButtonPos, discHelmButtonPos, discHelmCenter } from '../layoutMetro';
 import { disc, type DiscEnd, type DiscState } from '../metro/disc';
 import {
@@ -29,6 +30,8 @@ import type { TicketUI } from '../ui/ticketUi';
 export type Target =
   | { kind: 'window'; index: number }
   | { kind: 'bell' }
+  | { kind: 'loungeCheckIn' }
+  | { kind: 'loungeValet'; spot: 'exterior' | 'interior' }
   | { kind: 'gate' }
   | { kind: 'switch' }
   | { kind: 'liftCall'; lift: number; stop: LiftStop }
@@ -194,6 +197,19 @@ export function findTarget(
   // the hidden shelter door on landing L1: only for someone close who is looking straight at its emblem
   if (door.ready && door.shut && door.distance(feet) < DOOR_TIMING.reach && viewDot(eye, fwd, EMBLEM_AT.x, EMBLEM_AT.y, EMBLEM_AT.z) > 0.93) return { kind: 'shelterDoor' };
 
+  // First-Class Lounge Grand Entrance & Reception Foyer (Restored Grandeur only, balcony level y ≈ 6)
+  if (hallVersion === 'grand' && Math.abs(feet.y - LOUNGE_ROOM.floorY) < 1.2) {
+    if (feet.z < -2.0 && Math.hypot(feet.x - 5.35, feet.z - -5.25) <= 2.8 && facing(eye, fwd, 5.35, 7.06, -5.25)) {
+      return { kind: 'loungeCheckIn' };
+    }
+    if (feet.z >= -1.8 && Math.hypot(feet.x - 2.9, feet.z - 1.25) <= 2.6 && facing(eye, fwd, 2.9, 7.12, 1.25)) {
+      return { kind: 'loungeValet', spot: 'exterior' };
+    }
+    if (feet.z < -1.8 && Math.hypot(feet.x - -5.8, feet.z - -2.95) <= 2.6 && facing(eye, fwd, -5.8, 7.15, -2.95)) {
+      return { kind: 'loungeValet', spot: 'interior' };
+    }
+  }
+
   if (feet.y > 1.0 || feet.y < -1.0) return null; // balcony, bridge deck, metro: no surface targets there
   const bo = BOOKING_OFFICE;
   for (let i = 0; i < bo.windowCentersX.length; i++) {
@@ -266,6 +282,8 @@ export class Interaction {
   private readonly d: InteractionDeps;
   private target: Target | null = null;
   private lastBell = -10;
+  private lastValet = -10;
+  private valetChecked = false;
   private readonly fwd = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
 
@@ -317,6 +335,12 @@ export class Interaction {
         break;
       case 'bell':
         ui.setPrompt('Ring for the concierge', true);
+        break;
+      case 'loungeCheckIn':
+        ui.setPrompt(tickets.held?.suite ? 'Present Flagship pass' : 'Check in · First-Class Lounge', true);
+        break;
+      case 'loungeValet':
+        ui.setPrompt(this.valetChecked ? 'Reclaim coat & luggage' : 'Check coat & luggage', true);
         break;
       case 'gate':
         ui.setPrompt('Ticket required — Booking Office', false);
@@ -394,6 +418,34 @@ export class Interaction {
       this.d.audio.bell();
       this.bookFlagship();
       return 'bell';
+    }
+    if (t.kind === 'loungeCheckIn') {
+      const now = performance.now() / 1000;
+      if (now - this.lastBell < 1.0) return null;
+      this.lastBell = now;
+      if (this.d.audio.loungeBell) this.d.audio.loungeBell();
+      else this.d.audio.bell();
+      const held = tickets.held;
+      const msg = held?.suite
+        ? `Welcome to the First-Class Lounge. Your ${held.suite} awaits aboard the Flagship — platform ${held.platform}, departing ${held.departs}.`
+        : held
+          ? `Welcome inside. Your passage for ${held.destination} leaves from platform ${held.platform} at ${held.departs}.`
+          : 'The reception desk is briefly unattended, though the lamps burn for you. Should you seek the Flagship, a pass waits with the Concierge downstairs.';
+      this.d.ui.showNote(msg);
+      return 'loungeCheckIn';
+    }
+    if (t.kind === 'loungeValet') {
+      const now = performance.now() / 1000;
+      if (now - this.lastValet < 0.6) return null;
+      this.lastValet = now;
+      this.valetChecked = !this.valetChecked;
+      this.d.audio.valetTag?.();
+      this.d.ui.showNote(
+        this.valetChecked
+          ? 'Your coat and luggage are taken with care. Brass claim check № 14 rests on the ledger.'
+          : 'Claim check № 14 returned — your coat and luggage await you, brushed and ready.',
+      );
+      return 'loungeValet';
     }
     if (t.kind === 'liftCall') {
       return lifts.call(t.lift, t.stop) ? 'liftCall' : null;

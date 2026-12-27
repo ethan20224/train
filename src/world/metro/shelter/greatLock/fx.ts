@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { daylight } from '../daylight/state';
 import { sky } from '../lodge/patterns';
-import { F, VAULT } from './plan';
+import { F, POOL, PRIV, PRIVS, VAULT } from './plan';
 
 /** Three small materials for what the shared one cannot do: panes, lines of light that run, and everything in the air (jets, dust, water, steam). */
 const clock = { value: 0 };
@@ -14,9 +14,17 @@ const INST = 'vec4 w = vec4(position, 1.0); vec3 n = normal;\n#ifdef USE_INSTANC
 // ---- glass -----------------------------------------------------------------------------------------------------------------------------------
 /** uv.x: 0 clear with rows of small dots at eye height (so nobody walks into it), 1 clear; above 2: fluted below that height minus 2 (world, over the floor). */
 const glassMaterial = new THREE.ShaderMaterial({
-  name: 'lockGlass', transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, uniforms: { uDay: daylight.uniform, uAmber: { value: 0 } },
-  vertexShader: /* glsl */ `varying vec3 vP, vN; varying float vK; void main() { ${INST} vP = w.xyz; vN = n; vK = uv.x; gl_Position = projectionMatrix * viewMatrix * w; }`,
-  fragmentShader: /* glsl */ `uniform vec3 uDay; varying vec3 vP, vN; varying float vK; ${NOISE}
+  name: 'lockGlass', transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, uniforms: { uDay: daylight.uniform, uAmber: { value: 0 }, /** how far each room's glass has gone milky: check, air, showers, dressing */ uFrost: { value: new THREE.Vector4() }, uTime: clock },
+  vertexShader: /* glsl */ `varying vec3 vP, vN; varying float vK, vG; void main() { ${INST} vP = w.xyz; vN = n; vK = uv.x; vG = uv.y; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: /* glsl */ `uniform vec3 uDay; uniform vec4 uFrost; uniform float uTime; varying vec3 vP, vN; varying float vK, vG; ${NOISE}
+const vec4 X0 = vec4(${PRIVS.map((p) => f(PRIV[p].x[0])).join(', ')}), X1 = vec4(${PRIVS.map((p) => f(PRIV[p].x[1])).join(', ')});
+/** The wave: it starts at one side and rolls across, a little ragged at its front. */
+float roll(float k, float t) { return k <= 0.0 ? 0.0 : smoothstep(0.0, 0.2, k * 1.32 - clamp(t, 0.0, 1.0) - 0.1 * gN(vP.xy * 5.0 + vP.z * 5.0)); }
+float milk(float h) {
+  if (vG < 0.5) return 0.0; vec4 t = (vec4(vP.x) - X0) / (X1 - X0) * 0.85 + 0.15 * h / 3.3;
+  if (vG < 5.0) { int i = int(vG + 0.5) - 1; float q = i == 0 ? (vP.z - 45.4) / 7.8 : t[i]; return roll(uFrost[i], q); }
+  if (vG < 8.5) { if (vP.x < 88.0) return roll(uFrost.x, 0.5); if (vP.x < 92.0) return roll(uFrost.y, 0.5); return roll(vP.x < 97.0 ? max(uFrost.y, uFrost.z) : max(uFrost.z, uFrost.w), 0.5); }
+  float a = 0.0; if (h < 2.6) for (int i = 0; i < 4; i++) if (vP.x > X0[i] && vP.x < X1[i]) a = roll(uFrost[i], t[i]); return a; }
 /** What a pane shows of the hall in the direction r. */
 vec3 hall(vec3 p, vec3 r) {
   vec3 base = uDay * 0.16 + vec3(0.05, 0.036, 0.022); if (r.y < 0.02) { float t = (p.y - ${f(F)}) / max(-r.y, 0.02); return base * (0.75 + 0.3 * smoothstep(8.0, 0.0, t)); }
@@ -27,8 +35,10 @@ void main() {
   float h = vP.y - ${f(F)}, u = dot(vP.xz, vec2(abs(n.z), abs(n.x)));
   if (vK < 0.5) { vec2 q = vec2(fract(u / 0.105) - 0.5, 0.0) * 0.105; float d = min(length(vec2(q.x, h - 1.02)), min(length(vec2(fract(u / 0.105 + 0.5) * 0.105 - 0.0525, h - 1.09)), length(vec2(q.x, h - 1.62)))), e = fwidth(u) + 0.001, m = smoothstep(0.018 + e, 0.018 - e, d) * smoothstep(0.09, 0.02, e); a = mix(a, 0.62, m); col = mix(col, uDay * vec3(0.4, 0.45, 0.36) * 0.62, m); float s = smoothstep(0.62, 0.9, gN(vP.xy * vec2(1.3, 2.1) + 3.0)) * 0.012; a += s; col += s * uDay * 0.4; }
   else if (vK > 2.0) { float fl = smoothstep(0.012, -0.012, h - (vK - 2.0)); float s = 0.5 + 0.5 * sin(u * 157.0); s = mix(s, 0.5, smoothstep(0.004, 0.012, fwidth(u))); a = mix(a, 0.6 + 0.16 * s, fl); col = mix(col, (uDay * 0.42 + vec3(0.2, 0.15, 0.1)) * (0.5 + 0.5 * s) * 0.62, fl); }
+  { float m = milk(h); if (m > 0.0) { float cl = 0.93 + 0.07 * gN(vP.xy * 1.3 + vP.z) + 0.03 * gN(vP.xy * 60.0); float ux = vP.x * abs(n.z) + vP.z * abs(n.x), mist = gN(vec2(ux * 0.9, h * 0.7) + 3.0) * 0.6 + 0.4 * gN(vec2(ux * 2.3, h * 1.9)); vec3 warm = vec3(1.0, 0.7, 0.4) * exp(-pow((h - 1.9) / 1.15, 2.0)); vec3 lit = (uDay * vec3(0.3, 0.29, 0.25) + warm * (0.3 + 0.32 * mist)) * cl * (0.72 + 0.4 * mist) + 0.12 * fre * vec3(1.0); float rim = m * (1.0 - m) * 4.0; col = mix(col, lit * (1.0 + 0.6 * rim), m); a = mix(a, 0.965, m); } }
   gl_FragColor = vec4(col / max(a, 1e-3), a); }`,
 });
+export const frost = glassMaterial.uniforms.uFrost as THREE.IUniform<THREE.Vector4>;
 export const glass = (): THREE.ShaderMaterial => glassMaterial;
 
 // ---- lines of light ---------------------------------------------------------------------------------------------------------------------------
@@ -76,5 +86,32 @@ void main() { float x = abs(vC.x), y = vC.y, a;
   else a = (1.0 - x) * 0.5;
   if (vKind > 2.5 && vKind < 3.5) a *= smoothstep(0.0, 0.5, min(min(vP.x - uBox.x, uBox.y - vP.x), min(vP.z - uBox.z, uBox.w - vP.z))) * smoothstep(0.0, 0.4, vP.y - ${f(F)});
   a *= vA; if (a < 0.001) discard; gl_FragColor = vec4(uLight, a); }`,
+  }) as never;
+}
+
+// ---- the water trap ---------------------------------------------------------------------------------------------------------------------------------
+/** The face of the water, from above and from under it; uMe: where somebody stands in it and how much they stir. */
+export function poolFace(): THREE.ShaderMaterial & { uniforms: { uMe: THREE.IUniform<THREE.Vector3>; [k: string]: THREE.IUniform } } {
+  return new THREE.ShaderMaterial({ name: 'lockPool', transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, uniforms: { uTime: clock, uDay: daylight.uniform, uMe: { value: new THREE.Vector3() } },
+    vertexShader: 'varying vec3 vP; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: /* glsl */ `uniform float uTime; uniform vec3 uDay, uMe; varying vec3 vP; ${NOISE}
+float H(vec2 p) { float d = distance(p, uMe.xy); return 0.5 * gN(p * 3.1 + vec2(uTime * 0.35, -uTime * 0.22)) + 0.26 * gN(p * 7.3 - vec2(uTime * 0.5, uTime * 0.41)) + 0.1 * gN(p * 17.0 + uTime * 0.7) + uMe.z * 0.5 * sin(d * 17.0 - uTime * 8.5) * exp(-d * 1.7); }
+void main() { vec2 p = vP.xz; float e = 0.03, h = H(p); vec3 n = normalize(vec3((h - H(p + vec2(e, 0.0))) * 1.15, 1.0, (h - H(p + vec2(0.0, e))) * 1.15)), v = normalize(vP - cameraPosition), c; float a;
+  float kx = min(vP.x - ${f(POOL.x[0])}, ${f(POOL.x[3])} - vP.x), kz = min(vP.z - ${f(POOL.z[0])}, ${f(POOL.z[1])} - vP.z), edge = smoothstep(0.07, 0.0, min(kx, kz) + 0.03 * h);
+  if (v.y < 0.0) { float ci = clamp(-dot(v, n), 0.0, 1.0), fre = 0.03 + 0.85 * pow(1.0 - ci, 4.5); vec3 r = reflect(v, n); r.y = abs(r.y); float t = 9.0 / max(r.y, 0.06); vec2 q = p + r.xz * t; float dx = abs(fract((q.x - ${f(VAULT.x0)}) / ${f(VAULT.bay)}) - 0.5) * ${f(VAULT.bay)}, on = smoothstep(0.75, 0.15, dx) * smoothstep(3.2, 1.6, abs(abs(q.y - ${f(MID)}) - 5.9));
+    vec3 sky = uDay * (0.34 + 2.6 * on) + vec3(0.12, 0.085, 0.05), body = uDay * vec3(0.1, 0.36, 0.31); a = clamp(fre + 0.2 * (1.0 - ci) + 0.16, 0.0, 0.9); c = mix(body, sky, clamp(fre / a, 0.0, 1.0)) + uDay * 0.35 * edge; a = max(a, 0.5 * edge); }
+  else { float ci = dot(v, n), win = smoothstep(0.6, 0.74, ci); float run = pow(gN(p * 5.0 + n.xz * 5.0 + uTime * 0.4), 3.0); c = uDay * mix(vec3(0.04, 0.24, 0.22) + vec3(0.2, 0.5, 0.44) * run, vec3(0.72, 1.12, 0.98) * (0.75 + 1.3 * run), win); a = 0.94; }
+  gl_FragColor = vec4(c, a); }`,
+  }) as never;
+}
+/** Over everything while the eye is under: blue-green, darker at the rim, light swimming in it; and for a while after, water running off. */
+export function underVeil(): THREE.ShaderMaterial & { uniforms: { uIn: THREE.IUniform<number>; uDrip: THREE.IUniform<number>; [k: string]: THREE.IUniform } } {
+  return new THREE.ShaderMaterial({ name: 'lockVeil', transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false, uniforms: { uTime: clock, uDay: daylight.uniform, uIn: { value: 0 }, uDrip: { value: 0 } },
+    vertexShader: 'varying vec2 vQ; void main() { vQ = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: /* glsl */ `uniform float uTime, uIn, uDrip; uniform vec3 uDay; varying vec2 vQ; ${NOISE}
+void main() { float r = length(vQ * vec2(0.9, 1.0)), t = uTime; vec3 c = vec3(0.0); float a = 0.0;
+  if (uIn > 0.0) { vec2 q = vQ + 0.05 * vec2(sin(vQ.y * 5.0 + t * 1.3), cos(vQ.x * 4.0 + t)); float ray = pow(gN(vec2(q.x * 3.5 / (1.5 - 0.55 * q.y) + t * 0.12, t * 0.25)), 2.2) * smoothstep(-0.9, 1.0, vQ.y), sp = pow(gN(q * 7.0 + vec2(t * 0.3, t * 0.55)), 7.0); c = uDay * (mix(vec3(0.03, 0.19, 0.18), vec3(0.01, 0.075, 0.085), smoothstep(0.3, 1.5, r)) + vec3(0.32, 0.72, 0.6) * (0.55 * ray + 0.5 * sp)); a = uIn * (0.3 + 0.5 * smoothstep(0.3, 1.4, r) + 0.2 * ray); }
+  if (uDrip > 0.0) { float x = vQ.x * 13.0, i = floor(x), s = gH(vec2(i, 3.0)), y = fract(vQ.y * 0.5 + 0.5 + t * (0.25 + 0.55 * s) + s * 9.0), w = 0.5 + 0.22 * sin(vQ.y * 7.0 + s * 20.0), d = smoothstep(0.17, 0.02, abs(fract(x) - w)) * smoothstep(0.0, 0.08, y) * smoothstep(0.55, 0.1, y) * step(0.45, s), k = d * uDrip; c = mix(c, uDay * vec3(0.62, 0.82, 0.78), k); a = max(a, 0.3 * k); }
+  if (a < 0.002) discard; gl_FragColor = vec4(c, a); }`,
   }) as never;
 }

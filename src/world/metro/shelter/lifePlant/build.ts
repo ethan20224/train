@@ -1,9 +1,15 @@
 import type { ZoneBuild } from '../citadel/zones';
-import { WHITE } from '../citadel/kit';
-import { shellRoom } from '../citadel/shellroom';
-import { S } from '../bag';
-import { F } from '../greatLock/plan';
-import { L, MACHINES } from './plan';
+import { board, cells, handwheel, towers } from './air';
+import { control } from './control';
+import { algae, nook } from './green';
+import { hall } from './hall';
+import { fan } from './moving';
+import { exchangers, well } from './spring';
+import { balls, rotor, spare, turbine } from './turbine';
 
-/** The Life Plant: a plain hall of the right size for now, with the footprints of its machines. */
-export const PIECES: ZoneBuild['PIECES'] = { 'life.hall': { sheet: 64, build: (k) => { shellRoom(k, L, { wall: WHITE, floor: { ...S.tile, c: [0.27, 0.16, 0.09], r: 0.35 }, feet: Object.values(MACHINES), gaps: [['x1', 10.2, 11.8, F, F + 2.3]] }); k.box(21, F - 0.02, 10.2, 21.6, F, 11.8, S.galv, 0.004); for (const z of [10.2, 11.8]) k.box(21, F, z - 0.01, 21.6, F + 2.3, z + 0.01, WHITE, 0.004); k.box(21, F + 2.3, 10.2, 21.6, F + 2.32, 11.8, WHITE, 0.004); } } };
+/** The Life Plant, piece by piece: the hall first, then what is seen from its door, then the corners, then the parts that move (host: whose light they stand in). */
+export const PIECES: ZoneBuild['PIECES'] = {
+  'life.hall': { sheet: 1536, build: hall }, 'life.algae': { sheet: 768, build: algae }, 'life.turbine': { sheet: 1024, build: turbine }, 'life.control': { sheet: 1536, build: control },
+  'life.spare': { sheet: 512, build: spare }, 'life.towers': { sheet: 768, build: towers }, 'life.cells': { sheet: 1024, build: cells }, 'life.board': { sheet: 1024, build: board }, 'life.well': { sheet: 768, build: well }, 'life.exchangers': { sheet: 768, build: exchangers }, 'life.nook': { sheet: 768, build: nook },
+  'life.rotor': { sheet: 64, build: rotor, host: 'life.turbine' }, 'life.balls': { sheet: 64, build: balls, host: 'life.turbine' }, 'life.fan': { sheet: 64, build: fan, host: 'life.hall' }, 'life.wheel': { sheet: 64, build: handwheel, host: 'life.towers' },
+};

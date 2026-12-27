@@ -5,11 +5,11 @@ import { text } from '../print';
 import { crayon, type Draw, type P3 } from '../rooms/kit';
 import { cushion } from '../rooms/cloth';
 import { NOTE, basket, books, drape, folded, mug, pillow, plant } from '../rooms/props';
-import { G, LAMP } from './finish';
+import { D, G, LAMP } from './finish';
 import { MORE } from './patterns';
 import { signboard, streetLamp, type Lodge } from './kit';
 
-const VELVET: readonly Surf[] = [G.velvetGreen, G.velvetRust, G.linenCloth];
+const VELVET: readonly Surf[] = [D.oatWool, D.roseWool, G.linenCloth];
 /** Oak two-tier bunk along x (length l), wall at z = 0, open side +z: panelled ends, patchwork quilts, reading lamps, curtains tied back. */
 export function oakBunk(k: Lodge, l: number, d: number, seed: number, name: string, closed: readonly [number, number]): void {
   const o = G.oakS, tiers = [0.38, 1.3] as const, H = 2.14, q = seed; k.shade(0, l, 0, d);
@@ -19,15 +19,15 @@ export function oakBunk(k: Lodge, l: number, d: number, seed: number, name: stri
   for (const x of [l * 0.1, l * 0.29]) k.box(x - 0.018, 0, d - 0.018, x + 0.018, tiers[1] + 0.12, d + 0.018, o, 0.006); for (let i = 0; i < 4; i++) k.box(l * 0.1, 0.26 + i * 0.28, d - 0.014, l * 0.29, 0.29 + i * 0.28, d + 0.016, o, 0.006);
   if (seed % 2) for (const x of [0.42, 1.36]) { k.box(x - 0.36, 0.05, d * 0.35, x + 0.36, 0.22, d - 0.03, G.oak, 0.008); k.turn([[0.011, 0], [0.018, 0.018], [0, 0.024]], G.brass, x, 0.14, d - 0.03, 10, Math.PI / 2); } // drawers under the bed
   tiers.forEach((y, t) => {
-    const throwS = [G.plaidGreen, G.plaidRust, G.knit][(q + t) % 3]!; k.add(block(0.06, y - 0.03, 0.045, l - 0.06, y + 0.1, d - 0.058, 0.045), S.linen);
+    const throwS = [D.plaidRose, D.plaidOat, G.knit][(q + t) % 3]!; k.add(block(0.06, y - 0.03, 0.045, l - 0.06, y + 0.1, d - 0.058, 0.045), S.linen);
     k.add(cushion(0.56, y + 0.0, 0.04, l - 0.05, y + 0.138, d - 0.05, 0.05, 0.016, q + t * 2), { ...G.quilt, c: [0.1 + 0.07 * ((q * 3 + t) % 7), 0.3, 0.1 + 0.05 * ((q + t * 2) % 5)] }); k.add(cushion(0.5, y + 0.02, 0.043, 0.7, y + 0.152, d - 0.052, 0.05, 0.01, q + 5), tint(S.linen, 1.05));
-    pillow(k, 0.28, y + 0.09, d * 0.48, 0.4, d * 0.64, S.linen, 0.06 * Math.sin(q * 7 + t)); if ((q + t) % 2) pillow(k, 0.42, y + 0.15, d * 0.42, 0.3, 0.32, [G.velvetRust, G.velvetGreen, G.checkRust][q % 3]!, 0.3, -0.25);
+    pillow(k, 0.28, y + 0.09, d * 0.48, 0.4, d * 0.64, S.linen, 0.06 * Math.sin(q * 7 + t)); if ((q + t) % 2) pillow(k, 0.42, y + 0.15, d * 0.42, 0.3, 0.32, [D.roseWool, D.oatWool, G.checkRust][q % 3]!, 0.3, -0.25);
     folded(k, l - 0.34, y + 0.142, d * 0.45, 0.44, d * 0.72, 2, throwS, 0.03);
     // wall side: shelf, lamp, pictures
     k.box(0.62, y + 0.5, 0.0, 1.5, y + 0.522, 0.15, o, 0.004); books(k, 0.66, 0.78 + 0.05 * ((q * 5 + t * 3) % 5), y + 0.522, 0.14, q * 13 + t * 7); mug(k, 1.12, y + 0.522, 0.07, [[0.5, 0.46, 0.38], [0.45, 0.1, 0.06], [0.08, 0.17, 0.11]][(q + t) % 3] as unknown as P3, q); if ((q + t) % 3 === 0) plant(k, 1.36, y + 0.522, 0.075, 0.15, 2);
     const lx = 0.36; k.turn([[0.03, 0], [0.032, 0.01], [0.012, 0.016]], G.brass, lx, y + 0.56, 0.0, 14, Math.PI / 2); k.pipe([[lx, y + 0.56, 0.01], [lx, y + 0.6, 0.08], [lx, y + 0.57, 0.12]], 0.006, G.brass, 0.03, 6); k.many('bedLamp', (b) => { b.add(turn([[0.066, -0.05], [0.036, 0.045]], 18), { c: [1, 0.7, 0.4], r: 0.8, m: 0, e: 2.8, p: PAT.lit }); b.add(turn([[0.0345, 0.044], [0.0645, -0.049]], 18), { c: [1, 0.8, 0.5], r: 0.9, m: 0, e: 1.4 }); for (const [r, y] of [[0.0665, -0.05], [0.0365, 0.045]] as const) b.add(new THREE.TorusGeometry(r, 0.0022, 3, 16).rotateX(Math.PI / 2), G.brass, T(0, y, 0)); b.add(new THREE.SphereGeometry(0.018, 8, 6), { c: LAMP, r: 0.4, m: 0, e: 8 }); }, lx, y + 0.54, 0.12); k.glow(0.86, 0.9, lx + 0.1, y + 0.42, 0.012, 1.05); k.glow(0.66, 0.6, lx + 0.02, y + 0.17, d * 0.42, 0.42, LAMP, -Math.PI / 2);
     for (let i = 0; i < 3; i++) { const n = (q * 2 + t + i) % NOTE.length, kid = (q + t + i) % 3 === 1; k.print(0.19, 0.14, 300, kid ? crayon((q + i) % 8) : NOTE[n]!, 0.78 + i * 0.36, y + 0.7 + 0.03 * Math.sin(q * 3 + i * 2), 0.037 * (i === 0 ? 0.3 : 0.3), 0, 0, 0.09 * Math.sin(q * 5 + t + i * 3), kid ? `kid${(q + i) % 8}` : `note${n}`); }
-    k.at(0.06, t ? H - 0.14 : tiers[1] - 0.15, d + 0.03, 0, () => { const c = VELVET[(q + (q >> 2)) % 3]!, hem = c === G.linenCloth ? G.velvetRust : G.linenCloth; curtain(k, l - 0.12, t ? H - tiers[1] - 0.12 : tiers[1] - tiers[0] - 0.1, closed[t as 0 | 1], c, { seed: q + t * 3, hem, from: 'r' }); });
+    k.at(0.06, t ? H - 0.14 : tiers[1] - 0.15, d + 0.03, 0, () => { const c = VELVET[(q + (q >> 2)) % 3]!, hem = c === G.linenCloth ? D.roseWool : G.linenCloth; curtain(k, l - 0.12, t ? H - tiers[1] - 0.12 : tiers[1] - tiers[0] - 0.1, closed[t as 0 | 1], c, { seed: q + t * 3, hem, from: 'r' }); });
   });
   k.many('namePlate', (b) => b.add(block(-0.1, -0.04, 0, 0.1, 0.04, 0.008, 0.004), G.brass), l * 0.64, tiers[1] - 0.045, d - 0.019); k.print(0.17, 0.06, 330, (g, w, h) => text(g, name, w / 2, h * 0.53, h * 0.72, '#2a1c0a', { max: w * 0.92, spacing: 0.04 }), l * 0.64, tiers[1] - 0.045, d - 0.0105);
 }
@@ -71,6 +71,7 @@ export function blooms(k: Lodge, x0: number, x1: number, y: number, z: number, n
 }
 /** Trailing plant in a hung basket; the origin is the hook. */
 export function hangingPlant(k: Lodge, s = 1): void {
+  const up = k.over(0, 0, 0); if (up > 0.02) k.rod([0, 0, 0], [0, up + 0.02, 0], 0.003, S.sacking, 4);
   for (let i = 0; i < 3; i++) { const a = i * 2.094; k.rod([0, 0, 0], [0.13 * s * Math.cos(a), -0.42 * s, 0.13 * s * Math.sin(a)], 0.0025, S.sacking, 4); }
   basket(k, 0, -0.56 * s, 0, 0.15 * s, 0.15 * s, tint(S.leaf, 0.9)); k.at(0, -0.44 * s, 0, 0.4, () => leafy(k, 0.36 * s, 0));
   for (let i = 0; i < 9; i++) k.many('trail', (b) => { b.add(rod([0, 0, 0], [0.05, -0.5, 0], 0.0025, 4), S.leaf); for (let q = 0; q < 12; q++) b.add(petal(0.062, 0.022, -0.014), tint(S.leaf, 0.8 + 0.5 * (q % 3) / 2), T(0.05 * (q / 12) + 0.02 * (q % 2 ? 1 : -1), -0.03 - q * 0.04, 0.012 * Math.sin(q * 3), q * 2.2, 0.7)); }, 0.13 * s * Math.cos(i * 0.7), -0.43 * s, 0.13 * s * Math.sin(i * 0.7), -i * 0.7, [1, 1, 1], 0, 0, [s, s * (0.6 + 0.5 * Math.abs(Math.sin(i * 5))), s]);

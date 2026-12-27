@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Undercroft lab</title><style>html,body{margin:0;background:#000}canvas{display:block}</style><canvas id="scene"></canvas>
+<script type="module">
+// The cave alone, with the station's own post-processing and deep look: up in seconds, for looking at while building. ?hall=grand. Not part of the site.
+import * as THREE from 'three';
+import { PostFX } from '/src/core/postfx.ts';
+import { DEEP_LOOK as L } from '/src/layoutMetro.ts';
+import { createCitadel } from '/src/world/metro/shelter/citadel/runtime.ts';
+import { NEAR } from '/src/world/metro/shelter/citadel/plan.ts';
+import { daylight } from '/src/world/metro/shelter/daylight/state.ts';
+import { drawSurfaces } from '/src/world/metro/shelter/pbr.ts';
+import { updateSky } from '/src/world/metro/shelter/lodge/patterns.ts';
+import { CAVE_VIEWS } from '/src/world/metro/shelter/undercroft/views.ts';
+import { LOCK_VIEWS } from '/src/world/metro/shelter/greatLock/views.ts';
+import { P } from '/src/world/metro/shelter/undercroft/plan.ts';
+const q = new URLSearchParams(location.search), r = new THREE.WebGLRenderer({ canvas: document.getElementById('scene'), antialias: false, powerPreference: 'high-performance', stencil: false }); r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false; r.setPixelRatio(Number(q.get('pr') ?? 1)); r.setSize(innerWidth, innerHeight);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 3000), post = new PostFX(r, scene, cam), g = post.grade, col = (c) => new THREE.Color(...c); post.setGodRaysEnabled(false); post.setSize(innerWidth, innerHeight); scene.background = col(L.background); post.exposure.exposure = L.exposure; post.bloom.intensity = L.bloom; post.bloom.luminanceMaterial.threshold = L.bloomThreshold; g.u('uSplit').value = L.split; g.u('uContrast').value = L.contrast; g.u('uSaturation').value = L.saturation; g.u('uShadowTint').value.copy(col(L.shadowTint)); g.u('uHighlightTint').value.copy(col(L.highlightTint));
+drawSurfaces(r); for (const z of Object.keys(NEAR)) if (z !== 'cave' && !q.get('also')?.includes(z)) NEAR[z] = -1; const c = createCitadel(r); scene.add(c.group); c.group.add(...c.warm); daylight.stage('noon');
+let last = performance.now(), n = 0, sum = 0; const W = (window.__lab = { ready: false, zone: 'cave', fps: 0, THREE, r, scene, cam, daylight, citadel: c, P, amber: 0, freeze: false,
+  view(name, raw, day) { W.zone = name.startsWith('lock') ? 'lock' : 'cave'; daylight.stage(day); if (raw) { cam.position.set(raw[0], P + raw[1], raw[2]); cam.lookAt(raw[3], P + raw[4], raw[5]); cam.fov = raw[6] ?? 72; } else { const v = CAVE_VIEWS[name] ?? LOCK_VIEWS[name]; cam.position.set(...v.position); cam.lookAt(...v.target); cam.fov = v.fov; } cam.updateProjectionMatrix(); cam.updateMatrixWorld(); },
+  /** Milliseconds a frame really takes: n of them drawn back to back, and the card waited for. */
+  time(n = 20) { const gl = r.getContext(), px = new Uint8Array(4), wait = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }; c.update(0, cam, true, (z) => z === W.zone); post.render(0.016); wait(); const t = performance.now(); for (let i = 0; i < n; i++) post.render(0.016); wait(); return (performance.now() - t) / n; },
+  hide(re, on) { scene.traverse((o) => { if (o.isMesh && re.test(o.name || o.parent?.name || '')) o.layers[on ? 'disable' : 'enable'](0); }); } }); W.view('croftview', null, 'noon');
+const frame = (t) => { requestAnimationFrame(frame); const dt = Math.min(0.1, (t - last) / 1000); sum += t - last; last = t; if (++n % 30 === 0) { W.fps = 30000 / sum; sum = 0; } updateSky(dt); daylight.update(dt, W.amber); r.info.reset(); c.update(dt, cam, true, (z) => z === W.zone); post.render(dt); W.calls = r.info.render.calls; W.tris = r.info.render.triangles; W.ready = c.snapshot().built.includes('cave') && (!q.get('also') || c.snapshot().built.includes(q.get('also'))); }; requestAnimationFrame(frame);
+</script>

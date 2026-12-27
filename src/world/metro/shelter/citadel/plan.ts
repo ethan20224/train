@@ -1,6 +1,6 @@
 import { CITADEL as W, SHELTER } from '../../../../layoutMetro';
 import type { Region } from '../../../../player/regions';
-import { DOORS, F, FEET, HALLS, NOOKS, T, tunnelPath, tunnelZ, REST, type DoorId, type LockRoom } from '../greatLock/plan';
+import { CHECK, POOL, SQ0, SQ1, TRAP, DOORS, F, FEET, HALLS, NOOKS, T, tunnelPath, tunnelZ, REST, type DoorId, type LockRoom } from '../greatLock/plan';
 import { greatLock } from '../greatLock/state';
 import { lifePlace, lifeRegions } from '../lifePlant/plan';
 import { storePlace, storeRegions } from '../store/plan';
@@ -21,7 +21,7 @@ const H = HALLS, D = W.deepWay, WL = W.wells;
 /** Outer limits of each space: how near somebody is, and when it is worth loading. */
 export const ZONE_BOX: Readonly<Record<ZoneId, Box3>> = {
   tunnel: box(22.6, 63.6, 45, 54, T.y, F + 3), lock: box(W.vault.x0, W.vault.x1, W.vault.z0, W.vault.z1, F, F + W.vault.crown),
-  life: box(H.life.x0, H.life.x1, H.life.z0, H.life.z1, F, F + H.life.h), cave: box(H.cave.x0, H.cave.x1, H.cave.z0, H.cave.z1, H.cave.y, H.cave.y + H.cave.h), store: box(H.store.x0, H.store.x1, H.store.z0, H.store.z1, H.store.y, H.store.y + H.store.h),
+  life: box(H.life.x0, H.life.x1, H.life.z0, H.life.z1, F, F + H.life.h), cave: box(H.cave.x0 - 2, H.cave.x1 + 2, H.cave.z0 - 2, H.cave.z1 + 2, H.cave.y, F + 20), store: box(H.store.x0, H.store.x1, H.store.z0, H.store.z1, H.store.y, H.store.y + H.store.h),
 };
 /** Distance (m) at which a space is built, and seconds it is kept once everybody has gone. */
 export const NEAR: Readonly<Record<ZoneId, number>> = { tunnel: 60, lock: 48, life: 34, cave: 40, store: 40 }, KEEP = 25;
@@ -42,6 +42,7 @@ export const OPENINGS: readonly Opening[] = [
 export function citadelPlace(p: { x: number; y: number; z: number }): ZoneId | null {
   const L = W.vault, y = p.y - F, up = W.stairs.gardenUp, down = W.stairs.gardenDown;
   if (y < -0.35 && y > -3.9 && p.z > 46 && p.z < 54.6 && p.x > down[3] - 0.2 && p.x < 64.4) return 'tunnel';
+  if (y <= -0.5 && y > -1.8 && p.x > POOL.x[0] - 0.2 && p.x < POOL.x[3] + 0.2 && p.z > 45.4 && p.z < 47.8) return 'lock';
   if (y < -0.35 && y > -3.9 && p.x >= 64.4 && p.x < up[4] && p.z > 46.8 && p.z < 49.6) return 'lock';
   if (y > -0.5 && y < L.crown + 0.6 && p.x > L.x0 - 0.3 && p.x < L.x1 + 0.3 && p.z > L.z0 - NOOKS.depth - 0.2 && p.z < L.z1 + 0.05) return 'lock';
   if (y > -0.5 && y < A.h + 0.5 && p.x > A.x0 - 0.2 && p.x < A.x1 + 0.2 && p.z > 31.7 && p.z <= L.z0) return 'lock';
@@ -58,17 +59,19 @@ export function citadelRegions(): Region[] {
   const out: Region[] = [], Q = SHELTER.quarters, a = SHELTER.refuge.rooms.airlock, w = WL.airlock, S = W.stairs, rail = 0.12 + R;
   // head of the tunnel, down, along, and up again
   out.push(floor(a[0], a[1], a[2], a[3], F, [rectShape(w[0], w[1] + rail - 0.07, w[2] - rail, w[3] + rail), hole(HEAD.post), hole(HEAD.rack)]), strip(Q.lobby.xMin + C, Q.lobby.xMax - C, Q.lobby.zMin - C - 0.05, Q.lobby.zMax, F), pass('exit'));
-  out.push(flight(S.gardenDown, stands('tunnel')), ...path([...tunnelPath()], T.half - C, T.y), flight(S.gardenUp, stands('lock')));
+  out.push(flight(S.gardenDown, stands('tunnel')), ...path(tunnelPath().filter(([x]) => x < SQ0 + 0.1), T.half - C, T.y), ...path(tunnelPath().filter(([x]) => x > SQ0 - 0.5 && x < SQ1 + 0.5), 0.1, T.y), ...path(tunnelPath().filter(([x]) => x > SQ1 - 0.1), T.half - C, T.y), flight(S.gardenUp, stands('lock')));
   // the landing: from below, from above
   const L = H.landing, l = WL.landing, m = D.mid, y1 = m[4], y2 = B[4];
   out.push(floor(L.x0, L.x1, L.z0, L.z1, F, [rectShape(L.x0 - 1, l[1], l[2] - rail, l[3] + rail), rectShape(70.9 - R, L.x1, m[2] - R, L.z1), rectShape(S.deep2[4], L.x1, S.deep2[1] - S.deep2[2] - 0.05 - R, S.deep2[1] + S.deep2[2] + 0.05 + R), ...feet('landing'), ...([[65.1, 54.7], [69.2, 54.7]] as const).map(([x, z]) => round(x, z, 0.16))]));
   out.push(strip(66.4 - 0.9, 66.4 + 0.9, D.levelTo - C - 0.05, D.levelTo + C + 0.05, y2, stands('lock')), strip(B[0] + C, B[1] + 0.45, B[2] + C, B[3] - C, y2), strip(66.4 - 0.9, 66.4 + 0.9, B[3] - C - 0.05, D.levelTo, y2));
   out.push(flight(S.deep1), strip(m[0] - C, m[1] - C, m[2] + C, m[3] - C, y1), flight(S.deep2));
   // the washing stages, and the doors between them
-  for (const r of ['dirty', 'scan', 'air', 'shower', 'dress'] as const) out.push(floor(H[r].x0, H[r].x1, H[r].z0, H[r].z1, F, feet(r)));
+  { const D0 = H.dirty, P = POOL, z0 = P.z[0] + C, z1 = P.z[1] - C, half = (P.z[1] - P.z[0]) / 2, y = P.floor, K0 = CHECK;
+    out.push(floor(D0.x0, DOORS.dry.p0, K0.z0, D0.z1, F, feet('dirty')), strip(D0.x0 + C, P.x[0] + 0.05, z0, K0.z0 + C + 0.05, F), flight(['x', P.zc, half, P.x[0], P.x[1], F, y]), strip(P.x[1] - 0.1, P.x[2] + 0.1, z0, z1, y), flight(['x', P.zc, half, P.x[3], P.x[2], F, y]), strip(P.x[3] - 0.05, D0.x1 - C, z0, K0.z0 + C + 0.05, F), floor(K0.x0, K0.x1, K0.z0, K0.z1, F, [hole({ x0: 84.3, x1: 85.8, z0: 52.75, z1: 53.2 })]), pass('dry')); }
+  for (const r of ['scan', 'air', 'shower', 'dress'] as const) out.push(floor(H[r].x0, H[r].x1, H[r].z0, H[r].z1, F, feet(r)));
   for (const id of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'out'] as const) out.push(pass(id));
   // the clean side: concourse, its alcoves, and the ways on
-  const K = H.concourse; out.push(floor(K.x0, K.x1, K.z0, K.z1, F, feet('concourse')), ...NOOKS.x.map((x) => strip(x - 1.0, x + 1.0, K.z0 - 0.62, K.z0 + C + 0.05, F)));
+  const K = H.concourse; out.push(floor(K.x0, K.x1, K.z0, K.z1, F, [...feet('concourse'), hole({ x0: TRAP.x0 - TRAP.wall, x1: TRAP.x1 + TRAP.wall, z0: DOORS.trap.p0, z1: K.z1 + 1 })]), strip(TRAP.x0 + C, TRAP.x1 - C, TRAP.z0 + C, TRAP.z1 - C, F), pass('trap'), ...NOOKS.x.map((x) => strip(x - 1.0, x + 1.0, K.z0 - 0.62, K.z0 + C + 0.05, F)));
   const [spine, east, life, lane] = W.links; out.push(doorway('x', spine[3], spine[4], spine[5], spine[6], F, stands('lock')), doorway('x', east[3], east[4], east[5], east[6], F), doorway('x', life[3], life[4], life[5], life[6], F, stands('life')), doorway('x', lane[3], lane[4], lane[5], lane[6], F, stands('cave')));
   out.push(strip(A.x0 + C, A.x1 - C, A.z0 - C - 0.05, A.z1 + C + 0.05, F, stands('cave')), strip(A.x0 + C, A.x1 - C, 31.4, A.z1 + C + 0.05, F));
   out.push(strip(G.x0 - C - 0.05, G.x1 + C + 0.05, G.z0 + J2, G.z1 - J2, G.y, stands('store')));

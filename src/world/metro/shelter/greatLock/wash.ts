@@ -11,6 +11,7 @@ import { cushion } from '../rooms/cloth';
 import { basket, boots, bottle, coat, folded, mug, plant as potted, stool, wool } from '../rooms/props';
 import { RIB, emblem, letters } from './hall';
 import { digit } from './line';
+import { button } from './pool';
 import { LOCK } from './patterns';
 import { DOORS, F, FEET, GLASS, HALLS, LINE, STATION, type DoorId } from './plan';
 import { HEAD_Y, LIGHT, NOZZLES, WINDOWS } from './shape';
@@ -50,7 +51,7 @@ const cuts = (a: number, b: number, doors: readonly Window2[]): Array<readonly [
 
 
 export function wash(k: Citadel): void {
-  k.mood = { ambient: [0.7, 0.62, 0.5], haze: [0.045, 0.038, 0.028, 0.0035], env: 0.95 }; k.lamps.push(LIGHT.skyN, LIGHT.skyS, LIGHT.coveN); shells(k); air(k); shower(k); k.lamp(91.4, F + 4.4, 45.95, 13, { reach: 7, color: [1, 0.86, 0.66], to: [104.8, F + 4.4, 45.95] }); for (const [a, b, z, y] of [[90.9, 93.9, WINDOWS.air.z, 3.02], [94.8, 98.9, WINDOWS.shower.z, 3.32], [99.9, 105.5, WINDOWS.dressA.z, 3.52]] as const) k.box(a, F + y, z - 0.035, b, F + y + 0.02, z - 0.005, { c: LAMP, r: 0.5, m: 0, e: 3 }, 0.003);
+  k.mood = { ambient: [0.7, 0.62, 0.5], haze: [0.045, 0.038, 0.028, 0.0035], env: 0.95 }; k.lamps.push(LIGHT.skyN, LIGHT.skyS, LIGHT.coveN); shells(k); button(k, 'air'); button(k, 'shower'); air(k); shower(k); k.lamp(91.4, F + 4.4, 45.95, 13, { reach: 7, color: [1, 0.86, 0.66], to: [104.8, F + 4.4, 45.95] }); for (const [a, b, z, y] of [[90.9, 93.9, WINDOWS.air.z, 3.02], [94.8, 98.9, WINDOWS.shower.z, 3.32], [99.9, 105.5, WINDOWS.dressA.z, 3.52]] as const) k.box(a, F + y, z - 0.035, b, F + y + 0.02, z - 0.005, { c: LAMP, r: 0.5, m: 0, e: 3 }, 0.003);
   // names and numbers on the outside, toward whoever waits
   for (const [n, s, x, z, y] of [['3', 'Air', 91.05, WINDOWS.air.z, 2.62], ['4', 'Warm water', 95.35, WINDOWS.shower.z, 2.85], ['5', 'Clean clothes', 100.2, WINDOWS.dressA.z - 0.0, 2.82]] as const) k.at(x, F, z, Math.PI, () => { k.print(0.3, 0.36, 300, digit(n), 0, y, 0.006, 0, 0, 0, undefined, { r: 0.6 }); k.print(1.3, 0.16, 300, letters(s, '#5a6e55'), -0.95, y - 0.02, 0.006, 0, 0, 0, undefined, { r: 0.6 }); });
 }
@@ -96,6 +97,7 @@ export function dress(k: Citadel): void {
   k.at((be.x0 + be.x1) / 2, F, (be.z0 + be.z1) / 2, Math.PI / 2, () => { const w = be.z1 - be.z0; k.shade(-w / 2, w / 2, -0.24, 0.24); k.box(-w / 2, 0, -0.2, -w / 2 + 0.06, 0.4, 0.2, G.oakS, 0.01); k.box(w / 2 - 0.06, 0, -0.2, w / 2, 0.4, 0.2, G.oakS, 0.01); k.add(cushion(-w / 2, 0.4, -0.24, w / 2, 0.5, 0.24, 0.045, 0.012, 4), { ...S.wool, c: [0.17, 0.24, 0.155] }); folded(k, 0.75, 0.505, 0, 0.4, 0.32, 3, G.knit, 0.1); k.at(-0.35, 0.51, 0.02, 0.2, () => thrown(k, 0.42, 0.3, S.linen, 3)); boots(k, 0.4, 0, 0.42, 0.25, G.leatherTan, 1); mug(k, -0.95, 0.505, 0.05, [0.5, 0.16, 0.07], 1); });
   k.at(FEET.dress.stool.x0 + 0.27, F, FEET.dress.stool.z0 + 0.45, 0, () => stool(k, 0, 0, 0.46, G.oakS));
   k.at(C.x0, F, 51.75, Math.PI / 2, () => { k.box(-0.36, 0.45, 0, 0.36, 2.15, 0.03, G.oakS, 0.012); k.box(-0.31, 0.5, 0.028, 0.31, 2.1, 0.034, { c: [0.75, 0.76, 0.74], r: 0.04, m: 1 }, 0.001); }); k.at(C.x0, F, 47.35, Math.PI / 2, () => { k.box(-0.85, 1.62, 0, 0.85, 1.74, 0.028, G.oakS, 0.008); for (let i = 0; i < 5; i++) { const x = -0.7 + i * 0.35; k.turn([[0.022, 0], [0.011, 0.012], [0.01, 0.06], [0.02, 0.07], [0, 0.082]], G.brass, x, 1.68, 0.028, 12, Math.PI / 2 - 0.2); if (i !== 2) coat(k, x, 1.66, 0.05, i % 2 ? S.linen : { ...S.linen, c: [0.45, 0.5, 0.39] }, 1.05, 0.34); } k.print(1.1, 0.42, 300, sheetOfPaper('HOUSE RULES', ['Robes go back on the hook', 'Odd socks go in the basket', 'Nobody is in a hurry']), 0, 2.12, 0.006); });
+  button(k, 'dress');
   // by the inner door: the lever's box, a word, the emblem
   k.at(0, F, C.z0, 0, () => { const x = STATION.d6[0], y = STATION.d6[1]; k.add(block(x - 0.17, y - 0.42, 0, x + 0.17, y + 0.5, 0.09, 0.03), SAGE); gauge(k, x, y + 0.29, 0.09, 0.1, 'BAR', 0.8); k.box(x - 0.022, y - 0.32, 0.088, x + 0.022, y + 0.08, 0.095, S.bakeliteBlack, 0.002); k.print(0.26, 0.07, 420, signboard('Home'), x, y - 0.375, 0.0915); k.print(1.5, 0.2, 300, signboard('Main Street'), DOORS.d6.at, 2.5, 0.03); k.print(0.3, 0.3, 330, emblem(), DOORS.d6.at, 2.86, 0.012, 0, 0, 0, undefined, { r: 0.4, m: 0.4 }); });
   pendant(k, 101.4, F + 2.12, 50.1, F + C.h, 13, { r: 0.24, reach: 6.5 }); pendant(k, 103.9, F + 2.12, 48.2, F + C.h, 11, { r: 0.24, reach: 6 }); k.at(C.x0, F, 49.4 + 1.35, Math.PI / 2, () => sconce(k, 0, 1.85, 3.4, 3.5)); k.at(C.x0, F, 49.4 - 1.25, Math.PI / 2, () => sconce(k, 0, 1.85, 0));

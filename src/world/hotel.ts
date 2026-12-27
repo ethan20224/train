@@ -55,24 +55,26 @@ export function hotelShapes(): HotelShapes {
   guard('hall dado', () => buildHallDado(b));
   let lounge!: LoungeShapes;
   guard('lounge', () => { lounge = loungeShapes(lib, b, atlas); });
-  guard('lounge plaque', () => {
-    // small brass plaque on the dark-marble skirting, hall side, just right of the doorway architrave
-    const r = atlas.cell.lounge;
-    if (!r) return;
-    const w = 0.72;
-    const h = 0.18;
-    const cx = 3.6;
-    const cy = LOUNGE_ROOM.floorY + 0.5;
-    const g = new THREE.PlaneGeometry(w, h);
-    const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, r.u0 + uv.getX(i) * (r.u1 - r.u0), r.v0 + uv.getY(i) * (r.v1 - r.v0));
-    g.translate(cx, cy, 0.318);
-    b.paper.add(g);
-    const t = 0.02;
-    for (const [x0, y0, x1, y1] of [[cx - w / 2 - t, cy - h / 2 - t, cx + w / 2 + t, cy - h / 2], [cx - w / 2 - t, cy + h / 2, cx + w / 2 + t, cy + h / 2 + t], [cx - w / 2 - t, cy - h / 2, cx - w / 2, cy + h / 2], [cx + w / 2, cy - h / 2, cx + w / 2 + t, cy + h / 2]] as const) {
-      b.brass.add(new THREE.BoxGeometry(x1 - x0, y1 - y0, 0.014).translate((x0 + x1) / 2, (y0 + y1) / 2, 0.318));
-    }
-  });
+  if (hallVersion !== 'grand') {
+    guard('lounge plaque', () => {
+      // small brass plaque on the dark-marble skirting, hall side, just right of the doorway architrave
+      const r = atlas.cell.lounge;
+      if (!r) return;
+      const w = 0.72;
+      const h = 0.18;
+      const cx = 3.6;
+      const cy = LOUNGE_ROOM.floorY + 0.5;
+      const g = new THREE.PlaneGeometry(w, h);
+      const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, r.u0 + uv.getX(i) * (r.u1 - r.u0), r.v0 + uv.getY(i) * (r.v1 - r.v0));
+      g.translate(cx, cy, 0.318);
+      b.paper.add(g);
+      const t = 0.02;
+      for (const [x0, y0, x1, y1] of [[cx - w / 2 - t, cy - h / 2 - t, cx + w / 2 + t, cy - h / 2], [cx - w / 2 - t, cy + h / 2, cx + w / 2 + t, cy + h / 2 + t], [cx - w / 2 - t, cy - h / 2, cx - w / 2, cy + h / 2], [cx + w / 2, cy - h / 2, cx + w / 2 + t, cy + h / 2]] as const) {
+        b.brass.add(new THREE.BoxGeometry(x1 - x0, y1 - y0, 0.014).translate((x0 + x1) / 2, (y0 + y1) / 2, 0.318));
+      }
+    });
+  }
   return { hall: Object.fromEntries(Object.entries(b).map(([k, v]: [string, Bucket]) => [k, v.merge()])) as HotelShapes['hall'], lounge };
 }
 /** Look-dev: `?hk=` / `?lk=` limit the furniture to some kinds. */
@@ -166,12 +168,29 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
   let lounge: ReturnType<typeof buildLounge> | null = null;
   let loungeBackdrop: THREE.Mesh | null = null;
   guard('lounge', () => {
-    lounge = buildLounge({ lib, shapes: shapes.lounge, mats: loungeMats, stoneMat: lib.get('wallStone') });
-    lounge.group.userData.loungeMaterials = Object.values(loungeMats);
-    root.add(lounge.group);
+    const built = buildLounge({
+      lib,
+      shapes: shapes.lounge,
+      mats: loungeMats,
+      stoneMat: lib.get('wallStone'),
+      onDoorMove: hallVersion === 'grand' ? (opening) => ctx.audio.loungeDoor?.(opening) : undefined,
+    });
+    lounge = built;
+    built.group.userData.loungeMaterials = Object.values(loungeMats);
+    root.add(built.group);
     if (hallVersion === 'grand') {
+      // Two warm non-shadow foyer pools. They hang on the hotel root, not inside lounge.group: DepthLook hides surface children
+      // that hold geometry, and a hidden light would change the light count (every program recompiles), so it refuses the mix.
+      const checkInGlow = new THREE.PointLight(0xffcb84, 9.5, 10, 1.4);
+      checkInGlow.name = 'loungeCheckInGlow';
+      checkInGlow.position.set(5.5, 8.6, -5.0);
+      const valetGlow = new THREE.PointLight(0xffc882, 9.0, 10, 1.4);
+      valetGlow.name = 'loungeValetGlow';
+      valetGlow.position.set(-5.5, 8.6, -4.7);
+      root.add(checkInGlow, valetGlow); // lounge.group has no transform, so the positions are the same
+
       // keep the walnut-and-etched-glass doors visible from any distance in the hall; swap the interior room for a warm parlor backdrop beyond z = 40
-      const doorGroup = lounge.group.getObjectByName('loungeDoors');
+      const doorGroup = built.group.getObjectByName('loungeDoors');
       if (doorGroup) root.add(doorGroup);
       const pc = document.createElement('canvas');
       pc.width = 256;
@@ -275,7 +294,11 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
     const keyFill = new THREE.PointLight(0xffcf88, 11, 14, 1.15);
     keyFill.name = 'conciergeKeyFill';
     keyFill.position.set(20, 4.45, 9.8);
-    root.add(keyFill);
+    // subtle overhead brass marquee wash from the balcony side
+    const marqueeGlow = new THREE.PointLight(0xffcf88, 7, 7.5, 1.6);
+    marqueeGlow.name = 'loungeMarqueeGlow';
+    marqueeGlow.position.set(0, 11.45, 0.95);
+    root.add(keyFill, marqueeGlow);
   }
 
   if (new URLSearchParams(window.location.search).get('debug') === '1') {
