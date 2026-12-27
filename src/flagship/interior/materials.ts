@@ -30,11 +30,22 @@ export type InteriorMatName =
   | 'gardenStone'
   | 'rock'
   | 'bark'
-  | 'champagne';
+  | 'champagne'
+  | 'leatherDark'
+  | 'leatherOxblood'
+  | 'trunkCanvas'
+  | 'stoneDark'
+  | 'alabaster'
+  | 'porcelain'
+  | 'silver'
+  | 'petal'
+  | 'petalWarm'
+  | 'leafGreen';
 
 export const INTERIOR_MATS: readonly InteriorMatName[] = [
   'flagshipWalnut', 'flagshipTravertine', 'flagshipPlaster', 'flagshipBoucle', 'brass', 'wool', 'woolBorder', 'bronze', 'glassInterior', 'shadowGap',
   'leather', 'lampShade', 'painting', 'fern', 'moss', 'gardenStone', 'rock', 'bark', 'champagne',
+  'leatherDark', 'leatherOxblood', 'trunkCanvas', 'stoneDark', 'alabaster', 'porcelain', 'silver', 'petal', 'petalWarm', 'leafGreen',
 ];
 
 /** Library material each interior material derives from (shared tile size / texture set). */
@@ -49,7 +60,7 @@ export const INTERIOR_BASE: Record<InteriorMatName, MaterialName> = {
   bronze: 'brass',
   glassInterior: 'glass',
   shadowGap: 'flagshipPlaster',
-  leather: 'flagshipPlaster',
+  leather: 'flagshipLeather',
   lampShade: 'flagshipBoucle',
   painting: 'flagshipPlaster',
   fern: 'flagshipBoucle',
@@ -58,6 +69,16 @@ export const INTERIOR_BASE: Record<InteriorMatName, MaterialName> = {
   rock: 'columnMarble',
   bark: 'groveBark',
   champagne: 'brass',
+  leatherDark: 'flagshipLeather',
+  leatherOxblood: 'flagshipLeather',
+  trunkCanvas: 'flagshipLeather',
+  stoneDark: 'columnMarble',
+  alabaster: 'columnMarble',
+  porcelain: 'flagshipPlaster',
+  silver: 'brass',
+  petal: 'flagshipPlaster',
+  petalWarm: 'flagshipPlaster',
+  leafGreen: 'flagshipPlaster',
 };
 
 export interface InteriorMaterials {
@@ -137,6 +158,40 @@ function paintingCanvas(c: CanvasRenderingContext2D, w: number, h: number): void
   }
 }
 
+/** Honeyed alabaster: slow milky clouds and a few soft, blurred veins. */
+function alabasterCanvas(c: CanvasRenderingContext2D, w: number, h: number): void {
+  let seed = 41;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  c.fillStyle = '#f3dfbd';
+  c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 70; i++) {
+    const x = rnd() * w, y = rnd() * h, r = w * (0.1 + rnd() * 0.24);
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    const tone = i % 3 ? '255,243,220' : '222,182,128';
+    g.addColorStop(0, `rgba(${tone},${0.1 + rnd() * 0.12})`);
+    g.addColorStop(1, `rgba(${tone},0)`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+  }
+  c.lineCap = 'round';
+  for (let v = 0; v < 7; v++) {
+    const pts: [number, number][] = [[rnd() * w, -20]];
+    while (pts[pts.length - 1]![1] < h + 20) {
+      const [x, y] = pts[pts.length - 1]!;
+      pts.push([x + (rnd() - 0.42) * 90, y + 24 + rnd() * 40]);
+    }
+    // wide and faint to narrow and a little deeper: a blurred line
+    for (const [lw, a] of [[22, 0.05], [12, 0.06], [5, 0.09], [1.6, 0.16]] as const) {
+      c.strokeStyle = `rgba(168,108,58,${a})`;
+      c.lineWidth = lw;
+      c.beginPath();
+      c.moveTo(...pts[0]!);
+      for (let k = 1; k + 1 < pts.length; k++) c.quadraticCurveTo(...pts[k]!, (pts[k]![0] + pts[k + 1]![0]) / 2, (pts[k]![1] + pts[k + 1]![1]) / 2);
+      c.stroke();
+    }
+  }
+}
+
 /** A fern frond on transparent ground: a curved rachis with tapering pinnae. */
 function fernCanvas(c: CanvasRenderingContext2D, w: number, h: number): void {
   c.clearRect(0, 0, w, h);
@@ -205,8 +260,35 @@ export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
   // warm oxblood wool (bouclé loop texture) with a camel border
   derived.set('wool', tint('flagshipBoucle', 'flagshipWool', 0x7a2a22, 1.0));
   derived.set('woolBorder', tint('flagshipBoucle', 'flagshipWoolBorder', 0xc49a63, 1.0));
-  // cognac leather: smooth, semi-satin
-  derived.set('leather', tint('flagshipPlaster', 'flagshipLeather', 0x9a5528, 0.5));
+  // full-grain leather (one pebbled hide): cognac, espresso, oxblood and a pale waxed canvas for the trunks. The hide's
+  // own albedo is dark, so the tints lift it (factors above 1 are linear multipliers).
+  const hide = (name: string, r: number, g: number, b: number, roughness: number): PBRMaterial => {
+    const m = tint('flagshipLeather', name, 0xffffff, roughness);
+    m.color.setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+    return m;
+  };
+  derived.set('leather', hide('flagshipLeatherCognac', 4.0, 3.4, 3.4, 0.78));
+  derived.set('leatherDark', hide('flagshipLeatherEspresso', 0.5, 0.6, 1.3, 0.7));
+  derived.set('leatherOxblood', hide('flagshipLeatherOxblood', 1.3, 0.45, 1.85, 0.7));
+  derived.set('trunkCanvas', hide('flagshipTrunkCanvas', 4.8, 10.5, 24, 0.95));
+  // backlit alabaster (ceiling laylights): the veins show in the glow
+  {
+    const m = canvasMat('flagshipAlabaster', alabasterCanvas, false);
+    if (m.map) m.map.wrapS = m.map.wrapT = THREE.MirroredRepeatWrapping;
+    m.emissive = new THREE.Color(0xffce92);
+    m.emissiveMap = m.map;
+    m.emissiveIntensity = 0.62;
+    derived.set('alabaster', m);
+  }
+  // espresso marble for floor inlays: the veined cream slab stained dark, honed
+  derived.set('stoneDark', tint('columnMarble', 'flagshipStoneDark', 0x4a382d, 0.55));
+  derived.set('porcelain', tint('flagshipPlaster', 'flagshipPorcelain', 0xfff8ec, 0.22));
+  derived.set('silver', tint('brass', 'flagshipSilver', 0xd9d2c4, 0.3));
+  for (const [n, c] of [['petal', 0xfff0dc], ['petalWarm', 0xe08a5c], ['leafGreen', 0x55682f]] as const) {
+    const m = tint('flagshipPlaster', `flagship-${n}`, c, 0.75);
+    m.side = THREE.DoubleSide;
+    derived.set(n, m);
+  }
   // reading-lamp shades: warm linen that glows (emissive; no real lights)
   {
     const m = tint('flagshipBoucle', 'flagshipLampShade', 0xf4e2c0, 1.0);
@@ -240,6 +322,9 @@ export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
     const g = lib.get('glass').clone();
     g.name = 'flagshipGlassInterior';
     g.side = THREE.DoubleSide;
+    // indoors the station's bright sky would fog every pane: clearer, with fainter reflections
+    g.opacity = 0.11;
+    g.envMapIntensity = 0.55;
     derived.set('glassInterior', g);
   }
   const out: InteriorMaterials = {

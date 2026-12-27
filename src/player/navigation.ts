@@ -26,7 +26,7 @@ import {
   SHOP_OBSTACLES,
 } from '../obstacles';
 import { HALL_HOLES, metroStaticRegions } from '../metro/navData';
-import { groundY, inRegion, type Region } from './regions';
+import { groundY, inRegion, shiftShape, type Region } from './regions';
 
 /**
  * Walkable-surface queries, built ONLY from layout.ts (spec section 3 "Player" + Phase 4 "Systems").
@@ -281,9 +281,9 @@ export function setTrainRegions(local: readonly Region[], offset: readonly [numb
     ...(r.ramp
       ? { ramp: { ...r.ramp, from: r.ramp.from + (r.ramp.axis === 'x' ? ox : oz), to: r.ramp.to + (r.ramp.axis === 'x' ? ox : oz), yFrom: r.ramp.yFrom + oy, yTo: r.ramp.yTo + oy } }
       : {}),
-    ...(r.holes
-      ? { holes: r.holes.map((h) => (h.kind === 'rect' ? { ...h, xMin: h.xMin + ox, xMax: h.xMax + ox, zMin: h.zMin + oz, zMax: h.zMax + oz } : h.kind === 'circle' ? { ...h, cx: h.cx + ox, cz: h.cz + oz } : { ...h, cx: h.cx + ox, cz: h.cz + oz })) }
-      : {}),
+    ...(r.path ? { path: { ...r.path, pts: r.path.pts.map(([x, z]) => [x + ox, z + oz] as const), y: r.path.y.map((y) => y + oy) } } : {}),
+    ...(r.poly ? { poly: shiftShape(r.poly, ox, oz) } : {}),
+    ...(r.holes ? { holes: r.holes.map((h) => shiftShape(h, ox, oz)) } : {}),
     when: r.when ? () => docked() && r.when!() : docked,
   }));
   trainBox.xMin = Math.min(...trainRegions.map((r) => r.xMin), 0);

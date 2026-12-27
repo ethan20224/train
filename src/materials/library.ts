@@ -56,6 +56,8 @@ const TUNING: Record<TexturedName, Tuning> = {
   metroStonePale: { color: 0xffffff, roughness: 0.26, metalness: 0, normalScale: 0.55, envMapIntensity: 1.15 },
   // Japanese maple bark: smoother and greyer than the source.
   groveBark: { color: 0xffffff, roughness: 1.0, metalness: 0, normalScale: 0.7 },
+  // Pebbled full-grain hide; interior/materials.ts tints it cognac, espresso, oxblood and canvas.
+  flagshipLeather: { color: 0xffffff, roughness: 0.8, metalness: 0, normalScale: 0.7 },
 };
 
 /** Materials that are another textured set with different tuning (share its textures and tile size). */

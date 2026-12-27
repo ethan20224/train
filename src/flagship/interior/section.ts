@@ -177,6 +177,10 @@ export interface SectionPlan {
   wellBottom?: [number, number];
   /** Stern end-wall bands (decks) built by a section module instead (e.g. with a door). */
   endWallSkip?: (1 | 2 | 3)[];
+  /** Strips where a section module joins its own slab to a hole's edge (no edge face there). */
+  edgeGaps?: { 2?: Rect2[]; 3?: Rect2[] };
+  /** Parts of the Deck-1 ceiling a section module builds itself (the slab above stays). */
+  soffitGaps?: Rect2[];
   /** z of cross walls a section module builds at void ends: wall runs stop there without caps. */
   crossWallZ?: number[];
 }
@@ -454,6 +458,13 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
     y1 -= inset;
     ops.push({ o, s, z0, z1, y0, y1, door, r: o.r, fz0: z0 - fw, fz1: z1 + fw, fy0: door ? y0 : y0 - fw, fy1: y1 + fw });
     cuts.push({ source: o, side: o.side, z0, z1, y0, y1 });
+    // a two-storey portal crossed by a deck: its upper panes light the deck above through their own opening
+    if (door && o.y1 - y1 > 1.5) {
+      const u0 = F[1] + 0.2;
+      const u1 = o.y1 - inset;
+      ops.push({ o, s, z0, z1, y0: u0, y1: u1, door: false, r: 0.12, fz0: z0 - fw, fz1: z1 + fw, fy0: u0 - fw, fy1: u1 + fw });
+      cuts.push({ source: o, side: o.side, z0, z1, y0: u0, y1: u1 });
+    }
   }
 
   // ---------------------------------------------------------------- walls
@@ -700,7 +711,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
       const hc = clipW({ x0: Math.max(h.x0, zr.x0), x1: Math.min(h.x1, zr.x1), z0: Math.max(h.z0, zr.z0), z1: Math.min(h.z1, zr.z1) }, Cl[k - 1]!);
       const yb: number = Cl[k - 1]!;
       // only where the other side is slab: subtract neighbouring holes from each edge
-      const others = holesOf(k).filter((o) => o !== h);
+      const others = [...holesOf(k).filter((o) => o !== h), ...(plan.edgeGaps?.[(k + 1) as 2 | 3] ?? [])];
       const freeIv = (lo: number, hi: number, covered: (o: Rect2) => [number, number] | null): [number, number][] => {
         let iv: [number, number][] = [[lo, hi]];
         for (const o of others) {
@@ -755,7 +766,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
   const domeRect: Rect2 | null = dome ? { x0: -FLAGSHIP_GLAZING.domeHalf + 0.15, x1: FLAGSHIP_GLAZING.domeHalf - 0.15, z0: dome.z0 + 0.15, z1: dome.z1 - 0.15 } : null;
   const topWells = [...wellsTop.map((wt) => wt.bottom), ...(domeRect ? [domeRect] : [])];
   // C1 under slab 1
-  pieces.push({ y: Cl[0], region: zoneRect(1), holes: holesOf(1), wells: [] });
+  pieces.push({ y: Cl[0], region: zoneRect(1), holes: [...holesOf(1), ...(plan.soffitGaps ?? [])], wells: [] });
   if (tower) {
     // C2: under slab 2 inside the deck-3 zone, and the top ceiling outside it
     pieces.push({ y: Cl[1], region: { x0: -3, x1: 3, z0: plan.za, z1: plan.zb }, holes: [...holesOf(2).map((h) => ({ ...h, z0: Math.max(h.z0, plan.za3), z1: Math.min(h.z1, plan.zb3) }))], wells: [] });

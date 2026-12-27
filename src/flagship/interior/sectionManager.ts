@@ -43,7 +43,7 @@ const WARM_RANGE = 220;
 const WARM_INTERVAL = 0.35;
 const HALF_BODY = FLAGSHIP.bodyWidth / 2;
 /** Meshes kept at the 'far' tier (by Parts name suffix). */
-const COARSE = /:(walls|wallsPlaster|ceiling|slabEdge|panels|liner|floor\d|doors|runner|runnerBorder|stairs|beams)$/;
+const COARSE = /:(walls|wallsPlaster|ceiling|slabEdge|panels|liner|floor\d|doors|runner|runnerBorder|stairs|beams|ribbon|fascia)$/;
 
 /** A section as it stands in the train. */
 export interface SectionView { group: THREE.Group; meshes: THREE.Mesh[]; regions: Region[] }

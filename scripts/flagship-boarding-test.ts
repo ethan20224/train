@@ -1,7 +1,7 @@
 // Boarding + aboard hold (Phase 3 Task 3), node only: tsx scripts/flagship-boarding-test.ts
 //  - nav: from FW / FE through every door threshold into Deck 1 only while docked and both sets of doors stand open;
 //    a player in a threshold when the doors start closing is not trapped; isAboard everywhere inside, never outside;
-//    the Atrium portal leads up the Atrium stair onto the Promenade.
+//    the Atrium portal leads up the floating stair onto the Promenade and on to Deck 3.
 //  - traffic: 'aboard' held -> the Flagship never departs over a simulated hour; released -> departs, >= 30 s later.
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -10,6 +10,7 @@ import { FLAGSHIP, FLAGSHIP_DOORS, FLAGSHIP_TRACK, ISLANDS, TRACKS } from '../sr
 import { boardingRegions, flagshipDoorState, inThreshold, isAboard } from '../src/flagship/boarding';
 import { buildPromenade } from '../src/flagship/interior/promenade';
 import { flagshipDockedOffset } from '../src/flagship/interior/section';
+import { atriumStairPath } from '../src/flagship/interior/sections/atrium';
 import { heightAt, resolve, setTrainRegions } from '../src/player/navigation';
 import { Traffic, RELEASE_REMAIN } from '../src/trains/traffic';
 import type { MaterialLibrary } from '../src/core/types';
@@ -110,24 +111,25 @@ test('undocked: thresholds and interior closed', () => {
   docked = true;
 });
 
-test('through the Atrium portal, up the Atrium stair onto the Promenade', () => {
+test('through the Atrium portal, up the floating stair onto the Promenade and to the Deck-3 gallery', () => {
   setDoors(1);
   const at = new Vector3(fw.xMax - 1.0, 0, Z(185.6));
-  // into the hall, then follow the hall / stair regions: find the stair ramp in the atrium's regions
-  const atr = sections.find((s) => s.id === 'atrium')!;
-  const ramp = atr.regions.find((r) => r.ramp)!;
-  assert.ok(ramp, 'no Atrium stair ramp');
+  // into the hall and along the floating stair's centre line to its landing, off onto the Promenade, back and up to Deck 3
+  const st = atriumStairPath();
   const off = flagshipDockedOffset();
-  const rx = (ramp.xMin + ramp.xMax) / 2 + off[0];
-  const ra = ramp.ramp!.from + off[2] - 0.3;
-  const rb = ramp.ramp!.to + off[2] + 0.4;
-  let p = walk(at, [[-1.5, Z(185.6)], [rx, Z(185.6)], [rx, ra], [rx, rb]]);
-  assert.ok(Math.abs(p.y - 3.0) < 0.05, `top of the Atrium stair: feet y ${p.y.toFixed(2)} at (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
-  assert.ok(isAboard(p), 'not aboard on the stair head');
-  // onto the bridge / landing, then the Promenade band (x -1.6) and to both ends
-  p = walk(p, [[0, p.z + 1.2]]);
-  assert.ok(Math.abs(p.y - 3.0) < 0.05, `landing y ${p.y}`);
-  console.log(`     stair head at (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})`);
+  const line = (a: number, b: number): [number, number][] => {
+    const n = Math.ceil(Math.abs(b - a) / 0.25);
+    return Array.from({ length: n + 1 }, (_, k) => { const q = st.at(a + ((b - a) * k) / n).p; return [q[0] + off[0], q[1] + off[2]]; });
+  };
+  const sG = (st.sLand0 + st.sLand1) / 2;
+  const [gx, gz] = line(sG, sG + 0.01)[0]!;
+  let p = walk(at, [[-1.5, Z(185.6)], [0, Z(184.6)], ...line(-1, sG)]);
+  assert.ok(Math.abs(p.y - 3.0) < 0.01, `the stair's landing: feet y ${p.y.toFixed(2)} at (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
+  assert.ok(isAboard(p), 'not aboard on the landing');
+  p = walk(p, [[-1.6, gz]]);
+  assert.ok(Math.abs(p.y - 3.0) < 0.01 && Math.abs(p.x + 1.6) < 0.05, `Promenade: (${p.x.toFixed(2)}, ${p.y.toFixed(2)})`);
+  p = walk(p, [[gx, gz], ...line(sG, st.sTop + 1)]);
+  assert.ok(Math.abs(p.y - 6.0) < 0.01 && isAboard(p), `the gallery: feet y ${p.y.toFixed(2)}`);
 });
 
 test("'aboard' hold: the Flagship never departs in a simulated hour; released, it leaves >= 30 s later", () => {

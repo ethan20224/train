@@ -84,6 +84,7 @@ export type MaterialName =
   | 'flagshipPlaster'
   | 'flagshipBoucle'
   | 'groveBark'
+  | 'flagshipLeather'
   | 'trainPaint'
   | 'trainGold'
   | 'glass'

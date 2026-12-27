@@ -2,14 +2,15 @@ import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/types';
 import { FLAGSHIP, FLAGSHIP_EXTERIOR, FLAGSHIP_SECTION_IDS, PLAYER, flagshipOpenings, flagshipSectionLocal, type FlagshipSectionId } from '../../layout';
 import type { Region } from '../../player/regions';
-import { IX, defaultPlan, finishSection, rectDiff, sectionIndex, shellInto, type Rect2, type SectionBuild, type SectionPlan, type ShellContext } from './section';
+import { IX, defaultPlan, finishSection, sectionIndex, shellInto, type Rect2, type SectionBuild, type SectionPlan, type ShellContext } from './section';
 import { Parts, UP, cbox, tube, uniqSorted, type V3 } from './kit';
 import { interiorMaterials } from './materials';
 import { cornice, sconce } from './lamps';
-import { BAL, DOOR, RAIL, SKIRT, balustrade, door, planarPanels, planarRun, planarWall, wallHandrail, type Plane, type WallHole } from './joinery';
-import { STAIR, STAIR_RUN, buildStair, stairInfo, type StairInfo, type StairSpec } from './stairs';
+import { DOOR, RAIL, SKIRT, balustrade, door, planarPanels, planarRun, planarWall, wallHandrail, type Plane, type WallHole } from './joinery';
+import { buildStair, stairInfo, type StairInfo, type StairSpec } from './stairs';
 import { GROVE, buildGrove, type GroveBuild } from './sections/grove';
 import { BAY_LEN, bayHoles, buildBay, type Bay, type BayKind } from './bays';
+import { atriumPlan, buildAtrium } from './sections/atrium';
 
 /**
  * The Deck-2 Promenade (Phase 3 Task 2, spec §6.4): one continuous walk on the WEST side of Deck 2 through all 15
@@ -19,8 +20,8 @@ import { BAY_LEN, bayHoles, buildBay, type Bay, type BayKind } from './bays';
  * The inboard wall is walnut-panelled with closed, solid walnut doors and brass numerals to the rooms of Phases 4-6.
  *
  * Over the voids it becomes a gallery behind a glass balustrade (Library, Grove, Dining I) or a bridge (the Atrium:
- * a 2.2 m bridge down the middle, the two-storey portals open beside it); at the Bow it ends at a balustraded overlook
- * above the amphitheatre void; at the Stern at a closed double door. Straight stairs Deck 1 <-> 2 every two sections,
+ * straight on along the west side, open onto the floating stair's landing: sections/atrium.ts); at the Bow it ends at a balustraded overlook
+ * above the amphitheatre void; at the Stern at a closed double door. Stairs Deck 1 <-> 2 at least every two sections,
  * Deck 2 <-> 3 in the Racquet and Stern towers (stairs.ts). Balustrades stand exactly at the nav edges (inner face =
  * nav edge + wall clearance).
  */
@@ -45,8 +46,6 @@ export const PROMENADE = {
   runnerBorder: 0.06,
   /** Two-deck light well bottom over the promenade. */
   well: [-2.0, -0.45] as [number, number],
-  /** The Atrium bridge half-width (2.2 m between its balustrade faces). */
-  bridgeHalf: 1.2,
 } as const;
 
 // ------------------------------------------------------------------------------------------------ layout
@@ -108,26 +107,6 @@ export function promLayouts(): Map<FlagshipSectionId, PromLayout> {
   layoutCache = out;
   return out;
 }
-
-/** The Atrium: a bridge down the middle with full-width landings at both ends. */
-function atriumGeom(L: PromLayout, plan: SectionPlan): { solids: Rect2[]; l1: [number, number]; l2: [number, number]; stairFoot: number } {
-  const B = PROMENADE.bridgeHalf;
-  const za = plan.za;
-  const zEnd = L.z1 - 0.85;
-  // landing 1 starts 0.6 m into the Atrium: the Grove's void runs on across the joint (no slab edge on the joint plane)
-  const l1: [number, number] = [za + 0.6, za + 2.6];
-  const l2: [number, number] = [zEnd - 2.0, zEnd];
-  const solids: Rect2[] = [
-    { x0: -3, x1: PROMENADE.xEdge, z0: za, z1: l1[0] },
-    { x0: -3, x1: B, z0: l1[0], z1: l1[1] },
-    { x0: -B, x1: B, z0: l1[1], z1: l2[0] },
-    { x0: -3, x1: 3, z0: l2[0], z1: l2[1] },
-    { x0: -3, x1: 3, z0: zEnd, z1: plan.zb },
-  ];
-  return { solids, l1, l2, stairFoot: l2[0] - STAIR_RUN };
-}
-/** The Atrium's provisional stair (Task 4 replaces it with the floating stair): along the east wall up to landing 2. */
-const ATRIUM_STAIR = { x0: 1.45, x1: 2.72 } as const;
 
 /**
  * The bay rhythm of a section: a slot every ~4.2 m alternating an inboard place (banquette recess, art niche,
@@ -204,12 +183,7 @@ export function promenadePlan(id: FlagshipSectionId): { plan: SectionPlan; layou
     plan.holes[2].push({ x0: PROMENADE.xEdge, x1: 3, z0: v.z0, z1: v.z1 });
     plan.holes[3].push({ x0: -3, x1: 3, z0: v.z0, z1: v.z1 });
   }
-  if (v?.kind === 'atrium') {
-    const g = atriumGeom(L, plan);
-    plan.holes[2].push(...rectDiff({ x0: -3, x1: 3, z0: plan.za, z1: plan.zb }, g.solids));
-    // the provisional stair's well through landing 2 is not needed: it arrives at the landing's front edge
-    plan.holes[3].push({ x0: -3, x1: 3, z0: plan.za, z1: v.z1 });
-  }
+  if (v?.kind === 'atrium') atriumPlan(plan);
   if (v?.kind === 'bow') {
     plan.holes[2].push({ x0: -3, x1: 3, z0: v.z0, z1: v.z1 });
     plan.holes[3].push({ x0: -3, x1: 3, z0: v.z0, z1: v.z1 });
@@ -368,27 +342,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     bal([[-ctx.w(F[1] + 0.5, zc) + 0.03, zc], [xIn, zc]], F[1], [[0, 1]], { openB: true });
   }
   const grove: GroveBuild | null = v?.kind === 'grove' ? buildGrove(ctx) : null;
-  let atriumG: ReturnType<typeof atriumGeom> | null = null;
-  if (v?.kind === 'atrium') {
-    const g = (atriumG = atriumGeom(L, plan));
-    const B = PROMENADE.bridgeHalf;
-    const e = 0.065;
-    const zEnd = v.z1;
-    crossWall(zEnd, -1, 2, xIn);
-    crossWall(zEnd, -1, 3, -3);
-    partition(zEnd, -1, lab());
-    // east: L1's front (facing the Grove void), the bridge's east edge, landing 2's front up to the stair
-    const xw = (z: number): number => -ctx.w(F[1] + 0.5, z) + 0.03;
-    bal(
-      [[PROMENADE.xEdge - e, plan.za], [PROMENADE.xEdge - e, g.l1[0] + e], [B - e, g.l1[0] + e], [B - e, g.l2[0] + e], [ATRIUM_STAIR.x0 - BAL.capHW, g.l2[0] + e]],
-      F[1],
-      [[-1, 0], [0, 1], [-1, 0], [0, 1]],
-      { openA: true },
-    );
-    // west: L1's back over the portal void, the bridge's west edge, landing 2's front
-    bal([[xw(g.l1[1] - e), g.l1[1] - e], [-B + e, g.l1[1] - e], [-B + e, g.l2[0] + e], [xw(g.l2[0] + e), g.l2[0] + e]], F[1], [[0, -1], [1, 0], [0, 1]]);
-    regions.push(...atriumStair(ctx, g, bal));
-  }
+  const atrium = v?.kind === 'atrium' ? buildAtrium(ctx, v.z1, { bal, joinery: (p, u0, u1, h, yF) => lobbyLike(ctx, p, u0, u1, h, yF) }) : null;
 
   // ---------------------------------------------------------------- stairs
   for (const s of stairs) {
@@ -447,29 +401,15 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     const cx = PROMENADE.centreX;
     const zA = v?.kind === 'bow' ? v.z1 + 0.6 : plan.za;
     const zB = i === N - 1 ? plan.zb - 0.6 : plan.zb;
-    let rects: Rect2[] = [{ x0: cx - R, x1: cx + R, z0: zA, z1: zB }];
-    if (atriumG) {
-      const g = atriumG;
-      const zl1 = (g.l1[0] + g.l1[1]) / 2 + 0.25;
-      const zl2 = (g.l2[0] + g.l2[1]) / 2;
-      rects = [
-        { x0: cx - R, x1: cx + R, z0: zA, z1: zl1 + R },
-        { x0: cx - R, x1: R, z0: zl1 - R, z1: zl1 + R },
-        { x0: -R, x1: R, z0: zl1 - R, z1: zl2 + R },
-        { x0: cx - R, x1: R, z0: zl2 - R, z1: zl2 + R },
-        { x0: cx - R, x1: cx + R, z0: zl2 - R, z1: zB },
-      ];
-    }
+    const rects: Rect2[] = [{ x0: cx - R, x1: cx + R, z0: zA, z1: zB }];
     runner(ctx, rects, zA, zB, F[1]);
     // brass stair-rod edges along a straight runner
-    if (!atriumG) {
-      for (const x of [cx - R - 0.006, cx + R + 0.006]) {
-        const nR = Math.max(1, Math.ceil((zB - zA) / 0.25));
-        for (let k = 0; k < nR; k++) {
-          const a = zA + ((zB - zA) * k) / nR;
-          const b2 = zA + ((zB - zA) * (k + 1)) / nR;
-          tube(brass, [x, F[1] + 0.007, a], [x, F[1] + 0.007, b2], 0.0065, 8, [k === 0 && !(Math.abs(zA - plan.za) < 1e-9 && isJointA), k === nR - 1 && !(Math.abs(zB - plan.zb) < 1e-9 && isJointB)]);
-        }
+    for (const x of [cx - R - 0.006, cx + R + 0.006]) {
+      const nR = Math.max(1, Math.ceil((zB - zA) / 0.25));
+      for (let k = 0; k < nR; k++) {
+        const a = zA + ((zB - zA) * k) / nR;
+        const b2 = zA + ((zB - zA) * (k + 1)) / nR;
+        tube(brass, [x, F[1] + 0.007, a], [x, F[1] + 0.007, b2], 0.0065, 8, [k === 0 && !(Math.abs(zA - plan.za) < 1e-9 && isJointA), k === nR - 1 && !(Math.abs(zB - plan.zb) < 1e-9 && isJointB)]);
       }
     }
   }
@@ -482,35 +422,21 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
 
   // ---------------------------------------------------------------- regions (train-local)
   const [wx0, wx1] = PROMENADE.walk;
-  if (atriumG) {
-    const g = atriumG;
-    const B = PROMENADE.bridgeHalf;
-    const face = 0.1;
-    regions.push({ xMin: wx0, xMax: wx1, zMin: plan.za, zMax: g.l1[1] - face - C, y: F[1] });
-    regions.push({ xMin: wx0, xMax: B - face - C, zMin: g.l1[0] + face + C, zMax: g.l1[1] - face - C, y: F[1] });
-    regions.push({ xMin: -B + face + C, xMax: B - face - C, zMin: g.l1[0] + face + C, zMax: g.l2[1] - C, y: F[1] });
-    regions.push({ xMin: wx0, xMax: 2.8 - C, zMin: g.l2[0] + face + C, zMax: g.l2[1] - C, y: F[1] });
-    regions.push({ xMin: wx0, xMax: wx1, zMin: g.l2[0] + face + C, zMax: plan.zb, y: F[1] });
-  } else {
+  {
     const zA = v?.kind === 'bow' ? v.z1 + 0.1 + C : plan.za;
     const zB = i === N - 1 ? plan.zb - C : plan.zb;
     regions.push({ xMin: wx0, xMax: wx1, zMin: zA, zMax: zB, y: F[1], ...(navHoles.length ? { holes: navHoles } : {}) });
   }
   // Deck-1 hall under the Grove and the Atrium (the portals open onto it in Task 3)
   if (grove) regions.push(...grove.regions);
-  if (atriumG) {
-    const sf = atriumG.stairFoot;
-    regions.push({
-      xMin: -2.8 + C, xMax: 2.8 - C, zMin: plan.za, zMax: atriumG.l2[1] - C, y: F[0],
-      holes: [{ kind: 'rect', xMin: ATRIUM_STAIR.x0 - C - 0.02, xMax: 3, zMin: sf, zMax: atriumG.l2[1] }],
-    });
-  }
+  if (atrium) regions.push(...atrium.regions);
 
   const build = finishSection(ctx, regions);
   if (grove) {
     build.group.add(...grove.objects);
     build.meshes.push(...grove.meshes);
   }
+  if (atrium) build.group.add(...atrium.extras);
   return { ...build, balustrades: runs, layout: L, stairs, bays };
 }
 
@@ -609,75 +535,6 @@ function lobbyLike(ctx: ShellContext, p: Plane, u0: number, u1: number, holes: W
  */
 function balustradeOpen(ctx: ShellContext, pts: [number, number][], y: number, o: { openA?: boolean; openB?: boolean }): void {
   balustrade(ctx, pts, y, { a: o.openA, b: o.openB });
-}
-
-/** The Atrium's provisional straight stair (Deck 1 -> landing 2), open on its west side behind a sloped balustrade. */
-function atriumStair(ctx: ShellContext, g: ReturnType<typeof atriumGeom>, _bal: unknown): Region[] {
-  const tread = ctx.parts.get('stairs', 'flagshipTravertine', 'lightmap');
-  const stringer = ctx.parts.get('stringer', 'flagshipWalnut', 'lightmap');
-  const soffit = ctx.parts.get('stairSoffit', 'flagshipPlaster', 'lightmap');
-  const brass = ctx.parts.get('brass', 'brass', 'vertex');
-  const bronze = ctx.parts.get('bronze', 'bronze', 'vertex');
-  const glass = ctx.parts.get('glazing', 'glassInterior', 'vertex');
-  const { x0, x1 } = ATRIUM_STAIR;
-  const zA = g.stairFoot;
-  const zB = g.l2[0];
-  const yL = F[0];
-  const yH = F[1];
-  const rise = (yH - yL) / STAIR.risers;
-  for (let k = 1; k <= STAIR.risers; k++) {
-    const zr = zA + (k - 1) * STAIR.going;
-    const yb = yL + (k - 1) * rise;
-    const yt = yL + k * rise;
-    if (k < STAIR.risers) tread.poly([[x0, yb, zr], [x1, yb, zr], [x1, yt, zr], [x0, yt, zr]], [0, 0, -1]);
-    // (the 17th riser is the landing's slab edge)
-    if (k < STAIR.risers) {
-      tread.poly([[x0, yt, zr], [x1, yt, zr], [x1, yt, zr + STAIR.going], [x0, yt, zr + STAIR.going]], UP);
-      cbox(brass, x0 + 0.04, x1 - 0.04, yt, yt + 0.004, zr + 0.015, zr + 0.045, 0.0015, ['y-']);
-    }
-  }
-  // stringers (both faces) and the sloped plaster soffit under the flight: a 0.3 m deep waist below the nosing line
-  const nose = (z: number): number => yL + rise + ((z - zA) * rise) / STAIR.going;
-  const under = (z: number): number => Math.max(yL, nose(z) - 0.42);
-  const zs: number[] = [];
-  for (let k = 0; k <= STAIR.risers - 1; k++) zs.push(zA + k * STAIR.going);
-  const stepTop = (z: number): number => yL + rise * Math.min(STAIR.risers, Math.floor((z - zA) / STAIR.going + 1e-9) + 1);
-  for (const [x, dir] of [[x0, -1], [x1, 1]] as const) {
-    for (let k = 0; k + 1 < zs.length; k++) {
-      const za = zs[k]!;
-      const zb = zs[k + 1]!;
-      const ytop = stepTop(za);
-      stringer.poly([[x, under(za), za], [x, under(zb), zb], [x, ytop, zb], [x, ytop, za]], [dir, 0, 0]);
-    }
-  }
-  // soffit: from where the waist leaves the floor up to the landing, then a short riser to the slab's underside
-  const zLift = zA + (0.42 - rise) * (STAIR.going / rise);
-  soffit.poly([[x0, yL, Math.max(zA, zLift)], [x1, yL, Math.max(zA, zLift)], [x1, under(zB), zB], [x0, under(zB), zB]], [0, -1, -0.5]);
-  soffit.poly([[x0, under(zB), zB], [x1, under(zB), zB], [x1, Cl[0], zB], [x0, Cl[0], zB]], [0, 0, -1]);
-  // sloped balustrade on the west stringer: posts, glass bays, a brass cap following the pitch
-  const xb = x0 + BAL.capHW;
-  const posts = [zA + 0.12, zA + 1.5, zA + 3.0, zB - 0.06];
-  for (const zp of posts) cbox(bronze, xb - BAL.postHW, xb + BAL.postHW, nose(zp) + 0.0, nose(zp) + 0.95, zp - BAL.postHW, zp + BAL.postHW, 0.006, ['y-', 'y+']);
-  for (let k = 0; k + 1 < posts.length; k++) {
-    const za = posts[k]! + BAL.postHW + 0.01;
-    const zb = posts[k + 1]! - BAL.postHW - 0.01;
-    glass.poly([[xb, nose(za) + 0.07, za], [xb, nose(zb) + 0.07, zb], [xb, nose(zb) + 0.95, zb], [xb, nose(za) + 0.95, za]], [-1, 0, 0]);
-  }
-  const ra = posts[0]!;
-  const rb = posts[posts.length - 1]!;
-  const n = 8;
-  for (let k = 0; k < n; k++) {
-    const za = ra + ((rb - ra) * k) / n;
-    const zb = ra + ((rb - ra) * (k + 1)) / n;
-    tube(brass, [xb, nose(za) + 0.975, za], [xb, nose(zb) + 0.975, zb], 0.024, 10, [k === 0, k === n - 1]);
-  }
-  const regions: Region[] = [
-    {
-      xMin: x0 + BAL.capHW * 2 + C, xMax: x1 - C, zMin: zA - C - 0.05, zMax: zB + 0.1 + C + 0.2, y: yL,
-      ramp: { axis: 'z', from: zA, to: zB, yFrom: yL, yTo: yH },
-    },
-  ];
-  return regions;
 }
 
 /** The wool runner: union of rects, a cream border round a green field, 8 mm proud; no edge faces at joints. */

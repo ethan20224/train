@@ -17,6 +17,7 @@
     "flagshipPlaster":    { "asset": "beige_wall_001",         "res": "1k", "metersPerTile": 3.0,   "note": "Flagship: smooth warm off-white painted plaster, lightened in library" },
     "flagshipBoucle":     { "asset": "curly_teddy_natural",    "res": "1k", "metersPerTile": 0.336, "note": "Flagship: cream bouclé-like loop fabric for upholstery (Task 5 furniture)" },
     "groveBark":          { "asset": "trident_maple_bark",     "res": "1k", "metersPerTile": 1.8,   "note": "Flagship Grove: maple bark, fine vertical ridges, lifted to grey-brown in library" },
+    "flagshipLeather":    { "asset": "brown_leather",          "res": "1k", "metersPerTile": 0.4,   "note": "Flagship: pebbled full-grain hide for armchairs, trunks and cases, tinted per use (seamless; fabric_leather_02 has a stitched seam, leather_white is flat)" },
     "strata":         { "asset": "dark_rock_02",       "res": "1k", "metersPerTile": 2.0,  "note": "Meridian Deep void strata: stratified/striated fractured rock (Poly Haven tags stratified, striated, fissured), cool dark grey; chosen over rock_06 (yellow) and marble_cliff_* (drone scale 4-20 m tiles). No clean pale limestone/plaster set exists (plastered_stone_wall is crumbling), so honedLimestone reuses wallStone desaturated" }
   }
 }

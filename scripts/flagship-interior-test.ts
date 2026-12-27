@@ -6,6 +6,8 @@ import { FLAGSHIP, FLAGSHIP_SECTION_IDS, PLAYER, flagshipOpenings, flagshipSecti
 import { IX, bodyHalfWidth, buildShell, flagshipDockedOffset, innerHalfWidth, type SectionBuild, type SectionPlan } from '../src/flagship/interior/section';
 import { PROMENADE, buildPromenade, type PromenadeBuild } from '../src/flagship/interior/promenade';
 import { STAIR, STAIR_RUN } from '../src/flagship/interior/stairs';
+import { ATRIUM, atriumStairPath } from '../src/flagship/interior/sections/atrium';
+import { SWEEP } from '../src/flagship/interior/sweepStair';
 import { BAL } from '../src/flagship/interior/joinery';
 import { BAY } from '../src/flagship/interior/bays';
 import { heightAt, resolve, setTrainRegions } from '../src/player/navigation';
@@ -59,7 +61,7 @@ export function trisOf(meshes: readonly THREE.Mesh[]): Tri[] {
 
 /** Coplanar (within 1 mm), overlapping triangle pairs, either facing. */
 export function coplanarOverlaps(T: readonly Tri[]): string[] {
-  const cell = 1;
+  const cell = 0.25; // furnished rooms put thousands of small triangles in a cubic metre
   const grid = new Map<string, number[]>();
   T.forEach((t, i) => {
     for (let x = Math.floor(t.min.x / cell); x <= Math.floor(t.max.x / cell); x++)
@@ -110,7 +112,7 @@ export function hygiene(build: SectionBuild, label: string): void {
   const meshes = build.meshes.filter((m) => !isOrganic(m));
   for (const m of meshes) {
     assert.ok((INTERIOR_MATS as readonly string[]).includes(m.userData.mat as string), `${m.name}: mat ${String(m.userData.mat)}`);
-    assert.ok(m.userData.bake === 'lightmap' || m.userData.bake === 'vertex', `${m.name}: bake ${String(m.userData.bake)}`);
+    assert.ok(['lightmap', 'vertex', 'leaf'].includes(m.userData.bake as string), `${m.name}: bake ${String(m.userData.bake)}`);
     for (const a of ['position', 'normal', 'uv']) assert.ok(m.geometry.getAttribute(a), `${m.name} lacks ${a}`);
   }
   const T = trisOf(meshes);
@@ -143,7 +145,9 @@ export function hygiene(build: SectionBuild, label: string): void {
       assert.ok(l <= 0.2501 * 1.01, `${label} ${m.name}: vertex-baked edge ${l.toFixed(3)} m`);
     }
   }
-  const over = coplanarOverlaps(T);
+  // petals and leaves cross each other by nature; everything built must not
+  const leafy = new Set(meshes.filter((m) => m.userData.bake === 'leaf').map((m) => m.name));
+  const over = coplanarOverlaps(T.filter((t) => !leafy.has(t.mesh)));
   const byPair = new Map<string, { n: number; ex: string }>();
   for (const b of over) { const [k, at] = b.split(' at ') as [string, string]; const e = byPair.get(k) ?? { n: 0, ex: at }; e.n++; byPair.set(k, e); }
   assert.equal(over.length, 0, `${label}: ${over.length} coplanar overlaps: ${[...byPair].slice(0, 8).map(([k, v]) => `${k} x${v.n} (e.g. ${v.ex})`).join('; ')}`);
@@ -296,11 +300,15 @@ const push = (p: THREE.Vector3, lx: number, lz: number): THREE.Vector3 => {
 };
 const L = (id: string): PromenadeBuild => prom.find((b) => b.id === id)!;
 const cx = PROMENADE.centreX;
-const atr = L('atrium');
-const atrZ = { l1: (atr.layout.z0 - 0.3 + 1.6), l2: atr.layout.z1 - 0.85 - 1.0 };
-const promRoute: [number, number][] = [
-  [cx, atrZ.l1], [0, atrZ.l1], [0, atrZ.l2], [cx, atrZ.l2], [cx, IX.sternEndZ - 0.45],
-];
+const promRoute: [number, number][] = [[cx, IX.sternEndZ - 0.45]];
+/** The Atrium's floating stair: points on its centre line (train-local x, z) from s = a to b. */
+const sweep = atriumStairPath();
+const along = (a: number, b: number): [number, number][] => {
+  const n = Math.ceil(Math.abs(b - a) / 0.25);
+  return Array.from({ length: n + 1 }, (_, k) => sweep.at(a + ((b - a) * k) / n).p);
+};
+const sGate = (sweep.sLand0 + sweep.sLand1) / 2;
+const zGate = sweep.at(sGate).p[1];
 
 test('walk the whole Promenade nose -> tail and back on Deck 2', () => {
   const start = W(cx, IX.floor[1], 11.2);
@@ -309,7 +317,7 @@ test('walk the whole Promenade nose -> tail and back on Deck 2', () => {
   const end = there[there.length - 1]!;
   assert.ok(end.z - OZ > IX.sternEndZ - 0.5, `reached the Stern (${(end.z - OZ).toFixed(2)})`);
   for (const q of there) assert.ok(Math.abs(q.y - Y2) < 1e-6, `left Deck 2 at local z ${(q.z - OZ).toFixed(2)} (y ${q.y})`);
-  const back = walk(end, [[cx, atrZ.l2], [0, atrZ.l2], [0, atrZ.l1], [cx, atrZ.l1], [cx, 11.2]], 'tail->nose');
+  const back = walk(end, [[cx, 11.2]], 'tail->nose');
   const b = back[back.length - 1]!;
   assert.ok(b.z - OZ < 11.3, `back at the Bow (${(b.z - OZ).toFixed(2)})`);
   for (const q of back) assert.ok(Math.abs(q.y - Y2) < 1e-6, 'stayed on Deck 2 on the way back');
@@ -317,7 +325,7 @@ test('walk the whole Promenade nose -> tail and back on Deck 2', () => {
   console.log(`     walked ${len.toFixed(0)} m nose->tail`);
 });
 
-test('every stair, both ways (Deck 1 <-> 2, Deck 2 <-> 3, the Atrium stair)', () => {
+test('every stair, both ways (Deck 1 <-> 2, Deck 2 <-> 3, the Atrium\'s floating stair 1 <-> 2 <-> 3)', () => {
   let n = 0;
   for (const b of prom) {
     for (const s of b.stairs) {
@@ -342,15 +350,34 @@ test('every stair, both ways (Deck 1 <-> 2, Deck 2 <-> 3, the Atrium stair)', ()
       n++;
     }
   }
-  // the Atrium's provisional stair: landing 2 -> the hall -> back
-  const ax = (1.45 + 0.07 + 2.72) / 2;
-  const l2a = atr.layout.z1 - 0.85 - 2.0;
-  const fromL2 = walk(W(cx, IX.floor[1], atrZ.l2), [[ax, atrZ.l2], [ax, l2a - STAIR_RUN - 1.0]], 'atrium stair down');
-  const hall = fromL2[fromL2.length - 1]!;
-  assert.ok(Math.abs(hall.y - (IX.floor[0] + OY)) < 1e-6, `atrium stair reaches the hall (y ${hall.y})`);
-  const back = walk(hall, [[ax, atrZ.l2], [cx, atrZ.l2]], 'atrium stair up');
-  assert.ok(Math.abs(back[back.length - 1]!.y - Y2) < 1e-6);
-  n++;
+  // the Atrium's floating stair: hall -> landing -> Promenade -> landing -> Deck 3 gallery, and all the way back
+  const Y1 = IX.floor[0] + OY, Y3 = IX.floor[2] + OY;
+  const hall = W(sweep.at(-1.3).p[0], IX.floor[0], sweep.at(-1.3).p[1]);
+  assert.ok(heightAt(hall.x, hall.z, Y1) !== null, 'the hall before the first step is walkable');
+  const up1 = walk(hall, along(-1, sGate), 'floating stair, Deck 1 -> 2');
+  assert.ok(Math.abs(up1[up1.length - 1]!.y - Y2) < 1e-6, `landing at y ${up1[up1.length - 1]!.y}`);
+  const off2 = walk(up1[up1.length - 1]!, [[cx, zGate]], 'landing -> Promenade');
+  assert.ok(Math.abs(off2[off2.length - 1]!.y - Y2) < 1e-6 && Math.abs(off2[off2.length - 1]!.x - OX - cx) < 0.05, 'off the landing onto the Promenade');
+  const up2 = walk(off2[off2.length - 1]!, [[ATRIUM.xBack, zGate], ...along(sGate, sweep.sTop + 1.2)], 'floating stair, Deck 2 -> 3');
+  assert.ok(Math.abs(up2[up2.length - 1]!.y - Y3) < 1e-6, `gallery at y ${up2[up2.length - 1]!.y}`);
+  const dn = walk(up2[up2.length - 1]!, along(sweep.sTop + 1.2, -1.2), 'floating stair, Deck 3 -> 1');
+  assert.ok(Math.abs(dn[dn.length - 1]!.y - Y1) < 1e-6, `back in the hall at y ${dn[dn.length - 1]!.y}`);
+  for (const t of [up1, up2, dn]) for (let k = 1; k < t.length; k++) assert.ok(Math.abs(t[k]!.y - t[k - 1]!.y) < 0.12, `floating stair: a step of ${(t[k]!.y - t[k - 1]!.y).toFixed(3)} m between samples`);
+  // held between its glass: pushing sideways anywhere on the ribbon never leaves it
+  for (let q = 0.4; q < sweep.sTop; q += 0.45) {
+    const [px, pz] = sweep.at(q).p;
+    const { r } = sweep.at(q);
+    const open = q > sweep.sLand0 - 0.4 && q < sweep.sLand1 + 0.4;
+    for (const sd of [-1, 1]) {
+      if (open && sd > 0) continue;
+      const e = push(W(px, sweep.walkY(q), pz), px + r[0] * sd * 1.5, pz + r[1] * sd * 1.5);
+      const [ex, ez] = [e.x - OX - px, e.z - OZ - pz];
+      // it may slide along the glass; it must stay on the ribbon's band and at its height
+      assert.ok(Math.abs(e.y - (sweep.walkY(q) + OY)) < 2.2 && heightAt(e.x, e.z, e.y) !== null, `pushed off the stair at s ${q.toFixed(2)}`);
+      if (q < 3.6 || q > sweep.sLand1 + 0.5) assert.ok(Math.abs(ex * r[0] + ez * r[1]) <= SWEEP.width / 2 - SWEEP.wall - SWEEP.clear + 0.02, `through the glass at s ${q.toFixed(2)}: ${Math.abs(ex * r[0] + ez * r[1]).toFixed(2)}`);
+    }
+  }
+  n += 2;
   assert.ok(n >= 10, `${n} stairs`);
   // spacing: a Deck 1 <-> 2 stair at least every two sections (section indices, the Atrium included)
   const idx = prom.map((b, i) => (b.stairs.some((s) => s.spec.kind === 'down') || b.id === 'atrium' ? i : -1)).filter((i) => i >= 0);
@@ -379,13 +406,6 @@ test('cannot enter voids or closed rooms', () => {
       const q = push(W(cx, IX.floor[1], 12), cx, 4);
       assert.ok(q.z - OZ >= v.z1 + 0.1 + 0.4 - 1e-3, `bow: over the balustrade to z ${(q.z - OZ).toFixed(2)}`);
     }
-    if (v?.kind === 'atrium') {
-      const zc = (atrZ.l1 + atrZ.l2) / 2;
-      const w = push(W(0, IX.floor[1], zc), -2.5, zc);
-      const e = push(W(0, IX.floor[1], zc), 2.5, zc);
-      assert.ok(w.x - OX >= -PROMENADE.bridgeHalf + 0.1 + 0.4 - 1e-3 && e.x - OX <= PROMENADE.bridgeHalf - 0.1 - 0.4 + 1e-3, `atrium bridge edges ${(w.x - OX).toFixed(2)} / ${(e.x - OX).toFixed(2)}`);
-      assert.ok(Math.abs(w.y - Y2) < 1e-6 && Math.abs(e.y - Y2) < 1e-6);
-    }
     // stair lobbies are closed: push through every partition from the lobby
     for (const s of b.stairs) {
       const zA = s.spec.zFoot;
@@ -402,6 +422,46 @@ test('cannot enter voids or closed rooms', () => {
         }
       }
     }
+  }
+});
+
+test('Atrium: the mezzanine and the gallery end at their curved edges; the Trunk Room, the lounge and its furniture', () => {
+  const Y1 = IX.floor[0] + OY, Y3 = IX.floor[2] + OY;
+  const walkable = (x: number, z: number, y: number): boolean => { const h = heightAt(x + OX, z + OZ, y); return h !== null && Math.abs(h - y) < 0.3; };
+  // Deck 2: from the Promenade round onto the mezzanine; the void in front of it and beside the bridge is not walkable
+  const mz = walk(W(cx, IX.floor[1], 188), [[cx, 190.4], [0.9, 190.4], [0.9, 197.5]], 'onto the mezzanine');
+  assert.ok(Math.abs(mz[mz.length - 1]!.y - Y2) < 1e-6);
+  for (const [x, z] of [[0.6, 187.9], [1.5, 188.9], [2.3, 189.3], [0.3, 188.6], [-0.35, 186], [1.3, 175]] as const) assert.ok(!walkable(x, z, Y2), `Deck 2 walkable over the void at (${x}, ${z})`);
+  // Deck 3: a sweep across the edge finds the floor only behind the upstand (0.055 m) and the wall clearance
+  const w3 = innerHalfWidth(6, IX.floor[2], ATRIUM.galEdge);
+  let nE = 0;
+  for (const s of [-1, 1] as const) {
+    const xs = ATRIUM.xBack + (s * SWEEP.width) / 2;
+    const rx = Math.abs(s * w3 - xs), rz = ATRIUM.galEdge - sweep.zTop;
+    for (let t = 0.3; t < 1.35; t += 0.05) {
+      const ex = s * w3 - s * rx * Math.sin(t), ez = sweep.zTop + rz * Math.cos(t);
+      let nx = -s * Math.sin(t) / rx, nz = Math.cos(t) / rz;
+      const l = Math.hypot(nx, nz); nx /= l; nz /= l;
+      const inX = Math.abs(ex + nx * 0.5) < 2.706 - 0.42;
+      const off = SWEEP.wall + PLAYER.wallClearance;
+      assert.ok(!walkable(ex + nx * (off - 0.04), ez + nz * (off - 0.04), Y3) || Math.abs(ex + nx * off - ATRIUM.xBack) < 0.32, `Deck 3 edge too generous at (${ex.toFixed(2)}, ${ez.toFixed(2)})`);
+      if (inX) { assert.ok(walkable(ex + nx * (off + 0.04), ez + nz * (off + 0.04), Y3), `Deck 3 edge short at (${ex.toFixed(2)}, ${ez.toFixed(2)})`); nE++; }
+    }
+  }
+  assert.ok(nE > 20, `${nE} gallery edge samples`);
+  assert.ok(!walkable(-1.5, 186, Y3) && !walkable(2, 186, Y3) && !walkable(0, 180, Y3), 'Deck 3 walkable over the void');
+  const g3 = walk(W(0.45, IX.floor[2], 188.4), [[0.45, 190], [0.45, 197.8]], 'along the gallery');
+  assert.ok(Math.abs(g3[g3.length - 1]!.y - Y3) < 1e-6);
+  // Deck 1: portal -> Trunk Room and back; portal -> under the ribbon -> the Grove's hall
+  const tr = walk(W(0, IX.floor[0], ATRIUM.portalZ), [[0, 188.6], [0, 191], [-1.1, 193], [-1.1, 197.6], [0.2, 197.6]], 'into the Trunk Room');
+  assert.ok(Math.abs(tr[tr.length - 1]!.z - OZ - 197.6) < 0.05);
+  walk(tr[tr.length - 1]!, [[-1.1, 197.6], [-1.1, 193], [0, 191], [0, ATRIUM.portalZ], [-1.6, 180], [-1.6, 170]], 'back through the hall to the Grove');
+  // the glass front stops you beside the doorway, the furniture everywhere
+  const glassZ = push(W(1.6, IX.floor[0], 187.8), 1.6, 191).z - OZ;
+  assert.ok(glassZ < ATRIUM.screenZ - 0.3, `through the Trunk Room's glass to z ${glassZ.toFixed(2)}`);
+  for (const [what, x, z] of [['settee', 0.45, 172.75], ['tea table', 0.45, 174.32], ['tub chair', -0.72, 174.75], ['tub chair', 1.62, 174.7], ['flowers', -0.6, 181.2], ['trolley', 0.42, 194.6], ['west rack', -2.3, 194], ['east rack', 2.3, 194], ['stair foot', 2.15, 181.5]] as const) {
+    const h = heightAt(x + OX, z + OZ, Y1);
+    assert.ok(h === null || Math.abs(h - Y1) > 0.25, `${what} at (${x}, ${z}) is walkable`);
   }
 });
 
@@ -441,6 +501,8 @@ test('balustrades stand exactly at the nav edges', () => {
         assert.ok(heightAt(ix, iz, yW) !== null, `${b.id}: not walkable just inside the nav edge at (${(ix - OX).toFixed(2)}, ${(iz - OZ).toFixed(2)})`);
         assert.ok(heightAt(ox, oz, yW) === null || Math.abs(heightAt(ox, oz, yW)! - yW) > 0.5, `${b.id}: walkable inside the clearance at (${(ox - OX).toFixed(2)}, ${(oz - OZ).toFixed(2)})`);
         const hv = heightAt(vx, vz, yW);
+        // (the Atrium stair's landing lies level beside the bridge, behind its own glass)
+        if (b.id === 'atrium' && pz > ATRIUM.zTurn - 1.5 && pz < ATRIUM.zTurn + SWEEP.landing + 1.5) continue;
         assert.ok(hv === null || Math.abs(hv - yW) > 0.5, `${b.id}: walkable beyond the balustrade at (${(vx - OX).toFixed(2)}, ${(vz - OZ).toFixed(2)})`);
         n++;
       }
