@@ -8,6 +8,7 @@ import { interiorMaterials } from './materials';
 import { BAL, DOOR, RAIL, SKIRT, balustrade, door, planarPanels, planarRun, planarWall, wallHandrail, type Plane, type WallHole } from './joinery';
 import { STAIR, STAIR_RUN, buildStair, stairInfo, type StairInfo, type StairSpec } from './stairs';
 import { BAY_LEN, bayHoles, buildBay, type Bay, type BayKind } from './bays';
+import { STERN, buildStern, sternPlan, type SternBuild } from './sections/stern';
 
 /**
  * The Deck-2 Promenade (Phase 3 Task 2, spec §6.4): one continuous walk on the WEST side of Deck 2 through all 15
@@ -18,7 +19,7 @@ import { BAY_LEN, bayHoles, buildBay, type Bay, type BayKind } from './bays';
  *
  * Over the voids it becomes a gallery behind a glass balustrade (Library, Grove, Dining I) or a bridge (the Atrium:
  * a 2.2 m bridge down the middle, the two-storey portals open beside it); at the Bow it ends at a balustraded overlook
- * above the amphitheatre void; at the Stern at a closed double door. Straight stairs Deck 1 <-> 2 every two sections,
+ * above the amphitheatre void; at the Stern in a portal into the drawing room (sections/stern.ts). Straight stairs Deck 1 <-> 2 every two sections,
  * Deck 2 <-> 3 in the Racquet and Stern towers (stairs.ts). Balustrades stand exactly at the nav edges (inner face =
  * nav edge + wall clearance).
  */
@@ -65,7 +66,7 @@ const STAIR_SECTIONS: Partial<Record<FlagshipSectionId, { down?: number; up?: nu
   dining2: { down: 8 },
   racquet: { down: 8, up: 17 },
   suites1: { down: 8 },
-  stern: { down: 8, up: 17 },
+  stern: { down: 7, up: 2 },
 };
 /** Inboard-wall doors per section: offset from the section start, width (doubles for public rooms). */
 const DOORS: Partial<Record<FlagshipSectionId, [number, number][]>> = {
@@ -79,7 +80,6 @@ const DOORS: Partial<Record<FlagshipSectionId, [number, number][]>> = {
   nightLounge: [[6.0, 1.5], [21.0, 1.5]],
   suites1: [[3.0, DOOR.w], [21.5, DOOR.w]],
   suites2: [[6.0, DOOR.w], [21.0, DOOR.w]],
-  stern: [[3.4, DOOR.w]],
 };
 
 let layoutCache: Map<FlagshipSectionId, PromLayout> | null = null;
@@ -100,7 +100,7 @@ export function promLayouts(): Map<FlagshipSectionId, PromLayout> {
     const stairs: StairSpec[] = [];
     const st = STAIR_SECTIONS[id];
     if (st?.down !== undefined) stairs.push({ kind: 'down', zFoot: z0 + st.down, labels: [next(), next(), next()] });
-    if (st?.up !== undefined) stairs.push({ kind: 'up', zFoot: z0 + st.up, labels: [next(), next(), next()] });
+    if (st?.up !== undefined) stairs.push({ kind: 'up', zFoot: z0 + st.up, labels: [next(), next(), next()], ...(id === 'stern' ? { hallTo: STERN.upperWall } : {}) });
     out.set(id, { id, z0, z1, void: v, stairs, doors });
   }
   layoutCache = out;
@@ -139,7 +139,7 @@ export function promBays(L: PromLayout, plan: SectionPlan, stairs: StairInfo[]):
   const inBlocked: [number, number][] = [];
   const outBlocked: [number, number][] = [];
   const end0 = v?.kind === 'bow' ? v.z1 + 0.9 : plan.za + 1.5;
-  const end1 = plan.zb - (i === N - 1 ? 1.2 : 1.5);
+  const end1 = i === N - 1 ? STERN.entry - 1.2 : plan.zb - 1.5;
   for (const d of L.doors) inBlocked.push([d.z - d.w / 2 - DOOR.arch - 0.3, d.z + d.w / 2 + DOOR.arch + 0.3]);
   for (const s of stairs) inBlocked.push([s.gap[0] - 0.4, Math.max(s.gap[1], s.hole.z1) + 0.4]); // an up-stair tunnel runs on behind the wall
   if (v?.kind === 'gallery' || v?.kind === 'grove') inBlocked.push([v.z0 - 0.6, v.z1 + 0.6]);
@@ -215,7 +215,7 @@ export function promenadePlan(id: FlagshipSectionId): { plan: SectionPlan; layou
   const stairs = L.stairs.map(stairInfo);
   for (const s of stairs) plan.holes[s.spec.kind === 'down' ? 2 : 3].push(s.hole);
   if (flagshipOpenings(id).some((o) => o.kind === 'roofGlass') && plan.decks === 2) plan.wellBottom = PROMENADE.well;
-  if (id === 'stern') plan.endWallSkip = [2];
+  if (id === 'stern') sternPlan(plan);
   // cross walls close each void end that is not a joint (the shell's wall runs stop against them)
   if (v?.kind === 'gallery') plan.crossWallZ = [v.z0, v.z1];
   if (v?.kind === 'grove') plan.crossWallZ = [v.z0];
@@ -272,7 +272,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
   for (const s of stairs) gaps.push({ z0: s.gap[0], z1: s.gap[1], kind: 'stair' });
   for (const b of bays) if (b.kind === 'recess') gaps.push({ z0: b.z0, z1: b.z1, kind: 'void' });
   const wallStart = v?.kind === 'bow' ? v.z1 : plan.za;
-  const wallEnd = plan.zb;
+  const wallEnd = i === N - 1 ? STERN.entry : plan.zb;
   gaps.sort((a, b) => a.z0 - b.z0);
   const spans: [number, number][] = [];
   {
@@ -292,10 +292,10 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     const holes = [...doorHoles, ...nicheHoles];
     planarWall(ctx, inb, sa, sb, F[1], Cl[1], F[1] + IX.datum, holes, DOOR.reveal);
     // a cove pelmet along the top of the inboard wall (light washes the ceiling from both edges)
-    pelmet(ctx, sa, sb, !(Math.abs(sa - plan.za) < 1e-9 && isJointA), !(Math.abs(sb - plan.zb) < 1e-9 && (isJointB || i === N - 1)));
+    pelmet(ctx, sa, sb, !(Math.abs(sa - plan.za) < 1e-9 && isJointA), !(Math.abs(sb - wallEnd) < 1e-9 && (isJointB || i === N - 1)));
     // returns where the wall stops at a gap (never at a joint / the Bow cross wall, which carry on in the same plane)
     const capA = !(Math.abs(sa - plan.za) < 1e-9 && isJointA) && !(v?.kind === 'bow' && Math.abs(sa - v.z1) < 1e-9);
-    const capB = !(Math.abs(sb - plan.zb) < 1e-9 && isJointB) && !(i === N - 1 && Math.abs(sb - plan.zb) < 1e-9);
+    const capB = !(Math.abs(sb - plan.zb) < 1e-9 && isJointB) && !(i === N - 1 && Math.abs(sb - wallEnd) < 1e-9);
     const wallsW = parts.get('walls', 'flagshipWalnut', 'lightmap');
     const ret = (z: number, dir: number): void => {
       wallsW.poly([[xIn, F[1], z], [xIn + PROMENADE.wallT, F[1], z], [xIn + PROMENADE.wallT, Cl[1], z], [xIn, Cl[1], z]], [0, 0, dir]);
@@ -318,7 +318,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
       const atDoorA = doorHoles.some((h) => Math.abs(h.u1 + DOOR.arch - a) < 1e-9);
       const atDoorB = doorHoles.some((h) => Math.abs(h.u0 - DOOR.arch - b) < 1e-9);
       const atBowA = v?.kind === 'bow' && Math.abs(a - v.z1) < 1e-9;
-      const atSternB = i === N - 1 && Math.abs(b - plan.zb) < 1e-9;
+      const atSternB = i === N - 1 && Math.abs(b - wallEnd) < 1e-9;
       const crossA = gapAtA?.kind === 'void' && Math.abs(a - sa) < 1e-9;
       const crossB = gapAtB?.kind === 'void' && Math.abs(b - sb) < 1e-9;
       const cA = !(atJointA || atDoorA || atBowA || crossA);
@@ -393,19 +393,14 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     if (s.balustrade) bal([[PROMENADE.xEdge - 0.065, s.balustrade[0]], [PROMENADE.xEdge - 0.065, s.balustrade[1]]], F[1], [[-1, 0]], { openA: true });
   }
 
-  // ---------------------------------------------------------------- Stern: the Promenade ends at a closed double door
-  if (i === N - 1) {
-    const p: Plane = { axis: 'z', at: plan.zb, dir: -1 };
-    const h = door(ctx, p, PROMENADE.centreX, F[1], String(promDoorCount() + 1), 1.5);
-    planarWall(ctx, p, -3, 3, F[1], Cl[1], F[1] + IX.datum, [h], DOOR.reveal);
-    lobbyLike(ctx, p, -2.8, xIn, [h], F[1]);
-  }
+  // ---------------------------------------------------------------- Stern: the Promenade ends in the drawing room's portal
+  const stern: SternBuild | null = i === N - 1 ? buildStern(ctx) : null;
 
   // ---------------------------------------------------------------- outboard handrail (brackets on the piers)
   {
     const yR = F[1] + 0.9;
     const zA = v?.kind === 'bow' ? v.z1 + 0.15 : plan.za;
-    const zB = plan.zb - (i === N - 1 ? 0.06 : 0);
+    const zB = i === N - 1 ? STERN.entry - 0.3 : plan.zb;
     const off = 0.075;
     const xr = (z: number): number => -(ctx.w(yR, z) - off);
     const xb = (z: number): number => -ctx.w(yR - 0.06 + 0.03, z); // the rose sits on the wall at its top edge (the wall leans in)
@@ -436,7 +431,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     const R = PROMENADE.runnerHalf;
     const cx = PROMENADE.centreX;
     const zA = v?.kind === 'bow' ? v.z1 + 0.6 : plan.za;
-    const zB = i === N - 1 ? plan.zb - 0.6 : plan.zb;
+    const zB = i === N - 1 ? STERN.entry - 0.45 : plan.zb;
     let rects: Rect2[] = [{ x0: cx - R, x1: cx + R, z0: zA, z1: zB }];
     if (atriumG) {
       const g = atriumG;
@@ -483,7 +478,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     regions.push({ xMin: wx0, xMax: wx1, zMin: g.l2[0] + face + C, zMax: plan.zb, y: F[1] });
   } else {
     const zA = v?.kind === 'bow' ? v.z1 + 0.1 + C : plan.za;
-    const zB = i === N - 1 ? plan.zb - C : plan.zb;
+    const zB = i === N - 1 ? STERN.entry - C : plan.zb;
     regions.push({ xMin: wx0, xMax: wx1, zMin: zA, zMax: zB, y: F[1], ...(navHoles.length ? { holes: navHoles } : {}) });
   }
   // Deck-1 hall under the Grove and the Atrium (the portals open onto it in Task 3)
@@ -496,7 +491,9 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     });
   }
 
+  if (stern) regions.push(...stern.regions);
   const build = finishSection(ctx, regions);
+  if (stern) build.group.add(...stern.extras);
   return { ...build, balustrades: runs, layout: L, stairs, bays };
 }
 
@@ -555,13 +552,6 @@ function threshold(ctx: ShellContext, zm: number, dir: 1 | -1): void {
   for (let k = 0; k + 1 < ys.length; k++) beam.poly([[wo(ys[k]!), ys[k]!, zf], [xIn, ys[k]!, zf], [xIn, ys[k + 1]!, zf], [wo(ys[k + 1]!), ys[k + 1]!, zf]], [0, 0, dir]);
   // brass edge line under the free edge
   cbox(brass, wo(yb) + 0.01, xIn - 0.01, yb - 0.004, yb, z2 - (dir > 0 ? 0.012 : 0), z2 + (dir > 0 ? 0 : 0.012), 0.001, ['y+']);
-}
-
-/** Number of door labels allotted by the layouts (the Stern's end door takes the next one). */
-function promDoorCount(): number {
-  let n = 0;
-  for (const L of promLayouts().values()) n += L.doors.length + L.stairs.length * 3;
-  return n;
 }
 
 /** Skirting, rail and panels on a partition, like the stair lobbies. */

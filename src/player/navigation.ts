@@ -278,6 +278,7 @@ export function setTrainRegions(local: readonly Region[], offset: readonly [numb
     zMin: r.zMin + oz,
     zMax: r.zMax + oz,
     y: r.y + oy,
+    ...(r.circle ? { circle: { ...r.circle, cx: r.circle.cx + ox, cz: r.circle.cz + oz } } : {}),
     ...(r.ramp
       ? { ramp: { ...r.ramp, from: r.ramp.from + (r.ramp.axis === 'x' ? ox : oz), to: r.ramp.to + (r.ramp.axis === 'x' ? ox : oz), yFrom: r.ramp.yFrom + oy, yTo: r.ramp.yTo + oy } }
       : {}),

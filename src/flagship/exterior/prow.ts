@@ -46,7 +46,7 @@ interface PartOpts {
 }
 
 /** One filleted end volume (the Bow; or the Stern's lower / upper part). */
-class EndPart {
+export class EndPart {
   readonly o: PartOpts;
   constructor(o: PartOpts) {
     this.o = o;
@@ -234,7 +234,7 @@ class EndBuilder {
   }
 
   /** Rubber return around the glass outline (inset d), from the face to `depth` behind it, over rows ts. */
-  glassReturn(p: EndPart, ts: readonly number[], d: number, depth: number, bottom: boolean): void {
+  glassReturn(p: EndPart, ts: readonly number[], d: number, depth: number, bottom: boolean, bottomSpans: readonly (readonly [number, number])[] = [[-1, 1]]): void {
     if (!this.lod.gaskets) return;
     const o = p.o;
     for (const sx of [1, -1] as const) {
@@ -243,9 +243,9 @@ class EndBuilder {
         return [g[0], g[1], p.zf(g[0], g[1]) - o.dir * depth * k];
       }, sx), (q) => [-q[0], 0, 0]);
     }
-    if (bottom) {
+    for (const [c0, c1] of bottom ? bottomSpans : []) {
       const t = ts[0]!;
-      const cols = span(-1, 1, 2 / this.lod.faceCols);
+      const cols = span(c0, c1, 2 / this.lod.faceCols);
       paramGrid(this.bk.get('rubber'), cols, [0, 1], (c, k) => {
         const g = p.inset(t, d);
         const x = c * g[0];
@@ -268,11 +268,11 @@ class EndBuilder {
    * skin (flank strips and fillets), a bulkhead at zFlank, the floor at yFloor and double-sided deck slabs, so the glass
    * never shows through the hollow body and the storeys read with real parallax.
    */
-  room(p: EndPart, ts: readonly number[], yFloor: number, slabs: readonly number[], yTop: number, opt: { zBack?: number; ceil?: number | null; floor?: boolean; tall?: boolean } = {}): void {
+  room(p: EndPart, ts: readonly number[], yFloor: number, slabs: readonly number[], yTop: number, opt: { zBack?: number; ceil?: number | null; floor?: boolean; tall?: boolean; bucket?: 'interior' | 'endRoom' } = {}): void {
     if (this.lod.glazing !== 'glass') return;
     const o = p.o;
     const LIN = 0.3;
-    const ib = this.bk.get('interior');
+    const ib = this.bk.get(opt.bucket ?? 'interior');
     // storey rooms: lit per deck; a tall room (the Bow): warm walnut rising to a glowing plaster ceiling
     const wall = opt.tall
       ? (q: V3): RGB => {
@@ -551,17 +551,74 @@ function buildBow(bk: Buckets, lod: LodSpec): void {
   eb.skirt(p);
 }
 
-function buildStern(bk: Buckets, lod: LodSpec): void {
+/**
+ * The glass end's terrace doorway: the two middle bays (|c| <= doorC of the glass outline) open from the Deck-2 floor to
+ * the transom; `transom` = its lower and upper edge. `glassInset`: the glass outline's inset from the body profile.
+ */
+export const STERN_END = { doorC: 0.5, transom: [7.035, 7.105] as const, glassInset: R + 0.34, cornerRadius: R, railInset: 0.1 } as const;
+
+/** The Stern's two end volumes: `low` = Deck 1 (its top is the terrace floor), `up` = Decks 2-3, set back by the terrace. */
+export function sternParts(): { low: EndPart; up: EndPart } {
   const L = flagshipLength();
-  const sec = FLAGSHIP.sections[FLAGSHIP.sections.length - 1]!;
-  const h = halfProfile(sec.decks);
-  const eb = new EndBuilder(bk, lod);
+  const h = halfProfile(FLAGSHIP.sections[FLAGSHIP.sections.length - 1]!.decks);
   const zFlank = L - E.sternTerraceInset - E.prowZone;
-  const W = E.waistY;
   // lower part: Deck 1, open at the top (the terrace floor), face top at the very end of the train
-  const low = new EndPart({ h, tLo: h.marks.body, tHi: h.marks.waist, dir: 1, zFace: L, yRef: W, zFlank, frame: 0.2 });
+  const low = new EndPart({ h, tLo: h.marks.body, tHi: h.marks.waist, dir: 1, zFace: L, yRef: E.waistY, zFlank, frame: 0.2 });
   // upper part: Decks 2-3, open at the bottom, set back by the terrace inset
-  const up = new EndPart({ h, tLo: h.marks.waist, tHi: h.marks.total, dir: 1, zFace: L - E.sternTerraceInset, yRef: h.roofY - R, zFlank, frame: 0.34 });
+  const up = new EndPart({ h, tLo: h.marks.waist, tHi: h.marks.total, dir: 1, zFace: L - E.sternTerraceInset, yRef: h.roofY - R, zFlank, frame: STERN_END.glassInset - R });
+  return { low, up };
+}
+
+/** Plan outline of an end volume at the waist, east flank -> round -> west flank (x, z). */
+function waistOutline(p: EndPart, filletSteps: number): [number, number][] {
+  const tW = p.o.h.marks.waist;
+  const half: [number, number][] = [];
+  for (const s of span(0, 1, 1 / filletSteps)) {
+    const q = p.fillet(tW, s);
+    half.push([q[0], q[2]]);
+  }
+  for (const x of span(p.inset(tW, R)[0], 0, 0.3).slice(1)) half.push([x, p.zf(x, E.waistY)]);
+  return [...half, ...half.slice(0, -1).reverse().map(([x, z]) => [-x, z] as [number, number])];
+}
+
+/**
+ * The terrace balustrade's centre line with outward plan normals: from the upper body's east corner back along the
+ * flank, round the end and forward again to its west corner, so the whole open terrace stands behind glass.
+ */
+export function sternRail(filletSteps: number): { q: V3; n: [number, number] }[] {
+  const { low, up } = sternParts();
+  const inset = STERN_END.railInset;
+  const edge = waistOutline(low, filletSteps);
+  const run = edge.map((e, k) => {
+    const a = edge[Math.max(0, k - 1)]!;
+    const c = edge[Math.min(edge.length - 1, k + 1)]!;
+    const tx = c[0] - a[0];
+    const tz = c[1] - a[1];
+    const l = Math.hypot(tx, tz) || 1;
+    const n: [number, number] = [tz / l, -tx / l]; // outward for a +z end running east -> round -> west
+    return { q: [e[0] - n[0] * inset, E.waistY, e[1] - n[1] * inset] as V3, n };
+  });
+  // where the rail line meets the upper body's rounded corner
+  const xR = E.halfWidth - inset;
+  const tW = up.o.h.marks.waist;
+  let s = 0;
+  while (s < 1 && up.fillet(tW, s)[0] > xR) s += 0.005;
+  const z0 = up.fillet(tW, s)[2];
+  const z1 = run[0]!.q[2];
+  const n = 3;
+  for (let k = n - 1; k >= 0; k--) {
+    const z = z0 + ((z1 - z0) * k) / n;
+    run.unshift({ q: [xR, E.waistY, z], n: [1, 0] });
+    run.push({ q: [-xR, E.waistY, z], n: [-1, 0] });
+  }
+  return run;
+}
+
+function buildStern(bk: Buckets, lod: LodSpec): void {
+  const eb = new EndBuilder(bk, lod);
+  const W = E.waistY;
+  const { low, up } = sternParts();
+  const h = up.o.h;
   const ends = flagshipOpenings('stern').filter((x) => x.side === 'end');
   const win = ends.find((x) => x.deck === 1)!;
   const cur = ends.find((x) => x.deck === 2)!;
@@ -614,39 +671,35 @@ function buildStern(bk: Buckets, lod: LodSpec): void {
     const p = up;
     const shoulderY = h.upper.shoulderY;
     const d = R + p.o.frame;
-    const ts = eb.ts(p, [shoulderY], d, [cur.y0, 7.035, 7.105]);
+    const [head0, head1] = STERN_END.transom;
+    const ts = eb.ts(p, [shoulderY], d, [cur.y0, head0, head1]);
     eb.shell(p, ts);
     eb.frameRing(p, ts, p.o.frame);
     const i0 = ts.findIndex((t) => p.inset(t, d)[1] >= cur.y0 - 1e-6);
-    eb.faceFill(p, ts.slice(0, i0 + 1), d, cols, 'bronze', 0);
     const band = ts.slice(i0);
-    eb.glazing(p, band, d, cols);
-    eb.room(p, ts, W, [7.1], h.roofY);
-    eb.glassReturn(p, band, d, 0.022, true);
-    eb.hMullion(p, band, 7.07, d, 0.07);
-    for (const c of [-0.5, 0, 0.5]) eb.vMullion(p, band, c, d);
+    if (lod.glazing === 'bands') {
+      eb.faceFill(p, ts.slice(0, i0 + 1), d, cols, 'bronze', 0);
+      eb.glazing(p, band, d, cols);
+    } else {
+      // the terrace doorway: no glass (nor sill) in the two middle bays below the transom
+      const iH = ts.findIndex((t) => p.inset(t, d)[1] >= head0 - 1e-6);
+      const c = STERN_END.doorC;
+      eb.glazing(p, ts.slice(iH), d, cols);
+      for (const side of [span(-1, -c, 2 / lod.faceCols), span(c, 1, 2 / lod.faceCols)]) {
+        eb.faceFill(p, ts.slice(0, i0 + 1), d, side, 'bronze', 0);
+        eb.glazing(p, ts.slice(i0, iH + 1), d, side);
+      }
+      eb.vMullion(p, ts.slice(iH), 0, d);
+    }
+    eb.room(p, ts, W, [7.1], h.roofY, { bucket: 'endRoom' });
+    eb.glassReturn(p, band, d, 0.022, true, [[-1, -STERN_END.doorC], [STERN_END.doorC, 1]]);
+    eb.hMullion(p, band, (head0 + head1) / 2, d, head1 - head0);
+    for (const c of [-0.5, 0.5]) eb.vMullion(p, band, c, d);
     eb.line(p, shoulderY, null);
 
     // ---- terrace floor between the two parts (y = waist), and the glass balustrade round its edge
-    const fs = span(0, 1, 1 / lod.filletSteps);
-    const tW = h.marks.waist;
-    const upEdge: [number, number][] = [];
-    for (const s of fs) {
-      const q = up.fillet(tW, s);
-      upEdge.push([q[0], q[2]]);
-    }
-    const bu = up.inset(tW, R);
-    for (const x of span(bu[0], 0, 0.3).slice(1)) upEdge.push([x, up.zf(x, W)]);
-    const loEdge: [number, number][] = [];
-    for (const s of fs) {
-      const q = low.fillet(tW, s);
-      loEdge.push([q[0], q[2]]);
-    }
-    const bl = low.inset(tW, R);
-    for (const x of span(bl[0], 0, 0.3).slice(1)) loEdge.push([x, low.zf(x, W)]);
-    const full = (e: [number, number][]): [number, number][] => [...e, ...e.slice(0, -1).reverse().map(([x, z]) => [-x, z] as [number, number])];
-    const upFull = full(upEdge); // east flank -> round -> west flank
-    const loFull = full(loEdge);
+    const upFull = waistOutline(up, lod.filletSteps);
+    const loFull = waistOutline(low, lod.filletSteps);
     const poly = [...upFull, ...loFull.slice().reverse()];
     const pts = poly.map(([x, z]) => new THREE.Vector2(x, z));
     const tris = THREE.ShapeUtils.triangulateShape(pts, []);
@@ -657,20 +710,7 @@ function buildStern(bk: Buckets, lod: LodSpec): void {
 
     if (lod.glazing === 'glass') {
       // glass balustrade 1.05 m high, 0.1 m in from the terrace edge, with a champagne top rail
-      const inset = 0.1;
-      const rail: { q: V3; n: [number, number] }[] = [];
-      for (let k = 0; k < loFull.length; k++) {
-        const a = loFull[Math.max(0, k - 1)]!;
-        const c = loFull[Math.min(loFull.length - 1, k + 1)]!;
-        const tx = c[0] - a[0];
-        const tz = c[1] - a[1];
-        const l = Math.hypot(tx, tz) || 1;
-        const n: [number, number] = [tz / l, -tx / l]; // outward for a +z end running east -> round -> west
-        rail.push({ q: [loFull[k]![0] - n[0] * inset, W, loFull[k]![1] - n[1] * inset], n });
-      }
-      // only the part beyond the upper face (the open terrace)
-      const zMin = up.zA(tW) - 0.05;
-      const run = rail.filter((r) => r.q[2] >= zMin);
+      const run = sternRail(lod.filletSteps);
       const gl = bk.get('glass');
       const gb = gl.count;
       for (const { q, n } of run) {
