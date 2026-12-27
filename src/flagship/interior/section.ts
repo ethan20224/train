@@ -183,6 +183,11 @@ export interface SectionPlan {
   soffitGaps?: Rect2[];
   /** z of cross walls a section module builds at void ends: wall runs stop there without caps. */
   crossWallZ?: number[];
+  /**
+   * The Bow's amphitheatre, from the interior's start to z1: the module builds the floors, the nose lining and the
+   * joinery itself; the shell gives plain flank walls (walnut to `walnutTo`), window frames and a flat ceiling.
+   */
+  amphi?: { z1: number; walnutTo: number };
 }
 
 const PRIVATE: ReadonlySet<FlagshipSectionId> = new Set(['grandSuites1', 'grandSuites2', 'suites1', 'suites2']);
@@ -332,6 +337,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
   const inDeck3 = (z: number): boolean => tower && z > plan.za3 - 1e-9 && z < plan.zb3 + 1e-9;
   const top = (z: number): number => (inDeck3(z) ? Cl[2] : Cl[1]);
   const inHole = (rs: readonly Rect2[], x: number, z: number): boolean => rs.some((h) => x > h.x0 - 1e-9 && x < h.x1 + 1e-9 && z > h.z0 - 1e-9 && z < h.z1 + 1e-9);
+  const inAmphi = (z: number): boolean => !!plan.amphi && z < plan.amphi.z1;
   const slabAt = (k: 1 | 2, x: number, z: number): boolean => {
     if (k === 1) return !(plan.decks >= 2 && inHole(plan.holes[2], x, z)) && z >= plan.za - 1e-9 && z <= plan.zb + 1e-9;
     return inDeck3(z) && !inHole(plan.holes[3], x, z);
@@ -493,7 +499,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
       if (z1 - z0 < 1e-5) continue;
       const zc = (z0 + z1) / 2;
       for (const [yb, yt] of bandsAt(s, zc)) {
-        const datum = yb + IX.datum;
+        const datum = inAmphi(zc) ? plan.amphi!.walnutTo : yb + IX.datum;
         const rows = curveRows(yb, yt, [datum, ...sideOps.flatMap((p) => [p.fy0, p.fy1])]);
         for (let r = 0; r + 1 < rows.length; r++) {
           const y0 = rows[r]!;
@@ -536,6 +542,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
       const sb = stretchCols[c + 1]!;
       if (sb - sa < 0.3) continue;
       const zc = (sa + sb) / 2;
+      if (inAmphi(zc)) continue;
       const inOp = sideOps.filter((p) => zc > p.fz0 && zc < p.fz1);
       const jointA = Math.abs(sa - plan.za) < 1e-9 && i > 0;
       const jointB = Math.abs(sb - plan.zb) < 1e-9 && i < N - 1;
@@ -690,7 +697,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
   };
   const floorPart = (d: 1 | 2 | 3, mat: InteriorMatName): Acc => parts.get(`floor${d}${mat === 'flagshipTravertine' ? '' : `-${mat}`}`, mat, 'lightmap');
   // deck 1
-  for (const fz of plan.floors[1]) hRect(floorPart(1, fz.mat), { x0: fz.x0, x1: fz.x1, z0: plan.za, z1: plan.zb }, F[0], true);
+  for (const fz of plan.floors[1]) hRect(floorPart(1, fz.mat), { x0: fz.x0, x1: fz.x1, z0: plan.amphi?.z1 ?? plan.za, z1: plan.zb }, F[0], true);
   // slabs
   for (const k of [1, 2] as const) {
     if (k === 2 && !tower) continue;
@@ -783,6 +790,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
     const near = blocked.map((h) => ({ ...h, z0: h.z0 - 0.3, z1: h.z1 + 0.3 }));
     // ... and short of a piece end that is a wall (Bow screen, Stern, deck-3 end walls); joints run straight through
     const jointZ = (z: number): boolean => (Math.abs(z - plan.za) < 1e-9 && i > 0) || (Math.abs(z - plan.zb) < 1e-9 && i < N - 1);
+    if (plan.amphi) near.push({ x0: -3, x1: 3, z0: plan.za - 1, z1: plan.amphi.z1 + 0.3 });
     if (!jointZ(pc.region.z0)) near.push({ x0: -3, x1: 3, z0: pc.region.z0 - 1, z1: pc.region.z0 + 0.3 });
     if (!jointZ(pc.region.z1)) near.push({ x0: -3, x1: 3, z0: pc.region.z1 - 0.3, z1: pc.region.z1 + 1 });
     const zs = uniqSorted([pc.region.z0, pc.region.z1, ...tcols, ...blocked.flatMap((h) => [h.z0, h.z1]), ...near.flatMap((h) => [h.z0, h.z1])].filter((z) => z >= pc.region.z0 - 1e-9 && z <= pc.region.z1 + 1e-9));
@@ -975,7 +983,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
       const y0: number = F[d - 1]!;
       const zr = d === 3 ? { z0: plan.za3, z1: plan.zb3 } : { z0: plan.za, z1: plan.zb };
       const xw = s * 2.79;
-      const present = (z: number): boolean => (d === 1 ? true : slabAt((d - 1) as 1 | 2, xw, z));
+      const present = (z: number): boolean => (d === 1 ? !inAmphi(z) : slabAt((d - 1) as 1 | 2, xw, z));
       const breaks = uniqSorted([zr.z0, zr.z1, ...holeZ(s), ...(tower ? [plan.za3, plan.zb3] : []), ...sideOps.filter((p) => p.door).flatMap((p) => [p.fz0, p.fz1])].filter((z) => z >= zr.z0 - 1e-9 && z <= zr.z1 + 1e-9));
       const ivs: [number, number][] = [];
       for (let k = 0; k + 1 < breaks.length; k++) {
@@ -994,6 +1002,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
       const b2 = railBreaks[k + 1]!;
       if (b2 - a2 < 1e-6) continue;
       const zc = (a2 + b2) / 2;
+      if (inAmphi(zc)) continue;
       for (const [yb, yt] of bandsAt(s, zc)) {
         const yd = Math.round((yb + IX.datum) * 1e6) / 1e6;
         if (yd > yt - 0.05) continue;
@@ -1034,7 +1043,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
     // the Stern: closed end wall per deck band (the drawing room comes later)
     for (let d = 0; d < plan.decks; d++) if (!plan.endWallSkip?.includes((d + 1) as 1 | 2 | 3)) endWall(plan.zb, -1, F[d]!, IX.ceil[d]!, F[d]! + IX.datum);
   }
-  if (i === 0) {
+  if (i === 0 && !plan.amphi) {
     // the Bow: a glazed screen behind the glass nose (bronze frame and mullions at the deck lines)
     const z = plan.za;
     const yT = top(z + 0.01);

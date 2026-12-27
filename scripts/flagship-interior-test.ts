@@ -251,7 +251,7 @@ test('Promenade sections: hygiene and envelope', () => {
   assert.equal(prom.length, 15);
   for (const b of prom) {
     hygiene(b, `prom ${b.id}`);
-    envelope(b, `prom ${b.id}`);
+    if (b.id !== 'bow') envelope(b, `prom ${b.id}`); // the Bow runs on into the prow and below Deck 1: flagship-bow-test.ts
   }
   const tris = prom.map((b) => b.meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count / 3, 0));
   console.log(`     triangles: ${(tris.reduce((a, b) => a + b, 0) / 1e6).toFixed(2)} M total, draw calls ${prom.reduce((n, b) => n + b.meshes.length, 0)}`);
@@ -405,6 +405,13 @@ test('cannot enter voids or closed rooms', () => {
     if (v?.kind === 'bow') {
       const q = push(W(cx, IX.floor[1], 12), cx, 4);
       assert.ok(q.z - OZ >= v.z1 + 0.1 + 0.4 - 1e-3, `bow: over the balustrade to z ${(q.z - OZ).toFixed(2)}`);
+    }
+    if (v?.kind === 'atrium') {
+      const zc = (atrZ.l1 + atrZ.l2) / 2;
+      const w = push(W(0, IX.floor[1], zc), -2.5, zc);
+      const e = push(W(0, IX.floor[1], zc), 2.5, zc);
+      assert.ok(w.x - OX >= -PROMENADE.bridgeHalf + 0.1 + 0.4 - 1e-3 && e.x - OX <= PROMENADE.bridgeHalf - 0.1 - 0.4 + 1e-3, `atrium bridge edges ${(w.x - OX).toFixed(2)} / ${(e.x - OX).toFixed(2)}`);
+      assert.ok(Math.abs(w.y - Y2) < 1e-6 && Math.abs(e.y - Y2) < 1e-6);
     }
     // stair lobbies are closed: push through every partition from the lobby
     for (const s of b.stairs) {

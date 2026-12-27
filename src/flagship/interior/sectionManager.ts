@@ -3,6 +3,7 @@ import type { MaterialLibrary } from '../../core/types';
 import { FLAGSHIP, FLAGSHIP_SECTION_IDS, flagshipLength, flagshipSectionLocal, type FlagshipSectionId } from '../../layout';
 import type { Region } from '../../player/regions';
 import { farmed, isRipe, plant } from '../../core/farm';
+import { FLAGSHIP_LOD_DISTANCES } from '../exterior/body';
 import { SectionLights } from '../bake/sectionLight';
 import { interiorMaterials } from './materials';
 import { promenadePlan } from './promenade';
@@ -25,7 +26,8 @@ import { sectionParts } from './sectionJob';
  *    next two sections in the walk direction built and compiled ahead (preload), every other built section 'far';
  *  - outside within OUTSIDE_SHOW (80 m) of the body and beside it (|x| < 15: the platforms): the sections within
  *    LOOK_IN (30 m) of the camera's z are 'full' (seen through the glass and open doors); the rest hidden;
- *  - farther away: everything hidden (the exterior's interior-mapped fake rooms take over).
+ *  - farther away: everything hidden (the exterior's interior-mapped fake rooms take over), except the Bow: its glass
+ *    nose has no fake room, so its real amphitheatre shows ('far') for as long as that glass is clear (exterior LOD < 2).
  * `onVisible(i, on)` tells the exterior which sections' real interiors are showing (their windows turn to clear glass).
  *
  * Building: a section about to show 'full' is built at once if missing (a fallback: the background warm-up below
@@ -39,11 +41,13 @@ export type Tier = 'hidden' | 'far' | 'full';
 const OUTSIDE_SHOW = 80;
 const LOOK_IN = 30;
 const BESIDE_X = 15;
+/** The Bow's room shows out to where the exterior's last LOD (a flat glow) has taken over its glass. */
+const BOW_SHOW = FLAGSHIP_LOD_DISTANCES[1];
 const WARM_RANGE = 220;
 const WARM_INTERVAL = 0.35;
 const HALF_BODY = FLAGSHIP.bodyWidth / 2;
 /** Meshes kept at the 'far' tier (by Parts name suffix). */
-const COARSE = /:(walls|wallsPlaster|ceiling|slabEdge|panels|liner|floor\d|doors|runner|runnerBorder|stairs|beams|ribbon|fascia)$/;
+const COARSE = /:(walls|wallsPlaster|ceiling|slabEdge|panels|liner|floor\d|doors|runner|runnerBorder|stairs|beams|ribbon|fascia|bow(Floor|Stone|Leather|Joinery|Screen|Glow|Lamps|Boucle|Brass))$/;
 
 /** A section as it stands in the train. */
 export interface SectionView { group: THREE.Group; meshes: THREE.Mesh[]; regions: Region[] }
@@ -222,6 +226,11 @@ export class SectionManager {
           need.push(s.i);
         }
       }
+    }
+    // the glass nose: clear from anywhere its exterior shows glass, so the room behind it is always there
+    if (want[0] === 'hidden' && cam.y > -8 && Math.hypot(cam.x, cam.z - (this.slots[0]!.z0 + this.slots[0]!.z1) / 2) < BOW_SHOW) {
+      want[0] = z < LOOK_IN && dist < LOOK_IN ? 'full' : 'far';
+      need.push(0);
     }
     for (const k of need) this.ensure(k, 'sync');
     for (const s of this.slots) this.setTier(s, s.build ? want[s.i]! : 'hidden');
