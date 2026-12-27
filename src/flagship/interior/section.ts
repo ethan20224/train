@@ -15,6 +15,7 @@ import {
   type Vec3,
 } from '../../layout';
 import type { Region } from '../../player/regions';
+import type { LampKind } from '../bake/bakeLight';
 import { halfProfile } from '../exterior/profile';
 import { DOWN, Parts, UP, extrude, roundedRect, frameFace, uniqSorted, vadd, vavg, vnorm, vscale, type Acc, type V2, type V3 } from './kit';
 import { interiorMaterials, type InteriorMatName, type InteriorMaterials } from './materials';
@@ -256,8 +257,12 @@ export function rectDiff(base: Rect2, holes: readonly Rect2[]): Rect2[] {
 export interface BakeAnchors {
   /** Lamp / sconce positions (train-local). */
   lamps: V3[];
+  /** Light shape and relative level per lamp index (lamps.ts addLamp); absent = a bare bulb. */
+  lampInfo?: Record<number, { kind: LampKind; gain: number }>;
   /** Cove-light segments inside ceiling recesses and light wells. */
   cove: [V3, V3][];
+  /** Relative level per cove index (default 1). */
+  coveGain?: Record<number, number>;
   /** Scripted assets placed in the section, with their final transforms. */
   assets: { name: string; position: V3; yaw: number; scale: number }[];
   /** Sun-share multiplier for the bake (glass-roofed sections > 1 so golden patches read). */
@@ -548,6 +553,8 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
   }
 
   // ---------------------------------------------------------------- opening frames, liners, glazing
+  /** Segments per rounded window corner. */
+  const ARC = 10;
   for (const p of ops) {
     const s = p.s;
     const out = IX.wallInset - IX.linerInset; // liner reaches this far outboard of the inner skin
@@ -556,7 +563,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
     // frame face (proud by frameD) between the outer rect and the inner rounded rect
     const mapF = (z: number, y: number): V3 => W(s, z, y, fd);
     const nIn = (q: V3): V3 => Nw(s, q[2], q[1]);
-    if (!p.door) frameFace(trim, mapF, [p.fz0, p.fz1, p.fy0, p.fy1], [p.z0, p.z1, p.y0, p.y1], rr, nIn, 4);
+    if (!p.door) frameFace(trim, mapF, [p.fz0, p.fz1, p.fy0, p.fy1], [p.z0, p.z1, p.y0, p.y1], rr, nIn, ARC);
     else {
       // architrave: top band + two jambs to the floor, top corners rounded
       const top2 = p.y1;
@@ -598,14 +605,31 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
           const rrp = roundedRect(p.z0, p.z1, p.y0 - 1, p.y1, rr, 4).filter(([, y]) => y > p.y0 - 0.5);
           return [[p.z1, p.y0], ...rrp.filter(([z]) => z > (p.z0 + p.z1) / 2).sort((a, b) => a[1] - b[1]), ...rrp.filter(([z]) => z <= (p.z0 + p.z1) / 2).sort((a, b) => b[1] - a[1]), [p.z0, p.y0]] as V2[];
         })()
-      : roundedRect(p.z0, p.z1, p.y0, p.y1, rr, 4);
+      : roundedRect(p.z0, p.z1, p.y0, p.y1, rr, ARC);
     const closed = !p.door;
     const segs = closed ? path.length : path.length - 1;
     const cz = (p.z0 + p.z1) / 2;
     const cy = (p.y0 + p.y1) / 2;
+    // facing of each segment into the opening, and per-corner normals: smooth round the arcs, crisp at real corners
+    const segN = (k: number): V2 => {
+      const a = path[k]!;
+      const b = path[(k + 1) % path.length]!;
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const n: V2 = [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
+      return n[0] * (cz - (a[0] + b[0]) / 2) + n[1] * (cy - (a[1] + b[1]) / 2) < 0 ? [-n[0], -n[1]] : n;
+    };
+    const cornerN = (k: number, j: number): V3 => {
+      const n = segN(k);
+      if (!closed && (j < 0 || j >= segs)) return [0, n[1], n[0]];
+      const m = segN((j + path.length) % path.length);
+      return n[0] * m[0] + n[1] * m[1] > 0.94 ? vnorm([0, n[1] + m[1], n[0] + m[0]]) : [0, n[1], n[0]];
+    };
+    let run = 0;
     for (let k = 0; k < segs; k++) {
       const a = path[k]!;
       const b = path[(k + 1) % path.length]!;
+      const na = cornerN(k, k - 1), nb = cornerN(k, k + 1);
+      const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
       // split long straight runs so the liner follows the curved wall
       const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.25));
       for (let t = 0; t < steps; t++) {
@@ -613,8 +637,12 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
         const pb: V2 = [a[0] + ((b[0] - a[0]) * (t + 1)) / steps, a[1] + ((b[1] - a[1]) * (t + 1)) / steps];
         const mid: V2 = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2];
         const hint: V3 = [0, cy - mid[1], cz - mid[0]];
-        liner.poly([W(s, pa[0], pa[1], fd), W(s, pb[0], pb[1], fd), W(s, pb[0], pb[1], outOff), W(s, pa[0], pa[1], outOff)], hint);
+        const n0 = vnorm(vadd(vscale(na, 1 - t / steps), vscale(nb, t / steps))), n1 = vnorm(vadd(vscale(na, 1 - (t + 1) / steps), vscale(nb, (t + 1) / steps)));
+        const u0 = (run + (segLen * t) / steps) / tPla, u1 = (run + (segLen * (t + 1)) / steps) / tPla;
+        const v1 = (fd - outOff) / tPla;
+        liner.uvPoly([W(s, pa[0], pa[1], fd), W(s, pb[0], pb[1], fd), W(s, pb[0], pb[1], outOff), W(s, pa[0], pa[1], outOff)], [[u0, 0], [u1, 0], [u1, v1], [u0, v1]], hint, [n0, n1, n1, n0]);
       }
+      run += segLen;
     }
     if (p.door) {
       // threshold: the floor runs out to the exterior sill
@@ -854,7 +882,10 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
       brass.poly([[t.x0, y0, zb + 0.02], [t.x1, y0, zb + 0.02], [t.x1, wt.yTop - 0.001, zb + 0.02], [t.x0, wt.yTop - 0.001, zb + 0.02]], [0, 0, 1]);
     }
     // cove light along both long edges of the well (hidden in the splay)
-    for (const x of [b.x0, b.x1]) anchors.cove.push([[x * 0.92 + t.x0 * 0.0, yB + 0.08, b.z0 + 0.2], [x * 0.92, yB + 0.08, b.z1 - 0.2]]);
+    for (const x of [b.x0, b.x1]) {
+      (anchors.coveGain ??= {})[anchors.cove.length] = 0.45;
+      anchors.cove.push([[x * 0.92, yB + 0.08, b.z0 + 0.2], [x * 0.92, yB + 0.08, b.z1 - 0.2]]);
+    }
     anchors.sunBoost = 1.6;
     cuts.push({ source: wt.o, side: 'roof', z0: t.z0, z1: t.z1, y0: wt.yTop, y1: wt.yTop });
   }

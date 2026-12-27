@@ -5,6 +5,7 @@ import type { Region } from '../../player/regions';
 import { IX, defaultPlan, finishSection, rectDiff, sectionIndex, shellInto, type Rect2, type SectionBuild, type SectionPlan, type ShellContext } from './section';
 import { Parts, UP, cbox, tube, uniqSorted, type V3 } from './kit';
 import { interiorMaterials } from './materials';
+import { cornice, sconce } from './lamps';
 import { BAL, DOOR, RAIL, SKIRT, balustrade, door, planarPanels, planarRun, planarWall, wallHandrail, type Plane, type WallHole } from './joinery';
 import { STAIR, STAIR_RUN, buildStair, stairInfo, type StairInfo, type StairSpec } from './stairs';
 import { BAY_LEN, bayHoles, buildBay, type Bay, type BayKind } from './bays';
@@ -327,8 +328,8 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
       planarRun(brass, inb, RAIL, F[1] + IX.datum, a, b, cA, cB, false);
       planarPanels(ctx, inb, a, b, F[1] + 0.2, F[1] + IX.datum - 0.1, atJointA, atJointB);
     }
-    // sconce anchors on the inboard wall every ~4.2 m
-    for (let z = sa + 2; z < sb - 1; z += 4.2) if (!holes.some((h) => z > h.u0 - 0.5 && z < h.u1 + 0.5)) ctx.anchors.lamps.push([xIn - 0.12, F[1] + 1.95, z]);
+    // wall lights on the inboard wall every ~4.2 m
+    for (let z = sa + 2; z < sb - 1; z += 4.2) if (!holes.some((h) => z > h.u0 - 0.5 && z < h.u1 + 0.5)) sconce(ctx, xIn, F[1] + 1.95, z, -1);
     void nicheHoles;
   }
 
@@ -399,6 +400,13 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     const h = door(ctx, p, PROMENADE.centreX, F[1], String(promDoorCount() + 1), 1.5);
     planarWall(ctx, p, -3, 3, F[1], Cl[1], F[1] + IX.datum, [h], DOOR.reveal);
     lobbyLike(ctx, p, -2.8, xIn, [h], F[1]);
+  }
+
+  // ---------------------------------------------------------------- the window side's lit cornice (under the low roofs)
+  if (plan.wellBottom) {
+    const end = (j: number): number => (FLAGSHIP.sections[j]?.decks === 2 ? 0 : 0.02); // runs on into a two-deck neighbour
+    const [a, b] = [end(i - 1), end(i + 1)];
+    cornice(ctx, 6.4, plan.za + a, plan.zb - b, a > 0, b > 0);
   }
 
   // ---------------------------------------------------------------- outboard handrail (brackets on the piers)

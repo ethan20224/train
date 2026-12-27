@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/types';
 import { FLAGSHIP, FLAGSHIP_SECTION_IDS, flagshipLength, flagshipSectionLocal, type FlagshipSectionId } from '../../layout';
 import type { Region } from '../../player/regions';
+import { SectionLights } from '../bake/sectionLight';
 import { buildPromenadeSection, promenadePlan, type PromenadeBuild } from './promenade';
 
 /**
@@ -78,6 +79,8 @@ export class SectionManager {
   private lastZ = NaN;
   private dir = 1;
   private warmClock = 0;
+  /** The baked interior light (bake/sectionLight.ts). */
+  readonly lights = new SectionLights();
   /** Stats for tests / the debug overlay. */
   readonly stats = { built: 0, syncBuilds: 0, warmBuilds: 0, maxBuildMs: 0, lastBuildMs: 0 };
 
@@ -129,6 +132,7 @@ export class SectionManager {
         this.shadowGroup.add(p);
       }
     }
+    this.lights.apply(i, b.meshes); // baked interior light (materials chosen before the first compile)
     this.group.add(b.group);
     this.regions = this.regions.concat(b.regions);
     // compile its programs against the live scene while still hidden (first sight never compiles)
@@ -171,6 +175,7 @@ export class SectionManager {
     const z = cam.z;
     if (Number.isFinite(this.lastZ) && Math.abs(z - this.lastZ) > 0.02) this.dir = z > this.lastZ ? 1 : -1;
     this.lastZ = z;
+    this.lights.update(this.sectionAt(z));
     const dx = Math.max(0, Math.abs(cam.x) - HALF_BODY);
     const dz = z < 0 ? -z : z > L ? z - L : 0;
     const dist = Math.hypot(dx, dz);
@@ -221,7 +226,7 @@ export class SectionManager {
   }
 
   /** Read-only snapshot for tests. */
-  snapshot(): { tiers: Tier[]; built: boolean[]; stats: SectionManager['stats'] } {
-    return { tiers: this.slots.map((s) => s.tier), built: this.slots.map((s) => !!s.build), stats: { ...this.stats } };
+  snapshot(): { tiers: Tier[]; built: boolean[]; stats: SectionManager['stats']; light: SectionLights['stats'] } {
+    return { tiers: this.slots.map((s) => s.tier), built: this.slots.map((s) => !!s.build), stats: { ...this.stats }, light: this.lights.stats };
   }
 }

@@ -168,6 +168,16 @@ export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
     if (roughness !== undefined) m.roughness = roughness;
     return m;
   };
+  /** A library surface re-toned for interior light (linear RGB tint, may exceed 1: it lifts a dark scan). */
+  const tone = (base: MaterialName, r: number, g: number, b: number): PBRMaterial => {
+    const m = lib.get(base).clone();
+    m.color = new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+    return m;
+  };
+  // the plaster scan is a mid beige and the stone scan a strong honey: both lifted and cooled to cream (the station's
+  // grade warms every highlight again)
+  derived.set('flagshipPlaster', tone('flagshipPlaster', 1.5, 1.63, 1.91));
+  derived.set('flagshipTravertine', tone('flagshipTravertine', 1.0, 1.24, 1.85));
   // warm oxblood wool (bouclé loop texture) with a camel border
   derived.set('wool', tint('flagshipBoucle', 'flagshipWool', 0x7a2a22, 1.0));
   derived.set('woolBorder', tint('flagshipBoucle', 'flagshipWoolBorder', 0xc49a63, 1.0));
@@ -177,8 +187,8 @@ export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
   {
     const m = tint('flagshipBoucle', 'flagshipLampShade', 0xf4e2c0, 1.0);
     if ('emissive' in m) {
-      m.emissive = new THREE.Color(0xffb35c);
-      m.emissiveIntensity = 1.6;
+      m.emissive = new THREE.Color().setRGB(1.0, 0.7, 0.4, THREE.LinearSRGBColorSpace);
+      m.emissiveIntensity = 3.0;
     }
     m.side = THREE.DoubleSide;
     derived.set('lampShade', m);

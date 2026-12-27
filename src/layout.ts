@@ -541,6 +541,18 @@ const sunLen = Math.hypot(SUN_RAW[0], SUN_RAW[1], SUN_RAW[2]);
 /** Unit vector pointing TOWARD the sun (elevation ~14 deg, west-south-west). */
 export const SUN_DIRECTION: Vec3 = [SUN_RAW[0] / sunLen, SUN_RAW[1] / sunLen, SUN_RAW[2] / sunLen];
 
+/**
+ * Art-directed roof sun for the Flagship's glass-roofed towers (Grove, Atrium) only: the station sun is so low that
+ * through the roof glass it never reaches a floor. Same compass direction as SUN_DIRECTION, 48 deg up; it lights the
+ * interior bake, never the live scene.
+ */
+export const FLAGSHIP_ROOF_SUN = ((): { azimuth: number; elevation: number; direction: Vec3 } => {
+  const azimuth = Math.atan2(SUN_DIRECTION[0], SUN_DIRECTION[2]);
+  const elevation = (48 * Math.PI) / 180;
+  const c = Math.cos(elevation);
+  return { azimuth, elevation, direction: [c * Math.sin(azimuth), Math.sin(elevation), c * Math.cos(azimuth)] };
+})();
+
 export const FOG = {
   /** Warm gold; tuned visually in Phase 2. */
   color: 0xc9955e,
