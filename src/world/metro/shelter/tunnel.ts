@@ -129,7 +129,7 @@ export function buildTunnel(renderer: THREE.WebGLRenderer, env: THREE.Texture): 
   piece('deepWayShut', 10, shut);
   const shutMesh = group.children[group.children.length - 1]!;
 
-  return { group, rigs, update: () => { capMesh.visible = !shelter.ghostLink; shutMesh.visible = !shelter.built; const a = Math.max(shelter.state.lamps01, shelter.state.tunnelDoor01 > 0 ? 0.55 : 0); entry?.set(2, a); entry?.set(3, a); } };
+  return { group, rigs, update: () => { capMesh.visible = !shelter.ghostLink; shutMesh.visible = !shelter.wayBuilt; const a = Math.max(shelter.state.lamps01, shelter.state.tunnelDoor01 > 0 ? 0.55 : 0); entry?.set(2, a); entry?.set(3, a); } };
 }
 
 /** Handrail, conduit and stiffening rings of a run. */

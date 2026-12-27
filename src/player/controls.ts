@@ -123,6 +123,7 @@ export class PlayerControls {
     if (this.desired.lengthSq() > 1) this.desired.normalize();
     this.desired.multiplyScalar(speed);
     if (p?.line !== undefined && this.desired.lengthSq() > 0) this.desired.y += Math.max(-0.8, Math.min(0.8, (p.line - this.feet.z) * 4)) * speed;
+    if (p?.lineX !== undefined && this.desired.lengthSq() > 0) this.desired.x += Math.max(-0.8, Math.min(0.8, (p.lineX - this.feet.x) * 4)) * speed;
 
     const moved = walkStep(this.feet, this.velocity, { x: this.desired.x, z: this.desired.y }, dt, this.nextFeet);
 

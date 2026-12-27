@@ -26,6 +26,7 @@ const builders = () => (VILLAGE ? import('./lodge') : import('./rooms'));
  * cavern outside is not drawn at all unless the hidden door is in view.
  */
 const Q = SHELTER.quarters, D = SHELTER.deepWay, F = Q.y, KEEP = 45;
+const WAY_IDS: readonly string[] = VILLAGE ? ['way0', 'way1', 'way2', 'way3', 'way4', 'way5'] : ['way0', 'way1', 'way2', 'way3', 'way4', 'way5', 'way6'];
 const WARM_AMBIENT = [1.85, 1.28, 0.78] as const, HAZE = [0.034, 0.022, 0.012, 0.011] as const;
 /** `down`: the stairs from the street to the dorm tower; `tower`: its shaft, which draws itself (tower/); the wings' rooms, East Street apart, draw themselves too (wings/). */
 type Node = RoomId | WingRoom | ZoneId | 'way' | 'garden' | 'down' | 'tower';
@@ -89,7 +90,7 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
   const citadel = VILLAGE ? createCitadel(renderer) : null; if (citadel) { group.add(citadel.group); warm.add(...citadel.warm); }
 
   const pieces = new Map<string, Piece>();
-  let queue: PackedPiece[] = [], worker: Worker | null = null, state: 'none' | 'loading' | 'ready' = 'none', arrived = false, ticket = 0, alone = 0, shown: THREE.Group | null = null, place: Node | null = null, enclosed = false;
+  let queue: PackedPiece[] = [], worker: Worker | null = null, state: 'none' | 'loading' | 'ready' = 'none', arrived = false, ticket = 0, alone = 0, shown: THREE.Group[] = [], place: Node | null = null, enclosed = false;
   let unpack: ((p: PackedGeo) => THREE.BufferGeometry) | null = null;
 
   const install = (p: PackedPiece): Piece => {
@@ -109,7 +110,7 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     return { group: g, rig, data: p };
   };
   const drop = (): void => {
-    tower.drop(); wings.drop(); citadel?.drop(); ticket++; worker?.terminate(); worker = null; queue = []; state = 'none'; arrived = false; shelter.built = false; cots = null; rotor = null;
+    tower.drop(); wings.drop(); citadel?.drop(); ticket++; worker?.terminate(); worker = null; queue = []; state = 'none'; arrived = false; shown = []; shelter.built = false; shelter.wayBuilt = false; cots = null; rotor = null;
     for (const p of pieces.values()) { p.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh && !(o as THREE.Points).isPoints) return; m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; if (mat.isMeshStandardMaterial) { if (mat.map) { (mat.map.image as Partial<ImageBitmap>).close?.(); mat.map.dispose(); } mat.dispose(); } (m as THREE.InstancedMesh).isInstancedMesh && (m as THREE.InstancedMesh).dispose(); }); p.rig.dispose(); p.group.removeFromParent(); }
     pieces.clear();
   };
@@ -142,8 +143,12 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     rotor.position.set((FAN.x0 + FAN.x1) / 2, F + 1.32, FAN.z1 - 0.32); rotor.rotation.set(0, -Math.PI / 2, 0, 'YXZ'); pieces.get('plant')!.group.add(rotor);
     state = 'ready'; open();
   };
-  /** The way in from the garden opens once what is behind it stands: the rooms, and in the Restored station the head of the tunnel. */
-  const open = (): void => { shelter.built = state === 'ready' && (!citadel || citadelState.built.tunnel); };
+  /** The Deep Way opens as soon as its own pieces (and any Restored `deep` zone) stand; the garden door opens once the tunnel head (Restored) or all rooms (Classic) stand. */
+  const open = (): void => {
+    const deepReady = !citadel || ((citadelState.built as Record<string, boolean>).deep ?? true);
+    shelter.wayBuilt = WAY_IDS.every((id) => pieces.has(id)) && deepReady;
+    shelter.built = citadel ? citadelState.built.tunnel : state === 'ready';
+  };
   const tone: [number, number, number] = [1, 1, 1], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), unit = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), va = new THREE.Vector3(), vd = new THREE.Vector3();
   const pose = (): void => {
     const { cots01, amber01 } = shelter.state;
@@ -194,15 +199,19 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     else if (shelter.door01 > 0 && eye.z > 53.8 && eye.z < 96 && Math.abs(eye.y - F) < 12) { const p = portals[portals.length - 1]!, c = clip(p.box, ALL, eye); if (c) look('airlock', c, eye, 5, p); }
     const stair = eye.z > 131 && eye.y < -30 && eye.y > -42 && Math.abs(eye.x) < 12; // on the landing above the gallery
     enclosed = place !== null && !seen.has('garden');
-    for (const [id, p] of pieces) p.group.visible = p.group === shown || (state === 'ready' && (id.startsWith('way') ? (place === 'way' || (id === 'way0' && stair) || ((id === 'way6' || id === 'way5') && seen.has('way'))) : seen.has(id as Node)));
+    for (const [id, p] of pieces) {
+      const isWay = id.startsWith('way');
+      p.group.visible = shown.includes(p.group) || (isWay ? shelter.wayBuilt && (place === 'way' || (id === 'way0' && stair) || ((id === 'way6' || id === 'way5') && seen.has('way'))) : state === 'ready' && seen.has(id as Node));
+    }
   };
   const inView = (r: WingRoom | ZoneId | Neighbour): boolean => seen.has(r);
-  /** On the way in: the Ghost Station, its old service tunnel, the gallery, or inside the refuge. It starts building as soon as the Ghost Station is entered, so the bulkhead in the Deep Way is open by the time anybody reaches it. */
+  /** On the way in: approaching or inside the Ghost Station, its old service tunnel, the gallery, or inside the refuge. It starts building as soon as someone approaches the Ghost Station, so the Deep Way bulkhead is open by the time anybody reaches it. */
   const near = (p: THREE.Vector3): boolean => shelter.state.phase !== 'idle' || shelter.door01 > 0 || placeOf(p) !== null
-    || (p.z > 128.5 && p.z < 170 && p.y < -6 && p.y > -60 && p.x > -10 && p.x < 14)
+    || (p.z > 80 && p.z < 170 && p.y < -6 && p.y > -60 && p.x > -10 && p.x < 22)
     || (p.z > 94 && p.z < 155 && p.y > -14 && p.y < -4 && p.x > 2 && p.x < 17);
 
   shelter.built = false;
+  shelter.wayBuilt = false;
   return {
     group, warm,
     get enclosed() { return enclosed; },
@@ -210,15 +219,21 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     update(dt, camera, viewHeight) {
       if (camera.position.y < -12) drawSurfaces(renderer, 1); // on the way down: a layer a frame
       if (near(camera.position)) { alone = 0; if (state === 'none') void load(); } else if (state !== 'none' && (alone += dt) > KEEP) drop();
-      if (shown) { shown.traverse((o) => { o.frustumCulled = true; }); shown = null; }
-      const p = queue.shift();
-      if (p) { const made = install(p); pieces.set(p.id, made); shown = made.group; shown.updateMatrixWorld(true); shown.traverse((o) => { o.frustumCulled = false; }); } // drawn once, unseen behind rock: its buffers are up before anyone looks
-      else if (state === 'loading' && arrived) finish();
+      if (shown.length) { for (const g of shown) g.traverse((o) => { o.frustumCulled = true; }); shown = []; }
+      const take = !shelter.wayBuilt ? 2 : 1;
+      let added = false;
+      for (let i = 0; i < take && (i === 0 || !shelter.wayBuilt); i++) {
+        const p = queue.shift();
+        if (!p) break;
+        const made = install(p); pieces.set(p.id, made); shown.push(made.group); made.group.updateMatrixWorld(true); made.group.traverse((o) => { o.frustumCulled = false; }); added = true; // drawn once, unseen behind rock: its buffers are up before anyone looks
+        if (p.id.startsWith('way')) open();
+      }
+      if (!added && state === 'loading' && arrived) finish();
       if (VILLAGE) daylight.update(dt, shelter.state.amber01);
       if (pieces.size) { if (VILLAGE) updateSky(dt); visibility(camera); updateAir(dt, viewHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))); spin = (spin + dt * (2.2 + 7 * shelter.state.lockers01)) % (Math.PI * 2); pose(); }
       else { place = placeOf(camera.position); enclosed = false; }
       tower.update(dt, camera, state === 'ready' && place !== null, seen.has('tower')); wings.update(dt, camera, state === 'ready' && place !== null, inView);
-      if (citadel) { citadel.update(dt, camera, state !== 'none', inView); open(); }
+      if (citadel) { const was = shelter.wayBuilt; citadel.update(dt, camera, state !== 'none', inView); open(); if (pieces.size && shelter.wayBuilt !== was) visibility(camera); }
     },
     async prepare(camera) {
       if (camera.position.y < -12) drawSurfaces(renderer);
@@ -226,7 +241,7 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
       await load(true);
       for (let p = queue.shift(); p; p = queue.shift()) pieces.set(p.id, install(p));
       group.updateMatrixWorld(true); finish(); if (VILLAGE) { daylight.update(0, shelter.state.amber01); updateSky(0); } visibility(camera);
-      await tower.prepare(camera, seen.has('tower')); await wings.prepare(camera, inView); await citadel?.prepare(camera, inView); open();
+      await tower.prepare(camera, seen.has('tower')); await wings.prepare(camera, inView); const was = shelter.wayBuilt; await citadel?.prepare(camera, inView); open(); if (citadel && shelter.wayBuilt !== was) visibility(camera);
     },
     snapshot: () => ({ built: state === 'ready', place, drawn: [...pieces].filter(([, p]) => p.group.visible).map(([id]) => id), tower: tower.snapshot(), wings: wings.snapshot(), citadel: citadel?.snapshot() ?? null }),
   };

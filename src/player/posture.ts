@@ -11,6 +11,8 @@ export interface Posture {
   readonly roll?: number;
   /** z of the middle of a way that runs along x: whoever walks is eased toward it, so nobody has to aim at a narrow mouth. */
   readonly line?: number;
+  /** x of the middle of a way that runs along z: whoever walks is eased toward it, so nobody has to aim at a narrow mouth. */
+  readonly lineX?: number;
 }
 interface V3 { readonly x: number; readonly y: number; readonly z: number }
 const asks: Array<(feet: V3) => Posture | null> = [];

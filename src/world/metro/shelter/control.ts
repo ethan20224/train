@@ -39,6 +39,8 @@ export class Shelter {
   door01 = 0;
   /** The rooms behind the door exist (they are built when somebody comes near: refuge.ts). Without a view (tests) they always do. */
   built = true;
+  /** The Deep Way pieces exist (built ahead of the rest of the refuge). Without a view (tests) they always do. */
+  wayBuilt = true;
   /** 0 shut .. 1 open: stone visor over the gallery slot. */
   visor01 = 0;
   /** 0 normal .. 1 pulled. */
