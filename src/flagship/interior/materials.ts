@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { MaterialLibrary, MaterialName, PBRMaterial } from '../../core/types';
+import { mossMaterial } from './foliage';
 
 /**
  * Flagship interior materials (spec §6.5, base vibe A): walnut, honed travertine, warm plaster, brass, glass from the
@@ -25,11 +26,15 @@ export type InteriorMatName =
   | 'lampShade'
   | 'painting'
   | 'fern'
-  | 'moss';
+  | 'moss'
+  | 'gardenStone'
+  | 'rock'
+  | 'bark'
+  | 'champagne';
 
 export const INTERIOR_MATS: readonly InteriorMatName[] = [
   'flagshipWalnut', 'flagshipTravertine', 'flagshipPlaster', 'flagshipBoucle', 'brass', 'wool', 'woolBorder', 'bronze', 'glassInterior', 'shadowGap',
-  'leather', 'lampShade', 'painting', 'fern', 'moss',
+  'leather', 'lampShade', 'painting', 'fern', 'moss', 'gardenStone', 'rock', 'bark', 'champagne',
 ];
 
 /** Library material each interior material derives from (shared tile size / texture set). */
@@ -49,6 +54,10 @@ export const INTERIOR_BASE: Record<InteriorMatName, MaterialName> = {
   painting: 'flagshipPlaster',
   fern: 'flagshipBoucle',
   moss: 'flagshipBoucle',
+  gardenStone: 'columnMarble',
+  rock: 'columnMarble',
+  bark: 'groveBark',
+  champagne: 'brass',
 };
 
 export interface InteriorMaterials {
@@ -156,6 +165,21 @@ function fernCanvas(c: CanvasRenderingContext2D, w: number, h: number): void {
   c.stroke();
 }
 
+/** Honed stone: the texture's figure kept as a faint drift round its mean (`figure` 0..1), its relief nearly polished out. */
+function honed(m: PBRMaterial, figure: number): PBRMaterial {
+  m.normalScale = m.normalScale.clone().multiplyScalar(0.12);
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#ifdef USE_MAP
+  diffuseColor.rgb *= mix(textureLod(map, vMapUv, 9.0).rgb, texture2D(map, vMapUv).rgb, ${figure.toFixed(3)});
+#endif`,
+    );
+  };
+  m.customProgramCacheKey = () => 'flagshipHoned';
+  return m;
+}
+
 /** One interior material set per library (clones are made once and shared by every section). */
 export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
   const hit = cache.get(lib);
@@ -183,11 +207,23 @@ export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
     m.side = THREE.DoubleSide;
     derived.set('lampShade', m);
   }
-  derived.set('moss', tint('flagshipBoucle', 'flagshipMoss', 0x4f6a2a, 1.0));
+  // cushion moss (script-drawn texture set at the bouclé tile size)
+  derived.set('moss', mossMaterial());
+  // the Grove's carved stone: jointless, honed, warm; and its boulders
+  derived.set('gardenStone', honed(tint('columnMarble', 'flagshipGardenStone', 0xf2dfbd, 1.0), 0.16));
+  {
+    // maple bark: the source is a dark, wet brown; lifted to a dry grey-tan
+    const m = tint('groveBark', 'flagshipBark', 0xffffff, 0.95);
+    m.color.setRGB(2.5, 2.35, 2.25);
+    derived.set('bark', m);
+  }
+  derived.set('rock', tint('columnMarble', 'flagshipRock', 0x8d857a, 1.0));
   derived.set('painting', canvasMat('flagshipPainting', paintingCanvas, false));
   derived.set('fern', canvasMat('flagshipFern', fernCanvas, true));
   // dark lacquered bronze: the brass with a deeper, browner colour and a satin finish
   derived.set('bronze', tint('brass', 'flagshipBronze', 0x5b3d22, 0.38));
+  // champagne: pale satin metal for slim glazing bars
+  derived.set('champagne', tint('brass', 'flagshipChampagne', 0xe2c9a0, 0.5));
   // shadow gap: matte near-black plaster (reveals between panels and frames)
   derived.set('shadowGap', tint('flagshipPlaster', 'flagshipShadowGap', 0x17110c, 1.0));
   {

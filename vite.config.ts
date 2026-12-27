@@ -6,7 +6,7 @@ const isGitHubActions = Boolean(env?.env?.GITHUB_ACTIONS);
 
 export default defineConfig(({ command }) => ({
   base: isGitHubActions ? '/train/' : '/',
-  server: { port: 5173, strictPort: true },
+  server: { port: Number(env?.env?.PORT ?? 5173), strictPort: true },
   // keys what the farm keeps between visits; empty on the dev server, which keeps nothing
   define: { __SOURCE_HASH__: JSON.stringify(command === 'build' ? sourceHash(env!.cwd()) : '') },
   worker: { format: 'es' },

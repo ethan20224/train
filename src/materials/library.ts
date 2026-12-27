@@ -53,6 +53,8 @@ const TUNING: Record<TexturedName, Tuning> = {
   flagshipBoucle: { color: 0xfff4e6, roughness: 1.0, metalness: 0, normalScale: 1.0 },
   // Metro Threshold polished limestone: marble_01 ARM.G averages 0.506, so 0.26 x map ~ 0.13 mean roughness for crisp bay reflections.
   metroStonePale: { color: 0xffffff, roughness: 0.26, metalness: 0, normalScale: 0.55, envMapIntensity: 1.15 },
+  // Japanese maple bark: smoother and greyer than the source.
+  groveBark: { color: 0xffffff, roughness: 1.0, metalness: 0, normalScale: 0.7 },
 };
 
 /** Materials that are another textured set with different tuning (share its textures and tile size). */

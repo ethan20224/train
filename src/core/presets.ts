@@ -102,6 +102,7 @@ export const PRESET_NAMES = [
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
   'ghostgrille', 'ghostgrilleup', 'ghostdoor', 'ghostdooropen', 'ghostpassage', 'ghostplatform', 'ghostvault', 'ghostcar', 'ghostcarinside', 'ghostbunks', 'ghostcanteen', 'ghostmap', 'ghosttunnel', 'ghostnorth', 'ghosthistory',
+  'grovebridge', 'grovefloor', 'groveroof',
 ] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
@@ -689,6 +690,26 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
   ghostmap: { position: [11.45, -10 + 1.62, 102.1], target: [13.05, -8.44, 102.33], fov: 52, intent: 'The shelter map: the plan, and an old service way going north and down.' },
   ghosttunnel: { position: [8.75, -10 + EYE, 150.6], target: [10.1, -8.95, 154.6], fov: 58, intent: 'North end: a riveted iron door ajar on darkness, sandbags beside it.' },
   ghostnorth: { position: [9.2, -10 + EYE, 150.8], target: [7.6, -8.7, 122], fov: 66, intent: 'Looking back south along the platform to the grille and the void beyond it.' },
+  // the Grove (local z 143..171)
+  grovebridge: {
+    position: [-1.62, flagshipDeckY(2) + EYE, FLAGSHIP.noseZ + 167.9],
+    target: [0.0, flagshipDeckY(2) + 2.3, FLAGSHIP.noseZ + 159.5],
+    fov: 66,
+    intent: 'Flagship Grove from the Promenade bridge, looking forward: the maple passing the glass balustrade and arching over the walk, tier above tier to the glass roof, the living wall closing the far end.',
+  },
+  grovefloor: {
+    position: [0.55, flagshipDeckY(1) + EYE, FLAGSHIP.noseZ + 171.0],
+    target: [0.62, flagshipDeckY(1) + 3.0, FLAGSHIP.noseZ + 162],
+    fov: 66,
+    intent: 'Flagship Grove at Deck 1, coming in from the Atrium: the pool and the stone runnel winding forward to the living wall, the maple rising from its carved planter beside the bridge.',
+  },
+  groveroof: {
+    // leaning over the footbridge's north parapet, over the Grove
+    position: [1.7, FOOTBRIDGE.deckTopY + EYE, FOOTBRIDGE.zMax + 0.3],
+    target: [-0.05, 6.6, FLAGSHIP.noseZ + 163.4],
+    fov: 58,
+    intent: 'From the station footbridge down through the glass roof of the Grove: the crown of the maple right under the glass, the bridge and the garden below it.',
+  },
 };
 
 /** Parses `?cam=` (or `?walk=`: the same place, but standing there with the controls live) from a query string; returns null if absent or unknown. */
