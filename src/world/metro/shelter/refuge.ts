@@ -19,6 +19,17 @@ import { wingDoors } from './wings/state';
 
 /** The Restored station's refuge is the same plan as a home (lodge/); Classic keeps the concrete one (rooms/). */
 const builders = () => (VILLAGE ? import('./lodge') : import('./rooms'));
+/** Local unpacker so worker startup never parses the room builders on the main thread. */
+function unpackGeo(p: PackedGeo): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p.position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(p.normal, 4, true));
+  g.setAttribute('uv', new THREE.BufferAttribute(p.uv, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(p.color, 3));
+  g.setAttribute('aSurf', new THREE.BufferAttribute(p.aSurf, 4));
+  g.setIndex(new THREE.BufferAttribute(p.index, 1));
+  return g;
+}
 
 /**
  * The refuge at runtime. Its rooms exist only while somebody is on the way there: a worker builds them, one piece a frame is put up behind shut
@@ -90,64 +101,93 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
   const citadel = VILLAGE ? createCitadel(renderer) : null; if (citadel) { group.add(citadel.group); warm.add(...citadel.warm); }
 
   const pieces = new Map<string, Piece>();
-  let queue: PackedPiece[] = [], worker: Worker | null = null, state: 'none' | 'loading' | 'ready' = 'none', arrived = false, ticket = 0, alone = 0, shown: THREE.Group[] = [], place: Node | null = null, enclosed = false;
-  let unpack: ((p: PackedGeo) => THREE.BufferGeometry) | null = null;
+  let wayQueue: PackedPiece[] = [], wayWorker: Worker | null = null, wayState: 'none' | 'loading' | 'ready' = 'none', wayArrived = false, wayTicket = 0, wayAlone = 0;
+  let roomsQueue: PackedPiece[] = [], roomsWorker: Worker | null = null, roomsState: 'none' | 'loading' | 'ready' = 'none', roomsArrived = false, roomsTicket = 0, roomsAlone = 0;
+  let shown: THREE.Group[] = [], place: Node | null = null, enclosed = false, uploadWait = 0, surfWait = 0;
 
   const install = (p: PackedPiece): Piece => {
     const program = (speck.material.customProgramCacheKey as () => string)(), g = new THREE.Group(), rig = createRig(`shelterRefuge_${p.id}`, p.lamps, { ...more, env, envGain: p.mood?.env ?? 0.9, program, ambient: p.mood?.ambient ?? WARM_AMBIENT, haze: p.mood?.haze ?? HAZE, volume: p.volume ?? null });
-    const mesh = (geo: PackedGeo, m: THREE.Material, n: string): void => { const o = new THREE.Mesh(unpack!(geo), m); o.name = n; g.add(o); };
+    const mesh = (geo: PackedGeo, m: THREE.Material, n: string): void => { const o = new THREE.Mesh(unpackGeo(geo), m); o.name = n; g.add(o); };
     mesh(p.room, rig.material, `shelterRoom_${p.id}`);
     if (p.print && p.sheet) {
       const t = new THREE.Texture(p.sheet as TexImageSource as HTMLCanvasElement); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.flipY = !(typeof ImageBitmap !== 'undefined' && p.sheet instanceof ImageBitmap); t.needsUpdate = true;
       renderer.initTexture(t); const ink = rig.print(t); ink.depthWrite = false; mesh(p.print, ink, `shelterPrint_${p.id}`);
     }
     for (const m of p.many) {
-      const n = m.matrices.length / 16, o = new THREE.InstancedMesh(unpack!(m.geo), rig.material, n); o.instanceMatrix = new THREE.InstancedBufferAttribute(m.matrices, 16); o.instanceColor = new THREE.InstancedBufferAttribute(m.colors, 3); o.name = `shelterMany_${p.id}_${m.name}`; g.add(o);
+      const n = m.matrices.length / 16, o = new THREE.InstancedMesh(unpackGeo(m.geo), rig.material, n); o.instanceMatrix = new THREE.InstancedBufferAttribute(m.matrices, 16); o.instanceColor = new THREE.InstancedBufferAttribute(m.colors, 3); o.name = `shelterMany_${p.id}_${m.name}`; g.add(o);
     }
     for (const o of buildAir(p.id, p.lamps, p.lamps.length ? Math.min(...p.lamps.map((l) => l.a[1])) - 2.2 : F)) g.add(o);
     g.name = `shelterPiece_${p.id}`; g.traverse((o) => { o.userData.noShadow = true; o.userData.noCapture = true; o.matrixAutoUpdate = false; });
     group.add(g);
     return { group: g, rig, data: p };
   };
-  const drop = (): void => {
-    tower.drop(); wings.drop(); citadel?.drop(); ticket++; worker?.terminate(); worker = null; queue = []; state = 'none'; arrived = false; shown = []; shelter.built = false; shelter.wayBuilt = false; cots = null; rotor = null;
-    for (const p of pieces.values()) { p.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh && !(o as THREE.Points).isPoints) return; m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; if (mat.isMeshStandardMaterial) { if (mat.map) { (mat.map.image as Partial<ImageBitmap>).close?.(); mat.map.dispose(); } mat.dispose(); } (m as THREE.InstancedMesh).isInstancedMesh && (m as THREE.InstancedMesh).dispose(); }); p.rig.dispose(); p.group.removeFromParent(); }
+  const disposePiece = (p: Piece): void => {
+    p.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh && !(o as THREE.Points).isPoints) return; m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; if (mat.isMeshStandardMaterial) { if (mat.map) { (mat.map.image as Partial<ImageBitmap>).close?.(); mat.map.dispose(); } mat.dispose(); } (m as THREE.InstancedMesh).isInstancedMesh && (m as THREE.InstancedMesh).dispose(); });
+    p.rig.dispose(); p.group.removeFromParent();
+  };
+  const clearShown = (): void => { for (const g of shown) g.traverse((o) => { o.frustumCulled = true; }); shown = []; };
+  const dropRooms = (): void => {
+    tower.drop(); wings.drop(); roomsTicket++; roomsWorker?.terminate(); roomsWorker = null; roomsQueue = []; roomsState = 'none'; roomsArrived = false; roomsAlone = 0; clearShown(); shelter.built = false; cots = null; rotor = null;
+    for (const [id, p] of [...pieces]) if (!id.startsWith('way')) { disposePiece(p); pieces.delete(id); }
+    open();
+  };
+  const dropAll = (): void => {
+    dropRooms(); citadel?.drop(); wayTicket++; wayWorker?.terminate(); wayWorker = null; wayQueue = []; wayState = 'none'; wayArrived = false; wayAlone = 0; shelter.wayBuilt = false;
+    for (const p of pieces.values()) disposePiece(p);
     pieces.clear();
   };
-  const here = async (mine: number, pause: boolean): Promise<void> => { // no worker: the same work, a piece at a time
-    const r = await builders();
-    for (const id of r.PIECE_IDS) { if (mine !== ticket) return; queue.push(r.light(r.packPiece(r.buildPiece(id)))); if (pause) await new Promise((go) => setTimeout(go, 30)); }
-    arrived = true;
+  const hereWay = async (mine: number, pause: boolean): Promise<void> => { // no worker: build only the Deep Way pieces
+    const [{ WAY_IDS: ids, buildWay }, { light, packPiece }] = await Promise.all([import('./rooms/deepWay'), import('./rooms/pack')]);
+    const bake = VILLAGE ? 4400 : 0;
+    for (const id of ids) { if (mine !== wayTicket) return; const w = buildWay(Number(id.slice(3))); w.finish(); wayQueue.push(light(packPiece(w, bake))); if (pause) await new Promise((go) => setTimeout(go, 30)); }
+    wayArrived = true;
   };
-  const load = async (now = false): Promise<void> => {
-    state = 'loading'; const mine = ++ticket;
-    unpack ??= (await builders()).unpackGeo;
-    if (mine !== ticket) return;
-    if (now) return here(mine, false);
+  const hereRooms = async (mine: number, pause: boolean): Promise<void> => { // no worker: build only the non-way rooms
+    const r = await builders();
+    for (const id of r.PIECE_IDS.filter((n) => !n.startsWith('way'))) { if (mine !== roomsTicket) return; roomsQueue.push(r.light(r.packPiece(r.buildPiece(id)))); if (pause) await new Promise((go) => setTimeout(go, 30)); }
+    roomsArrived = true;
+  };
+  const loadWay = async (now = false): Promise<void> => {
+    wayState = 'loading'; const mine = ++wayTicket;
+    if (now) return hereWay(mine, false);
     try {
-      const w = (worker = VILLAGE ? new Worker(new URL('./lodge/worker.ts', import.meta.url), { type: 'module' }) : new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'shelterClassic' }));
-      w.onmessage = (e: MessageEvent<PackedPiece | 'done'>) => { if (mine !== ticket) return; if (e.data === 'done') { arrived = true; w.terminate(); worker = null; } else queue.push(e.data); };
-      w.onerror = (e) => { console.warn('shelter: worker failed, building on the main thread', e.message); w.terminate(); worker = null; queue = []; if (mine === ticket) void here(mine, true); };
-    } catch { void here(mine, true); }
+      const w = (wayWorker = new Worker(new URL('./rooms/wayWorker.ts', import.meta.url), { type: 'module', name: VILLAGE ? 'shelterWay' : 'shelterClassic' }));
+      w.onmessage = (e: MessageEvent<PackedPiece | 'done'>) => { if (mine !== wayTicket) return; if (e.data === 'done') { wayArrived = true; w.terminate(); wayWorker = null; } else wayQueue.push(e.data); };
+      w.onerror = (e) => { console.warn('shelter: way worker failed, building on the main thread', e.message); w.terminate(); wayWorker = null; wayQueue = []; if (mine === wayTicket) void hereWay(mine, true); };
+    } catch { void hereWay(mine, true); }
+  };
+  const loadRooms = async (now = false): Promise<void> => {
+    roomsState = 'loading'; const mine = ++roomsTicket;
+    if (now) return hereRooms(mine, false);
+    try {
+      const w = (roomsWorker = VILLAGE ? new Worker(new URL('./lodge/worker.ts', import.meta.url), { type: 'module' }) : new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'shelterClassic' }));
+      w.onmessage = (e: MessageEvent<PackedPiece | 'done'>) => { if (mine !== roomsTicket) return; if (e.data === 'done') { roomsArrived = true; w.terminate(); roomsWorker = null; } else roomsQueue.push(e.data); };
+      w.onerror = (e) => { console.warn('shelter: worker failed, building on the main thread', e.message); w.terminate(); roomsWorker = null; roomsQueue = []; if (mine === roomsTicket) void hereRooms(mine, true); };
+      w.postMessage({ skipWay: true });
+    } catch { void hereRooms(mine, true); }
   };
 
   // ---- what moves
   let cots: { bed: THREE.InstancedMesh; stay: THREE.InstancedMesh } | null = null, rotor: THREE.Group | null = null, spin = 0, lastCots = -1, lastAmber = -1, lastSky = -1;
   const places = Array.from({ length: COTS.n * COTS.tiers.length }, (_, i) => ({ x: COTS.x0 + (i >> 1) * COTS.pitch, y: F + COTS.tiers[i % 2]!, order: i / (COTS.n * 2) }));
-  const finish = (): void => {
+  const finishWay = (): void => {
+    wayState = 'ready'; lastAmber = lastSky = -1; open();
+  };
+  const finishRooms = (): void => {
     const rig = pieces.get('spine')!.rig, take = (id: string): THREE.BufferGeometry => { const p = pieces.get(id)!; p.group.removeFromParent(); return (p.group.children[0] as THREE.Mesh).geometry; };
     const bed = new THREE.InstancedMesh(take('cot'), rig.material, places.length), stay = new THREE.InstancedMesh(take('stay'), rig.material, places.length * 2);
     for (const [m, n] of [[bed, 'shelterCots'], [stay, 'shelterCotStays']] as const) { m.name = n; m.frustumCulled = false; m.userData.noShadow = m.userData.noCapture = true; for (let i = 0; i < m.count; i++) m.setColorAt(i, new THREE.Color(1, 1, 1)); pieces.get('spine')!.group.add(m); }
     cots = { bed, stay }; lastCots = lastAmber = lastSky = -1;
     rotor = pieces.get('rotor')!.group; rotor.matrixAutoUpdate = true; (rotor.children[0] as THREE.Mesh).material = pieces.get('plant')!.rig.material;
     rotor.position.set((FAN.x0 + FAN.x1) / 2, F + 1.32, FAN.z1 - 0.32); rotor.rotation.set(0, -Math.PI / 2, 0, 'YXZ'); pieces.get('plant')!.group.add(rotor);
-    state = 'ready'; open();
+    roomsState = 'ready'; open();
   };
-  /** The Deep Way opens as soon as its own pieces (and any Restored `deep` zone) stand; the garden door opens once the tunnel head (Restored) or all rooms (Classic) stand. */
+  /** The Deep Way opens as soon as its own pieces (and any Restored `deepStart` / `deep` zone) stand; the garden door opens once the tunnel head (Restored) or all rooms (Classic) stand. */
   const open = (): void => {
-    const deepReady = !citadel || ((citadelState.built as Record<string, boolean>).deep ?? true);
+    const built = citadelState.built as Record<string, boolean>;
+    const deepReady = !citadel || (('deepStart' in built ? built.deepStart : built.deep) ?? true);
     shelter.wayBuilt = WAY_IDS.every((id) => pieces.has(id)) && deepReady;
-    shelter.built = citadel ? citadelState.built.tunnel : state === 'ready';
+    shelter.built = citadel ? citadelState.built.tunnel : roomsState === 'ready';
   };
   const tone: [number, number, number] = [1, 1, 1], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), unit = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), va = new THREE.Vector3(), vd = new THREE.Vector3();
   const pose = (): void => {
@@ -202,14 +242,17 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     enclosed = place !== null && !seen.has('garden');
     for (const [id, p] of pieces) {
       const isWay = id.startsWith('way');
-      p.group.visible = shown.includes(p.group) || (isWay ? shelter.wayBuilt && (place === 'way' || (VILLAGE && place === 'deep' && seen.has('way')) || (id === 'way0' && stair) || ((id === 'way6' || id === 'way5') && seen.has('way'))) : state === 'ready' && seen.has(id as Node));
+      p.group.visible = shown.includes(p.group) || (isWay ? shelter.wayBuilt && (place === 'way' || (VILLAGE && place === 'deep' && seen.has('way')) || (id === 'way0' && stair) || ((id === 'way6' || id === 'way5') && seen.has('way'))) : roomsState === 'ready' && seen.has(id as Node));
     }
   };
   const inView = (r: WingRoom | ZoneId | Neighbour): boolean => seen.has(r);
-  /** On the way in: approaching or inside the Ghost Station, its old service tunnel, the gallery, or inside the refuge. It starts building as soon as someone approaches the Ghost Station, so the Deep Way bulkhead is open by the time anybody reaches it. */
-  const near = (p: THREE.Vector3): boolean => shelter.state.phase !== 'idle' || shelter.door01 > 0 || placeOf(p) !== null
-    || (p.z > 80 && p.z < 170 && p.y < -6 && p.y > -60 && p.x > -10 && p.x < 22)
+  /** Tight bunker approach: Ghost Station, its old service tunnel, gallery, or inside the refuge / Deep Way. */
+  const nearRooms = (p: THREE.Vector3): boolean => shelter.state.phase !== 'idle' || shelter.door01 > 0 || placeOf(p) !== null
+    || (p.z > 128.5 && p.z < 170 && p.y < -6 && p.y > -60 && p.x > -10 && p.x < 14)
     || (p.z > 94 && p.z < 155 && p.y > -14 && p.y < -4 && p.x > 2 && p.x < 17);
+  /** Deep Way preloads silently anywhere underground in Meridian Deep; hysteresis keeps it cached until back on the surface Grand Hall. */
+  const nearWay = (p: THREE.Vector3): boolean => p.y < -2 || nearRooms(p);
+  const keepWay = (p: THREE.Vector3): boolean => p.y < -1.5 || nearRooms(p);
 
   shelter.built = false;
   shelter.wayBuilt = false;
@@ -218,32 +261,50 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     get enclosed() { return enclosed; },
     get place() { return place; },
     update(dt, camera, viewHeight) {
-      if (camera.position.y < -12) drawSurfaces(renderer, 1); // on the way down: a layer a frame
-      if (near(camera.position)) { alone = 0; if (state === 'none') void load(); } else if (state !== 'none' && (alone += dt) > KEEP) drop();
-      if (shown.length) { for (const g of shown) g.traverse((o) => { o.frustumCulled = true; }); shown = []; }
-      const take = !shelter.wayBuilt ? 2 : 1;
-      let added = false;
-      for (let i = 0; i < take && (i === 0 || !shelter.wayBuilt); i++) {
-        const p = queue.shift();
-        if (!p) break;
-        const made = install(p); pieces.set(p.id, made); shown.push(made.group); made.group.updateMatrixWorld(true); made.group.traverse((o) => { o.frustumCulled = false; }); added = true; // drawn once, unseen behind rock: its buffers are up before anyone looks
-        if (p.id.startsWith('way')) open();
+      const p = camera.position, wantRooms = nearRooms(p), wantWay = nearWay(p);
+      if (wantWay) { wayAlone = 0; if (wayState === 'none') void loadWay(); }
+      else if (keepWay(p)) wayAlone = 0;
+      else if (wayState !== 'none' && (wayAlone += dt) > KEEP) dropAll();
+      if (wantRooms) { roomsAlone = 0; if (roomsState === 'none') void loadRooms(); }
+      else if (roomsState !== 'none' && (roomsAlone += dt) > KEEP) dropRooms();
+
+      if (shown.length) clearShown();
+      // Strictly at most 1 piece upload every 2 frames so background streaming never causes frame-time spikes.
+      let didUpload = false;
+      if (uploadWait > 0) uploadWait--;
+      else {
+        const next = wayQueue.shift() ?? roomsQueue.shift();
+        if (next) {
+          const made = install(next); pieces.set(next.id, made); shown.push(made.group);
+          made.group.updateMatrixWorld(true); made.group.traverse((o) => { o.frustumCulled = false; }); // drawn once, unseen behind rock: its buffers are up before anyone looks
+          didUpload = true; uploadWait = 1;
+          if (next.id.startsWith('way')) open();
+        }
       }
-      if (!added && state === 'loading' && arrived) finish();
+      if (!didUpload && wayState === 'loading' && wayArrived && !wayQueue.length) finishWay();
+      if (!didUpload && roomsState === 'loading' && roomsArrived && !roomsQueue.length) finishRooms();
+      // Warm PBR layers gently once every 2 frames on the way down (never on the same frame as a piece upload).
+      if (surfWait > 0) surfWait--;
+      else if (!didUpload && p.y < -2) { drawSurfaces(renderer, 1); surfWait = 1; }
+
       if (VILLAGE) daylight.update(dt, shelter.state.amber01);
       if (pieces.size) { if (VILLAGE) updateSky(dt); visibility(camera); updateAir(dt, viewHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))); spin = (spin + dt * (2.2 + 7 * shelter.state.lockers01)) % (Math.PI * 2); pose(); }
-      else { place = placeOf(camera.position); enclosed = false; }
-      tower.update(dt, camera, state === 'ready' && place !== null, seen.has('tower')); wings.update(dt, camera, state === 'ready' && place !== null, inView);
-      if (citadel) { const was = shelter.wayBuilt; citadel.update(dt, camera, state !== 'none', inView); open(); if (pieces.size && shelter.wayBuilt !== was) visibility(camera); }
+      else { place = placeOf(p); enclosed = false; }
+      tower.update(dt, camera, roomsState === 'ready' && place !== null, seen.has('tower')); wings.update(dt, camera, roomsState === 'ready' && place !== null, inView);
+      if (citadel) { const was = shelter.wayBuilt; citadel.update(dt, camera, wayState !== 'none', inView); open(); if (pieces.size && shelter.wayBuilt !== was) visibility(camera); }
     },
     async prepare(camera) {
       if (camera.position.y < -12) drawSurfaces(renderer);
-      if (!near(camera.position)) return;
-      await load(true);
-      for (let p = queue.shift(); p; p = queue.shift()) pieces.set(p.id, install(p));
-      group.updateMatrixWorld(true); finish(); if (VILLAGE) { daylight.update(0, shelter.state.amber01); updateSky(0); } visibility(camera);
+      if (!nearRooms(camera.position)) return;
+      await Promise.all([wayState === 'none' ? loadWay(true) : null, roomsState === 'none' ? loadRooms(true) : null]);
+      for (let p = wayQueue.shift() ?? roomsQueue.shift(); p; p = wayQueue.shift() ?? roomsQueue.shift()) pieces.set(p.id, install(p));
+      group.updateMatrixWorld(true);
+      if (wayState === 'loading') finishWay();
+      if (roomsState === 'loading') finishRooms();
+      if (VILLAGE) { daylight.update(0, shelter.state.amber01); updateSky(0); }
+      visibility(camera);
       await tower.prepare(camera, seen.has('tower')); await wings.prepare(camera, inView); const was = shelter.wayBuilt; await citadel?.prepare(camera, inView); open(); if (citadel && shelter.wayBuilt !== was) visibility(camera);
     },
-    snapshot: () => ({ built: state === 'ready', place, drawn: [...pieces].filter(([, p]) => p.group.visible).map(([id]) => id), tower: tower.snapshot(), wings: wings.snapshot(), citadel: citadel?.snapshot() ?? null }),
+    snapshot: () => ({ built: roomsState === 'ready', place, drawn: [...pieces].filter(([, p]) => p.group.visible).map(([id]) => id), tower: tower.snapshot(), wings: wings.snapshot(), citadel: citadel?.snapshot() ?? null }),
   };
 }
