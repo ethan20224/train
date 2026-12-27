@@ -2,6 +2,7 @@ import { PLAYER } from '../../layout';
 import type { Region } from '../../player/regions';
 import { IX, type Rect2, type ShellContext } from './section';
 import { DOWN, UP, cbox, tube, type V3 } from './kit';
+import { ceilingDish } from './lamps';
 import { DOOR, RAIL, SKIRT, door, planarPanels, planarRun, planarWall, type Plane, type WallHole } from './joinery';
 
 /**
@@ -127,7 +128,7 @@ export function buildStair(ctx: ShellContext, info: StairInfo): Region[] {
       ramp: { axis: 'z', from: zA, to: zB, yFrom: yLow, yTo: yHigh },
     });
     regions.push({ xMin: -0.45 - C - 0.01, xMax: x1 - C, zMin: zB + C, zMax: zB + STAIR.landing - C, y: F[1] });
-    ctx.anchors.lamps.push([0, Cl[0] - 0.05, (zL0 + zA) / 2]);
+    ceilingDish(ctx, 0, Cl[0], (zL0 + zA) / 2);
   } else {
     // 'up': Deck 2 tunnel walls (west wall = the back of the Promenade wall), Deck 3 well walls, foot end wall
     planarWall(ctx, west, zA, zB, F[1], Cl[1], F[1] + IX.datum);
@@ -162,7 +163,7 @@ export function buildStair(ctx: ShellContext, info: StairInfo): Region[] {
       ramp: { axis: 'z', from: zA, to: zB, yFrom: yLow, yTo: yHigh },
     });
     regions.push({ xMin: -wl, xMax: wl, zMin: zB + C, zMax: zL1 - C, y: F[2] });
-    ctx.anchors.lamps.push([0, Cl[2] - 0.05, (zB + zL1) / 2]);
+    ceilingDish(ctx, 0, Cl[2], (zB + zL1) / 2);
   }
   void DOWN;
   return regions;

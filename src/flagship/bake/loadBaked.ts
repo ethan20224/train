@@ -181,19 +181,19 @@ export async function loadBakedRoom(ctx: BuildContext, baseUrl: string, opts: { 
 /**
  * Lab-only albedo trims on the cloned baked materials (the library materials are untouched). Kept because the light is
  * now right and these two still are not; both are material, not lighting, problems:
- *  - flagshipWalnut: the library tint (0xccb8ad) x the veneer texture reads light salmon-tan once plaster is exposed to
- *    cream, not mid-dark walnut; darker and a touch browner. (Better moved into the library colour itself.)
+ *  - flagshipWalnut: the library's walnut is deeper than the one this room was judged with; this keeps the lab as it was.
  *  - asset:bark: the maple's bark texture is a cool grey; in the trunk's shade the grade's cool split-toning turns it
  *    blue-black. Lifted and warmed to grey-brown (the texture is dark, so the product stays well below 1).
  */
 const ALBEDO_TRIM: Partial<Record<string, readonly [number, number, number]>> = {
-  flagshipWalnut: [0.55, 0.5, 0.4],
+  flagshipWalnut: [1.383, 1.478, 1.606],
   'asset:bark': [2.3, 1.75, 1.1],
 };
 
 function trimAlbedo(m: THREE.MeshStandardMaterial, name: string): void {
   const t = ALBEDO_TRIM[name];
   if (t) m.color.multiply(new THREE.Color(...t));
+  if (name === 'flagshipWalnut') m.envMapIntensity = 1; // likewise
 }
 
 /** A baked soft asset (sofa, tree): per-vertex irradiance only. Already in world space (the bake placed it at its anchor). */

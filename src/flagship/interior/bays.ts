@@ -1,6 +1,7 @@
 import type { Region } from '../../player/regions';
 import { IX, type ShellContext } from './section';
 import { box, cbox, lathe, tube, type V2, type V3 } from './kit';
+import { addLamp } from './lamps';
 import { RAIL, SKIRT, planarRun, planarWall, type Plane, type WallHole } from './joinery';
 
 /**
@@ -86,7 +87,7 @@ export function buildBay(ctx: ShellContext, b: Bay): Region['holes'] {
     tube(brass, [tx, F2 + 0.595, tz], [tx, F2 + 1.0, tz], 0.008, 8, [false, true]);
     lathe(brass, tx, F2 + 0.595, tz, [[0.07, 0], [0.06, 0.02], [0, 0.025]], 14);
     lathe(shade, tx, F2 + 0.9, tz, [[0.17, 0], [0.11, 0.2]], 18);
-    ctx.anchors.lamps.push([tx, F2 + 1.0, tz]);
+    addLamp(ctx.anchors, [tx, F2 + 1.0, tz], 'shade');
     ctx.anchors.assets.push({ name: 'banquette', position: [xb, F2, (bz0 + bz1) / 2], yaw: 0, scale: 1 });
     return [];
   }
@@ -119,7 +120,7 @@ export function buildBay(ctx: ShellContext, b: Bay): Region['holes'] {
     // the canvas edge between the frame and the canvas face (closes the 2.2 cm step)
     // a glowing strip tucked under the niche head
     box(shade, xIn + 0.04, xIn + 0.1, y1 - 0.02, y1, b.z0 + 0.06, b.z1 - 0.06, ['y+']);
-    ctx.anchors.lamps.push([xIn + 0.07, y1 - 0.03, zc]);
+    for (const f of [-0.3, 0, 0.3]) addLamp(ctx.anchors, [xIn + 0.07, y1 - 0.03, zc + f * (b.z1 - b.z0)], 'picture', 0.4);
     return [];
   }
   if (b.kind === 'sculpture') {
@@ -133,7 +134,7 @@ export function buildBay(ctx: ShellContext, b: Bay): Region['holes'] {
     const s = 0.85 + rnd() * 0.35;
     lathe(bronze, px, F2 + 0.92, zc, [[0.11, 0.0], [0.13, 0.03], [0.07, 0.16], [0.15, 0.34], [0.16, 0.42], [0.09, 0.58], [0.12, 0.7], [0.07, 0.8], [0, 0.84]], 24, [1, s]);
     box(shade, xIn + 0.05, xIn + 0.12, y1 - 0.02, y1, b.z0 + 0.06, b.z1 - 0.06, ['y+']);
-    ctx.anchors.lamps.push([xIn + 0.08, y1 - 0.03, zc]);
+    for (const f of [-0.3, 0, 0.3]) addLamp(ctx.anchors, [xIn + 0.085, y1 - 0.03, zc + f * (b.z1 - b.z0)], 'picture', 0.45);
     ctx.anchors.assets.push({ name: 'sculpture', position: [px, F2 + 0.92, zc], yaw: 0, scale: s });
     return [];
   }
