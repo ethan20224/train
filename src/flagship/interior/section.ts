@@ -176,6 +176,10 @@ export interface SectionPlan {
   wellBottom?: [number, number];
   /** Stern end-wall bands (decks) built by a section module instead (e.g. with a door). */
   endWallSkip?: (1 | 2 | 3)[];
+  /** Deck-1 floor cut-outs (sunken pits); a section module builds what goes down into them. */
+  pits?: Rect2[];
+  /** The Dome's lining and ceiling edge are built by a section module (sections/lounge/dome.ts). */
+  domeByModule?: boolean;
   /** z of cross walls a section module builds at void ends: wall runs stop there without caps. */
   crossWallZ?: number[];
 }
@@ -651,7 +655,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
   };
   const floorPart = (d: 1 | 2 | 3, mat: InteriorMatName): Acc => parts.get(`floor${d}${mat === 'flagshipTravertine' ? '' : `-${mat}`}`, mat, 'lightmap');
   // deck 1
-  for (const fz of plan.floors[1]) hRect(floorPart(1, fz.mat), { x0: fz.x0, x1: fz.x1, z0: plan.za, z1: plan.zb }, F[0], true);
+  for (const fz of plan.floors[1]) for (const r of rectDiff({ x0: fz.x0, x1: fz.x1, z0: plan.za, z1: plan.zb }, plan.pits ?? [])) hRect(floorPart(1, fz.mat), r, F[0], true);
   // slabs
   for (const k of [1, 2] as const) {
     if (k === 2 && !tower) continue;
@@ -865,7 +869,7 @@ export function shellInto(parts: Parts, plan: SectionPlan, mats: InteriorMateria
     const Rc = E.crownRadius;
     const yT = E.roofAboveRail.twoDeck - (Rc - Math.sqrt(Rc * Rc - half * half)) - IX.linerInset - 0.02;
     const pts = roundedRect(domeRect.z0, domeRect.z1, domeRect.x0, domeRect.x1, half, 10);
-    for (let k = 0; k < pts.length; k++) {
+    if (!plan.domeByModule) for (let k = 0; k < pts.length; k++) {
       const a = pts[k]!;
       const b = pts[(k + 1) % pts.length]!;
       const mid: V2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];

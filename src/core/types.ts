@@ -81,6 +81,7 @@ export type MaterialName =
   | 'flagshipTravertine'
   | 'flagshipPlaster'
   | 'flagshipBoucle'
+  | 'flagshipLeather'
   | 'trainPaint'
   | 'trainGold'
   | 'glass';

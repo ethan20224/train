@@ -8,6 +8,7 @@ import { interiorMaterials } from './materials';
 import { BAL, DOOR, RAIL, SKIRT, balustrade, door, planarPanels, planarRun, planarWall, wallHandrail, type Plane, type WallHole } from './joinery';
 import { STAIR, STAIR_RUN, buildStair, stairInfo, type StairInfo, type StairSpec } from './stairs';
 import { BAY_LEN, bayHoles, buildBay, type Bay, type BayKind } from './bays';
+import { LOUNGE, buildNightLounge, loungePlan } from './sections/nightLounge';
 
 /**
  * The Deck-2 Promenade (Phase 3 Task 2, spec §6.4): one continuous walk on the WEST side of Deck 2 through all 15
@@ -52,7 +53,7 @@ export interface PromLayout {
   id: FlagshipSectionId;
   z0: number;
   z1: number;
-  void: { kind: 'gallery' | 'grove' | 'atrium' | 'bow'; z0: number; z1: number } | null;
+  void: { kind: 'gallery' | 'grove' | 'atrium' | 'bow' | 'lounge'; z0: number; z1: number } | null;
   stairs: StairSpec[];
   /** Doors on the inboard wall (centre z, width). */
   doors: { z: number; w: number; label: string }[];
@@ -76,7 +77,7 @@ const DOORS: Partial<Record<FlagshipSectionId, [number, number][]>> = {
   dining2: [[22.5, 1.5]],
   cinema: [[5.0, 1.5], [21.0, 1.5]],
   racquet: [[25.2, DOOR.w]],
-  nightLounge: [[6.0, 1.5], [21.0, 1.5]],
+  nightLounge: [[24.6, DOOR.w]],
   suites1: [[3.0, DOOR.w], [21.5, DOOR.w]],
   suites2: [[6.0, DOOR.w], [21.0, DOOR.w]],
   stern: [[3.4, DOOR.w]],
@@ -95,6 +96,7 @@ export function promLayouts(): Map<FlagshipSectionId, PromLayout> {
     if (id === 'library' || id === 'dining1') v = { kind: 'gallery', z0: z0 + 0.85, z1: z1 - 0.85 };
     if (id === 'grove') v = { kind: 'grove', z0: z0 + 0.85, z1: z1 + FLAGSHIP.jointLength / 2 };
     if (id === 'atrium') v = { kind: 'atrium', z0: z0 - FLAGSHIP.jointLength / 2, z1: z1 - 0.85 };
+    if (id === 'nightLounge') v = { kind: 'lounge', z0: LOUNGE.void.z0, z1: LOUNGE.void.z1 };
     if (id === 'bow') v = { kind: 'bow', z0: IX.bowScreenZ, z1: E.bowRoomDepth };
     const doors = (DOORS[id] ?? []).map(([o, w]) => ({ z: z0 + o, w, label: next() }));
     const stairs: StairSpec[] = [];
@@ -143,6 +145,7 @@ export function promBays(L: PromLayout, plan: SectionPlan, stairs: StairInfo[]):
   for (const d of L.doors) inBlocked.push([d.z - d.w / 2 - DOOR.arch - 0.3, d.z + d.w / 2 + DOOR.arch + 0.3]);
   for (const s of stairs) inBlocked.push([s.gap[0] - 0.4, Math.max(s.gap[1], s.hole.z1) + 0.4]); // an up-stair tunnel runs on behind the wall
   if (v?.kind === 'gallery' || v?.kind === 'grove') inBlocked.push([v.z0 - 0.6, v.z1 + 0.6]);
+  if (v?.kind === 'lounge') inBlocked.push([v.z0 - 0.6, LOUNGE.landingEnd + 0.4]);
   const free = (a: number, b: number, list: [number, number][]): boolean => a >= end0 && b <= end1 && !list.some(([p, q]) => b > p && a < q);
   const out: Bay[] = [];
   // inboard places first: the next kind in the cycle wherever it fits, then ~4 m of plain wall
@@ -212,6 +215,7 @@ export function promenadePlan(id: FlagshipSectionId): { plan: SectionPlan; layou
     plan.holes[2].push({ x0: -3, x1: 3, z0: v.z0, z1: v.z1 });
     plan.holes[3].push({ x0: -3, x1: 3, z0: v.z0, z1: v.z1 });
   }
+  if (v?.kind === 'lounge') loungePlan(plan, PROMENADE.xEdge);
   const stairs = L.stairs.map(stairInfo);
   for (const s of stairs) plan.holes[s.spec.kind === 'down' ? 2 : 3].push(s.hole);
   if (flagshipOpenings(id).some((o) => o.kind === 'roofGlass') && plan.decks === 2) plan.wellBottom = PROMENADE.well;
@@ -269,6 +273,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
   const gaps: { z0: number; z1: number; kind: 'void' | 'stair' }[] = [];
   if (v?.kind === 'gallery' || v?.kind === 'grove') gaps.push({ z0: v.z0, z1: v.z1, kind: 'void' });
   if (v?.kind === 'atrium') gaps.push({ z0: plan.za, z1: v.z1, kind: 'void' });
+  if (v?.kind === 'lounge') gaps.push({ z0: v.z0, z1: v.z1, kind: 'void' }, { z0: v.z1, z1: LOUNGE.landingEnd, kind: 'stair' });
   for (const s of stairs) gaps.push({ z0: s.gap[0], z1: s.gap[1], kind: 'stair' });
   for (const b of bays) if (b.kind === 'recess') gaps.push({ z0: b.z0, z1: b.z1, kind: 'void' });
   const wallStart = v?.kind === 'bow' ? v.z1 : plan.za;
@@ -357,6 +362,15 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     crossWall(v.z0, 1, 3, -3);
     partition(v.z0, 1, lab());
     bal([[PROMENADE.xEdge - 0.065, v.z0], [PROMENADE.xEdge - 0.065, v.z1]], F[1], [[-1, 0]], { openA: true, openB: true });
+  }
+  let extra: THREE.Mesh[] = [];
+  if (v?.kind === 'lounge') {
+    crossWall(v.z0, 1, 2, xIn);
+    const e = 0.065;
+    bal([[PROMENADE.xEdge - e, v.z0], [PROMENADE.xEdge - e, v.z1 + e], [2.75, v.z1 + e]], F[1], [[-1, 0], [0, 1]], { openA: true, openB: true });
+    const room = buildNightLounge(ctx, PROMENADE.xEdge);
+    regions.push(...room.regions);
+    extra = room.extra;
   }
   if (v?.kind === 'bow') {
     crossWall(v.z1, -1, 2, xIn);
@@ -497,6 +511,10 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
   }
 
   const build = finishSection(ctx, regions);
+  for (const m of extra) {
+    build.group.add(m);
+    build.meshes.push(m);
+  }
   return { ...build, balustrades: runs, layout: L, stairs, bays };
 }
 
