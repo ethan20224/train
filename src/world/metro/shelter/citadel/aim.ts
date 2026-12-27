@@ -1,4 +1,5 @@
 import { CITADEL_ON } from '../../../../layoutMetro';
+import { deepSec } from '../deepSec/state';
 import { greatLock, type Act } from '../greatLock/state';
 
 /**
@@ -16,7 +17,10 @@ export interface Control {
 }
 const controls = new Map<string, Control>();
 export function control(space: string, c: Control): void { controls.set(space, c); }
-if (CITADEL_ON) control('lock', { update: (dt, p) => greatLock.update(dt, p), aim: (a, b, c) => greatLock.aim(a, b, c), prompt: (id) => greatLock.prompt(id as Act), press: (id, p) => greatLock.press(id as Act, p) });
+if (CITADEL_ON) {
+  control('lock', { update: (dt, p) => greatLock.update(dt, p), aim: (a, b, c) => greatLock.aim(a, b, c), prompt: (id) => greatLock.prompt(id as Act), press: (id, p) => greatLock.press(id as Act, p) });
+  control('deepSec', { update: (dt, p) => deepSec.update(dt, p), aim: (a, b, c) => deepSec.aim(a, b, c), prompt: (id) => deepSec.prompt(id), press: (id, p) => deepSec.press(id, p) });
+}
 
 export const citadelAim = {
   update(dt: number, feet: V3): void { for (const c of controls.values()) c.update?.(dt, feet); },

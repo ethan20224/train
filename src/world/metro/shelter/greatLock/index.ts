@@ -5,6 +5,8 @@ import type { ZoneContext, ZoneLive, ZoneModule } from '../citadel/zones';
 import { shelter } from '../control';
 import { sky } from '../lodge/patterns';
 import { rng } from '../../../concourse/geo';
+import { CHAMBERS } from '../deepSec/config';
+import { createChamberLive } from '../deepSec/live';
 import { extras, extrasWarm } from './extras';
 import { airborne, glass, glow, motes, tagged, tick, type Mote } from './fx';
 import { lockUniforms } from './patterns';
@@ -54,8 +56,34 @@ function floorLine(): THREE.BufferGeometry {
   for (const [x, a, b, m] of [[78.55, 50.3, 46.8, 9.4], [79.15, 50.3, 47.4, 9.4], [85.68, 46.3, 48.6, 15.8], [86.12, 46.9, 48.6, 15.8]] as const) { const n = Math.round(Math.abs(b - a) / 0.36); for (let i = 0; i < n; i++) { const z0 = a + ((b - a) * (i + 0.5)) / n; g.push(tagged(new THREE.BoxGeometry(0.035, 0.012, 0.33).translate(x, F + 0.018, z0).toNonIndexed(), (_x, _y, z) => m + Math.abs(z - a), 0)); } }
   return mergeGeometries(g, false)!;
 }
+const GARDEN_BYPASS_DOORS: ReadonlyArray<readonly [number, number]> = [[52.85, 54.25], [62.05, 63.35]];
 function tunnelLine(): THREE.BufferGeometry {
-  const p = tunnelPath(0.42), pos: number[] = [], nor: number[] = [], t: number[] = []; let len = 0; for (let i = 0; i + 1 < p.length; i++) { const [a, b] = [p[i]!, p[i + 1]!], l = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l; for (const s of [-1, 1]) { const half = (x: number): number => (x > SQ0 && x < SQ1 ? SQ_HALF : T.half) - 0.02, o = s * half((a[0] + b[0]) / 2), P = (q: readonly [number, number], y: number, k: number): number[] => [q[0] - dz * (o - s * k), T.y + y, q[1] + dx * (o - s * k)]; const A = P(a, 0.075, 0), B = P(b, 0.075, 0), C = P(b, 0.12, 0), D = P(a, 0.12, 0); pos.push(...A, ...B, ...C, ...A, ...C, ...D); for (let q = 0; q < 6; q++) nor.push(dz * s, 0, -dx * s); t.push(len, len + l, len + l, len, len + l, len); } len += l; }
+  const p = tunnelPath(0.42), pos: number[] = [], nor: number[] = [], t: number[] = []; let len = 0;
+  for (let i = 0; i + 1 < p.length; i++) {
+    const [a, b] = [p[i]!, p[i + 1]!], l = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l;
+    for (const s of [-1, 1]) {
+      let spans: Array<readonly [number, number]> = [[0, 1]];
+      if (s === -1 && b[0] > a[0]) {
+        for (const [d0, d1] of GARDEN_BYPASS_DOORS) {
+          const u0 = (d0 - a[0]) / (b[0] - a[0]), u1 = (d1 - a[0]) / (b[0] - a[0]);
+          spans = spans.flatMap(([lo, hi]) => (u1 <= lo || u0 >= hi ? [[lo, hi] as const] : [...(u0 > lo + 1e-5 ? [[lo, u0] as const] : []), ...(u1 < hi - 1e-5 ? [[u1, hi] as const] : [])]));
+        }
+      }
+      for (const [u0, u1] of spans) {
+        if (s === -1 && l * (u1 - u0) < 0.35 && GARDEN_BYPASS_DOORS.some(([d0, d1]) => Math.abs(a[0] + (b[0] - a[0]) * u1 - d0) < 0.05 || Math.abs(a[0] + (b[0] - a[0]) * u0 - d1) < 0.05)) continue;
+        const qa: readonly [number, number] = [a[0] + (b[0] - a[0]) * u0, a[1] + (b[1] - a[1]) * u0];
+        const qb: readonly [number, number] = [a[0] + (b[0] - a[0]) * u1, a[1] + (b[1] - a[1]) * u1];
+        const half = (x: number): number => (x > SQ0 && x < SQ1 ? SQ_HALF : T.half) - 0.02, o = s * half((qa[0] + qb[0]) / 2);
+        const P = (q: readonly [number, number], y: number, k: number): number[] => [q[0] - dz * (o - s * k), T.y + y, q[1] + dx * (o - s * k)];
+        const A = P(qa, 0.075, 0), B = P(qb, 0.075, 0), C = P(qb, 0.12, 0), D = P(qa, 0.12, 0);
+        const t0 = len + l * u0, t1 = len + l * u1;
+        pos.push(...A, ...B, ...C, ...A, ...C, ...D);
+        for (let q = 0; q < 6; q++) nor.push(dz * s, 0, -dx * s);
+        t.push(t0, t1, t1, t0, t1, t0);
+      }
+    }
+    len += l;
+  }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); return tagged(g, (_x, _y, _z, i) => t[i]!, 0);
 }
 /** Three lights beside each door, both faces. */
@@ -114,12 +142,15 @@ function liveHall(c: ZoneContext): ZoneLive {
 }
 function liveTunnel(c: ZoneContext): ZoneLive {
   const m = glow('floor'), g = tunnelLine(), line = new THREE.Mesh(g, m); line.name = 'lockTunnelLine'; c.group.add(line); const sig = signals(['exit']); sig.mesh.userData.from = ['airlock', 'spine']; c.group.add(sig.mesh); const total = tunnelPath(0.42).length * 0.45;
+  const bypassLive = createChamberLive({ group: c.group, chambers: [CHAMBERS.bpGarden], leafOf: (id) => c.piece(`tunnel.${id}`)?.group });
+  let elapsed = 0;
   return {
-    update(_dt, camera, seen, amber) {
-      const leaf = c.piece('tunnel.exit')!.group; leaf.position.set(DOORS.exit.at - smooth(L.doors.exit.open01) * 1.72, F, DOORS.exit.p0 - 0.09); sig.update(); if (!seen) return; tick();
+    update(dt, camera, seen, amber) {
+      elapsed += Math.max(0, dt);
+      const leaf = c.piece('tunnel.exit')!.group; leaf.position.set(DOORS.exit.at - smooth(L.doors.exit.open01) * 1.72, F, DOORS.exit.p0 - 0.09); sig.update(); bypassLive.update(dt, elapsed); if (!seen) return; tick();
       const u = m.uniforms, x = Math.min(T.x1, Math.max(T.x0, camera.position.x)), below = camera.position.y < F; u.uBase.value.setRGB(1.0, 1.0, 0.74).lerp(new THREE.Color(1.1, 0.6, 0.15), amber); u.uHot.value.setRGB(1.9, 1.9, 1.45); u.uPulse.value = 1; u.uSweep.value = ((x - T.x0) / (T.x1 - T.x0)) * total - (below ? 0 : 4); void tunnelZ;
     },
-    dispose() { m.dispose(); g.dispose(); line.removeFromParent(); sig.mesh.geometry.dispose(); sig.mesh.dispose(); sig.mesh.removeFromParent(); },
+    dispose() { bypassLive.dispose(); m.dispose(); g.dispose(); line.removeFromParent(); sig.mesh.geometry.dispose(); sig.mesh.dispose(); sig.mesh.removeFromParent(); },
   };
 }
 export const hall: ZoneModule = { warm: warmth, live: liveHall };

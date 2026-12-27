@@ -1,5 +1,6 @@
 import { greatLock } from '../greatLock/state';
 import * as THREE from 'three';
+import { deep } from '../deepSec';
 import * as lock from '../greatLock';
 import { Bag, S, block } from '../bag';
 import { shelter } from '../control';
@@ -28,7 +29,7 @@ export interface CitadelView {
   drop(): void;
   snapshot(): { built: ZoneId[]; drawn: ZoneId[]; day: string; lock: { stage: number | null; verdict: string; cycles: number; check: boolean; frost: Record<string, number>; doors: Record<string, string> } };
 }
-const MODULES: Readonly<Record<ZoneId, ZoneModule>> = { tunnel: lock.tunnel, lock: lock.hall, life, cave, store };
+const MODULES: Readonly<Record<ZoneId, ZoneModule>> = { deep, tunnel: lock.tunnel, lock: lock.hall, life, cave, store };
 interface Zone { id: ZoneId; state: 'none' | 'loading' | 'ready'; arrived: boolean; ticket: number; alone: number; worker: Worker | null; queue: PackedPiece[]; pieces: Map<string, LivePiece>; group: THREE.Group; live: ZoneLive | null }
 
 export function createCitadel(renderer: THREE.WebGLRenderer): CitadelView {
@@ -84,7 +85,7 @@ export function createCitadel(renderer: THREE.WebGLRenderer): CitadelView {
     for (const z of zones) {
       const ready = z.state === 'ready', on = ready && seen(z.id), aside = (id: string): boolean => !!defs.get(id)?.from?.some(seen); let any = on || shown?.z === z;
       for (const [id, p] of z.pieces) { p.group.visible = p.group === shown?.o || (ready && (on || aside(id))); any ||= p.group.visible; } 
-      for (const c of z.group.children) if (!z.pieces.has(c.name.slice(8))) { c.visible = on || (ready && !!(c.userData.from as Neighbour[] | undefined)?.some(seen)); any ||= c.visible; } // what index.ts put there
+      for (const c of z.group.children) if (!z.pieces.has(c.name.slice(8))) { c.visible = on || (ready && !!(c.userData.from as (ZoneId | Neighbour)[] | undefined)?.some(seen)); any ||= c.visible; } // what index.ts put there
       z.group.visible = any; if (ready) z.live!.update(dt, camera, on, amber);
     }
     for (const { m, z, o } of shutters) m.visible = !citadelState.built[z] && (seen(o.a) || seen(o.b));

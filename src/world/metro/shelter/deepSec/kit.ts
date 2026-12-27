@@ -394,7 +394,7 @@ export function buildArmouredSqueeze(k: Citadel, spec: SqueezeSpec): void {
         });
 
         for (const s of [-1, 1]) k.at(s * 0.84, 1.56, 0, 0, () => opal(k, 0.095));
-        const sx = d < 0 ? -0.84 : 0.84;
+        const sx = d < 0 ? -0.95 : 0.95;
         k.at(sx, 1.08, 0, 0, () => {
           k.box(-0.27, -0.23, 0, 0.27, 0.23, 0.02, SAGE_DARK, 0.01);
           k.print(0.5, 0.42, 420, sidewaysSign, 0, 0, 0.0215, 0, 0, 0, 'dwSidewaysSign');
@@ -577,7 +577,7 @@ function buildScannerCabinet(k: Citadel, spec: ChamberSpec): void {
 export function buildCheckChamber(k: Citadel, spec: ChamberSpec): void {
   const { x0, x1, z0, z1 } = spec.box;
   const y = spec.y, h = spec.h;
-  const tSide = 0.15;
+  const tSide = 0.24;
   const doors = [spec.doors.a, spec.doors.b];
 
   // Exterior riveted hull side plates & overhanging roof cap (fits flush inside Deep Way's ±1.3 m concrete arch)

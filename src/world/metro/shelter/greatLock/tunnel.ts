@@ -15,6 +15,8 @@ import { cushion } from '../rooms/cloth';
 import { basket, boots, bucket, coat, lantern, mug, plant, telephone, wool } from '../rooms/props';
 import { signal } from './doors';
 import { RIB, emblem, letters } from './hall';
+import { buildBypassCorridor, buildChamberLeaf } from '../deepSec/kit';
+import { CHAMBERS } from '../deepSec/config';
 import { LOCK } from './patterns';
 import { DOORS, F, REST, SQ0, SQ1, SQ_H, SQ_HALF, T, tunnelPath, tunnelZ } from './plan';
 import { BRONZE, HULL } from './pool';
@@ -62,7 +64,7 @@ function opal(k: Citadel): void { k.add(new THREE.SphereGeometry(0.1, 18, 12).sc
 /** Niches: x along the tunnel, which wall (+1 = high z), what is in them. Green to begin with, then lamps. */
 const NICHES: ReadonlyArray<readonly [number, 1 | -1, 'fern' | 'pot' | 'lamp']> = [[33.4, 1, 'fern'], [35.6, -1, 'pot'], [38.6, 1, 'fern'], [41.6, -1, 'fern'], [44.3, -1, 'pot'], [48.6, -1, 'lamp'], [51.6, 1, 'lamp']];
 function way(k: Citadel): void {
-  k.mood = { ambient: [1.9, 1.6, 1.2], haze: [0.03, 0.026, 0.018, 0.012], env: 0.9 }; const path = tunnelPath(0.42), n = path.length - 1, dir = (i: number): readonly [number, number] => { const a = path[Math.max(0, i - 1)]!, b = path[Math.min(n, i + 1)]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
+  k.mood = { ambient: [1.9, 1.6, 1.2], haze: [0.03, 0.026, 0.018, 0.012], env: 0.9 }; const path = tunnelPath(0.42), n = path.length - 1, dir = (i: number): readonly [number, number] => { if (path[i]![0] >= T.bends[3]) return [1, 0]; const a = path[Math.max(0, i - 1)]!, b = path[Math.min(n, i + 1)]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
   const at = (i: number, a: number, y: number): V => { const [x, z] = path[i]!, [dx, dz] = dir(i); return [x - dz * a, G0 + y, z + dx * a]; }; // a: to the high-z side
   const L = [0]; for (let i = 1; i <= n; i++) L.push(L[i - 1]! + Math.hypot(path[i]![0] - path[i - 1]![0], path[i]![1] - path[i - 1]![1])); const all = L[n]!;
   const y0 = 0.5, y1 = T.spring, near = (x: number): number => path.reduce((b, p, i) => (Math.abs(p[0] - x) < Math.abs(path[b]![0] - x) ? i : b), 0), gaps = [...NICHES.map(([x, s]) => ({ i: near(x) - 1, m: 2, s, y0 })), { i: near(REST.x - REST.len / 2), m: near(REST.x + REST.len / 2) - near(REST.x - REST.len / 2), s: 1 as const, y0: 0.42 }];
@@ -94,11 +96,28 @@ function way(k: Citadel): void {
       }
       const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); cg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); k.add(cg, con, 0, 0, 0, 0, 0, 0, 'keep');
     }
-    for (const xEdge of [d0 - 0.045, d1 + 0.045]) {
-      k.box(xEdge - 0.045, G0, z0, xEdge + 0.045, G0 + T.spring, z0 + 0.045, con, 0.008);
-      mould(k, arc.map(([z, y]): V => [xEdge, y, z]), (q) => { const t = (tTop * q) / 10; return [0, -Math.sin(t), Math.cos(t)]; }, () => [1, 0, 0], block2(0.09, 0.048, 0.01, -0.02), con);
+    const cW = 0.09, cD = 0.048, zLintelF = zTop + cD * Math.cos(tTop);
+    const frontPt = (q: number): readonly [number, number] => { if (q === 11) return [zLintelF, G0 + doorH] as const; const t = (tTop * q) / 10, [z, y] = arc[q]!; return [z + cD * Math.cos(t), y - cD * Math.sin(t)] as const; };
+    const backArc: Array<readonly [number, number]> = [...arc, [zTop, G0 + doorH] as const];
+    for (const [xIn, sOut] of [[d0, -1], [d1, 1]] as const) {
+      const xOut = xIn + sOut * cW, xA = Math.min(xIn, xOut), xB = Math.max(xIn, xOut);
+      k.box(xA, G0, z0, xB, G0 + T.spring, z0 + cD, con, 0.008);
+      for (let q = 0; q < 11; q++) {
+        const [zb0, yb0] = backArc[q]!, [zb1, yb1] = backArc[q + 1]!, [zf0, yf0] = frontPt(q), [zf1, yf1] = frontPt(q + 1);
+        const fIn0: V = [xIn, yf0, zf0], fIn1: V = [xIn, yf1, zf1], fOut0: V = [xOut, yf0, zf0], fOut1: V = [xOut, yf1, zf1];
+        const bIn0: V = [xIn, yb0, zb0], bIn1: V = [xIn, yb1, zb1], bOut0: V = [xOut, yb0, zb0], bOut1: V = [xOut, yb1, zb1];
+        if (sOut < 0) {
+          k.face(fOut0, fIn0, fIn1, fOut1, con);
+          k.face(fIn0, bIn0, bIn1, fIn1, con);
+          k.face(bOut0, fOut0, fOut1, bOut1, con);
+        } else {
+          k.face(fIn0, fOut0, fOut1, fIn1, con);
+          k.face(bIn0, fIn0, fIn1, bIn1, con);
+          k.face(fOut0, bOut0, bOut1, fOut1, con);
+        }
+      }
     }
-    k.box(d0 - 0.09, G0 + doorH, z0, d1 + 0.09, G0 + doorH + 0.075, zTop + 0.048, con, 0.008);
+    k.box(d0 - cW, G0 + doorH, z0, d1 + cW, G0 + doorH + 0.075, zLintelF, con, 0.008);
   }
   armour(k, at, s0, s1);
   for (const g of gaps) { const d = g.s, h = T.half, dp = 0.36, s: Surf = { ...G.plaster, c: [0.52, 0.5, 0.4] }, P = (i: number, o: number, y: number): V => at(i, d * (h + o), y), a = g.i, b = g.i + g.m; const f = (p: V, q: V, r: V, t: V, m: Surf): void => k.face(p, q, r, t, m); f(P(a, dp, g.y0), P(b, dp, g.y0), P(b, dp, y1), P(a, dp, y1), s); f(P(a, 0, g.y0), P(b, 0, g.y0), P(b, dp, g.y0), P(a, dp, g.y0), G.stone); f(P(a, 0, y1), P(b, 0, y1), P(b, dp, y1), P(a, dp, y1), s); f(P(a, 0, g.y0), P(a, dp, g.y0), P(a, dp, y1), P(a, 0, y1), s); f(P(b, 0, g.y0), P(b, dp, g.y0), P(b, dp, y1), P(b, 0, y1), s);
@@ -127,7 +146,7 @@ function armour(k: Citadel, at: (i: number, a: number, y: number) => V, s0: numb
     const p = oval(T.half - 0.001, T.spring, T.crown, 24, false), sh = new THREE.Shape([[-T.half, 0], [-T.half, T.spring], ...p, [T.half, T.spring], [T.half, 0], [w, 0], ...[...bore(0)].reverse().slice(1, -1), [-w, 0]].map(([a, b]) => new THREE.Vector2(a!, b!))); k.add(new THREE.ShapeGeometry(sh, 4), con, 0, 0, 0, 0, 0, 0, 'keep');
     for (const [g, W, D, m] of [[0.13, 0.26, 0.09, HULL], [0.02, 0.05, 0.12, BRONZE], [0.27, 0.03, 0.1, BRONZE]] as const) { const q = bore(g), nq = inward(q); mould(k, q.map(([a, b]): V => [a, b, 0]), () => [0, 0, 1], (i) => [nq[i]![0], nq[i]![1], 0], block2(W, D, 0.018), m); } const q = bore(0.15); for (const [a, b] of [[-w - 0.15, 0.3], [-w - 0.15, 0.62], [-w - 0.15, 0.94], [-w - 0.15, 1.26], [w + 0.15, 0.3], [w + 0.15, 0.62], [w + 0.15, 0.94], [w + 0.15, 1.26], [-0.2, h + 0.15], [0, h + 0.15], [0.2, h + 0.15]] as const) { k.turn([[0.03, 0], [0.03, 0.022], [0.022, 0.03], [0, 0.03]], STEEL, a, b, 0.09, 6, Math.PI / 2); } void q;
     k.at(0, h + 0.55, 0.0, 0, () => { k.box(-0.62, -0.14, 0, 0.62, 0.14, 0.02, G.brass, 0.006); k.print(1.18, 0.23, 420, plateText, 0, 0, 0.0215, 0, 0, 0, 'squeeze', { r: 0.36, m: 0.5 }); }); for (const s of [-1, 1]) k.at(s * 0.82, 1.55, 0, 0, () => opal(k));
-    if (d < 0) k.at(-0.84, 1.08, 0, 0, () => { k.box(-0.27, -0.23, 0, 0.27, 0.23, 0.02, SAGE_DARK, 0.01); k.print(0.5, 0.42, 420, sideways, 0, 0, 0.0215); }); else k.at(0.84, 1.08, 0, 0, () => { k.box(-0.27, -0.23, 0, 0.27, 0.23, 0.02, SAGE_DARK, 0.01); k.print(0.5, 0.42, 420, sideways, 0, 0, 0.0215); });
+    if (d < 0) k.at(-0.91, 1.08, 0, 0, () => { k.box(-0.25, -0.22, 0, 0.25, 0.22, 0.02, SAGE_DARK, 0.01); k.print(0.46, 0.39, 420, sideways, 0, 0, 0.0215); }); else k.at(0.91, 1.08, 0, 0, () => { k.box(-0.25, -0.22, 0, 0.25, 0.22, 0.02, SAGE_DARK, 0.01); k.print(0.46, 0.39, 420, sideways, 0, 0, 0.0215); });
   });
   // work lamps let into the crown: caged, warm, one every two metres
   for (let i = 0; i < 4; i++) { const x = x0 + 0.85 + i * 1.77; k.at(x, y + h - 0.006, zc, 0, () => { k.box(-0.13, -0.022, -0.06, 0.13, 0.002, 0.06, BRONZE, 0.01); k.box(-0.105, -0.03, -0.04, 0.105, -0.02, 0.04, { c: LAMP, r: 0.4, m: 0, e: 5 }, 0.004); for (const q of [-0.06, 0, 0.06]) k.rod([q, -0.036, -0.055], [q, -0.036, 0.055], 0.0045, STEEL, 6); }); k.lamp(x, y + h - 0.16, zc, 1.5, { reach: 2.3, color: [1, 0.76, 0.48], cut: 0.05 }); }
@@ -143,6 +162,11 @@ function exitLeaf(k: Citadel): void {
 }
 
 export const PIECES: ZoneBuild['PIECES'] = {
-  'tunnel.head': { sheet: 1536, build: head, from: ['airlock'] }, 'tunnel.way': { sheet: 768, build: way }, 'tunnel.exit': { sheet: 512, build: exitLeaf, host: 'tunnel.head', from: ['airlock', 'spine'] },
+  'tunnel.head': { sheet: 1536, build: head, from: ['airlock'] },
+  'tunnel.way': { sheet: 768, build: way },
+  'tunnel.exit': { sheet: 512, build: exitLeaf, host: 'tunnel.head', from: ['airlock', 'spine'] },
+  'tunnel.bypass': { sheet: 1024, build: (k) => buildBypassCorridor(k, CHAMBERS.bpGarden) },
+  'tunnel.bpGardenA': { sheet: 256, build: (k) => buildChamberLeaf(k, CHAMBERS.bpGarden, 'a'), host: 'tunnel.way' },
+  'tunnel.bpGardenB': { sheet: 256, build: (k) => buildChamberLeaf(k, CHAMBERS.bpGarden, 'b'), host: 'tunnel.way' },
 };
 void tunnelZ;

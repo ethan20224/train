@@ -15,8 +15,8 @@ export interface PieceDef {
   sheet: number; build: (k: Citadel) => void;
   /** A part that moves: lit by the lamps of this piece, built about its own origin, placed by the space's index.ts. */
   host?: string;
-  /** Rooms outside the space from which this piece is seen as well. */
-  from?: readonly Neighbour[];
+  /** Rooms outside the space (or neighbouring citadel zones) from which this piece is seen as well. */
+  from?: readonly (ZoneId | Neighbour)[];
   /** Repeated things of fewer triangles than this in all go into the piece's own mesh. */
   bake?: number;
 }
@@ -32,6 +32,6 @@ export interface ZoneLive {
 export interface ZoneModule { /** Hidden stand-ins for every program of its own, drawn once at boot. */ warm(): THREE.Object3D[]; live(c: ZoneContext): ZoneLive }
 /** Builders are only fetched when a space is about to be built (in the worker, or here where there is none). */
 export const BUILDERS: Readonly<Record<ZoneId, () => Promise<ZoneBuild>>> = {
-  tunnel: () => import('../greatLock/tunnel'), lock: () => import('../greatLock/build'), life: () => import('../lifePlant/build'), cave: () => import('../undercroft/build'), store: () => import('../store/build'),
+  deep: () => import('../deepSec/build'), tunnel: () => import('../greatLock/tunnel'), lock: () => import('../greatLock/build'), life: () => import('../lifePlant/build'), cave: () => import('../undercroft/build'), store: () => import('../store/build'),
 };
 export type { Lamp };

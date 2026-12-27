@@ -9,6 +9,7 @@ import { walkStep } from '../src/player/walk';
 import { shelter } from '../src/world/metro/shelter/control';
 import { groundY, inRegion } from '../src/player/regions';
 import { citadelAim } from '../src/world/metro/shelter/citadel/aim';
+import { deepSec } from '../src/world/metro/shelter/deepSec/state';
 import { citadelPlace, citadelRegions, citadelState, ZONE_IDS } from '../src/world/metro/shelter/citadel/plan';
 import { STATION, inPool, POOL, PRIV, PRIVS, tunnelZ, CHAIN, DOORS, FEET, HALLS, T, ceilingY, tunnelPath } from '../src/world/metro/shelter/greatLock/plan';
 import { greatLock, lockPosture, LOCK_TIMING, type Act } from '../src/world/metro/shelter/greatLock/state';
@@ -45,11 +46,11 @@ test('headroom: nobody on the balcony, the landings or the stairs has the vault 
   for (let t = 0; t <= 1; t += 0.05) { const [, a, h, x0, x1, y0, y1] = S.deep1; for (const z of [a - h + 0.4, a + h - 0.4]) assert.ok(F + ceilingY(x0 + (x1 - x0) * t, z) - (y0 + (y1 - y0) * t) > 2); }
 });
 test('every spot of floor in the citadel, the refuge and East Street leads to every other with the doors open', () => {
-  for (const d of Object.values(greatLock.doors)) d.set(true); wingDoors.vault01 = 1; const S = 0.1, regs = shelterRegions().filter((r) => r.y < F + 7 && r.y > F - 8 && r.xMax > -14 && r.zMax < 58.5 && !(r.xMin > 25 && r.xMax < 42 && r.y < F - 0.5 && r.xMax < 30)), key = (i: number, j: number, y: number): string => `${i},${j},${Math.round(y / 0.35)}`;
+  for (const d of Object.values(greatLock.doors)) d.set(true); for (const d of Object.values(deepSec.doors)) d.set(true); wingDoors.vault01 = 1; const S = 0.1, regs = shelterRegions().filter((r) => r.y < F + 7 && r.y > F - 8 && r.xMax > -14 && r.zMax < 58.5 && !(r.xMin > 25 && r.xMax < 42 && r.y < F - 0.5 && r.xMax < 30)), key = (i: number, j: number, y: number): string => `${i},${j},${Math.round(y / 0.35)}`;
   const all = new Map<string, readonly [number, number, number]>(), grid = new Map<string, typeof regs>(); for (const r of regs) { if (r.when && !r.when()) continue; for (let a = Math.floor(r.xMin / 4); a <= r.xMax / 4; a++) for (let b = Math.floor(r.zMin / 4); b <= r.zMax / 4; b++) { const k = `${a},${b}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(r); } for (let i = Math.ceil(r.xMin / S); i <= r.xMax / S; i++) for (let j = Math.ceil(r.zMin / S); j <= r.zMax / S; j++) if (inRegion(r, i * S, j * S)) { const y = groundY(r, i * S, j * S); all.set(key(i, j, y), [i, j, y]); } }
   const near = (i: number, j: number, y: number): Array<readonly [number, number, number]> => (grid.get(`${Math.floor((i * S) / 4)},${Math.floor((j * S) / 4)}`) ?? []).filter((r) => inRegion(r, i * S, j * S)).map((r) => groundY(r, i * S, j * S)).filter((h) => Math.abs(h - y) < 0.35).map((h) => [i, j, h] as const);
   const seen = new Set<string>(), first = near(600, 424, F)[0]!, stack = [first]; seen.add(key(...first)); while (stack.length) { const [i, j, h] = stack.pop()!; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) for (const n of near(i + a, j + b, h)) { const k = key(...n); if (!seen.has(k)) { seen.add(k); stack.push(n); } } }
-  const lost = [...all].filter(([k, [, , y]]) => !seen.has(k) && y > F - 7.5).map(([, [i, j, y]]) => `(${(i * S).toFixed(1)}, ${(y - F).toFixed(1)}, ${(j * S).toFixed(1)})`); wingDoors.reset(); fresh(); console.log(`     ${all.size} spots, ${lost.length} cut off`); assert.deepEqual(lost.slice(0, 10), []);
+  const lost = [...all].filter(([k, [, , y]]) => !seen.has(k) && y > F - 7.5).map(([, [i, j, y]]) => `(${(i * S).toFixed(1)}, ${(y - F).toFixed(1)}, ${(j * S).toFixed(1)})`); wingDoors.reset(); deepSec.reset(); fresh(); console.log(`     ${all.size} spots, ${lost.length} cut off`); assert.deepEqual(lost.slice(0, 10), []);
 });
 
 test('water: slower the deeper, under for two to six seconds and only beneath the dip, never kept there; the eye comes up again', () => {
@@ -134,7 +135,7 @@ if (process.argv.includes('--nav')) { console.log(`\n${passed} citadel checks pa
   const ink = new Proxy({}, { get: (_t, k) => (k === 'measureText' ? (t: string) => ({ width: t.length * 5 }) : String(k).startsWith('create') ? () => ({ addColorStop: () => undefined }) : ['fillStyle', 'strokeStyle', 'font'].includes(String(k)) ? '' : () => undefined), set: () => true });
   (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class { width = 1; height = 1; getContext(): unknown { return ink; } };
   const { BUILDERS } = await import('../src/world/metro/shelter/citadel/zones'), { buildZonePiece } = await import('../src/world/metro/shelter/citadel/make'), { ZONE_BOX } = await import('../src/world/metro/shelter/citadel/plan');
-  const MOST = { tunnel: 0.25e6, lock: 0.9e6, life: 0.8e6, cave: 1.35e6, store: 3.2e6 } as const, sizes: string[] = [];
+  const MOST = { deep: 0.3e6, tunnel: 0.25e6, lock: 0.9e6, life: 0.8e6, cave: 1.35e6, store: 3.2e6 } as const, sizes: string[] = [];
   for (const z of ZONE_IDS) {
     const { PIECES } = await BUILDERS[z](), b = ZONE_BOX[z]; let tris = 0, draws = 0;
     for (const [id, d] of Object.entries(PIECES)) {

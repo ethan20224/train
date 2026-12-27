@@ -1,5 +1,6 @@
 import { CITADEL as W, SHELTER } from '../../../../layoutMetro';
 import type { Region } from '../../../../player/regions';
+import { deepSecRegions, gardenBypassRegions } from '../deepSec/state';
 import { CHECK, POOL, SQ0, SQ1, TRAP, DOORS, F, FEET, HALLS, NOOKS, T, tunnelPath, tunnelZ, REST, type DoorId, type LockRoom } from '../greatLock/plan';
 import { greatLock } from '../greatLock/state';
 import { lifePlace, lifeRegions } from '../lifePlant/plan';
@@ -9,10 +10,10 @@ import { C, R, doorway, flight, floor, hole, path, round, strip } from './nav';
 import { rectShape } from '../../../../player/regions';
 
 /** The citadel as a whole (pure; Restored only): which spaces there are, where somebody is, what can be walked on, and through which openings one is seen from another. */
-export type ZoneId = 'tunnel' | 'lock' | 'life' | 'cave' | 'store';
-export const ZONE_IDS: readonly ZoneId[] = ['tunnel', 'lock', 'life', 'cave', 'store'];
+export type ZoneId = 'deep' | 'tunnel' | 'lock' | 'life' | 'cave' | 'store';
+export const ZONE_IDS: readonly ZoneId[] = ['deep', 'tunnel', 'lock', 'life', 'cave', 'store'];
 /** Set by the runtime: a space stands. Without a view (tests) they all do. */
-export const citadelState = { built: { tunnel: true, lock: true, life: true, cave: true, store: true } as Record<ZoneId, boolean> };
+export const citadelState = { built: { deep: true, tunnel: true, lock: true, life: true, cave: true, store: true } as Record<ZoneId, boolean> };
 const stands = (z: ZoneId) => ({ when: (): boolean => citadelState.built[z], strict: true });
 
 export interface Box3 { readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number; readonly z0: number; readonly z1: number }
@@ -20,11 +21,12 @@ const box = (x0: number, x1: number, z0: number, z1: number, y0: number, y1: num
 const H = HALLS, D = W.deepWay, WL = W.wells;
 /** Outer limits of each space: how near somebody is, and when it is worth loading. */
 export const ZONE_BOX: Readonly<Record<ZoneId, Box3>> = {
+  deep: box(-7, 72, 57, 146, -66, -34),
   tunnel: box(22.6, 63.6, 45, 54, T.y, F + 3), lock: box(W.vault.x0, W.vault.x1, W.vault.z0, W.vault.z1, F, F + W.vault.crown),
   life: box(H.life.x0, H.life.x1, H.life.z0, H.life.z1, F, F + H.life.h), cave: box(H.cave.x0 - 2, H.cave.x1 + 2, H.cave.z0 - 2, H.cave.z1 + 2, H.cave.y, F + 20), store: box(H.store.x0, H.store.x1, H.store.z0, H.store.z1, H.store.y, H.store.y + H.store.h),
 };
 /** Distance (m) at which a space is built, and seconds it is kept once everybody has gone. */
-export const NEAR: Readonly<Record<ZoneId, number>> = { tunnel: 60, lock: 48, life: 34, cave: 40, store: 40 }, KEEP = 25;
+export const NEAR: Readonly<Record<ZoneId, number>> = { deep: 85, tunnel: 60, lock: 85, life: 34, cave: 40, store: 40 }, KEEP = 25;
 
 // ---- openings ----------------------------------------------------------------------------------------------------------------------------
 /** Everything else a space can be seen from: rooms of the refuge, East Street, the Deep Way. */
@@ -37,10 +39,29 @@ export const OPENINGS: readonly Opening[] = [
   { a: 'way', b: 'lock', box: box(66.4 - 1.3, 66.4 + 1.3, D.levelTo - 0.1, D.levelTo + 0.1, B[4], B[4] + 2.55), shut: ['lock', 'z', D.levelTo + 0.2] },
   { a: 'airlock', b: 'tunnel', box: box(WL.airlock[0], WL.airlock[1], WL.airlock[2], WL.airlock[3], F - 0.4, F + 0.04), shut: ['tunnel', 'y', F - 0.03] }, { a: 'tunnel', b: 'lock', box: box(63.4, 64.2, 47, 49.4, T.y, F), shut: ['lock', 'x', 63.8] },
   { a: 'lock', b: 'cave', box: box(A.x0, A.x1, A.z0, A.z1, F, F + A.h), shut: ['cave', 'z', 30.3] }, { a: 'cave', b: 'store', box: box(G.x0, G.x1, G.z0, G.z1, G.y, G.y + G.h), shut: ['store', 'x', 105.3] },
+  { a: 'way', b: 'deep', box: box(-5.45, -3.15, 136.05, 139.25, -37.7, -35.2) },
+  { a: 'way', b: 'deep', box: box(3.5, 10.5, 139.7, 142.3, -37.7, -35.15) },
+  { a: 'way', b: 'deep', box: box(0.9, 2.4, 142.3, 142.9, -37.7, -35.45) },
+  { a: 'way', b: 'deep', box: box(11.6, 13.1, 142.3, 142.9, -37.7, -35.45) },
+  { a: 'way', b: 'deep', box: box(65.25, 67.55, 90.55, 93.75, -65.2, -62.7) },
+  { a: 'way', b: 'deep', box: box(65.1, 67.7, 61.0, 68.0, -65.2, -62.65) },
+  { a: 'way', b: 'deep', box: box(67.7, 68.3, 68.75, 70.25, -65.2, -62.95) },
+  { a: 'way', b: 'deep', box: box(67.7, 68.3, 58.7, 60.2, -65.2, -62.95) },
 ];
 /** The space a point is in; null anywhere else. */
 export function citadelPlace(p: { x: number; y: number; z: number }): ZoneId | null {
   const L = W.vault, y = p.y - F, up = W.stairs.gardenUp, down = W.stairs.gardenDown;
+  if (p.y > -38.5 && p.y < -34.5) {
+    if (p.x > -5.5 && p.x < -3.1 && p.z > 136.05 && p.z < 139.25) return 'deep';
+    if (p.x >= 3.5 && p.x <= 10.5 && p.z > 139.6 && p.z < 142.4) return 'deep';
+    if (p.x > 0.75 && p.x < 13.25 && p.z > 142.3 && p.z < 144.85) return 'deep';
+  }
+  if (p.y > -66.0 && p.y < -62.0) {
+    if (p.x > 65.2 && p.x < 67.6 && p.z > 90.55 && p.z < 93.75) return 'deep';
+    if (p.x > 65.0 && p.x < 67.8 && p.z >= 61.0 && p.z <= 68.0) return 'deep';
+    if (p.x > 67.7 && p.x < 70.25 && p.z > 58.55 && p.z < 70.45) return 'deep';
+  }
+  if (p.y > T.y - 0.5 && p.y < T.y + 2.8 && p.x > 52.7 && p.x < 63.5 && p.z > 44.55 && p.z < 47.05) return 'tunnel';
   if (y < -0.35 && y > -3.9 && p.z > 46 && p.z < 54.6 && p.x > down[3] - 0.2 && p.x < 64.4) return 'tunnel';
   if (y <= -0.5 && y > -1.8 && p.x > POOL.x[0] - 0.2 && p.x < POOL.x[3] + 0.2 && p.z > 45.4 && p.z < 47.8) return 'lock';
   if (y < -0.35 && y > -3.9 && p.x >= 64.4 && p.x < up[4] && p.z > 46.8 && p.z < 49.6) return 'lock';
@@ -75,7 +96,7 @@ export function citadelRegions(): Region[] {
   const [spine, east, life, lane] = W.links; out.push(doorway('x', spine[3], spine[4], spine[5], spine[6], F, stands('lock')), doorway('x', east[3], east[4], east[5], east[6], F), doorway('x', life[3], life[4], life[5], life[6], F, stands('life')), doorway('x', lane[3], lane[4], lane[5], lane[6], F, stands('cave')));
   out.push(strip(A.x0 + C, A.x1 - C, A.z0 - C - 0.05, A.z1 + C + 0.05, F, stands('cave')), strip(A.x0 + C, A.x1 - C, 31.4, A.z1 + C + 0.05, F));
   out.push(strip(G.x0 - C - 0.05, G.x1 + C + 0.05, G.z0 + J2, G.z1 - J2, G.y, stands('store')));
-  out.push(...lifeRegions(), ...caveRegions(), ...storeRegions());
+  out.push(...deepSecRegions(), ...gardenBypassRegions(), ...lifeRegions(), ...caveRegions(), ...storeRegions());
   return out;
 }
 const J2 = 0.5;

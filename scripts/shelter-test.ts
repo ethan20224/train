@@ -11,6 +11,8 @@ import { metroDynamicRegions, updateMetroRuntime } from '../src/metro/runtime';
 import { createTimetable } from '../src/metro/timetable';
 import { heightAt, resolve, setDynamicRegions } from '../src/player/navigation';
 import { LEVER_AT, SHELTER_TIMING, mouthClosed01, shelter } from '../src/world/metro/shelter/control';
+import { CHAMBERS, type ChamberId } from '../src/world/metro/shelter/deepSec/config';
+import { deepSec } from '../src/world/metro/shelter/deepSec/state';
 import { COTS, DOORS, FLIGHTS_OLD, LANDINGS_OLD, ROOMS, RUNS, SQUARE, VILLAGE, crownOf, feetOf, refugeRegions, roundOf, type RoomId } from '../src/world/metro/shelter/plan';
 import { inRegion } from '../src/player/regions';
 import { FROM_ABOVE, FROM_GARDEN, TO_STREET, opens, press, route as follow, throughLock } from './citadel/through';
@@ -160,12 +162,50 @@ test('nobody is trapped: the door shuts behind the drill, opens for whoever come
   assert.ok(walk(p, inside).z > CAVERN.transept.zMin + 1, 'shut again');
 });
 
+const walkThroughChamber = (p: Vector3, id: ChamberId, fromSide: 'a' | 'b'): Vector3 => {
+  const ch = CHAMBERS[id], dIn = ch.doors[fromSide], dOut = ch.doors[fromSide === 'a' ? 'b' : 'a'];
+  const stopFor = (d: typeof dIn, out: boolean): readonly [number, number] => {
+    const face = (out ? -d.insideSign : d.insideSign) > 0 ? d.p1 : d.p0;
+    const coord = face + (out ? -d.insideSign : d.insideSign) * 0.45;
+    return d.axis === 'x' ? [coord, d.at] : [d.at, coord];
+  };
+  const mid: readonly [number, number] = [(ch.box.x0 + ch.box.x1) / 2, (ch.box.z0 + ch.box.z1) / 2];
+  for (let i = 0; i < 400 && !deepSec.doors[dOut.id].shut; i++) run(DT, p);
+  p = walk(p, stopFor(dIn, true)); run(0.1, p);
+  assert.ok(deepSec.press(dIn.id, p), `${dIn.id} should open`);
+  for (let i = 0; i < 200 && !deepSec.doors[dIn.id].passable; i++) run(DT, p);
+  assert.ok(deepSec.doors[dIn.id].passable, `${dIn.id} never became passable`);
+  p = walk(p, mid); run(0.1, p);
+  assert.ok(deepSec.press(`${id}.scan`, p), `${id}.scan should start`);
+  for (let i = 0; i < 400 && !deepSec.doors[dOut.id].passable; i++) run(DT, p);
+  assert.ok(deepSec.doors[dOut.id].passable, `${dOut.id} never opened after scan`);
+  const out = stopFor(dOut, true);
+  p = walk(p, out); arrive(p, out[0], out[1], ch.y, `exited ${id}`);
+  for (let i = 0; i < 400 && !deepSec.doors[dOut.id].shut; i++) run(DT, p);
+  return p;
+};
+
 test('Deep Way: from the gallery down to the main street and back up, no steeper than 30 degrees, clear of every bore', () => {
   if (VILLAGE) assert.ok(Math.abs(RUNS.at(-1)!.yTo - FROM_ABOVE[0]![2]) < 1e-9 && RUNS.length === 10);
   for (const r of RUNS) assert.ok((Math.atan2(Math.abs(r.yTo - r.yFrom), Math.abs(r.to - r.from)) * 180) / Math.PI < 30);
   let p = at(G.door.x, 131.2, G.y);
-  for (const [x, z, y] of DEEP) { p = walk(p, [x, z]); arrive(p, x, z, y, 'down'); }
-  for (const [x, z, y] of [...DEEP].reverse()) { p = walk(p, [x, z]); arrive(p, x, z, y, 'up'); }
+  if (VILLAGE) {
+    deepSec.reset();
+    p = walk(p, [-4.3, 134.3]); arrive(p, -4.3, 134.3, G.y, 'gallery landing');
+    p = walkThroughChamber(p, 'vcStart', 'a');
+    for (const [x, z, y] of [[-4.3, 141, G.y], [66.4, 141, -56], [66.4, 94.2, -65.2]] as const) { p = walk(p, [x, z]); arrive(p, x, z, y, 'down'); }
+    p = walkThroughChamber(p, 'vcMid', 'a');
+    for (const [x, z, y] of FROM_ABOVE) { p = walk(p, [x, z]); arrive(p, x, z, y, 'down'); }
+    for (const [x, z, y] of [...FROM_ABOVE].reverse()) { p = walk(p, [x, z]); arrive(p, x, z, y, 'up'); }
+    p = walkThroughChamber(p, 'vcMid', 'b');
+    for (const [x, z, y] of [[66.4, 141, -56], [-4.3, 141, G.y]] as const) { p = walk(p, [x, z]); arrive(p, x, z, y, 'up'); }
+    p = walkThroughChamber(p, 'vcStart', 'b');
+    p = walk(p, [-4.3, 134.3]); arrive(p, -4.3, 134.3, G.y, 'back to landing');
+    deepSec.reset();
+  } else {
+    for (const [x, z, y] of DEEP) { p = walk(p, [x, z]); arrive(p, x, z, y, 'down'); }
+    for (const [x, z, y] of [...DEEP].reverse()) { p = walk(p, [x, z]); arrive(p, x, z, y, 'up'); }
+  }
   for (const r of RUNS) for (let k = 0; k <= 40; k++) {
     const t = k / 40, s = r.from + (r.to - r.from) * t, [x, z] = r.axis === 'x' ? [s, r.across] : [r.across, s], y = r.yFrom + (r.yTo - r.yFrom) * t;
     for (const b of PORTALS) {
@@ -176,20 +216,27 @@ test('Deep Way: from the gallery down to the main street and back up, no steeper
   }
 });
 
-test('Deep Way mouth: the bulkhead is a wall until the refuge is built, then opens; nobody caught in it is trapped', () => {
-  shelter.built = false;
+test('Deep Way mouth: the bulkhead is a wall until the Deep Way is built, then opens; nobody caught in it is trapped', () => {
+  shelter.wayBuilt = false;
   try {
     const landing = at(-4.3, 134.3, G.y);
     let p = walk(landing, [-4.3, 141]);
     assert.ok(p.z < 135.5, `walked through the shut bulkhead to z ${p.z.toFixed(2)}`);
-    assert.equal(heightAt(-4.3, 137, G.y), null, 'beyond the shut bulkhead is not walkable');
-    // someone caught between the landing and the far pad when the bulkhead shuts can still walk back to the landing and the gallery
-    p = walk(new Vector3(-4.3, G.y, 137), [-4.3, 134.3]);
-    assert.ok(Math.hypot(p.x + 4.3, p.z - 134.3) < 0.1 && Math.abs(p.y - G.y) < 0.05, `trapped in the shut bulkhead: (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
-    p = walk(p, [G.door.x, 131.2]); arrive(p, G.door.x, 131.2, G.y, 'back to the gallery');
-    shelter.built = true;
-    p = walk(landing, [-4.3, 141]); arrive(p, -4.3, 141, G.y, 'through the open mouth');
-  } finally { shelter.built = true; }
+    assert.equal(heightAt(-4.3, VILLAGE ? 135.6 : 137, G.y), null, 'beyond the shut bulkhead is not walkable');
+    if (!VILLAGE) {
+      // someone caught between the landing and the far pad when the bulkhead shuts can still walk back to the landing and the gallery
+      p = walk(new Vector3(-4.3, G.y, 137), [-4.3, 134.3]);
+      assert.ok(Math.hypot(p.x + 4.3, p.z - 134.3) < 0.1 && Math.abs(p.y - G.y) < 0.05, `trapped in the shut bulkhead: (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
+      p = walk(p, [G.door.x, 131.2]); arrive(p, G.door.x, 131.2, G.y, 'back to the gallery');
+    }
+    shelter.wayBuilt = true;
+    if (VILLAGE) {
+      p = walk(landing, [-4.3, 135.65]);
+      assert.ok(p.z > 135.55 && p.z < 135.8, `expected to stop outside vcStartA, got z ${p.z.toFixed(2)}`);
+    } else {
+      p = walk(landing, [-4.3, 141]); arrive(p, -4.3, 141, G.y, 'through the open mouth');
+    }
+  } finally { shelter.wayBuilt = true; }
 });
 
 test('refuge: rooms and tunnels keep rock between them, the cavern, the lockers and the Halcyon hall', () => {

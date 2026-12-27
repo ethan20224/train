@@ -199,7 +199,7 @@ export function createChamberLive(opts: ChamberLiveOptions): ChamberLive {
           spots.push({ doorId: d.id, lamp: 'red', x: s.x + s.nx * 0.015, y: s.y + 0.08, z: s.z + s.nz * 0.015, ry, pin: true });
         } else {
           (['red', 'amber', 'green'] as const).forEach((lamp, i) => {
-            spots.push({ doorId: d.id, lamp, x: s.x + s.nx * 0.048, y: s.y + 0.14 - 0.14 * i, z: s.z + s.nz * 0.048, ry, pin: false });
+            spots.push({ doorId: d.id, lamp, x: s.x + s.nx * 0.056, y: s.y + 0.14 - 0.14 * i, z: s.z + s.nz * 0.056, ry, pin: false });
           });
         }
       }

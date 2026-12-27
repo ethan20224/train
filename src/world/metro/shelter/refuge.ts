@@ -198,10 +198,11 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     if (place) look(place, ALL, eye, 6, null);
     else if (shelter.door01 > 0 && eye.z > 53.8 && eye.z < 96 && Math.abs(eye.y - F) < 12) { const p = portals[portals.length - 1]!, c = clip(p.box, ALL, eye); if (c) look('airlock', c, eye, 5, p); }
     const stair = eye.z > 131 && eye.y < -30 && eye.y > -42 && Math.abs(eye.x) < 12; // on the landing above the gallery
+    if (VILLAGE && stair) seen.add('deep');
     enclosed = place !== null && !seen.has('garden');
     for (const [id, p] of pieces) {
       const isWay = id.startsWith('way');
-      p.group.visible = shown.includes(p.group) || (isWay ? shelter.wayBuilt && (place === 'way' || (id === 'way0' && stair) || ((id === 'way6' || id === 'way5') && seen.has('way'))) : state === 'ready' && seen.has(id as Node));
+      p.group.visible = shown.includes(p.group) || (isWay ? shelter.wayBuilt && (place === 'way' || (VILLAGE && place === 'deep' && seen.has('way')) || (id === 'way0' && stair) || ((id === 'way6' || id === 'way5') && seen.has('way'))) : state === 'ready' && seen.has(id as Node));
     }
   };
   const inView = (r: WingRoom | ZoneId | Neighbour): boolean => seen.has(r);

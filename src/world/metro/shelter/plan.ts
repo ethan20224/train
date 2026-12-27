@@ -3,6 +3,7 @@ import { CITADEL, CITADEL_ON, SHELTER } from '../../../layoutMetro';
 import { circleShape, rectShape, type Region, type Shape } from '../../../player/regions';
 import { citadelRegions } from './citadel/plan';
 import { shelter } from './control';
+import { CHAMBERS, DW_SQUEEZES } from './deepSec/config';
 import { CROWNS, SQUARE, STREET, STREET_ROUND } from './lodge/plan';
 import { towerRegions, wellHole } from './tower/plan';
 import { wingRegions } from './wings/plan';
@@ -115,13 +116,31 @@ const J = 0.3;
 
 function wayRegions(): Region[] {
   const out: Region[] = [], h = D.half - C, p = D.pad - C;
-  for (const [i, r] of RUNS.entries()) {
-    const lo = VILLAGE && i === 9 ? r.to + 0.3 : Math.min(r.from, r.to) - C - 0.05 /* the way on to the balcony waits for the hall */, hi = Math.max(r.from, r.to) + C + 0.05, flat = r.yFrom === r.yTo;
-    out.push({
-      ...(i === 0 ? { when: () => shelter.built, strict: true } : {}), // a bulkhead stands in the first opening until the rooms beyond exist
+  const span = (r: Flight, lo: number, hi: number, more?: Partial<Pick<Region, 'when' | 'strict'>>): Region => {
+    const flat = r.yFrom === r.yTo;
+    return {
+      ...more,
       ...(r.axis === 'x' ? { xMin: lo, xMax: hi, zMin: r.across - h, zMax: r.across + h } : { xMin: r.across - h, xMax: r.across + h, zMin: lo, zMax: hi }),
       y: r.yTo, ...(flat ? {} : { ramp: { axis: r.axis, from: r.from, to: r.to, yFrom: r.yFrom, yTo: r.yTo } }),
-    });
+    };
+  };
+  for (const [i, r] of RUNS.entries()) {
+    const lo = VILLAGE && i === 9 ? r.to + 0.3 : Math.min(r.from, r.to) - C - 0.05 /* the way on to the balcony waits for the hall */, hi = Math.max(r.from, r.to) + C + 0.05;
+    if (VILLAGE && i === 0) {
+      const vc = CHAMBERS.vcStart;
+      out.push(span(r, lo, vc.doors.a.p0 - C + 0.05, { when: () => shelter.wayBuilt, strict: true })); // a bulkhead stands in the first opening until the Deep Way stands
+      out.push(span(r, vc.doors.b.p1 + C - 0.05, hi));
+    } else if (VILLAGE && i === 1) {
+      const sq = DW_SQUEEZES.dwSq1;
+      out.push(span(r, lo, sq.s0 - C + 0.05), span(r, sq.s1 + C - 0.05, hi));
+    } else if (VILLAGE && i === 8) {
+      out.push(span(r, CHAMBERS.vcMid.doors.a.p1 + C - 0.05, hi));
+    } else if (VILLAGE && i === 9) {
+      const vc = CHAMBERS.vcMid, sq = DW_SQUEEZES.dwSq2;
+      out.push(span(r, vc.doors.a.p1 + C - 0.05, hi), span(r, sq.s1 + C - 0.05, vc.doors.b.p0 - C + 0.05), span(r, lo, sq.s0 - C + 0.05));
+    } else {
+      out.push(span(r, lo, hi, i === 0 ? { when: () => shelter.wayBuilt, strict: true } : undefined)); // a bulkhead stands in the first opening until the Deep Way stands
+    }
   }
   for (const [x, z, y] of PADS) out.push({ xMin: x - p, xMax: x + p, zMin: z - p, zMax: z + p, y });
   if (VILLAGE) return out; // the last landing is the Great Lock's (citadel/plan.ts)

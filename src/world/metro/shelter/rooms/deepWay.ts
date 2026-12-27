@@ -135,6 +135,7 @@ function run(k: Kit, r: Flight, idx: number): void {
       for (const [u0, u1] of segs) {
         if (u1 - u0 < 0.4) continue;
         k.rod([u0, y, z], [u1, y, z], rr, s, 8);
+        if (z > 0) for (const uEnd of [u0, u1]) if (doorsU.some(([d0, d1]) => Math.abs(uEnd - d0) < 0.05 || Math.abs(uEnd - d1) < 0.05)) k.box(uEnd - 0.012, y - rr * 1.45, Math.min(z, Math.sign(z) * H) - rr * 0.4, uEnd + 0.012, y + rr * 1.45, Math.max(z, Math.sign(z) * H), S.galv, 0.004);
         if (u1 - u0 < 1.6) { const xm = (u0 + u1) / 2; k.box(xm - 0.012, y - 0.02, Math.min(z, Math.sign(z) * H), xm + 0.012, y + 0.02, Math.max(z, Math.sign(z) * H), S.galv, 0.003); }
         else for (let x = u0 + 0.6; x < u1 - 0.25; x += 2.2) k.box(x - 0.012, y - 0.02, Math.min(z, Math.sign(z) * H), x + 0.012, y + 0.02, Math.max(z, Math.sign(z) * H), S.galv, 0.003);
       }

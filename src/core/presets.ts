@@ -37,6 +37,7 @@ import { TOWER, WINGS, BATHS, BOARDWALK, CAVERN_SHELL, FUNICULAR_RAIL_LEN, FUNIC
 import { boardwalkPlan } from '../metro/walks';
 import { bayPoint, floorY } from '../world/metro/shelter/tower/plan';
 import { DAY_VIEWS } from '../world/metro/shelter/daylight/views';
+import { DEEP_VIEWS } from '../world/metro/shelter/deepSec/views';
 import { LOCK_VIEWS } from '../world/metro/shelter/greatLock/views';
 import { LIFE_VIEWS } from '../world/metro/shelter/lifePlant/views';
 import { DISTRICT_VIEWS } from '../world/metro/shelter/lodge/views';
@@ -87,6 +88,7 @@ export const PRESET_NAMES = [
   'wingstreet', 'wingvaultdoor', 'wingvaultopen', 'wingvaultaisles', 'wingvaultseeds', 'wingvaulttable', 'wingcinema', 'wingbeam', 'winglobby', 'winglibrary', 'winggallery', 'wingsiding', 'wingsidingdrill', 'wingtrainnose', 'wingsidingdoors', 'wingarmoury', 'winglockers', 'wingcage', 'wingdirectory',
   // the citadel (Restored only): the Great Lock and the garden tunnel, the Life Plant, the Undercroft, the Long Store, the districts, the indoor day
   'lockbalcony', 'locklanding', 'lockouter', 'lockdirty', 'lockscanred', 'lockscangreen', 'lockair', 'lockshower', 'lockdress', 'lockinner', 'lockconcourse', 'lockglass', 'lockstreet', 'locknook', 'lockdrill', 'tunnelhead', 'tunnelexitonly', 'tunnelbend', 'tunnelup',
+  'deepvcstart', 'deepvcstartin', 'deepsq1', 'deepsq1in', 'deepbp1', 'deepbp1in', 'deepvcmid', 'deepvcmidin', 'deepsq2', 'deepsq2in', 'deepbp2', 'deepbp2in', 'tunnelbp', 'tunnelbpin',
   'lifedoor', 'lifehall', 'lifeturbine', 'lifealgae', 'lifescrub', 'lifewell', 'lifecontrol', 'lifeboard',
   'croftarch', 'croftview', 'croftpiazza', 'croftfountain', 'croftclock', 'croftmarket', 'croftterrace', 'crofthigh', 'croftnook', 'crofthome',
   'storegate', 'storehall', 'storeaisle', 'storedesk', 'storeboard', 'storecrane', 'storedoors', 'storeback',
@@ -267,7 +269,7 @@ const bathsView = (p: Vec3, q: Vec3, fov: number, intent: string): CameraPreset 
 };
 
 export const PRESETS: Record<PresetName, CameraPreset> = {
-  ...SHELTER_PRESETS, ...TOWER_PRESETS, ...eastward(WING_PRESETS), ...LOCK_VIEWS, ...LIFE_VIEWS, ...CAVE_VIEWS, ...STORE_VIEWS, ...DISTRICT_VIEWS, ...DAY_VIEWS,
+  ...SHELTER_PRESETS, ...TOWER_PRESETS, ...eastward(WING_PRESETS), ...DEEP_VIEWS, ...LOCK_VIEWS, ...LIFE_VIEWS, ...CAVE_VIEWS, ...STORE_VIEWS, ...DISTRICT_VIEWS, ...DAY_VIEWS,
   ...ESCALATOR_PRESETS,
   balcony: {
     position: startPos,
