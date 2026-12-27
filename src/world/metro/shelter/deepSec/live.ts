@@ -163,6 +163,47 @@ function makeSweepSheet(): THREE.BufferGeometry {
 const matAt = (x: number, y: number, z: number, ry = 0): THREE.Matrix4 =>
   new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z);
 
+/** Hidden tiny stand-ins matching every material program created in `createChamberLive` so shaders compile once at boot. */
+export function warmChambers(): THREE.Object3D[] {
+  const quad = (): THREE.BufferGeometry => new THREE.PlaneGeometry(0.001, 0.001);
+  const colored = (): THREE.BufferGeometry => {
+    const g = quad();
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).fill(1), 3));
+    return g;
+  };
+  const identity = new THREE.Matrix4();
+
+  const signals = new THREE.InstancedMesh(quad(), new THREE.MeshBasicMaterial({ name: 'deepSecWarmSignals', side: THREE.DoubleSide, fog: false }), 1);
+  signals.setMatrixAt(0, identity);
+  signals.setColorAt(0, new THREE.Color(1, 1, 1));
+
+  const needles = new THREE.InstancedMesh(quad(), new THREE.MeshBasicMaterial({ name: 'deepSecWarmNeedles', color: 0x090705, fog: false }), 1);
+  needles.setMatrixAt(0, identity);
+
+  const eye = new THREE.Mesh(colored(), new THREE.MeshBasicMaterial({ name: 'deepSecWarmEye', vertexColors: true, side: THREE.DoubleSide, fog: false }));
+
+  const beam = new THREE.Mesh(
+    colored(),
+    new THREE.MeshBasicMaterial({
+      name: 'deepSecWarmBeam',
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+      toneMapped: false,
+    }),
+  );
+
+  const dot = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  dot.colorSpace = THREE.SRGBColorSpace;
+  dot.needsUpdate = true;
+  const readout = new THREE.Mesh(quad(), new THREE.MeshBasicMaterial({ name: 'deepSecWarmReadout', map: dot, fog: false, toneMapped: false }));
+
+  return [signals, needles, eye, beam, readout];
+}
+
 export interface ChamberLiveOptions {
   group: THREE.Group;
   chambers: readonly ChamberSpec[];
@@ -276,10 +317,14 @@ export function createChamberLive(opts: ChamberLiveOptions): ChamberLive {
       lastKey: '',
       warmHold: 0.12,
       pulseHold: 0.08,
+      lastWarm: 0.12,
+      lastPulse: 0.08,
     };
   });
 
   const lastLamp = new Map<ChamberDoorId, Lamp>();
+  const lastOpen01 = new Map<ChamberDoorId, number>();
+  let needlesReady = false;
   const rz = new THREE.Matrix4();
   const scM = new THREE.Matrix4();
 
@@ -293,7 +338,8 @@ export function createChamberLive(opts: ChamberLiveOptions): ChamberLive {
         for (const d of [ch.doors.a, ch.doors.b]) {
           const stDoor = D.doors[d.id];
           const leaf = leafOf(d.id);
-          if (leaf) {
+          if (leaf && lastOpen01.get(d.id) !== stDoor.open01) {
+            lastOpen01.set(d.id, stDoor.open01);
             const pose = chamberLeafPose(ch, d, stDoor.open01);
             leaf.position.set(pose.x, pose.y, pose.z);
             leaf.rotation.set(0, pose.ry, 0);
@@ -319,8 +365,9 @@ export function createChamberLive(opts: ChamberLiveOptions): ChamberLive {
       }
 
       // Update scanner eyes, beams, readouts, and dial needles
-      let nIdx = 0;
-      for (const u of eyeUnits) {
+      let needlesDirty = false;
+      for (let i = 0; i < eyeUnits.length; i++) {
+        const u = eyeUnits[i]!;
         const { ch, eye, lensMat, beam, readout } = u;
         const st = D.chambers[ch.id];
         const compact = ch.kind === 'bypass';
@@ -358,16 +405,25 @@ export function createChamberLive(opts: ChamberLiveOptions): ChamberLive {
         u.warmHold += ((st.scanOn ? 0.2 + 0.44 * smooth(t / 0.25) : st.scanDone ? 0.64 : 0.12) - u.warmHold) * k(0.28);
         u.pulseHold += ((st.scanOn && t > 0.36 ? 0.5 + 0.15 * Math.sin(t * 3.0 * 7.5) : st.scanDone ? 0.52 : 0.08) - u.pulseHold) * k(0.08);
 
-        for (const [sign, val] of [[-1, u.warmHold], [1, u.pulseHold]] as const) {
-          const wx = eye.x + eye.nx * 0.017 + sideX * (sign * gX);
-          const wz = eye.z + eye.nz * 0.017 + sideZ * (sign * gX);
-          needles.setMatrixAt(
-            nIdx++,
-            tmpMat.copy(matAt(wx, gY, wz, eye.ry)).multiply(rz.makeRotationZ(handAt(val))).multiply(scM.makeScale(gRad, gRad, gRad)),
-          );
+        if (!needlesReady || Math.abs(u.warmHold - u.lastWarm) > 1e-4 || Math.abs(u.pulseHold - u.lastPulse) > 1e-4) {
+          u.lastWarm = u.warmHold;
+          u.lastPulse = u.pulseHold;
+          needlesDirty = true;
+          const base = i * 2;
+          for (const [j, [sign, val]] of ([[-1, u.warmHold], [1, u.pulseHold]] as const).entries()) {
+            const wx = eye.x + eye.nx * 0.017 + sideX * (sign * gX);
+            const wz = eye.z + eye.nz * 0.017 + sideZ * (sign * gX);
+            needles.setMatrixAt(
+              base + j,
+              tmpMat.copy(matAt(wx, gY, wz, eye.ry)).multiply(rz.makeRotationZ(handAt(val))).multiply(scM.makeScale(gRad, gRad, gRad)),
+            );
+          }
         }
       }
-      needles.instanceMatrix.needsUpdate = true;
+      if (needlesDirty) {
+        needlesReady = true;
+        needles.instanceMatrix.needsUpdate = true;
+      }
     },
 
     dispose() {

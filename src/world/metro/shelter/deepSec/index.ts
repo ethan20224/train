@@ -1,17 +1,18 @@
+import type { Neighbour, ZoneId } from '../citadel/plan';
 import type { ZoneContext, ZoneLive, ZoneModule } from '../citadel/zones';
-import { CHAMBERS, DEEP_WAY_CHAMBER_IDS } from './config';
-import { createChamberLive } from './live';
+import { CHAMBERS, DEEP_WAY_CHAMBER_IDS, type ChamberId } from './config';
+import { createChamberLive, warmChambers } from './live';
 
-/** Runtime module for the Restored-only Deep Way security zone (`vcStart`, `vcMid`, `dwSq1`, `dwSq2`, `bpDw1`, `bpDw2`). */
-function liveDeep(c: ZoneContext): ZoneLive {
+/** Runtime modules for the Restored-only Deep Way security chambers (split into upper `deepStart` and lower `deepEnd`, plus combined `deep`). */
+const makeLive = (ids: readonly ChamberId[], from: readonly (ZoneId | Neighbour)[]) => (c: ZoneContext): ZoneLive => {
   const before = new Set(c.group.children);
   const chamberLive = createChamberLive({
     group: c.group,
-    chambers: DEEP_WAY_CHAMBER_IDS.map((id) => CHAMBERS[id]),
+    chambers: ids.map((id) => CHAMBERS[id]),
     leafOf: (id) => c.piece(`deep.${id}`)?.group,
   });
   for (const child of c.group.children) {
-    if (!before.has(child)) child.userData.from = ['way', 'lock'];
+    if (!before.has(child)) child.userData.from = [...from];
   }
   let elapsed = 0;
   return {
@@ -23,6 +24,8 @@ function liveDeep(c: ZoneContext): ZoneLive {
       chamberLive.dispose();
     },
   };
-}
+};
 
-export const deep: ZoneModule = { warm: () => [], live: liveDeep };
+export const deepStart: ZoneModule = { warm: warmChambers, live: makeLive(['vcStart', 'bpDw1'], ['way']) };
+export const deepEnd: ZoneModule = { warm: () => [], live: makeLive(['vcMid', 'bpDw2'], ['way', 'lock']) };
+export const deep: ZoneModule = { warm: warmChambers, live: makeLive(DEEP_WAY_CHAMBER_IDS, ['way', 'lock']) };
