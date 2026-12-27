@@ -46,7 +46,7 @@ interface PartOpts {
 }
 
 /** One filleted end volume (the Bow; or the Stern's lower / upper part). */
-class EndPart {
+export class EndPart {
   readonly o: PartOpts;
   constructor(o: PartOpts) {
     this.o = o;
@@ -373,85 +373,6 @@ class EndBuilder {
         ib.quad(base, base + 1, base + 3, base + 2);
       }
     }
-    this.lastPlan = plan;
-  }
-
-  /** The plan outline of the last room (inside of the glass at height y, set in by the liner). */
-  lastPlan: ((y: number) => [number, number][]) | null = null;
-
-  /**
-   * The Bow's observation amphitheatre (spec §6.3), code-built for the exterior view until Phase 4 furnishes it: a
-   * sunken conversation pit at the glass with a cognac banquette, three travertine terraces stepping up away from the
-   * nose with seating on each, and a warm glowing cove under every tier nosing. Vertex-coloured, unlit (it glows).
-   */
-  amphitheatre(p: EndPart, zBack: number): void {
-    if (this.lod.glazing !== 'glass' || !this.lastPlan) return;
-    const ib = this.bk.get('interior');
-    const LIN = 0.3;
-    const hw = E.halfWidth - LIN - 0.05;
-    const trav: RGB = [0.66, 0.52, 0.36];
-    const travDark: RGB = [0.36, 0.27, 0.18];
-    const cognac: RGB = [0.5, 0.2, 0.075];
-    const cove: RGB = [1.6, 1.0, 0.48];
-    const rug: RGB = [0.42, 0.24, 0.12];
-    const mul = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
-    const quad = (a: V3, b: V3, c: V3, d: V3, n: V3, col: RGB): void => {
-      const base = ib.count;
-      for (const q of [a, b, c, d]) ib.vertex(q, n, 0, 0, col);
-      ib.quad(base, base + 1, base + 2, base + 3);
-    };
-    /** Box with shaded faces (top lit, front a little darker, sides darker); the face toward the glass is -z. */
-    const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, c: RGB): void => {
-      quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [0, 1, 0], c);
-      quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [0, 0, -1], mul(c, 0.78));
-      quad([x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [-1, 0, 0], mul(c, 0.62));
-      quad([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], [1, 0, 0], mul(c, 0.62));
-      quad([x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1], [0, 0, 1], mul(c, 0.5));
-    };
-    // pit floor: the inside of the glass at deck-1 level, then a rectangle back to the first riser
-    const pitY = 0.8;
-    const zPit = 4.3;
-    {
-      const poly = this.lastPlan(Y1);
-      const tris = THREE.ShapeUtils.triangulateShape(poly.map(([x, z]) => new THREE.Vector2(x, z)), []);
-      const base = ib.count;
-      for (const [x, z] of poly) ib.vertex([x, pitY, z], [0, 1, 0], 0, 0, trav);
-      for (const [a, b, c] of tris) ib.tri(base + a!, base + b!, base + c!);
-      box(-hw, hw, pitY - 0.01, pitY, p.o.zFlank, zPit, trav);
-      box(-1.5, 1.5, pitY, pitY + 0.012, 1.9, 3.6, rug); // a rug in the pit
-    }
-    // banquette round the pit: two sides and a long back, facing the glass
-    box(-2.35, -1.75, pitY, pitY + 0.45, 2.3, zPit - 0.05, cognac);
-    box(1.75, 2.35, pitY, pitY + 0.45, 2.3, zPit - 0.05, cognac);
-    box(-1.75, 1.75, pitY, pitY + 0.42, zPit - 0.75, zPit - 0.05, cognac);
-    box(-1.75, 1.75, pitY + 0.42, pitY + 0.85, zPit - 0.25, zPit - 0.05, mul(cognac, 0.85));
-    // three terraces stepping up toward the back, each with a glowing cove under its nosing and a row of chairs
-    const tiers = [
-      { y: 1.6, z0: zPit, z1: 6.3 },
-      { y: 2.4, z0: 6.3, z1: 8.3 },
-      { y: 3.2, z0: 8.3, z1: zBack },
-    ];
-    let yPrev = pitY;
-    for (const t of tiers) {
-      box(-hw, hw, yPrev, t.y, t.z0, t.z1, trav);
-      quad([-hw, yPrev, t.z0 - 0.002], [hw, yPrev, t.z0 - 0.002], [hw, t.y - 0.06, t.z0 - 0.002], [-hw, t.y - 0.06, t.z0 - 0.002], [0, 0, -1], travDark);
-      quad([-hw, t.y - 0.09, t.z0 - 0.004], [hw, t.y - 0.09, t.z0 - 0.004], [hw, t.y - 0.03, t.z0 - 0.004], [-hw, t.y - 0.03, t.z0 - 0.004], [0, 0, -1], cove);
-      for (let k = -2; k <= 2; k++) {
-        if (t.z1 - t.z0 < 1.2) continue;
-        const xc = k * 1.05;
-        const zc = t.z0 + 0.45;
-        box(xc - 0.38, xc + 0.38, t.y, t.y + 0.42, zc, zc + 0.75, cognac);
-        box(xc - 0.38, xc + 0.38, t.y + 0.42, t.y + 0.85, zc + 0.6, zc + 0.75, mul(cognac, 0.85));
-      }
-      yPrev = t.y;
-    }
-    // a Deck-3 gallery across the back of the room, its edge lit by a cove
-    const gz0 = 7.6;
-    box(-hw, hw, 6.8, 7.1, gz0, zBack, [0.55, 0.36, 0.2]);
-    quad([-hw, 6.82, gz0 - 0.004], [hw, 6.82, gz0 - 0.004], [hw, 6.9, gz0 - 0.004], [-hw, 6.9, gz0 - 0.004], [0, 0, -1], cove);
-    quad([-hw, 6.8, gz0], [hw, 6.8, gz0], [hw, 6.8, zBack], [-hw, 6.8, zBack], [0, -1, 0], [0.8, 0.5, 0.22]);
-    // glass balustrade line (champagne rail) on the gallery edge
-    box(-hw, hw, 8.1, 8.14, gz0 + 0.05, gz0 + 0.1, [0.9, 0.7, 0.4]);
   }
 
   /**
@@ -509,10 +430,16 @@ class EndBuilder {
 }
 
 
-function buildBow(bk: Buckets, lod: LodSpec): void {
+/** The Bow's end volume (the interior lines and glazes against the same surface: interior/sections/bow.ts). */
+export function bowEnd(): EndPart {
   const h = halfProfile(FLAGSHIP.sections[0]!.decks);
+  return new EndPart({ h, tLo: h.marks.body, tHi: h.marks.total, dir: -1, zFace: 0, yRef: h.roofY - R, zFlank: E.prowZone, frame: 0 });
+}
+
+function buildBow(bk: Buckets, lod: LodSpec): void {
   const eb = new EndBuilder(bk, lod);
-  const p = new EndPart({ h, tLo: h.marks.body, tHi: h.marks.total, dir: -1, zFace: 0, yRef: h.roofY - R, zFlank: E.prowZone, frame: 0 });
+  const p = bowEnd();
+  const h = p.o.h;
   const shoulderY = h.upper.shoulderY;
   const mw = 0.025; // half-width of the champagne deck-line mullions
   const ts = eb.ts(p, [Y1, E.waistLineY, E.waistLineY - mw, E.waistLineY + mw, shoulderY, 7.07 - mw, 7.07 + mw]);
@@ -532,8 +459,6 @@ function buildBow(bk: Buckets, lod: LodSpec): void {
   } else {
     eb.faceFill(p, above, R, cols, 'glass', 0);
     eb.filletPatch(p, above, BOW_WRAP, 1, 'glass', 0);
-    eb.room(p, ts, Y1, [], h.roofY, { zBack: E.bowRoomDepth, ceil: 9.85, floor: false, tall: true });
-    eb.amphitheatre(p, E.bowRoomDepth);
   }
   // champagne mullions at the deck lines only, right round the wrap
   for (const y of [E.waistLineY, 7.07]) {

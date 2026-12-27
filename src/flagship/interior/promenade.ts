@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/types';
-import { FLAGSHIP, FLAGSHIP_EXTERIOR, FLAGSHIP_SECTION_IDS, PLAYER, flagshipOpenings, flagshipSectionLocal, type FlagshipSectionId } from '../../layout';
+import { FLAGSHIP, FLAGSHIP_SECTION_IDS, PLAYER, flagshipOpenings, flagshipSectionLocal, type FlagshipSectionId } from '../../layout';
 import type { Region } from '../../player/regions';
 import { IX, defaultPlan, finishSection, rectDiff, sectionIndex, shellInto, type Rect2, type SectionBuild, type SectionPlan, type ShellContext } from './section';
 import { Parts, UP, cbox, tube, uniqSorted, type V3 } from './kit';
 import { interiorMaterials } from './materials';
 import { BAL, DOOR, RAIL, SKIRT, balustrade, door, planarPanels, planarRun, planarWall, wallHandrail, type Plane, type WallHole } from './joinery';
 import { STAIR, STAIR_RUN, buildStair, stairInfo, type StairInfo, type StairSpec } from './stairs';
+import { BOW, bowPlan, buildBow } from './sections/bow';
 import { BAY_LEN, bayHoles, buildBay, type Bay, type BayKind } from './bays';
 
 /**
@@ -18,13 +19,12 @@ import { BAY_LEN, bayHoles, buildBay, type Bay, type BayKind } from './bays';
  *
  * Over the voids it becomes a gallery behind a glass balustrade (Library, Grove, Dining I) or a bridge (the Atrium:
  * a 2.2 m bridge down the middle, the two-storey portals open beside it); at the Bow it ends at a balustraded overlook
- * above the amphitheatre void; at the Stern at a closed double door. Straight stairs Deck 1 <-> 2 every two sections,
+ * of the amphitheatre (sections/bow.ts); at the Stern at a closed double door. Straight stairs Deck 1 <-> 2 every two sections,
  * Deck 2 <-> 3 in the Racquet and Stern towers (stairs.ts). Balustrades stand exactly at the nav edges (inner face =
  * nav edge + wall clearance).
  */
 
 const C = PLAYER.wallClearance;
-const E = FLAGSHIP_EXTERIOR;
 const N = FLAGSHIP.sections.length;
 const F = IX.floor;
 const Cl = IX.ceil;
@@ -95,7 +95,7 @@ export function promLayouts(): Map<FlagshipSectionId, PromLayout> {
     if (id === 'library' || id === 'dining1') v = { kind: 'gallery', z0: z0 + 0.85, z1: z1 - 0.85 };
     if (id === 'grove') v = { kind: 'grove', z0: z0 + 0.85, z1: z1 + FLAGSHIP.jointLength / 2 };
     if (id === 'atrium') v = { kind: 'atrium', z0: z0 - FLAGSHIP.jointLength / 2, z1: z1 - 0.85 };
-    if (id === 'bow') v = { kind: 'bow', z0: IX.bowScreenZ, z1: E.bowRoomDepth };
+    if (id === 'bow') v = { kind: 'bow', z0: IX.bowScreenZ, z1: BOW.hole2 };
     const doors = (DOORS[id] ?? []).map(([o, w]) => ({ z: z0 + o, w, label: next() }));
     const stairs: StairSpec[] = [];
     const st = STAIR_SECTIONS[id];
@@ -138,7 +138,7 @@ export function promBays(L: PromLayout, plan: SectionPlan, stairs: StairInfo[]):
   const i = plan.i;
   const inBlocked: [number, number][] = [];
   const outBlocked: [number, number][] = [];
-  const end0 = v?.kind === 'bow' ? v.z1 + 0.9 : plan.za + 1.5;
+  const end0 = v?.kind === 'bow' ? BOW.back + 0.9 : plan.za + 1.5;
   const end1 = plan.zb - (i === N - 1 ? 1.2 : 1.5);
   for (const d of L.doors) inBlocked.push([d.z - d.w / 2 - DOOR.arch - 0.3, d.z + d.w / 2 + DOOR.arch + 0.3]);
   for (const s of stairs) inBlocked.push([s.gap[0] - 0.4, Math.max(s.gap[1], s.hole.z1) + 0.4]); // an up-stair tunnel runs on behind the wall
@@ -208,10 +208,7 @@ export function promenadePlan(id: FlagshipSectionId): { plan: SectionPlan; layou
     // the provisional stair's well through landing 2 is not needed: it arrives at the landing's front edge
     plan.holes[3].push({ x0: -3, x1: 3, z0: plan.za, z1: v.z1 });
   }
-  if (v?.kind === 'bow') {
-    plan.holes[2].push({ x0: -3, x1: 3, z0: v.z0, z1: v.z1 });
-    plan.holes[3].push({ x0: -3, x1: 3, z0: v.z0, z1: v.z1 });
-  }
+  if (v?.kind === 'bow') bowPlan(plan);
   const stairs = L.stairs.map(stairInfo);
   for (const s of stairs) plan.holes[s.spec.kind === 'down' ? 2 : 3].push(s.hole);
   if (flagshipOpenings(id).some((o) => o.kind === 'roofGlass') && plan.decks === 2) plan.wellBottom = PROMENADE.well;
@@ -219,7 +216,7 @@ export function promenadePlan(id: FlagshipSectionId): { plan: SectionPlan; layou
   // cross walls close each void end that is not a joint (the shell's wall runs stop against them)
   if (v?.kind === 'gallery') plan.crossWallZ = [v.z0, v.z1];
   if (v?.kind === 'grove') plan.crossWallZ = [v.z0];
-  if (v?.kind === 'bow' || v?.kind === 'atrium') plan.crossWallZ = [v.z1];
+  if (v?.kind === 'atrium') plan.crossWallZ = [v.z1];
   return { plan, layout: L, stairs };
 }
 
@@ -271,7 +268,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
   if (v?.kind === 'atrium') gaps.push({ z0: plan.za, z1: v.z1, kind: 'void' });
   for (const s of stairs) gaps.push({ z0: s.gap[0], z1: s.gap[1], kind: 'stair' });
   for (const b of bays) if (b.kind === 'recess') gaps.push({ z0: b.z0, z1: b.z1, kind: 'void' });
-  const wallStart = v?.kind === 'bow' ? v.z1 : plan.za;
+  const wallStart = v?.kind === 'bow' ? BOW.back : plan.za;
   const wallEnd = plan.zb;
   gaps.sort((a, b) => a.z0 - b.z0);
   const spans: [number, number][] = [];
@@ -294,7 +291,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     // a cove pelmet along the top of the inboard wall (light washes the ceiling from both edges)
     pelmet(ctx, sa, sb, !(Math.abs(sa - plan.za) < 1e-9 && isJointA), !(Math.abs(sb - plan.zb) < 1e-9 && (isJointB || i === N - 1)));
     // returns where the wall stops at a gap (never at a joint / the Bow cross wall, which carry on in the same plane)
-    const capA = !(Math.abs(sa - plan.za) < 1e-9 && isJointA) && !(v?.kind === 'bow' && Math.abs(sa - v.z1) < 1e-9);
+    const capA = !(Math.abs(sa - plan.za) < 1e-9 && isJointA) && !(v?.kind === 'bow' && Math.abs(sa - BOW.back) < 1e-9);
     const capB = !(Math.abs(sb - plan.zb) < 1e-9 && isJointB) && !(i === N - 1 && Math.abs(sb - plan.zb) < 1e-9);
     const wallsW = parts.get('walls', 'flagshipWalnut', 'lightmap');
     const ret = (z: number, dir: number): void => {
@@ -317,7 +314,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
       const atJointB = Math.abs(b - plan.zb) < 1e-9 && isJointB;
       const atDoorA = doorHoles.some((h) => Math.abs(h.u1 + DOOR.arch - a) < 1e-9);
       const atDoorB = doorHoles.some((h) => Math.abs(h.u0 - DOOR.arch - b) < 1e-9);
-      const atBowA = v?.kind === 'bow' && Math.abs(a - v.z1) < 1e-9;
+      const atBowA = v?.kind === 'bow' && Math.abs(a - BOW.back) < 1e-9;
       const atSternB = i === N - 1 && Math.abs(b - plan.zb) < 1e-9;
       const crossA = gapAtA?.kind === 'void' && Math.abs(a - sa) < 1e-9;
       const crossB = gapAtB?.kind === 'void' && Math.abs(b - sb) < 1e-9;
@@ -358,13 +355,7 @@ export function buildPromenadeSection(id: FlagshipSectionId, lib: MaterialLibrar
     partition(v.z0, 1, lab());
     bal([[PROMENADE.xEdge - 0.065, v.z0], [PROMENADE.xEdge - 0.065, v.z1]], F[1], [[-1, 0]], { openA: true, openB: true });
   }
-  if (v?.kind === 'bow') {
-    crossWall(v.z1, -1, 2, xIn);
-    crossWall(v.z1, -1, 3, -3);
-    partition(v.z1, -1, lab());
-    const zc = v.z1 + 0.065;
-    bal([[-ctx.w(F[1] + 0.5, zc) + 0.03, zc], [xIn, zc]], F[1], [[0, 1]], { openB: true });
-  }
+  if (v?.kind === 'bow') regions.push(...buildBow(ctx).regions);
   let atriumG: ReturnType<typeof atriumGeom> | null = null;
   if (v?.kind === 'atrium') {
     const g = (atriumG = atriumGeom(L, plan));

@@ -243,7 +243,7 @@ test('Promenade sections: hygiene and envelope', () => {
   assert.equal(prom.length, 15);
   for (const b of prom) {
     hygiene(b, `prom ${b.id}`);
-    envelope(b, `prom ${b.id}`);
+    if (b.id !== 'bow') envelope(b, `prom ${b.id}`); // the Bow runs on into the prow and below Deck 1: flagship-bow-test.ts
   }
   const tris = prom.map((b) => b.meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count / 3, 0));
   console.log(`     triangles: ${(tris.reduce((a, b) => a + b, 0) / 1e6).toFixed(2)} M total, draw calls ${prom.reduce((n, b) => n + b.meshes.length, 0)}`);
@@ -370,10 +370,6 @@ test('cannot enter voids or closed rooms', () => {
       const zm = (v.z0 + v.z1) / 2;
       const q = push(W(cx, IX.floor[1], zm), 2.0, zm);
       assert.ok(q.x - OX <= edge + 1e-3 && Math.abs(q.y - Y2) < 1e-6, `${b.id}: into the void (${(q.x - OX).toFixed(2)})`);
-    }
-    if (v?.kind === 'bow') {
-      const q = push(W(cx, IX.floor[1], 12), cx, 4);
-      assert.ok(q.z - OZ >= v.z1 + 0.1 + 0.4 - 1e-3, `bow: over the balustrade to z ${(q.z - OZ).toFixed(2)}`);
     }
     if (v?.kind === 'atrium') {
       const zc = (atrZ.l1 + atrZ.l2) / 2;
