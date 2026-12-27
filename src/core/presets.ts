@@ -75,6 +75,7 @@ export const PRESET_NAMES = [
   'oculus', 'oculusdown', 'rim', 'void', 'strata', 'threshold', 'skyhole', 'sun', 'skyride', 'crossing', 'floor', 'meridian', 'portal', 'glassfloor', 'glassup', 'mapwall', 'waterwall', 'onyx', 'funicular', 'deep', 'train', 'droplets', 'escalator', 'speedgates', 'tickethall', 'disc', 'lifts', 'lift', 'twin', 'wellgate', 'canopy', 'boardwalk', 'walkbridge', 'koi', 'platformlife', 'waitinglounge', 'halcyon', 'halcyonads', 'halcyonend',
   'labroom', 'labgallery', 'labwindow',
   'promenade', 'promenadejoint', 'promenadebridge', 'promenadebay',
+  'atriumentry', 'atriumstair', 'trunkroom',
 ] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
@@ -404,10 +405,10 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'Flagship Promenade at the Spa | Grove joint: floor, runner, panels, handrail and ceiling run on without a seam as the walk opens onto the Grove gallery.',
   },
   promenadebridge: {
-    position: [0.2, flagshipDeckY(2) + EYE, FLAGSHIP.noseZ + 6 * 28.6 + 4.5],
-    target: [-1.6, flagshipDeckY(1) + 1.6, FLAGSHIP.noseZ + 6 * 28.6 + 15],
-    fov: 70,
-    intent: 'Flagship Atrium bridge: standing on the 2.2 m bridge looking aft and down past the glass balustrade to the hall and the west two-storey portal.',
+    position: [-1.7, flagshipDeckY(2) + EYE, FLAGSHIP.noseZ + 6 * 28.6 + 2.9],
+    target: [1.4, flagshipDeckY(2) + 1.3, FLAGSHIP.noseZ + 6 * 28.6 + 11.4],
+    fov: 72,
+    intent: 'Flagship Promenade crossing the Atrium: the bridge along the west glass, the floating stair coming level beside it and climbing on to the gallery under the glass roof.',
   },
   promenadebay: {
     // Dining II's banquette recess (local z ~244.4)
@@ -415,6 +416,25 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     target: [0.2, flagshipDeckY(2) + 0.75, FLAGSHIP.noseZ + 245.4],
     fov: 66,
     intent: 'Flagship Promenade at sitting height: a panelled bay off the walk with a cognac leather banquette, side table and glowing reading lamp, facing the windows.',
+  },
+  // Flagship Phase 3: the Grand Atrium and the Trunk Room (section local z 171.6..199.6, portals at 185.6)
+  atriumentry: {
+    position: [0.75, EYE - 0.1, atriumZ + 2.3],
+    target: [0.5, 3.3, atriumZ - 9.6],
+    fov: 80,
+    intent: 'Two steps in from the portals: the compass underfoot, the walnut ribbon of the stair leaving the floor on the right, sweeping round over the lounge and back overhead, three decks of light, the Grove beyond.',
+  },
+  atriumstair: {
+    position: [0.0, EYE - 0.25, atriumZ - 11.6],
+    target: [1.0, 4.2, atriumZ - 3.4],
+    fov: 78,
+    intent: 'From beside the tea table at the Grove end looking back at the floating stair: one walnut ribbon leaving the floor by the compass, turning in the air onto the bridge and climbing on, three opal globes down its eye, the Trunk Room beyond.',
+  },
+  trunkroom: {
+    position: [-0.9, EYE - 0.1, atriumZ + 4.6],
+    target: [1.0, 1.0, atriumZ + 10.4],
+    fov: 68,
+    intent: 'Just inside the Trunk Room: walnut racks of leather, canvas and brass steamer trunks either side, the birdcage trolley in the aisle, low sun through the flank glass.',
   },
 };
 

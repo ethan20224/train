@@ -327,11 +327,10 @@ async function boardFlagship() {
   check(hold.aboard && hold.reasons.includes('aboard'), `no 'aboard' hold on Deck 1: ${JSON.stringify(hold)}`);
   await shot('aboard_hall');
   await page.evaluate(() => { window.__frames.on = true; });
-  await goto(R.stair[0][0], R.stair[0][1], { tol: 0.25, label: 'atrium-stair' });
-  await goto(R.stair[1][0], R.stair[1][1], { tol: 0.25, label: 'atrium-stair' });
+  for (const [i, [x, z]] of R.stair.entries()) await goto(x, z, { tol: 0.28, label: 'atrium-stair', turnFirst: i < 3, settle: i < 2 }); // round the floating stair
   const top = await state();
   check(Math.abs(top.fy - R.deck2Y) < 0.02, `top of the Atrium stair: feet y ${top.fy.toFixed(2)}`);
-  // run the long straights, walk the short turns on the Atrium landings and bridge (no overshoot down the stair)
+  // run the long straights, walk the short turns off the Atrium landing (no overshoot down the stair)
   const leg = async (x, z, label) => { const s0 = await state(); const far = Math.hypot(x - s0.fx, z - s0.fz) > 15; await goto(x, z, { run: far, tol: far ? 0.6 : 0.25, label, maxMs: 180000, turnFirst: true, settle: true }); };
   for (const [x, z] of R.toNose) await leg(x, z, 'to-nose');
   const nose = await state();

@@ -48,6 +48,8 @@ const TUNING: Record<TexturedName, Tuning> = {
   flagshipTravertine: { color: 0xf8eedd, roughness: 0.9, metalness: 0, normalScale: 0.5 },
   flagshipPlaster: { color: 0xfff6ea, roughness: 1.0, metalness: 0, normalScale: 0.3 },
   flagshipBoucle: { color: 0xfff4e6, roughness: 1.0, metalness: 0, normalScale: 1.0 },
+  // Pebbled full-grain hide; interior/materials.ts tints it cognac, espresso, oxblood and canvas.
+  flagshipLeather: { color: 0xffffff, roughness: 0.8, metalness: 0, normalScale: 0.7 },
 };
 
 /** Tile size (meters) for the procedural materials (no manifest entry). */

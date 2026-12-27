@@ -2,8 +2,8 @@ import type { Rect } from '../layout';
 
 /**
  * Walkable-region primitives shared by navigation.ts and the metro nav data (pure, no three.js).
- * A region is always a bounding rectangle, optionally refined to a circle or an oriented box; its ground is flat
- * or a ramp along x or z; region-scoped holes exclude points from THIS region only (others may still cover them).
+ * A region is always a bounding rectangle, optionally refined to a circle, an oriented box or a polygon; its ground is flat,
+ * a ramp along x or z, or a ramp along a curved path; region-scoped holes exclude points from THIS region only (others may still cover them).
  */
 export interface RectShape extends Rect { readonly kind: 'rect' }
 export interface CircleShape { readonly kind: 'circle'; readonly cx: number; readonly cz: number; readonly r: number }
@@ -12,14 +12,27 @@ export interface ObbShape {
   readonly kind: 'obb'; readonly cx: number; readonly cz: number; readonly ux: number; readonly uz: number;
   readonly halfLen: number; readonly halfWid: number;
 }
-export type Shape = RectShape | CircleShape | ObbShape;
+/** Simple polygon (x, z vertices in order): curved balcony edges. */
+export interface PolyShape { readonly kind: 'poly'; readonly pts: readonly (readonly [number, number])[] }
+/** Band of half-width `half` along a polyline, square-ended: curved stairs and what stands under them. */
+export interface PathShape { readonly kind: 'path'; readonly pts: readonly (readonly [number, number])[]; readonly half: number }
+export type Shape = RectShape | CircleShape | ObbShape | PolyShape | PathShape;
 
 export interface Ramp { readonly axis: 'x' | 'z'; readonly from: number; readonly to: number; readonly yFrom: number; readonly yTo: number }
 
+/**
+ * Ground along a curved path in plan (sweeping stairs): the band of half-width `half` round the polyline, its height
+ * interpolated between the vertices' `y` at the nearest point of the path. The path must not pass over itself in plan
+ * within 2 x half (split a spiral into several regions). Square ends, flat across.
+ */
+export interface PathRamp { readonly pts: readonly (readonly [x: number, z: number])[]; readonly y: readonly number[]; readonly half: number }
+
 export interface Region extends Rect {
-  /** Ground height (ramps: see `ramp`). */
+  /** Ground height (ramps: see `ramp`, `path`). */
   readonly y: number;
   readonly ramp?: Ramp;
+  readonly path?: PathRamp;
+  readonly poly?: PolyShape;
   /** Ticket-gate lane corridor: walkable only while the lanes are open. */
   readonly gate?: boolean;
   readonly circle?: CircleShape;
@@ -44,8 +57,62 @@ export const circleShape = (cx: number, cz: number, r: number): CircleShape => (
 export const obbShape = (cx: number, cz: number, ux: number, uz: number, halfLen: number, halfWid: number): ObbShape =>
   ({ kind: 'obb', cx, cz, ux, uz, halfLen, halfWid });
 
+export const polyShape = (pts: readonly (readonly [number, number])[]): PolyShape => ({ kind: 'poly', pts });
+export const pathShape = (pts: readonly (readonly [number, number])[], half: number): PathShape => ({ kind: 'path', pts, half });
+
+/** Nearest point of a polyline: segment, position along it (0..1), squared distance; null beyond its square ends. */
+function onPath(pts: readonly (readonly [number, number])[], x: number, z: number): { k: number; t: number; d2: number } | null {
+  let bk = -1;
+  let bt = 0;
+  let bd = Infinity;
+  let beyond = false;
+  const last = pts.length - 2;
+  for (let k = 0; k <= last; k++) {
+    const [ax, az] = pts[k]!;
+    const [bx, bz] = pts[k + 1]!;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const raw = ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1);
+    const t = raw < 0 ? 0 : raw > 1 ? 1 : raw;
+    const ex = x - ax - dx * t;
+    const ez = z - az - dz * t;
+    const d2 = ex * ex + ez * ez;
+    if (d2 < bd) {
+      bd = d2;
+      bk = k;
+      bt = t;
+      beyond = (k === 0 && raw < -1e-9) || (k === last && raw > 1 + 1e-9);
+    }
+  }
+  return bk < 0 || beyond ? null : { k: bk, t: bt, d2: bd };
+}
+
+/** Region of a curved ramp (its bounding rectangle is derived). */
+export function pathRegion(path: PathRamp): Region {
+  const xs = path.pts.map((p) => p[0]);
+  const zs = path.pts.map((p) => p[1]);
+  return {
+    xMin: Math.min(...xs) - path.half, xMax: Math.max(...xs) + path.half,
+    zMin: Math.min(...zs) - path.half, zMax: Math.max(...zs) + path.half,
+    y: path.y[0]!, path,
+  };
+}
+
 export function inShape(s: Shape, x: number, z: number): boolean {
   switch (s.kind) {
+    case 'poly': {
+      let inside = false;
+      for (let i = 0, j = s.pts.length - 1; i < s.pts.length; j = i++) {
+        const [xi, zi] = s.pts[i]!;
+        const [xj, zj] = s.pts[j]!;
+        if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+      }
+      return inside;
+    }
+    case 'path': {
+      const q = onPath(s.pts, x, z);
+      return !!q && q.d2 <= s.half * s.half;
+    }
     case 'rect':
       return x >= s.xMin && x <= s.xMax && z >= s.zMin && z <= s.zMax;
     case 'circle': {
@@ -61,9 +128,22 @@ export function inShape(s: Shape, x: number, z: number): boolean {
   }
 }
 
+/** The shape moved by (ox, oz). */
+export function shiftShape<S extends Shape>(s: S, ox: number, oz: number): S {
+  if (s.kind === 'rect') return { ...s, xMin: s.xMin + ox, xMax: s.xMax + ox, zMin: s.zMin + oz, zMax: s.zMax + oz };
+  if (s.kind === 'poly' || s.kind === 'path') return { ...s, pts: s.pts.map(([x, z]) => [x + ox, z + oz] as const) };
+  return { ...s, cx: s.cx + ox, cz: s.cz + oz };
+}
+
 /** Bounding rectangle of any shape. */
 export function boundsOf(s: Shape): Rect {
   if (s.kind === 'rect') return { xMin: s.xMin, xMax: s.xMax, zMin: s.zMin, zMax: s.zMax };
+  if (s.kind === 'poly' || s.kind === 'path') {
+    const h = s.kind === 'path' ? s.half : 0;
+    const xs = s.pts.map((p) => p[0]);
+    const zs = s.pts.map((p) => p[1]);
+    return { xMin: Math.min(...xs) - h, xMax: Math.max(...xs) + h, zMin: Math.min(...zs) - h, zMax: Math.max(...zs) + h };
+  }
   if (s.kind === 'circle') return { xMin: s.cx - s.r, xMax: s.cx + s.r, zMin: s.cz - s.r, zMax: s.cz + s.r };
   const ex = Math.abs(s.ux) * s.halfLen + Math.abs(s.uz) * s.halfWid;
   const ez = Math.abs(s.uz) * s.halfLen + Math.abs(s.ux) * s.halfWid;
@@ -74,11 +154,22 @@ export function inRegion(r: Region, x: number, z: number): boolean {
   if (x < r.xMin || x > r.xMax || z < r.zMin || z > r.zMax) return false;
   if (r.circle && !inShape(r.circle, x, z)) return false;
   if (r.obb && !inShape(r.obb, x, z)) return false;
+  if (r.poly && !inShape(r.poly, x, z)) return false;
+  if (r.path) {
+    const q = onPath(r.path.pts, x, z);
+    if (!q || q.d2 > r.path.half * r.path.half) return false;
+  }
   if (r.holes) for (const h of r.holes) if (inShape(h, x, z)) return false;
   return true;
 }
 
 export function groundY(r: Region, x: number, z: number): number {
+  if (r.path) {
+    const q = onPath(r.path.pts, x, z);
+    if (!q) return r.y;
+    const a = r.path.y[q.k]!;
+    return a + (r.path.y[q.k + 1]! - a) * q.t;
+  }
   const ramp = r.ramp;
   if (!ramp) return r.y;
   const c = ramp.axis === 'x' ? x : z;

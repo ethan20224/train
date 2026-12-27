@@ -16,7 +16,7 @@ import type { InteriorMatName, InteriorMaterials } from './materials';
 
 export type V3 = [number, number, number];
 export type V2 = [number, number];
-export type BakeTag = 'lightmap' | 'vertex';
+export type BakeTag = 'lightmap' | 'vertex' | 'leaf';
 
 export const vsub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const vadd = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
