@@ -40,12 +40,20 @@ export type InteriorMatName =
   | 'silver'
   | 'petal'
   | 'petalWarm'
-  | 'leafGreen';
+  | 'leafGreen'
+  | 'woolNight'
+  | 'barMarble'
+  | 'lacquer'
+  | 'velvet'
+  | 'amberGlow'
+  | 'bottles'
+  | 'crystal';
 
 export const INTERIOR_MATS: readonly InteriorMatName[] = [
   'flagshipWalnut', 'flagshipTravertine', 'flagshipPlaster', 'flagshipBoucle', 'brass', 'wool', 'woolBorder', 'bronze', 'glassInterior', 'shadowGap',
   'leather', 'lampShade', 'painting', 'fern', 'moss', 'gardenStone', 'rock', 'bark', 'champagne',
   'leatherDark', 'leatherOxblood', 'trunkCanvas', 'stoneDark', 'alabaster', 'porcelain', 'silver', 'petal', 'petalWarm', 'leafGreen',
+  'woolNight', 'barMarble', 'lacquer', 'velvet', 'amberGlow', 'bottles', 'crystal',
 ];
 
 /** Library material each interior material derives from (shared tile size / texture set). */
@@ -79,6 +87,13 @@ export const INTERIOR_BASE: Record<InteriorMatName, MaterialName> = {
   petal: 'flagshipPlaster',
   petalWarm: 'flagshipPlaster',
   leafGreen: 'flagshipPlaster',
+  woolNight: 'flagshipBoucle',
+  barMarble: 'darkMarble',
+  lacquer: 'flagshipPlaster',
+  velvet: 'flagshipBoucle',
+  amberGlow: 'flagshipPlaster',
+  bottles: 'glass',
+  crystal: 'glass',
 };
 
 export interface InteriorMaterials {
@@ -235,6 +250,123 @@ function honed(m: PBRMaterial, figure: number): PBRMaterial {
   return m;
 }
 
+// ------------------------------------------------------------------------------------------------ the Night Lounge
+/** Backlit honey onyx for the bottle wall: hot behind each bay's middle, cooler at the ribs, drifting veins. */
+function amberCanvas(c: CanvasRenderingContext2D, w: number, h: number): void {
+  let seed = 19;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  c.fillStyle = '#b4600f';
+  c.fillRect(0, 0, w, h);
+  const g = c.createRadialGradient(w / 2, h * 0.52, 0, w / 2, h * 0.52, w * 0.72);
+  g.addColorStop(0, '#ffcf7e');
+  g.addColorStop(0.4, '#f0a043');
+  g.addColorStop(1, 'rgba(150,72,12,0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 60; i++) {
+    const x = rnd() * w, y = rnd() * h, r = w * (0.05 + rnd() * 0.16);
+    const q = c.createRadialGradient(x, y, 0, x, y, r);
+    q.addColorStop(0, `rgba(${i % 2 ? '255,214,140' : '120,50,6'},${0.08 + rnd() * 0.12})`);
+    q.addColorStop(1, 'rgba(120,50,6,0)');
+    c.fillStyle = q;
+    c.fillRect(0, 0, w, h);
+  }
+  c.lineCap = 'round';
+  for (let v = 0; v < 9; v++) {
+    let x = rnd() * w, y = -10;
+    c.beginPath();
+    c.moveTo(x, y);
+    while (y < h + 10) {
+      x += (rnd() - 0.45) * 70;
+      y += 20 + rnd() * 40;
+      c.lineTo(x, y);
+    }
+    c.strokeStyle = `rgba(96,36,4,${0.12 + rnd() * 0.16})`;
+    c.lineWidth = 1 + rnd() * 5;
+    c.stroke();
+  }
+}
+
+/** Number of glass / label colourways in the bottle atlas (one column each). */
+export const BOTTLE_COLOURS = 16;
+/**
+ * The bottle atlas: one column per colourway, v = height up the bottle. Liquid glowing up to its level, clearer glass
+ * above, a paper label with a printed band, a foil or cork cap.
+ */
+function bottleCanvas(c: CanvasRenderingContext2D, w: number, h: number): void {
+  const glass = ['#c46a14', '#8a3a08', '#d98a24', '#5d6a1c', '#7a120c', '#e0b050', '#3f4a16', '#b04a10', '#f0d8a0', '#96300c', '#c88018', '#6a1a10', '#e6a83c', '#4c5a20', '#a85810', '#d8c090'];
+  const label = ['#efe2c4', '#1c120c', '#e6d2a6', '#c9a45a', '#efe2c4', '#7a1a14', '#e8dcc0', '#d8b46a'];
+  const cap = ['#c79a4a', '#1a100c', '#7a1a14', '#8a6a3a'];
+  const cw = w / BOTTLE_COLOURS;
+  for (let k = 0; k < BOTTLE_COLOURS; k++) {
+    const x = k * cw;
+    const Y = (v: number): number => h * (1 - v);
+    c.fillStyle = glass[k]!;
+    c.fillRect(x, 0, cw + 1, h);
+    // liquid: deeper toward the base; above the level the glass is thin and pale
+    const lvl = 0.45 + ((k * 37) % 23) / 100;
+    const g = c.createLinearGradient(0, Y(0), 0, Y(lvl));
+    g.addColorStop(0, 'rgba(20,6,0,0.45)');
+    g.addColorStop(1, 'rgba(20,6,0,0.05)');
+    c.fillStyle = g;
+    c.fillRect(x, Y(lvl), cw + 1, Y(0) - Y(lvl));
+    c.fillStyle = 'rgba(255,226,170,0.22)';
+    c.fillRect(x, Y(0.84), cw + 1, Y(lvl) - Y(0.84));
+    // label with a rule and a dark band
+    const l0 = 0.13 + (k % 3) * 0.03, l1 = l0 + 0.2 + (k % 4) * 0.025;
+    c.fillStyle = label[k % label.length]!;
+    c.fillRect(x, Y(l1), cw + 1, Y(l0) - Y(l1));
+    c.fillStyle = k % 2 ? 'rgba(160,120,50,0.9)' : 'rgba(70,16,12,0.85)';
+    c.fillRect(x, Y(l1 - 0.02), cw + 1, h * 0.012);
+    c.fillRect(x, Y((l0 + l1) / 2 + 0.03), cw + 1, h * 0.045);
+    c.fillStyle = cap[k % cap.length]!;
+    c.fillRect(x, 0, cw + 1, h * 0.12);
+  }
+}
+
+/** The Night Lounge's own surfaces (the only room with red accents, spec 6.5): dark, warm and low-lit. */
+function nightMaterials(lib: MaterialLibrary, derived: Map<InteriorMatName, PBRMaterial>, tint: (base: MaterialName, name: string, color: number, roughness?: number) => PBRMaterial): void {
+  derived.set('woolNight', tint('flagshipBoucle', 'flagshipWoolNight', 0x4a1c17, 1.0));
+  derived.set('velvet', tint('flagshipBoucle', 'flagshipVelvet', 0x6d1713, 0.8));
+  derived.get('velvet')!.side = THREE.DoubleSide;
+  derived.set('barMarble', tint('darkMarble', 'flagshipBarMarble', 0xb09a88, 0.32));
+  derived.set('champagne', tint('brass', 'flagshipChampagneTrim', 0xd9bd8c, 0.36));
+  {
+    const m = tint('flagshipPlaster', 'flagshipLacquer', 0x120806, 0.12);
+    m.map = null; // a poured, polished finish: no grain, no texture
+    m.normalMap = null;
+    m.roughnessMap = null;
+    m.aoMap = null;
+    derived.set('lacquer', m);
+  }
+  {
+    const m = canvasMat('flagshipAmberGlow', amberCanvas, false);
+    if (m.map) m.map.wrapS = m.map.wrapT = THREE.MirroredRepeatWrapping;
+    m.emissive = new THREE.Color(0xffffff);
+    m.emissiveMap = m.map;
+    m.emissiveIntensity = 0.85;
+    m.side = THREE.DoubleSide;
+    derived.set('amberGlow', m);
+  }
+  {
+    const m = canvasMat('flagshipBottles', bottleCanvas, false);
+    m.emissive = new THREE.Color(0xffffff);
+    m.emissiveMap = m.map;
+    m.emissiveIntensity = 0.3; // the wall glows through them
+    m.roughness = 0.14;
+    derived.set('bottles', m);
+  }
+  {
+    const g = lib.get('glass').clone();
+    g.name = 'flagshipCrystal';
+    g.side = THREE.DoubleSide;
+    g.color = new THREE.Color(0xfff0d8);
+    g.opacity = 0.34;
+    g.envMapIntensity = 1.2;
+    derived.set('crystal', g);
+  }
+}
+
 /** One interior material set per library (clones are made once and shared by every section). */
 export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
   const hit = cache.get(lib);
@@ -289,6 +421,7 @@ export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
     m.side = THREE.DoubleSide;
     derived.set(n, m);
   }
+  nightMaterials(lib, derived, tint);
   // reading-lamp shades: warm linen that glows (emissive; no real lights)
   {
     const m = tint('flagshipBoucle', 'flagshipLampShade', 0xf4e2c0, 1.0);
