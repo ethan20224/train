@@ -135,7 +135,7 @@ if (process.argv.includes('--nav')) { console.log(`\n${passed} citadel checks pa
   const ink = new Proxy({}, { get: (_t, k) => (k === 'measureText' ? (t: string) => ({ width: t.length * 5 }) : String(k).startsWith('create') ? () => ({ addColorStop: () => undefined }) : ['fillStyle', 'strokeStyle', 'font'].includes(String(k)) ? '' : () => undefined), set: () => true });
   (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class { width = 1; height = 1; getContext(): unknown { return ink; } };
   const { BUILDERS } = await import('../src/world/metro/shelter/citadel/zones'), { buildZonePiece } = await import('../src/world/metro/shelter/citadel/make'), { ZONE_BOX } = await import('../src/world/metro/shelter/citadel/plan');
-  const MOST = { deep: 0.3e6, tunnel: 0.25e6, lock: 0.9e6, life: 0.8e6, cave: 1.35e6, store: 3.2e6 } as const, sizes: string[] = [];
+  const MOST = { deepStart: 0.2e6, deepEnd: 0.2e6, tunnel: 0.25e6, lock: 0.9e6, life: 0.8e6, cave: 1.35e6, store: 3.2e6 } as const, sizes: string[] = [];
   for (const z of ZONE_IDS) {
     const { PIECES } = await BUILDERS[z](), b = ZONE_BOX[z]; let tris = 0, draws = 0;
     for (const [id, d] of Object.entries(PIECES)) {

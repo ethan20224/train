@@ -10,26 +10,16 @@ import { createRig, type Rig } from './light';
 import { drawSurfaces } from './pbr';
 import { LODGE, skyLight, updateSky } from './lodge/patterns';
 import { COTS, DOORS, FAN, ROOMS, VILLAGE, type Door, type RoomId } from './plan';
-import type { PackedGeo, PackedPiece } from './rooms';
+import type { PackedPiece } from './rooms/pack';
 import { createTower } from './tower';
 import { CX, CZ, towerPlace } from './tower/plan';
+import { unpackGeo, type PackedGeo } from './unpack';
 import { createWings } from './wings';
 import { GAPS, SD, VD, WR, wingPlace, type Gap, type WingRoom } from './wings/plan';
 import { wingDoors } from './wings/state';
 
 /** The Restored station's refuge is the same plan as a home (lodge/); Classic keeps the concrete one (rooms/). */
 const builders = () => (VILLAGE ? import('./lodge') : import('./rooms'));
-/** Local unpacker so worker startup never parses the room builders on the main thread. */
-function unpackGeo(p: PackedGeo): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(p.position, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(p.normal, 4, true));
-  g.setAttribute('uv', new THREE.BufferAttribute(p.uv, 2));
-  g.setAttribute('color', new THREE.BufferAttribute(p.color, 3));
-  g.setAttribute('aSurf', new THREE.BufferAttribute(p.aSurf, 4));
-  g.setIndex(new THREE.BufferAttribute(p.index, 1));
-  return g;
-}
 
 /**
  * The refuge at runtime. Its rooms exist only while somebody is on the way there: a worker builds them, one piece a frame is put up behind shut
@@ -46,9 +36,17 @@ let eyeAt: Node | null = null, eyeX = 0, eyeY = 0, eyeZ = 0;
 interface Piece { group: THREE.Group; rig: Rig; data: PackedPiece }
 interface Portal { a: Node; b: Node; box: THREE.Box3; open: () => boolean }
 
+const openingOpen = (o: (typeof OPENINGS)[number]): (() => boolean) => {
+  if (o.a === 'tunnel' && o.b === 'lock') return () => eyeAt !== 'tunnel' || eyeX > 54;
+  if (o.a === 'lock' && o.b === 'cave') return () => eyeAt !== 'tunnel';
+  if (o.a === 'way' && o.b === 'lock') return () => eyeAt !== 'tunnel';
+  if (o.a === 'way' && o.b === 'deepStart') return () => eyeY > -52 || eyeAt === 'deepStart';
+  if (o.a === 'way' && o.b === 'deepEnd') return () => eyeY < -48 || eyeAt === 'deepEnd' || eyeAt === 'lock';
+  return o.open ?? (() => true);
+};
 const portals: readonly Portal[] = [
   ...DOORS.map((d: Door): Portal => ({ a: d.a, b: d.b, open: VILLAGE && d.a === 'spine' && d.b === 'airlock' ? () => greatLock.doors.exit.open01 > 0 : () => true, box: d.axis === 'x' ? new THREE.Box3(new THREE.Vector3(d.p0, F + d.sill, d.at - d.w / 2), new THREE.Vector3(d.p1, F + d.h, d.at + d.w / 2)) : new THREE.Box3(new THREE.Vector3(d.at - d.w / 2, F + d.sill, d.p0), new THREE.Vector3(d.at + d.w / 2, F + d.h, d.p1)) })),
-  ...(VILLAGE ? OPENINGS.map((o): Portal => ({ a: o.a, b: o.b, open: o.a === 'tunnel' ? () => eyeAt !== 'tunnel' || eyeX > 54 : o.open ?? (() => true), box: new THREE.Box3(new THREE.Vector3(o.box.x0, o.box.y0, o.box.z0), new THREE.Vector3(o.box.x1, o.box.y1, o.box.z1)) })) : [{ a: 'spine', b: 'way', open: () => true, box: new THREE.Box3(new THREE.Vector3(ROOMS.spine.x1, F, D.door.z - D.door.w / 2), new THREE.Vector3(D.pads[2]![0] - D.pad, F + D.door.h, D.door.z + D.door.w / 2)) } satisfies Portal]),
+  ...(VILLAGE ? OPENINGS.map((o): Portal => ({ a: o.a, b: o.b, open: openingOpen(o), box: new THREE.Box3(new THREE.Vector3(o.box.x0, o.box.y0, o.box.z0), new THREE.Vector3(o.box.x1, o.box.y1, o.box.z1)) })) : [{ a: 'spine', b: 'way', open: () => true, box: new THREE.Box3(new THREE.Vector3(ROOMS.spine.x1, F, D.door.z - D.door.w / 2), new THREE.Vector3(D.pads[2]![0] - D.pad, F + D.door.h, D.door.z + D.door.w / 2)) } satisfies Portal]),
   { a: 'spine', b: 'down', open: () => eyeAt !== 'tower' && (eyeAt !== 'down' || eyeZ > 37.4), box: new THREE.Box3(new THREE.Vector3(TOWER.well.x0, F - 0.35, TOWER.well.z0), new THREE.Vector3(TOWER.well.x1, F + 0.04, TOWER.well.z1)) },
   { a: 'down', b: 'tower', open: () => eyeAt === 'down' || eyeAt === 'tower', box: new THREE.Box3(new THREE.Vector3(CX - TOWER.tunnel.half, TOWER.topY, CZ + TOWER.wall - 0.1), new THREE.Vector3(CX + TOWER.tunnel.half, TOWER.topY + TOWER.tunnel.crown, CZ + TOWER.wall + 0.7)) },
   ...GAPS.filter((g) => g.a !== 'lock').map((g: Gap): Portal => ({ a: g.a, b: g.b, open: g.a === 'siding' ? () => wingDoors.siding01 > 0 || eyeX < SD.doorX : () => true, box: g.axis === 'x' ? new THREE.Box3(new THREE.Vector3(g.p0, g.y - 0.1, g.at - g.w / 2), new THREE.Vector3(g.p1, g.y + g.h, g.at + g.w / 2)) : new THREE.Box3(new THREE.Vector3(g.at - g.w / 2, g.y - 0.1, g.p0), new THREE.Vector3(g.at + g.w / 2, g.y + g.h, g.p1)) })),
@@ -182,10 +180,9 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     rotor.position.set((FAN.x0 + FAN.x1) / 2, F + 1.32, FAN.z1 - 0.32); rotor.rotation.set(0, -Math.PI / 2, 0, 'YXZ'); pieces.get('plant')!.group.add(rotor);
     roomsState = 'ready'; open();
   };
-  /** The Deep Way opens as soon as its own pieces (and any Restored `deepStart` / `deep` zone) stand; the garden door opens once the tunnel head (Restored) or all rooms (Classic) stand. */
+  /** The Deep Way opens as soon as its own pieces (and Restored `deepStart`) stand; the garden door opens once the tunnel head (Restored) or all rooms (Classic) stand. */
   const open = (): void => {
-    const built = citadelState.built as Record<string, boolean>;
-    const deepReady = !citadel || (('deepStart' in built ? built.deepStart : built.deep) ?? true);
+    const deepReady = !citadel || citadelState.built.deepStart;
     shelter.wayBuilt = WAY_IDS.every((id) => pieces.has(id)) && deepReady;
     shelter.built = citadel ? citadelState.built.tunnel : roomsState === 'ready';
   };
@@ -238,11 +235,11 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
     if (place) look(place, ALL, eye, 6, null);
     else if (shelter.door01 > 0 && eye.z > 53.8 && eye.z < 96 && Math.abs(eye.y - F) < 12) { const p = portals[portals.length - 1]!, c = clip(p.box, ALL, eye); if (c) look('airlock', c, eye, 5, p); }
     const stair = eye.z > 131 && eye.y < -30 && eye.y > -42 && Math.abs(eye.x) < 12; // on the landing above the gallery
-    if (VILLAGE && stair) seen.add('deep');
+    if (VILLAGE && stair) seen.add('deepStart');
     enclosed = place !== null && !seen.has('garden');
     for (const [id, p] of pieces) {
       const isWay = id.startsWith('way');
-      p.group.visible = shown.includes(p.group) || (isWay ? shelter.wayBuilt && (place === 'way' || (VILLAGE && place === 'deep' && seen.has('way')) || (id === 'way0' && stair) || ((id === 'way6' || id === 'way5') && seen.has('way'))) : roomsState === 'ready' && seen.has(id as Node));
+      p.group.visible = shown.includes(p.group) || (isWay ? shelter.wayBuilt && (place === 'way' || (VILLAGE && (place === 'deepStart' || place === 'deepEnd') && seen.has('way')) || (id === 'way0' && stair) || ((id === 'way6' || id === 'way5') && seen.has('way'))) : roomsState === 'ready' && seen.has(id as Node));
     }
   };
   const inView = (r: WingRoom | ZoneId | Neighbour): boolean => seen.has(r);
@@ -269,7 +266,8 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
       else if (roomsState !== 'none' && (roomsAlone += dt) > KEEP) dropRooms();
 
       if (shown.length) clearShown();
-      // Strictly at most 1 piece upload every 2 frames so background streaming never causes frame-time spikes.
+      // Strictly at most 1 piece upload every 2 frames across refuge + citadel so background streaming never causes frame-time spikes.
+      const canUpload = uploadWait === 0;
       let didUpload = false;
       if (uploadWait > 0) uploadWait--;
       else {
@@ -283,15 +281,20 @@ export function createRefuge(renderer: THREE.WebGLRenderer, env: THREE.Texture):
       }
       if (!didUpload && wayState === 'loading' && wayArrived && !wayQueue.length) finishWay();
       if (!didUpload && roomsState === 'loading' && roomsArrived && !roomsQueue.length) finishRooms();
-      // Warm PBR layers gently once every 2 frames on the way down (never on the same frame as a piece upload).
-      if (surfWait > 0) surfWait--;
-      else if (!didUpload && p.y < -2) { drawSurfaces(renderer, 1); surfWait = 1; }
 
       if (VILLAGE) daylight.update(dt, shelter.state.amber01);
       if (pieces.size) { if (VILLAGE) updateSky(dt); visibility(camera); updateAir(dt, viewHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))); spin = (spin + dt * (2.2 + 7 * shelter.state.lockers01)) % (Math.PI * 2); pose(); }
       else { place = placeOf(p); enclosed = false; }
       tower.update(dt, camera, roomsState === 'ready' && place !== null, seen.has('tower')); wings.update(dt, camera, roomsState === 'ready' && place !== null, inView);
-      if (citadel) { const was = shelter.wayBuilt; citadel.update(dt, camera, wayState !== 'none', inView); open(); if (pieces.size && shelter.wayBuilt !== was) visibility(camera); }
+      if (citadel) {
+        const was = shelter.wayBuilt;
+        if (citadel.update(dt, camera, wayState !== 'none', inView, canUpload && !didUpload, roomsState !== 'none')) { didUpload = true; uploadWait = 1; }
+        open();
+        if (pieces.size && shelter.wayBuilt !== was) visibility(camera);
+      }
+      // Warm PBR layers gently once every 2 frames on the way down (never on the same frame as a refuge or citadel piece upload).
+      if (surfWait > 0) surfWait--;
+      else if (!didUpload && p.y < -2) { drawSurfaces(renderer, 1); surfWait = 1; }
     },
     async prepare(camera) {
       if (camera.position.y < -12) drawSurfaces(renderer);

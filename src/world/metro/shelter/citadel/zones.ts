@@ -32,6 +32,6 @@ export interface ZoneLive {
 export interface ZoneModule { /** Hidden stand-ins for every program of its own, drawn once at boot. */ warm(): THREE.Object3D[]; live(c: ZoneContext): ZoneLive }
 /** Builders are only fetched when a space is about to be built (in the worker, or here where there is none). */
 export const BUILDERS: Readonly<Record<ZoneId, () => Promise<ZoneBuild>>> = {
-  deep: () => import('../deepSec/build'), tunnel: () => import('../greatLock/tunnel'), lock: () => import('../greatLock/build'), life: () => import('../lifePlant/build'), cave: () => import('../undercroft/build'), store: () => import('../store/build'),
+  deepStart: () => import('../deepSec/startBuild'), deepEnd: () => import('../deepSec/endBuild'), tunnel: () => import('../greatLock/tunnel'), lock: () => import('../greatLock/build'), life: () => import('../lifePlant/build'), cave: () => import('../undercroft/build'), store: () => import('../store/build'),
 };
 export type { Lamp };
