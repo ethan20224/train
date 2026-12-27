@@ -6,6 +6,7 @@ import { box, cbox, extrude, lathe, tube, vadd, vcross, vdot, vnorm, vscale, vsu
 import { growMaple, type Maple, type MapleSpec } from '../maple';
 import { FLAGSHIP_ROOF_SUN, Mesher, clamp01, fbm3, mix, noise3, rng, smoothstep } from '../organic';
 import { pbox, planePoint, type Plane } from '../joinery';
+import { curtainGlassMaterial } from '../materials';
 import { IX, innerHalfWidth, sectionIndex, type ShellContext } from '../section';
 import { kerbStone, runnelBed, runnelEdge, runnelStations, runnelWater, waterFall, waterMesh, type EdgePoint, type RunnelSpec, type RunnelStation } from '../water';
 
@@ -249,22 +250,6 @@ function tintedMoss(base: THREE.Material): THREE.MeshStandardMaterial {
 const SUP = 2.35;
 const bowl = (x: number, z: number): number => (Math.abs((x - GROVE.tree[0]) / GROVE.planter.a) ** SUP + Math.abs((z - GROVE.tree[2]) / GROVE.planter.b) ** SUP) ** (1 / SUP);
 const superR = (c: number, s: number): number => 1 / (Math.abs(c) ** SUP + Math.abs(s) ** SUP) ** (1 / SUP);
-
-let curtainGlass: THREE.MeshStandardMaterial | null = null;
-/** Curtain-wall glass seen from inside: a faint warm tint square on, more and more mirror toward a glancing look. */
-function curtainGlassMaterial(): THREE.MeshStandardMaterial {
-  if (curtainGlass) return curtainGlass;
-  const m = new THREE.MeshStandardMaterial({ name: 'asset:curtainGlass', color: 0x8f8069, roughness: 0.05, metalness: 0, envMapIntensity: 1.5, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-  m.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      'diffuseColor.a = mix(0.2, 0.82, pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 2.6));\n#include <opaque_fragment>',
-    );
-  };
-  m.customProgramCacheKey = () => 'flagshipCurtainGlass';
-  curtainGlass = m;
-  return m;
-}
 
 /** A bar on the inner skin of side s: z and y ranges, standing from `d0` to `d1` metres into the room, following the curve. */
 function skinBar(acc: Acc, s: number, z0: number, z1: number, y0: number, y1: number, d0: number, d1: number, faces: { back?: boolean; ends?: boolean; caps?: boolean }): void {

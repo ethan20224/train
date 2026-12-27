@@ -5,6 +5,7 @@ import type { Region } from '../../player/regions';
 import { farmed, isRipe, plant } from '../../core/farm';
 import { FLAGSHIP_LOD_DISTANCES } from '../exterior/body';
 import { SectionLights } from '../bake/sectionLight';
+import { LayerLod, tick } from './foliage';
 import { interiorMaterials } from './materials';
 import { promenadePlan } from './promenade';
 import { sectionParts } from './sectionJob';
@@ -45,6 +46,8 @@ const BESIDE_X = 15;
 const BOW_SHOW = FLAGSHIP_LOD_DISTANCES[1];
 const WARM_RANGE = 220;
 const WARM_INTERVAL = 0.35;
+/** Below this train-local y (rail top is -1.1 m; Threshold is -30 m, Deep is -70 m), surface sections do not build or warm. */
+const SURFACE_MIN_Y = -12;
 const HALF_BODY = FLAGSHIP.bodyWidth / 2;
 /** Meshes kept at the 'far' tier (by Parts name suffix). */
 const COARSE = /:(walls|wallsPlaster|ceiling|slabEdge|panels|liner|floor\d|doors|runner|runnerBorder|stairs|beams|ribbon|fascia|bow(Floor|Stone|Leather|Joinery|Screen|Glow|Lamps|Boucle|Brass))$/;
@@ -112,16 +115,72 @@ export class SectionManager {
     return this.slots.length - 1;
   }
 
+  private readonly vertexColorMats = new WeakMap<THREE.Material, THREE.MeshStandardMaterial>();
+
+  private withVertexColors(base: THREE.Material): THREE.Material {
+    if (base.vertexColors || !(base as THREE.MeshStandardMaterial).isMeshStandardMaterial) return base;
+    let vc = this.vertexColorMats.get(base);
+    if (!vc) {
+      vc = (base as THREE.MeshStandardMaterial).clone();
+      vc.vertexColors = true;
+      vc.onBeforeCompile = base.onBeforeCompile;
+      vc.customProgramCacheKey = base.customProgramCacheKey;
+      this.vertexColorMats.set(base, vc);
+    }
+    return vc;
+  }
+
   /** Shapes from the farm (or worked out here if it has not got to them), materials from the library. */
   private put(id: FlagshipSectionId): SectionView {
     const mats = interiorMaterials(this.lib), parts = farmed(`section/${id}`, () => sectionParts(id)), group = new THREE.Group();
     group.name = `flagship-interior-${id}`;
-    const meshes = parts.meshes.map((p) => {
-      const m = new THREE.Mesh(p.geometry, mats.get(p.mat));
-      m.name = p.name; m.userData.mat = p.mat; m.userData.bake = p.bake; m.matrixAutoUpdate = false;
-      group.add(m);
+    const instAttrs = (parts.instances ?? []).map((inst) => ({
+      im: new THREE.InstancedBufferAttribute(inst.matrix, 16),
+      ic: inst.color ? new THREE.InstancedBufferAttribute(inst.color, 3) : null,
+    }));
+    const inLod = new Set<number>();
+    for (const l of parts.lods ?? []) for (const lv of l.levels) if (lv.mesh !== null) inLod.add(lv.mesh);
+    const meshes = parts.meshes.map((p, i) => {
+      const base = mats.get(p.mat);
+      const mat = p.vertexColors ? this.withVertexColors(base) : base;
+      let m: THREE.Mesh;
+      if (p.instance) {
+        const im = new THREE.InstancedMesh(p.geometry, mat, 0);
+        const attrs = instAttrs[p.instance.id]!;
+        im.instanceMatrix = attrs.im;
+        if (attrs.ic) im.instanceColor = attrs.ic;
+        im.count = p.instance.count;
+        if (p.instance.sphere) {
+          const [sx, sy, sz, sr] = p.instance.sphere;
+          im.boundingSphere = new THREE.Sphere(new THREE.Vector3(sx, sy, sz), sr);
+        }
+        m = im;
+      } else {
+        m = new THREE.Mesh(p.geometry, mat);
+      }
+      m.name = p.name;
+      m.userData.mat = p.mat;
+      m.userData.bake = p.bake;
+      if (p.occluder !== undefined) m.userData.occluder = p.occluder;
+      if (p.renderOrder !== undefined) m.renderOrder = p.renderOrder;
+      if (p.animated) m.onBeforeRender = tick;
+      if (p.position) {
+        m.position.set(p.position[0], p.position[1], p.position[2]);
+        m.updateMatrix();
+      }
+      m.matrixAutoUpdate = false;
+      if (!inLod.has(i)) group.add(m);
       return m;
     });
+    for (const l of parts.lods ?? []) {
+      const lod = new LayerLod();
+      lod.name = l.name;
+      lod.position.set(l.position[0], l.position[1], l.position[2]);
+      lod.updateMatrix();
+      lod.matrixAutoUpdate = false;
+      for (const lv of l.levels) lod.addLevel(lv.mesh !== null ? meshes[lv.mesh]! : new THREE.Object3D(), lv.distance);
+      group.add(lod);
+    }
     return { group, meshes, regions: parts.regions };
   }
 
@@ -210,6 +269,7 @@ export class SectionManager {
     const want: Tier[] = new Array<Tier>(n).fill('hidden');
     const need: number[] = [];
     const preload: number[] = [];
+    const aboveGround = cam.y > SURFACE_MIN_Y;
     if (inside) {
       const cur = this.sectionAt(z);
       const r = this.slots[cur]!.hasVoid ? 2 : 1;
@@ -218,7 +278,7 @@ export class SectionManager {
       for (let k = 0; k < n; k++) if (want[k] === 'full') need.push(k);
       // preload ahead in the walk direction: first in line for the warm-up (built + compiled before it is needed)
       for (const k of [cur + 2 * this.dir, cur + 3 * this.dir]) if (k >= 0 && k < n && !this.slots[k]!.build && isRipe(`section/${this.slots[k]!.id}`)) preload.push(k);
-    } else if (dist < OUTSIDE_SHOW && Math.abs(cam.x) < BESIDE_X) {
+    } else if (aboveGround && dist < OUTSIDE_SHOW && Math.abs(cam.x) < BESIDE_X) {
       for (const s of this.slots) {
         const gap = z < s.z0 ? s.z0 - z : z > s.z1 ? z - s.z1 : 0;
         if (gap < LOOK_IN) {
@@ -237,7 +297,7 @@ export class SectionManager {
 
     // background warm-up: one missing section, nearest first, every WARM_INTERVAL s while near the train
     this.warmClock += dt;
-    if (dist < WARM_RANGE && this.warmClock >= WARM_INTERVAL) {
+    if (aboveGround && dist < WARM_RANGE && this.warmClock >= WARM_INTERVAL) {
       let best = preload.length ? preload[0]! : -1;
       let bd = best >= 0 ? -1 : Infinity;
       for (const s of this.slots) {

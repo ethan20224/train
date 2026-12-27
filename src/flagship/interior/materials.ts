@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MaterialLibrary, MaterialName, PBRMaterial } from '../../core/types';
-import { mossMaterial } from './foliage';
+import { mossMaterial, plantMaterials } from './foliage';
+import { waterMaterial } from './water';
 
 /**
  * Flagship interior materials (spec §6.5, base vibe A): walnut, honed travertine, warm plaster, brass, glass from the
@@ -453,6 +454,34 @@ function rugCanvas(c: CanvasRenderingContext2D, w: number, h: number): void {
   }
 }
 
+let curtainGlass: THREE.MeshStandardMaterial | null = null;
+/** Curtain-wall glass seen from inside: a faint warm tint square on, more and more mirror toward a glancing look. */
+export function curtainGlassMaterial(): THREE.MeshStandardMaterial {
+  if (curtainGlass) return curtainGlass;
+  const m = new THREE.MeshStandardMaterial({ name: 'asset:curtainGlass', color: 0x8f8069, roughness: 0.05, metalness: 0, envMapIntensity: 1.5, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      'diffuseColor.a = mix(0.2, 0.82, pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 2.6));\n#include <opaque_fragment>',
+    );
+  };
+  m.customProgramCacheKey = () => 'flagshipCurtainGlass';
+  curtainGlass = m;
+  return m;
+}
+
+/** Custom shader/organic materials emitted with `asset:*` tags instead of derived from the base MaterialLibrary. */
+const ASSET_MATERIALS: Record<string, () => PBRMaterial> = {
+  'asset:mapleLeaf': plantMaterials.maple,
+  'asset:fern': plantMaterials.fern,
+  'asset:ivy': plantMaterials.ivy,
+  'asset:mossTuft': plantMaterials.mossTuft,
+  'asset:petal': plantMaterials.petal,
+  'asset:stem': plantMaterials.stem,
+  'asset:water': waterMaterial,
+  'asset:curtainGlass': curtainGlassMaterial,
+};
+
 /** One interior material set per library (clones are made once and shared by every section). */
 export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
   const hit = cache.get(lib);
@@ -577,7 +606,7 @@ export function interiorMaterials(lib: MaterialLibrary): InteriorMaterials {
   }
   const out: InteriorMaterials = {
     lib,
-    get: (name) => derived.get(name) ?? lib.get(INTERIOR_BASE[name]),
+    get: (name) => derived.get(name) ?? ASSET_MATERIALS[name]?.() ?? lib.get(INTERIOR_BASE[name]),
     tile: (name) => lib.tileSize(INTERIOR_BASE[name]),
   };
   cache.set(lib, out);
