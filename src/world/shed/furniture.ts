@@ -153,6 +153,13 @@ export function buildFurniture(ctx: BuildContext): THREE.Object3D {
   const root = new THREE.Group();
   root.name = 'shedFurniture';
   const iron = ironPaint(ctx);
+  if (hallVersion === 'grand') {
+    // Lift platform lamp/bench/post sheen so fluted iron catches golden sunset rim light instead of crushing black.
+    iron.color.set(0x34433b);
+    iron.metalness = 0.70;
+    iron.roughness = 0.36;
+    iron.envMapIntensity = 1.22;
+  }
   const brass = ctx.materials.get('brass');
   type Key = 'iron' | 'brass' | 'opal' | 'wood' | 'panels' | 'dial' | 'red' | 'green';
   const acc: Record<Key, THREE.BufferGeometry[]> = { iron: [], brass: [], opal: [], wood: [], panels: [], dial: [], red: [], green: [] };

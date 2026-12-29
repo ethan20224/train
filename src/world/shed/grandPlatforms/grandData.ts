@@ -82,11 +82,11 @@ export const GRAND_THRESHOLD = {
   archCentersX: [-20, 0, 20] as const,
 } as const;
 
-/** Atrium ceremonial boarding portal chandelier anchor coordinates (matched with @barriers #9). */
+/** Atrium ceremonial boarding portal chandelier anchor coordinates (matched with R2 @assets-west #37). */
 export const GRAND_ATRIUM_PORTAL = {
   z: ATRIUM_Z,
-  fwChandelierAnchor: [-4.05, 4.95, ATRIUM_Z] as const,
-  feChandelierAnchor: [4.05, 4.95, ATRIUM_Z] as const,
+  fwChandelierAnchor: [-4.10, 4.95, ATRIUM_Z] as const,
+  feChandelierAnchor: [4.10, 4.95, ATRIUM_Z] as const,
   guestFwdZ: FLAGSHIP.noseZ + FLAGSHIP_DOORS.find((d) => d.id === 'guestFwd')!.offset,
   guestAftZ: FLAGSHIP.noseZ + FLAGSHIP_DOORS.find((d) => d.id === 'guestAft')!.offset,
 } as const;
@@ -134,6 +134,31 @@ export const GRAND_PAVILIONS: readonly GrandPavilionDef[] = [
     title: 'OVERNIGHT SLEEPER',
   },
 ];
+
+export interface GrandPavilionBanquetteDef {
+  readonly pavilionId: 'conservatoryA' | 'sleeperC';
+  readonly theme: 'cognac' | 'oxblood';
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  /** glTF front is +Z: +PI/2 faces +X (east/inward from west wall), -PI/2 faces -X (west/inward from east wall). */
+  readonly yaw: number;
+}
+
+/**
+ * Exact pads for `@assets-west`'s sculpted 3.4 m x 0.72 m `plat:pavilion_banquette` (4 per pavilion).
+ * Seated flush against each pavilion's inner wall liner (|dx| = 2.20 -> centre |dx| = 1.84, front |dx| = 1.48),
+ * keeping east bay 1 (Route Map / Sleeper Diagram) completely clear and leaving a 2.96 m central aisle.
+ */
+export const GRAND_PAVILION_BANQUETTES: readonly GrandPavilionBanquetteDef[] = GRAND_PAVILIONS.flatMap((p) => {
+  const theme = p.theme === 'sunlit' ? 'cognac' : 'oxblood';
+  const bayLen = (p.zMax - p.zMin) / p.bays;
+  const zs = [p.zMin + bayLen * 0.5, p.zMin + bayLen * 3.5]; // bays 0 & 3 (clear of bay 1 map & generous framing)
+  return zs.flatMap((z) => [
+    { pavilionId: p.id, theme, x: p.centerX - 1.84, y: 0, z, yaw: Math.PI / 2 },
+    { pavilionId: p.id, theme, x: p.centerX + 1.84, y: 0, z, yaw: -Math.PI / 2 },
+  ]);
+});
 
 /**
  * Shed-roof-to-open-sky transitional bronze-and-glass canopy / pergola along FW & FE (z 360..436).

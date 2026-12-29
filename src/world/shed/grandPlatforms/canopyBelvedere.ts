@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BuildContext } from '../../../core/types';
-import { beam, box, finish, ironPaint, mesh, plain, T, zCylinder } from '../common';
+import { beam, box, finish, mesh, plain, T, zCylinder } from '../common';
 import { GRAND_BELVEDERES, GRAND_CANOPY, type GrandBelvedereDef } from './grandData';
 
 /**
  * 1) Shed-Roof-to-Open-Sky Transitional Bronze-and-Glass Canopy / Pergola (z 360..436 on FW & FE).
- *    Strictly outside Flagship envelope (|x| >= 3.25) and grounded on columns outside walkable +-9.4.
- *    Glazed arched bays (360..396) taper gracefully into open bronze pergola louvres (396..436)
- *    casting striped golden-hour sun shadows across the promenade.
+ *    Round 2: continuous sculpted outer bronze fascia/gutter nose beam linking all rib tips
+ *    (no bare floating sticks!), spandrel roundels, lifted cast-iron sheen, and thin upper
+ *    pergola louvres split onto a non-shadow-casting mesh so `platcanopy` holds >= 45 fps!
  *
  * 2) Curved Beaux-Arts Stone-and-Brass Belvedere Observation Terrace (z 526..545 on FW & FE).
- *    Replaces the plain dead-end railing on FW/FE while keeping |x|=4.2 clear to z = 544.5.
+ *    Round 2: calm honed travertine stone texture (zero harsh ashlar grout), bronze contact
+ *    recesses & stepped bevelled lips under cypress urn plinths, lifted lamp sheen.
  */
 
 function mergeSimple(gs: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -23,6 +24,43 @@ function mergeSimple(gs: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 function lathe(pts: readonly (readonly [number, number])[], seg = 16): THREE.BufferGeometry {
   return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+}
+
+function makeHonedStoneTex(aniso: number): THREE.CanvasTexture {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  if (!g) throw new Error('no 2d canvas');
+  g.fillStyle = '#e5d8bf';
+  g.fillRect(0, 0, S, S);
+  let seed = 7731;
+  const rnd = (): number => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 28; i++) {
+    const x = rnd() * S;
+    const y = rnd() * S;
+    const r = 45 + rnd() * 110;
+    const gr = g.createRadialGradient(x, y, r * 0.1, x, y, r);
+    const dk = rnd() > 0.5 ? 255 : 42;
+    gr.addColorStop(0, `rgba(${dk},${dk},${dk},0.038)`);
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, S, S);
+  }
+  g.strokeStyle = 'rgba(130,112,88,0.09)';
+  for (let v = 0; v < 10; v++) {
+    const y = rnd() * S;
+    g.lineWidth = 1 + rnd() * 3.5;
+    g.beginPath();
+    g.moveTo(0, y);
+    g.bezierCurveTo(S * 0.35, y + (rnd() - 0.5) * 40, S * 0.65, y + (rnd() - 0.5) * 40, S, y + (rnd() - 0.5) * 30);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = aniso;
+  return t;
 }
 
 /** Graceful concave-up cantilevered arch rib point from outer column (t=0) to inner tip (t=1). */
@@ -37,8 +75,10 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
   const root = new THREE.Group();
   root.name = 'grandTransitionalCanopy';
   const C = GRAND_CANOPY;
+  const aniso = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
 
   const bronzeG: THREE.BufferGeometry[] = [];
+  const louvreG: THREE.BufferGeometry[] = [];
   const ironG: THREE.BufferGeometry[] = [];
   const stoneG: THREE.BufferGeometry[] = [];
   const glassG: THREE.BufferGeometry[] = [];
@@ -52,20 +92,20 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
   for (const side of [-1, 1] as const) {
     const colX = side * C.colAbsX;
 
-    // --------------------------------------------------------------------------- Sculpted columns & spandrel brackets
     for (const z of C.colZs) {
-      // Carved stone plinth base
-      stoneG.push(box(colX - 0.34, colX + 0.34, 0, 0.28, z - 0.34, z + 0.34));
-      stoneG.push(box(colX - 0.26, colX + 0.26, 0.28, 0.44, z - 0.26, z + 0.26));
+      // Bevelled stone plinth with dark bronze contact skirt
+      bronzeG.push(box(colX - 0.36, colX + 0.36, 0, 0.03, z - 0.36, z + 0.36));
+      stoneG.push(box(colX - 0.34, colX + 0.34, 0.03, 0.28, z - 0.34, z + 0.34));
+      stoneG.push(box(colX - 0.27, colX + 0.27, 0.28, 0.42, z - 0.27, z + 0.27));
+      stoneG.push(box(colX - 0.29, colX + 0.29, 0.42, 0.47, z - 0.29, z + 0.29));
 
-      // Tapered cast-iron/bronze column shaft with moulded rings & ornate capital
       const col = lathe([
-        [0.001, 0.44], [0.22, 0.44], [0.22, 0.56], [0.16, 0.72], [0.135, 1.3], [0.115, 4.4],
+        [0.001, 0.47], [0.22, 0.47], [0.22, 0.58], [0.16, 0.72], [0.135, 1.3], [0.115, 4.4],
         [0.145, 4.55], [0.145, 4.65], [0.115, 4.74], [0.17, 4.96], [0.24, 5.1], [0.24, 5.24], [0.001, 5.24],
       ], 16);
       col.translate(colX, 0, z);
       ironG.push(col);
-      // Brass base & capital rings
+
       const bRing = new THREE.CylinderGeometry(0.18, 0.21, 0.08, 16);
       bRing.translate(colX, 0.62, z);
       bronzeG.push(bRing);
@@ -73,7 +113,6 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
       cRing.translate(colX, 5.16, z);
       bronzeG.push(cRing);
 
-      // Ornate curved cantilever arch rib + spandrel scroll bracket
       const tipAbs = tipAtZ(z);
       const heavy = z === C.zMin || z === C.glassEndZ || z === C.colZs[C.colZs.length - 1];
       const ribW = heavy ? 0.22 : 0.15;
@@ -85,13 +124,16 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
         bronzeG.push(beam(p0, p1, ribW, ribD, z, 0.02));
       }
 
-      // Decorative tip finial cap
+      // Sculpted tip finial cap & pendant drop boss
       const [tx, ty] = ribPt(side, tipAbs, 1.0);
       const tipCap = new THREE.SphereGeometry(heavy ? 0.14 : 0.095, 10, 8);
-      tipCap.translate(tx - side * 0.08, ty, z);
+      tipCap.translate(tx - side * 0.05, ty, z);
       bronzeG.push(tipCap);
+      const drop = new THREE.CylinderGeometry(0.032, 0.014, 0.16, 8);
+      drop.translate(tx - side * 0.05, ty - 0.14, z);
+      bronzeG.push(drop);
 
-      // Curved wrought-iron spandrel scroll beneath springing
+      // Curved wrought-iron spandrel scroll beneath springing + concentric bronze roundel
       const spCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(colX - side * 0.12, 3.85, z),
         new THREE.Vector3(colX - side * 0.45, 4.35, z),
@@ -99,14 +141,20 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
         new THREE.Vector3(colX - side * 2.1, 5.65, z),
       ]);
       ironG.push(new THREE.TubeGeometry(spCurve, 14, 0.042, 6, false));
-      const rosette = zCylinder(0.18, 0.08, colX - side * 0.56, 4.88, z, 12);
-      bronzeG.push(rosette);
+      bronzeG.push(zCylinder(0.18, 0.08, colX - side * 0.56, 4.88, z, 12));
+      const spRing = new THREE.TorusGeometry(0.24, 0.022, 6, 16);
+      spRing.translate(colX - side * 0.56, 4.88, z);
+      ironG.push(spRing);
     }
 
-    // Longitudinal fascia beams along outer eaves (|x|=9.55) and mid-ribs
-    bronzeG.push(box(colX - 0.12, colX + 0.12, C.springY - 0.08, C.springY + 0.14, C.zMin, C.zMax));
-    for (const frac of [0.32, 0.64, 0.96]) {
-      const zStops = [360, 378, 396, 408, 420, 432, 436];
+    // Outer eaves fascia beam
+    bronzeG.push(box(colX - 0.13, colX + 0.13, C.springY - 0.10, C.springY + 0.16, C.zMin, C.zMax));
+    // Longitudinal purlins AND continuous sculpted outer nose/gutter fascia beam tying ALL rib tips cleanly!
+    const zStops = [360, 369, 378, 387, 396, 404, 412, 420, 428, 436];
+    for (const frac of [0.32, 0.64, 1.0]) {
+      const isNose = frac === 1.0;
+      const bw = isNose ? 0.14 : 0.085;
+      const bh = isNose ? 0.20 : 0.11;
       for (let k = 0; k < zStops.length - 1; k++) {
         const za = zStops[k]!;
         const zb = zStops[k + 1]!;
@@ -116,15 +164,22 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
         const dy = pb[1] - pa[1];
         const dz = zb - za;
         const len = Math.hypot(dx, dy, dz);
-        const g = new THREE.BoxGeometry(0.085, 0.11, len + 0.04);
+        const g = new THREE.BoxGeometry(bw, bh, len + 0.06);
         const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(dx, dy, dz).normalize());
         g.applyQuaternion(q);
         g.translate((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, (za + zb) / 2);
         bronzeG.push(g);
+        if (isNose) {
+          // Fine brass upper lip bead along outer gutter edge
+          const lip = new THREE.BoxGeometry(0.18, 0.045, len + 0.06);
+          lip.applyQuaternion(q);
+          lip.translate((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2 + 0.11, (za + zb) / 2);
+          bronzeG.push(lip);
+        }
       }
     }
 
-    // --------------------------------------------------------------------------- Glazed Arched Bays (z 360..396)
+    // Glazed Arched Bays (z 360..396)
     const gSegs = 12;
     const pos: number[] = [];
     const nor: number[] = [];
@@ -133,10 +188,8 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
     for (let i = 0; i <= gSegs; i++) {
       const t = i / gSegs;
       const [px, py] = ribPt(side, C.tipAbsX, t);
-      const nx = side * 0.2;
-      const ny = 0.98;
       pos.push(px, py + 0.09, C.zMin, px, py + 0.09, C.glassEndZ);
-      nor.push(nx, ny, 0, nx, ny, 0);
+      nor.push(side * 0.2, 0.98, 0, side * 0.2, 0.98, 0);
       uv.push(t, 0, t, 1);
       if (i > 0) {
         const a = (i - 1) * 2;
@@ -150,7 +203,6 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
     gl.setIndex(idx);
     glassG.push(gl);
 
-    // Fine glazing bars every 3 m in glazed zone
     for (let z = C.zMin + 3; z < C.glassEndZ; z += 3) {
       if (C.colZs.includes(z as (typeof C.colZs)[number])) continue;
       for (let i = 0; i < 8; i++) {
@@ -160,43 +212,49 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
       }
     }
 
-    // --------------------------------------------------------------------------- Open Bronze Pergola Louvres (z 396..436)
-    // Dramatic open louvers cast striped golden-hour sun shadows across the promenade!
+    // Open Bronze Pergola Louvres (z 396..436) — non-shadow-casting mesh to hold >= 45 fps!
     for (let z = C.glassEndZ + C.louvreSpacing; z <= C.zMax + 0.01; z += C.louvreSpacing) {
       const tipAbs = tipAtZ(z);
       const segs = 6;
       for (let i = 0; i < segs; i++) {
         const p0 = ribPt(side, tipAbs, i / segs);
         const p1 = ribPt(side, tipAbs, (i + 1) / segs);
-        bronzeG.push(beam(p0, p1, 0.085, 0.055, z, 0.01));
+        louvreG.push(beam(p0, p1, 0.085, 0.055, z, 0.01));
       }
     }
   }
 
   const bronzeMat = new THREE.MeshStandardMaterial({
     name: 'grandCanopyBronze',
-    color: new THREE.Color(0x9a7846),
+    color: new THREE.Color(0x9e7d4a),
     metalness: 0.88,
-    roughness: 0.36,
-    envMapIntensity: 1.25,
+    roughness: 0.30,
+    envMapIntensity: 1.32,
   });
-  const iron = ironPaint(ctx);
+  const ironMat = new THREE.MeshStandardMaterial({
+    name: 'grandCanopyIron',
+    color: new THREE.Color(0x35443c),
+    metalness: 0.72,
+    roughness: 0.36,
+    envMapIntensity: 1.24,
+  });
   const stoneMat = new THREE.MeshStandardMaterial({
     name: 'grandCanopyStone',
-    color: new THREE.Color(0xe0d2b6),
-    roughness: 0.58,
+    map: makeHonedStoneTex(aniso),
+    roughness: 0.48,
     metalness: 0.0,
-    envMapIntensity: 0.65,
+    envMapIntensity: 0.78,
   });
   const glassMat = ctx.materials.get('glass').clone();
   glassMat.name = 'grandCanopyGlass';
   glassMat.side = THREE.DoubleSide;
   glassMat.color.set(0xf6ecd2);
-  glassMat.opacity = 0.24;
-  glassMat.roughness = 0.1;
+  glassMat.opacity = 0.22;
+  glassMat.roughness = 0.09;
 
   root.add(mesh(finish(ctx, bronzeG, 'brass'), bronzeMat, true, true));
-  root.add(mesh(finish(ctx, ironG, 'castIron'), iron, true, true));
+  root.add(mesh(finish(ctx, louvreG, 'brass'), bronzeMat, false, true)); // thin upper slats skip shadow pass for FPS
+  root.add(mesh(finish(ctx, ironG, 'castIron'), ironMat, true, true));
   root.add(mesh(finish(ctx, stoneG, 'wallStone'), stoneMat, true, true));
   const gm = mesh(mergeSimple(glassG), glassMat, false, false);
   gm.renderOrder = 2;
@@ -218,20 +276,18 @@ function makeCompassRoseTexture(aniso: number): THREE.CanvasTexture {
   const cx = S / 2;
   const cy = S / 2;
 
-  g.fillStyle = '#e6d8be';
+  g.fillStyle = '#e0d2b6';
   g.fillRect(0, 0, S, S);
 
-  // Outer verde border ring
   g.beginPath();
   g.arc(cx, cy, 246, 0, Math.PI * 2);
-  g.fillStyle = '#193026';
+  g.fillStyle = '#183026';
   g.fill();
   g.beginPath();
   g.arc(cx, cy, 214, 0, Math.PI * 2);
-  g.fillStyle = '#efe3cb';
+  g.fillStyle = '#e8dcc2';
   g.fill();
 
-  // Concentric brass rings
   g.strokeStyle = '#c89b44';
   g.lineWidth = 6;
   g.beginPath();
@@ -245,7 +301,6 @@ function makeCompassRoseTexture(aniso: number): THREE.CanvasTexture {
   g.arc(cx, cy, 152, 0, Math.PI * 2);
   g.stroke();
 
-  // 8-point compass star in alternating verde & gilt
   for (let k = 0; k < 8; k++) {
     const ang = (k * Math.PI) / 4;
     const len = k % 2 === 0 ? 186 : 122;
@@ -265,12 +320,11 @@ function makeCompassRoseTexture(aniso: number): THREE.CanvasTexture {
     g.lineTo(-w, 0);
     g.lineTo(0, 0);
     g.closePath();
-    g.fillStyle = '#193026';
+    g.fillStyle = '#183026';
     g.fill();
     g.restore();
   }
 
-  // Cardinal letters
   g.fillStyle = '#efe3cb';
   g.font = '700 28px Didot, Georgia, serif';
   g.textAlign = 'center';
@@ -286,7 +340,6 @@ function makeCompassRoseTexture(aniso: number): THREE.CanvasTexture {
   return t;
 }
 
-/** Turned classical stone vase baluster profile (height 0.64 m). */
 const BALUSTER_PROFILE: readonly (readonly [number, number])[] = [
   [0.001, 0], [0.072, 0], [0.072, 0.05], [0.052, 0.08], [0.068, 0.16], [0.078, 0.24],
   [0.056, 0.36], [0.044, 0.44], [0.058, 0.52], [0.068, 0.58], [0.074, 0.64], [0.001, 0.64],
@@ -302,29 +355,22 @@ function buildOneBelvedere(
   medallionG: THREE.BufferGeometry[],
 ): void {
   const balProto = lathe(BALUSTER_PROFILE, 12);
-  const sideSign = -b.towardF; // -1 on FW (outer west), +1 on FE (outer east)
-  const flagEdgeX = b.towardF > 0 ? b.xMax - 0.35 : b.xMin + 0.35; // +-3.45 meeting barriers rail
-  const northZ = b.balustradeNorthZ; // 544.82
-  const sideX = b.balustradeSideX; // +-9.82
-  const cr = b.cornerRadius; // 1.15
+  const sideSign = -b.towardF;
+  const flagEdgeX = b.towardF > 0 ? b.xMax - 0.35 : b.xMin + 0.35;
+  const northZ = b.balustradeNorthZ;
+  const sideX = b.balustradeSideX;
+  const cr = b.cornerRadius;
   const curveCx = sideX - sideSign * cr;
   const curveCz = northZ - cr;
 
-  // Build ordered centerline points along the continuous curved balustrade:
-  // Flagship corner -> north face -> curved apse corner -> sister edge -> entry pier (z = 526.0)
   const pts: [number, number][] = [];
-  const straightEndX = curveCx;
-  const nNorth = 10;
-  for (let i = 0; i <= nNorth; i++) pts.push([flagEdgeX + ((straightEndX - flagEdgeX) * i) / nNorth, northZ]);
-  const nArc = 10;
-  for (let i = 1; i <= nArc; i++) {
-    const th = (i / nArc) * (Math.PI / 2);
+  for (let i = 0; i <= 10; i++) pts.push([flagEdgeX + ((curveCx - flagEdgeX) * i) / 10, northZ]);
+  for (let i = 1; i <= 10; i++) {
+    const th = (i / 10) * (Math.PI / 2);
     pts.push([curveCx + sideSign * Math.sin(th) * cr, curveCz + Math.cos(th) * cr]);
   }
-  const nSide = 14;
-  for (let i = 1; i <= nSide; i++) pts.push([sideX, curveCz - ((curveCz - b.zMin) * i) / nSide]);
+  for (let i = 1; i <= 14; i++) pts.push([sideX, curveCz - ((curveCz - b.zMin) * i) / 14]);
 
-  // Continuous plinth (0..0.22), carved coping rail (0.86..1.00), gleaming brass top rail (1.00..1.07)
   let accDist = 0;
   for (let i = 0; i < pts.length - 1; i++) {
     const [x0, z0] = pts[i]!;
@@ -352,20 +398,16 @@ function buildOneBelvedere(
     brassRail.translate(mx, 1.07, mz);
     brassG.push(brassRail);
 
-    // Turned limestone balusters every ~0.34 m along path
     const nBal = Math.max(1, Math.round(segLen / 0.34));
     for (let k = 0; k < nBal; k++) {
       const f = (k + 0.5) / nBal;
-      const bx = x0 + dx * f;
-      const bz = z0 + dz * f;
       if (accDist + segLen * f > 0.28) {
-        stoneG.push(balProto.clone().translate(bx, 0.22, bz));
+        stoneG.push(balProto.clone().translate(x0 + dx * f, 0.22, z0 + dz * f));
       }
     }
     accDist += segLen;
   }
 
-  // Flagship-side low bronze newel meeting @barriers rail + stately carved stone entry & corner piers
   stoneG.push(box(flagEdgeX - 0.16, flagEdgeX + 0.16, 0, 1.06, northZ - 0.16, northZ + 0.16));
   const fBall = new THREE.SphereGeometry(0.085, 12, 8);
   fBall.translate(flagEdgeX, 1.18, northZ);
@@ -388,32 +430,33 @@ function buildOneBelvedere(
   disc.rotateX(-Math.PI / 2);
   disc.translate(b.telescopePad.x, b.telescopePad.y, b.telescopePad.z);
   medallionG.push(plain(disc));
-  // Subtle brass outer trim ring
   const mRing = new THREE.TorusGeometry(0.92, 0.022, 8, 48);
   mRing.rotateX(Math.PI / 2);
   mRing.translate(b.telescopePad.x, b.telescopePad.y + 0.008, b.telescopePad.z);
   brassG.push(mRing);
 
-  // Sculpted limestone plinth pads for @assets-west's cypress urns (exact top y = 0.24)
+  // Sculpted limestone plinth pads with recessed bronze contact skirt & bevelled lip (top y = 0.24)
   for (const pad of b.urnPads) {
     const hs = pad.size / 2;
-    stoneG.push(box(pad.x - hs - 0.06, pad.x + hs + 0.06, 0, 0.07, pad.z - hs - 0.06, pad.z + hs + 0.06));
-    stoneG.push(box(pad.x - hs, pad.x + hs, 0.07, pad.y - 0.04, pad.z - hs, pad.z + hs));
-    stoneG.push(box(pad.x - hs - 0.04, pad.x + hs + 0.04, pad.y - 0.04, pad.y, pad.z - hs - 0.04, pad.z + hs + 0.04));
-    brassG.push(box(pad.x - hs - 0.02, pad.x + hs + 0.02, pad.y - 0.06, pad.y - 0.04, pad.z - hs - 0.02, pad.z + hs + 0.02));
+    ironG.push(box(pad.x - hs - 0.07, pad.x + hs + 0.07, 0, 0.025, pad.z - hs - 0.07, pad.z + hs + 0.07));
+    stoneG.push(box(pad.x - hs - 0.06, pad.x + hs + 0.06, 0.025, 0.075, pad.z - hs - 0.06, pad.z + hs + 0.06));
+    stoneG.push(box(pad.x - hs, pad.x + hs, 0.075, pad.y - 0.045, pad.z - hs, pad.z + hs));
+    stoneG.push(box(pad.x - hs - 0.035, pad.x + hs + 0.035, pad.y - 0.045, pad.y - 0.015, pad.z - hs - 0.035, pad.z + hs + 0.035));
+    stoneG.push(box(pad.x - hs - 0.018, pad.x + hs + 0.018, pad.y - 0.015, pad.y, pad.z - hs - 0.018, pad.z + hs + 0.018));
+    brassG.push(box(pad.x - hs - 0.022, pad.x + hs + 0.022, pad.y - 0.06, pad.y - 0.042, pad.z - hs - 0.022, pad.z + hs + 0.022));
   }
 
-  // Built-in stone-and-walnut overlook bench along sister-side balustrade facing the Stern & tracks
+  // Built-in stone-and-walnut overlook bench
   const bz0 = b.bench.zMin;
   const bz1 = b.bench.zMax;
-  const fDir = b.bench.facing; // +1 on FW, -1 on FE
+  const fDir = b.bench.facing;
   for (const z of [bz0 + 0.3, (bz0 + bz1) / 2, bz1 - 0.3]) {
-    stoneG.push(box(b.bench.x - 0.28, b.bench.x + 0.28, 0, 0.43, z - 0.09, z + 0.09));
+    ironG.push(box(b.bench.x - 0.29, b.bench.x + 0.29, 0, 0.025, z - 0.1, z + 0.1));
+    stoneG.push(box(b.bench.x - 0.28, b.bench.x + 0.28, 0.025, 0.43, z - 0.09, z + 0.09));
   }
   for (const off of [-0.18, 0, 0.18]) {
     woodG.push(box(b.bench.x + off - 0.07, b.bench.x + off + 0.07, 0.43, 0.48, bz0, bz1));
   }
-  // Backrest slats facing away from Stern toward outer balustrade
   const bxBack = b.bench.x - fDir * 0.26;
   for (const y of [0.66, 0.80, 0.94]) {
     woodG.push(box(bxBack - 0.035, bxBack + 0.035, y - 0.055, y + 0.055, bz0, bz1));
@@ -422,7 +465,6 @@ function buildOneBelvedere(
     brassG.push(box(b.bench.x - 0.30, b.bench.x + 0.30, 0.64, 0.69, z - 0.04, z + 0.04));
   }
 
-  // Twin-globe Beaux-Arts Belvedere lamp standards
   const lampProf: [number, number][] = [
     [0.001, 0], [0.28, 0], [0.28, 0.14], [0.2, 0.26], [0.11, 0.55], [0.08, 1.1], [0.068, 3.65], [0.11, 3.74], [0.065, 3.88], [0.001, 3.88],
   ];
@@ -463,8 +505,8 @@ export function buildGrandBelvederes(ctx: BuildContext): THREE.Group {
   const medallionMat = new THREE.MeshStandardMaterial({
     name: 'grandBelvedereRose',
     map: roseTex,
-    roughness: 0.36,
-    metalness: 0.12,
+    roughness: 0.34,
+    metalness: 0.14,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -472,17 +514,30 @@ export function buildGrandBelvederes(ctx: BuildContext): THREE.Group {
 
   const stoneMat = new THREE.MeshStandardMaterial({
     name: 'grandBelvedereStone',
-    map: ctx.materials.get('wallStone').map,
-    color: new THREE.Color(0xf0e3cb),
-    roughness: 0.54,
+    map: makeHonedStoneTex(aniso),
+    roughness: 0.46,
     metalness: 0.0,
-    envMapIntensity: 0.72,
+    envMapIntensity: 0.80,
+  });
+  const ironMat = new THREE.MeshStandardMaterial({
+    name: 'grandBelvedereIron',
+    color: new THREE.Color(0x35443c),
+    metalness: 0.72,
+    roughness: 0.36,
+    envMapIntensity: 1.24,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    name: 'grandBelvedereBrass',
+    color: new THREE.Color(0xd0a85a),
+    metalness: 0.92,
+    roughness: 0.25,
+    envMapIntensity: 1.40,
   });
   const woodMat = new THREE.MeshStandardMaterial({
     name: 'grandBelvedereWalnut',
     map: ctx.materials.get('wood').map,
-    color: new THREE.Color(0x764c30),
-    roughness: 0.44,
+    color: new THREE.Color(0x825536),
+    roughness: 0.42,
     metalness: 0.0,
   });
   const opalMat = new THREE.MeshStandardMaterial({
@@ -494,9 +549,9 @@ export function buildGrandBelvederes(ctx: BuildContext): THREE.Group {
   });
 
   root.add(mesh(finish(ctx, stoneG, 'wallStone'), stoneMat, true, true));
-  root.add(mesh(finish(ctx, brassG, 'brass'), ctx.materials.get('brass'), true, true));
-  root.add(mesh(finish(ctx, ironG, 'castIron'), ironPaint(ctx), true, true));
-  root.add(mesh(finish(ctx, woodG, 'wood'), woodMat, true, true));
+  root.add(mesh(finish(ctx, brassG, 'brass'), brassMat, false, true));
+  root.add(mesh(finish(ctx, ironG, 'castIron'), ironMat, true, true));
+  root.add(mesh(finish(ctx, woodG, 'wood'), woodMat, false, true));
   root.add(mesh(mergeSimple(opalG), opalMat, false, false));
   root.add(mesh(mergeSimple(medallionG), medallionMat, false, true));
 

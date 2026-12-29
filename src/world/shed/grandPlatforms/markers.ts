@@ -1,14 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BuildContext } from '../../../core/types';
-import { box, finish, ironPaint, mesh, plain, T } from '../common';
+import { finish, mesh, plain, T } from '../common';
 import { GRAND_CARRIAGE_MARKERS, GRAND_MARKER_GEOM } from './grandData';
 
 /**
- * Carriage-zone overhead Beaux-Arts markers along FW & FE, derived from `flagshipSectionZ()`.
- * Mounted on scrolled wrought-iron posts at |x| = 9.48 (outside walkable +-9.4) cantilevered
- * inward at y = 2.92..3.36 m with double-sided Prussian-verde & gilt enamel plaques.
- * Draw calls: iron, brass, stone plinth, enamel atlas = 4 total for all 24 overhead markers.
+ * Carriage-zone overhead Beaux-Arts markers along FW & FE (Round 2):
+ * Replaces raw grey concrete blocks with sculpted multi-stepped cast-iron & brass
+ * octagonal pedestal bases and lifts cast-iron sheen so brackets catch golden highlights.
  */
 
 const COLS = 2;
@@ -29,7 +28,6 @@ function makeMarkerAtlas(aniso: number): THREE.CanvasTexture {
     const x0 = col * CELL_W;
     const y0 = row * CELL_H;
 
-    // Deep Prussian-verde enamel field with subtle vertical lustre gradient
     const bg = g.createLinearGradient(0, y0, 0, y0 + CELL_H);
     bg.addColorStop(0, '#122923');
     bg.addColorStop(0.5, '#0b1b17');
@@ -37,7 +35,6 @@ function makeMarkerAtlas(aniso: number): THREE.CanvasTexture {
     g.fillStyle = bg;
     g.fillRect(x0, y0, CELL_W, CELL_H);
 
-    // Double gilt Beaux-Arts rule border + corner rosettes
     g.strokeStyle = '#d4a64c';
     g.lineWidth = 7;
     g.strokeRect(x0 + 16, y0 + 16, CELL_W - 32, CELL_H - 32);
@@ -56,14 +53,12 @@ function makeMarkerAtlas(aniso: number): THREE.CanvasTexture {
       g.fill();
     }
 
-    // Small gilt eyebrow rule & caption
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = '#cfa049';
     g.font = '600 24px Didot, "Bodoni 72", Georgia, serif';
     g.fillText('F L A G S H I P   ·   B O A R D I N G   Z O N E', x0 + CELL_W / 2, y0 + 66);
 
-    // Crisp neighborhood title, dynamically shrunk if needed so wide labels fit comfortably
     let size = 76;
     const setFont = (): void => {
       g.font = `700 ${size}px Didot, "Bodoni 72", Georgia, serif`;
@@ -78,7 +73,6 @@ function makeMarkerAtlas(aniso: number): THREE.CanvasTexture {
     g.fillStyle = '#f5ebd1';
     g.fillText(m.label, x0 + CELL_W / 2, y0 + 150);
 
-    // Lower hairline rule with central lozenge
     const lx = x0 + CELL_W / 2;
     const ly = y0 + 206;
     g.fillStyle = '#c89b44';
@@ -118,25 +112,39 @@ function plaqueFace(w: number, h: number, idx: number, faceSign: 1 | -1): THREE.
   return plain(p);
 }
 
-/** Build scrolled iron/brass cantilevered post geometry pointing toward local +X. */
-function buildBracketParts(): { iron: THREE.BufferGeometry[]; brass: THREE.BufferGeometry[]; stone: THREE.BufferGeometry[] } {
+function buildBox(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+  g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  return g;
+}
+
+/** Build scrolled iron/brass cantilevered post geometry with sculpted cast-iron pedestal base. */
+function buildBracketParts(): { iron: THREE.BufferGeometry[]; brass: THREE.BufferGeometry[] } {
   const G = GRAND_MARKER_GEOM;
-  const armLen = G.postAbsX - G.signAbsX + G.signWidth / 2 + 0.14; // extends across sign top
-  const signMidLocalX = G.postAbsX - G.signAbsX; // inward offset toward +X
+  const armLen = G.postAbsX - G.signAbsX + G.signWidth / 2 + 0.14;
+  const signMidLocalX = G.postAbsX - G.signAbsX;
   const iron: THREE.BufferGeometry[] = [];
   const brass: THREE.BufferGeometry[] = [];
-  const stone: THREE.BufferGeometry[] = [];
 
-  // Carved stone plinth shoe seated cleanly at y = 0
-  stone.push(box(-0.18, 0.18, 0, 0.24, -0.18, 0.18));
-  stone.push(box(-0.14, 0.14, 0.24, 0.34, -0.14, 0.14));
+  // Sculpted Beaux-Arts octagonal cast-iron & brass pedestal base (replaces raw grey concrete block!)
+  const baseProf: [number, number][] = [
+    [0.001, 0], [0.22, 0], [0.22, 0.05], [0.185, 0.09], [0.15, 0.14],
+    [0.14, 0.36], [0.16, 0.40], [0.125, 0.46], [0.095, 0.56], [0.072, 0.68], [0.068, 0.72], [0.001, 0.72],
+  ];
+  iron.push(new THREE.LatheGeometry(baseProf.map(([r, y]) => new THREE.Vector2(r, y)), 8));
+  const footCollar = new THREE.CylinderGeometry(0.155, 0.175, 0.045, 8);
+  footCollar.translate(0, 0.39, 0);
+  brass.push(footCollar);
+  const footBaseRing = new THREE.CylinderGeometry(0.20, 0.215, 0.03, 8);
+  footBaseRing.translate(0, 0.065, 0);
+  brass.push(footBaseRing);
 
-  // Tapered cast-iron post
-  const shaft = new THREE.CylinderGeometry(0.042, 0.068, G.topBracketY - 0.12, 12);
-  shaft.translate(0, 0.34 + (G.topBracketY - 0.34) / 2, 0);
+  // Tapered cast-iron post shaft
+  const shaft = new THREE.CylinderGeometry(0.042, 0.066, G.topBracketY - 0.68, 12);
+  shaft.translate(0, 0.70 + (G.topBracketY - 0.70) / 2, 0);
   iron.push(shaft);
-  const collar1 = new THREE.CylinderGeometry(0.072, 0.072, 0.06, 12);
-  collar1.translate(0, 0.95, 0);
+  const collar1 = new THREE.CylinderGeometry(0.074, 0.074, 0.055, 12);
+  collar1.translate(0, 1.15, 0);
   brass.push(collar1);
   const collar2 = new THREE.CylinderGeometry(0.064, 0.064, 0.055, 12);
   collar2.translate(0, G.topBracketY - 0.65, 0);
@@ -152,13 +160,13 @@ function buildBracketParts(): { iron: THREE.BufferGeometry[]; brass: THREE.Buffe
   brass.push(cap);
 
   // Horizontal cantilevered arm
-  iron.push(box(-0.04, armLen, G.topBracketY - 0.045, G.topBracketY + 0.045, -0.04, 0.04));
-  brass.push(box(armLen - 0.03, armLen + 0.08, G.topBracketY - 0.05, G.topBracketY + 0.05, -0.05, 0.05));
+  iron.push(buildBox(-0.04, armLen, G.topBracketY - 0.045, G.topBracketY + 0.045, -0.04, 0.04));
+  brass.push(buildBox(armLen - 0.03, armLen + 0.08, G.topBracketY - 0.05, G.topBracketY + 0.05, -0.05, 0.05));
   const tipBall = new THREE.SphereGeometry(0.052, 10, 8);
   tipBall.translate(armLen + 0.09, G.topBracketY, 0);
   brass.push(tipBall);
 
-  // Curved wrought-iron diagonal scroll brace from post (0, 2.75) up to cantilever arm (1.05, topBracketY)
+  // Curved wrought-iron diagonal scroll brace
   const curve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0.04, G.topBracketY - 0.88, 0),
     new THREE.Vector3(0.32, G.topBracketY - 0.68, 0),
@@ -167,12 +175,10 @@ function buildBracketParts(): { iron: THREE.BufferGeometry[]; brass: THREE.Buffe
   ]);
   iron.push(new THREE.TubeGeometry(curve, 16, 0.024, 6, false));
 
-  // Decorative brass scroll ring nested in spandrel
   const ring = new THREE.TorusGeometry(0.16, 0.015, 6, 16);
   ring.translate(0.28, G.topBracketY - 0.28, 0);
   brass.push(ring);
 
-  // Two brass hanger rods dropping to the plaque bezel
   const topBezelY = G.signBottomY + G.signHeight + 0.03;
   for (const dx of [-G.signWidth * 0.34, G.signWidth * 0.34]) {
     const rod = new THREE.CylinderGeometry(0.014, 0.014, G.topBracketY - topBezelY, 8);
@@ -180,9 +186,8 @@ function buildBracketParts(): { iron: THREE.BufferGeometry[]; brass: THREE.Buffe
     brass.push(rod);
   }
 
-  // Moulded iron/brass casing bezel behind the enamel faces
   iron.push(
-    box(
+    buildBox(
       signMidLocalX - G.signWidth / 2 - 0.03,
       signMidLocalX + G.signWidth / 2 + 0.03,
       G.signBottomY - 0.03,
@@ -191,9 +196,8 @@ function buildBracketParts(): { iron: THREE.BufferGeometry[]; brass: THREE.Buffe
       0.024,
     ),
   );
-  // Top & bottom brass beading
   brass.push(
-    box(
+    buildBox(
       signMidLocalX - G.signWidth / 2 - 0.045,
       signMidLocalX + G.signWidth / 2 + 0.045,
       G.signBottomY + G.signHeight + 0.02,
@@ -201,7 +205,7 @@ function buildBracketParts(): { iron: THREE.BufferGeometry[]; brass: THREE.Buffe
       -0.036,
       0.036,
     ),
-    box(
+    buildBox(
       signMidLocalX - G.signWidth / 2 - 0.045,
       signMidLocalX + G.signWidth / 2 + 0.045,
       G.signBottomY - 0.055,
@@ -211,7 +215,7 @@ function buildBracketParts(): { iron: THREE.BufferGeometry[]; brass: THREE.Buffe
     ),
   );
 
-  return { iron, brass, stone };
+  return { iron, brass };
 }
 
 export function buildCarriageMarkers(ctx: BuildContext): THREE.Group {
@@ -222,24 +226,19 @@ export function buildCarriageMarkers(ctx: BuildContext): THREE.Group {
 
   const ironG: THREE.BufferGeometry[] = [];
   const brassG: THREE.BufferGeometry[] = [];
-  const stoneG: THREE.BufferGeometry[] = [];
   const enamelG: THREE.BufferGeometry[] = [];
 
   const signMidLocalX = G.postAbsX - G.signAbsX;
   const signCy = G.signBottomY + G.signHeight / 2;
 
   for (const side of [-1, 1] as const) {
-    // side = -1 => FW (post at -9.48, arm points +X => ry = 0)
-    // side = +1 => FE (post at +9.48, arm points -X => ry = PI)
     const ry = side < 0 ? 0 : Math.PI;
     const x = side * G.postAbsX;
     GRAND_CARRIAGE_MARKERS.forEach((m, idx) => {
       const mat = T(x, 0, m.postZ, ry);
       for (const g of proto.iron) ironG.push(plain(g.clone()).applyMatrix4(mat));
       for (const g of proto.brass) brassG.push(plain(g.clone()).applyMatrix4(mat));
-      for (const g of proto.stone) stoneG.push(plain(g.clone()).applyMatrix4(mat));
 
-      // Double-sided enamel faces (always upright and facing +-Z so text never mirrors!)
       const signX = x + (side < 0 ? signMidLocalX : -signMidLocalX);
       const sm = T(signX, signCy, m.postZ, 0);
       enamelG.push(plaqueFace(G.signWidth, G.signHeight, idx, 1).applyMatrix4(sm));
@@ -259,18 +258,24 @@ export function buildCarriageMarkers(ctx: BuildContext): THREE.Group {
     metalness: 0.08,
   });
 
-  const stoneMat = new THREE.MeshStandardMaterial({
-    name: 'grandMarkerStone',
-    color: new THREE.Color(0xdccdb0),
-    roughness: 0.62,
-    metalness: 0.0,
-    envMapIntensity: 0.65,
+  const ironMat = new THREE.MeshStandardMaterial({
+    name: 'grandMarkerIron',
+    color: new THREE.Color(0x35443c),
+    metalness: 0.72,
+    roughness: 0.36,
+    envMapIntensity: 1.25,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    name: 'grandMarkerBrass',
+    color: new THREE.Color(0xd0a85a),
+    metalness: 0.92,
+    roughness: 0.25,
+    envMapIntensity: 1.40,
   });
 
-  const iron = ironPaint(ctx);
-  root.add(mesh(finish(ctx, ironG, 'castIron'), iron, true, true));
-  root.add(mesh(finish(ctx, brassG, 'brass'), ctx.materials.get('brass'), true, true));
-  root.add(mesh(finish(ctx, stoneG, 'wallStone'), stoneMat, true, true));
+  // 3 draw calls total for ALL 24 overhead markers (dropped stone draw call too!)
+  root.add(mesh(finish(ctx, ironG, 'castIron'), ironMat, true, true));
+  root.add(mesh(finish(ctx, brassG, 'brass'), brassMat, false, true));
   const eGeo = mergeGeometries(enamelG, false);
   if (!eGeo) throw new Error('grandPlatforms/markers: enamel merge failed');
   eGeo.computeBoundingSphere();

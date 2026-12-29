@@ -5,15 +5,10 @@ import { box, finish, mesh } from '../common';
 import { GRAND_THRESHOLD } from './grandData';
 
 /**
- * Restored Grandeur upstairs platform floor identities (zero z-fighting, zero hallEnv ray-box projection):
- * - Cross-Platform Threshold (z 102..108): cream marble + dark-verde geometric runner with brass borders
- * - FW ("The Sun Promenade"): warm cream travertine with verde & brass geometric inlays
- * - FE ("The Porter & Arrival Gallery"): honed charcoal-slate & pale-stone bands with brass guide lines
- * - Island A (Platforms 1 & 2): warm golden honey-limestone coursed paving with cream coping & brass trim
- * - Island C (Platforms 3 & 4): deeper heritage slate-grey paving with warm ashlar curbs & brass trim
- *
- * All slabs occupy y in [-0.1, 0.0] (matching classic top plane so nav, carpets, and edgeLight at y=0.012 align).
- * Brass/verde trim strips occupy non-overlapping X/Z sub-rectangles or sit at y=0.002..0.005 with polygonOffset.
+ * Restored Grandeur upstairs platform floor identities (Round 2 PBR overhaul):
+ * Genuine procedural albedo + roughnessMap + tangent-space normalMap (bevelled slab joints +
+ * multi-scale mineral grain/veining) with tightened block-to-block contrast so golden sunlight
+ * grazes real honed stone instead of flat painted rectangles. Zero `hallEnv` ray-box projection.
  */
 
 function rng(seed: number): () => number {
@@ -50,11 +45,12 @@ function toTex(c: HTMLCanvasElement, srgb: boolean, aniso: number): THREE.Canvas
 interface StoneTexSet {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
 }
 
 /**
- * Tileable coursed stone / travertine / slate texture pair with subtle mineral grain,
- * gentle block-to-block tone/roughness shift, and low-contrast mortar joints (avoids bathroom-tile read).
+ * Tileable coursed stone / travertine / slate PBR set with real OpenGL normalMap (bevelled slab
+ * joints + mineral bedding relief), calibrated honed roughnessMap, and subtle low-contrast slabs.
  */
 function coursedStoneSet(opts: {
   seed: number;
@@ -69,100 +65,169 @@ function coursedStoneSet(opts: {
   veinStrength: number;
   roughMin: number;
   roughMax: number;
+  normalStrength: number;
+  pitting?: number;
   size?: number;
 }): StoneTexSet {
   const S = opts.size ?? 1024;
   const [cc, gc] = makeCanvas(S, S);
   const [cr, gr] = makeCanvas(S, S);
+  const [cn, gn] = makeCanvas(S, S);
   const rand = rng(opts.seed);
 
   gc.fillStyle = `rgb(${opts.baseRGB[0]},${opts.baseRGB[1]},${opts.baseRGB[2]})`;
   gc.fillRect(0, 0, S, S);
-  gr.fillStyle = `rgb(${Math.round(((opts.roughMin + opts.roughMax) / 2) * 255)},${Math.round(((opts.roughMin + opts.roughMax) / 2) * 255)},${Math.round(((opts.roughMin + opts.roughMax) / 2) * 255)})`;
+  const rMid = Math.round(((opts.roughMin + opts.roughMax) / 2) * 255);
+  gr.fillStyle = `rgb(${rMid},${rMid},${rMid})`;
   gr.fillRect(0, 0, S, S);
 
   const rh = S / opts.rows;
   const bw = S / opts.cols;
 
+  // Deterministic slab heights & subtle value tint (tightened ~60% for monolithic stone read)
   for (let r = 0; r < opts.rows; r++) {
     const off = r % 2 === 0 ? 0 : bw * 0.5;
     for (let k = -1; k <= opts.cols; k++) {
       const x = k * bw + off;
       const y = r * rh;
       const t = rand();
-      const tone = 0.94 + rand() * 0.12;
-      const cr0 = Math.round((opts.baseRGB[0] + (opts.altRGB[0] - opts.baseRGB[0]) * t) * tone);
-      const cg0 = Math.round((opts.baseRGB[1] + (opts.altRGB[1] - opts.baseRGB[1]) * t) * tone);
-      const cb0 = Math.round((opts.baseRGB[2] + (opts.altRGB[2] - opts.baseRGB[2]) * t) * tone);
+      const tone = 0.972 + rand() * 0.056; // subtle +-2.8% block-to-block variation
+      const warm = (rand() - 0.5) * 6;
+      const cr0 = Math.round((opts.baseRGB[0] + (opts.altRGB[0] - opts.baseRGB[0]) * t) * tone + warm);
+      const cg0 = Math.round((opts.baseRGB[1] + (opts.altRGB[1] - opts.baseRGB[1]) * t) * tone + warm * 0.5);
+      const cb0 = Math.round((opts.baseRGB[2] + (opts.altRGB[2] - opts.baseRGB[2]) * t) * tone - warm * 0.4);
 
-      gc.fillStyle = `rgb(${Math.min(255, cr0)},${Math.min(255, cg0)},${Math.min(255, cb0)})`;
+      gc.fillStyle = `rgb(${Math.max(0, Math.min(255, cr0))},${Math.max(0, Math.min(255, cg0))},${Math.max(0, Math.min(255, cb0))})`;
       gc.fillRect(x, y, bw, rh);
 
       const rv = Math.round((opts.roughMin + rand() * (opts.roughMax - opts.roughMin)) * 255);
       gr.fillStyle = `rgb(${rv},${rv},${rv})`;
       gr.fillRect(x, y, bw, rh);
 
-      // Subtle mineral bedding / veining inside each slab
+      // Subtle mineral bedding / sedimentary veining inside each slab
       gc.save();
       gc.beginPath();
       gc.rect(x, y, bw, rh);
       gc.clip();
-      for (let v = 0; v < 5; v++) {
+      for (let v = 0; v < 7; v++) {
         const vy = y + rand() * rh;
-        const alpha = opts.veinStrength * (0.4 + rand() * 0.6);
-        gc.strokeStyle = rand() > 0.45 ? `rgba(255,248,232,${alpha.toFixed(3)})` : `rgba(42,38,34,${(alpha * 0.75).toFixed(3)})`;
-        gc.lineWidth = 1.5 + rand() * 5.0;
+        const alpha = opts.veinStrength * (0.35 + rand() * 0.65);
+        gc.strokeStyle = rand() > 0.45 ? `rgba(255,248,234,${alpha.toFixed(3)})` : `rgba(38,34,30,${(alpha * 0.72).toFixed(3)})`;
+        gc.lineWidth = 1.2 + rand() * 6.0;
         gc.beginPath();
         gc.moveTo(x - 10, vy);
         gc.bezierCurveTo(
           x + bw * 0.3,
-          vy + (rand() - 0.5) * rh * 0.35,
+          vy + (rand() - 0.5) * rh * 0.28,
           x + bw * 0.7,
-          vy + (rand() - 0.5) * rh * 0.35,
+          vy + (rand() - 0.5) * rh * 0.28,
           x + bw + 10,
-          vy + (rand() - 0.5) * rh * 0.25,
+          vy + (rand() - 0.5) * rh * 0.22,
         );
         gc.stroke();
       }
+      // Faint natural clouding patch inside slab
+      const gx = x + rand() * bw;
+      const gy = y + rand() * rh;
+      const rad = bw * (0.35 + rand() * 0.45);
+      const rg = gc.createRadialGradient(gx, gy, rad * 0.05, gx, gy, rad);
+      const bright = rand() > 0.5;
+      rg.addColorStop(0, bright ? 'rgba(255,250,240,0.045)' : 'rgba(28,26,24,0.045)');
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      gc.fillStyle = rg;
+      gc.fillRect(x, y, bw, rh);
       gc.restore();
 
-      // Low-contrast subtle mortar joints (fades naturally with mipmaps)
+      // Low-contrast subtle mortar line (bevel normal does the heavy lifting)
       gc.strokeStyle = `rgba(${opts.jointRGB[0]},${opts.jointRGB[1]},${opts.jointRGB[2]},${opts.jointContrast.toFixed(3)})`;
       gc.lineWidth = opts.jointPx;
       gc.strokeRect(x + 0.5, y + 0.5, bw - 1, rh - 1);
     }
   }
 
-  // Fine mineral grain & macro weathering break-up across the full tile so large stretches never repeat flatly
+  // Build float heightfield (slab bevel joints + multi-scale periodic mineral relief + fine pitting)
+  const height = new Float32Array(S * S);
   const img = gc.getImageData(0, 0, S, S);
   const d = img.data;
   const rimg = gr.getImageData(0, 0, S, S);
   const rd = rimg.data;
+  const pitAmp = opts.pitting ?? 0.22;
+
   for (let py = 0; py < S; py++) {
-    const sy = Math.sin((py / S) * Math.PI * 2);
-    const cy = Math.cos((py / S) * Math.PI * 2);
+    const v = py / S;
+    const row = Math.floor(v * opts.rows);
+    const fy = (v * opts.rows - row) * rh;
+    const dyEdge = Math.min(fy, rh - fy);
+    const sy = Math.sin(v * Math.PI * 2);
+    const cy = Math.cos(v * Math.PI * 2);
+    const offU = row % 2 === 0 ? 0 : 0.5 / opts.cols;
+
     for (let px = 0; px < S; px++) {
-      const sx = Math.sin((px / S) * Math.PI * 2);
-      const cx = Math.cos((px / S) * Math.PI * 2);
-      const macro = 1 + (sx * cy * 0.032 + cx * sy * 0.025);
-      const micro = (rand() - 0.5) * 9;
+      const u = px / S;
+      const uu = (u + offU) % 1;
+      const col = Math.floor(uu * opts.cols);
+      const fx = (uu * opts.cols - col) * bw;
+      const dxEdge = Math.min(fx, bw - fx);
+      const dEdge = Math.min(dxEdge, dyEdge);
+
+      // Chamfered 6 px bevel dropping cleanly into mortar joint
+      const bevel = Math.min(1, dEdge / 5.5);
+      const sx = Math.sin(u * Math.PI * 2);
+      const cx = Math.cos(u * Math.PI * 2);
+      const w1 = Math.sin(u * Math.PI * 6 + v * Math.PI * 4) * Math.cos(v * Math.PI * 6 - u * Math.PI * 2);
+      const w2 = Math.sin(u * Math.PI * 14 - v * Math.PI * 10) * 0.5;
+      const micro = (rand() - 0.5) * 2.0;
+
+      // Subtle mineral grain + pitting relief
+      height[py * S + px] = bevel * 0.72 + (w1 * 0.08 + w2 * 0.05) + micro * pitAmp * 0.08;
+
+      const macro = 1 + (sx * cy * 0.018 + cx * sy * 0.015);
+      const grain = micro * 4.5;
       const i = (py * S + px) * 4;
-      d[i] = Math.max(0, Math.min(255, d[i]! * macro + micro));
-      d[i + 1] = Math.max(0, Math.min(255, d[i + 1]! * macro + micro * 0.96));
-      d[i + 2] = Math.max(0, Math.min(255, d[i + 2]! * macro + micro * 0.9));
-      const dr = (rand() - 0.5) * 14 + sx * cy * 12;
-      const nv = Math.max(0, Math.min(255, rd[i]! + dr));
+      d[i] = Math.max(0, Math.min(255, d[i]! * macro + grain));
+      d[i + 1] = Math.max(0, Math.min(255, d[i + 1]! * macro + grain * 0.96));
+      d[i + 2] = Math.max(0, Math.min(255, d[i + 2]! * macro + grain * 0.92));
+
+      // Roughness increases gently in mortar joints and worn micro-pits
+      const dr = (1 - bevel) * 58 + micro * 10 + w1 * 12;
+      const nv = Math.max(24, Math.min(248, rd[i]! + dr));
       rd[i] = rd[i + 1] = rd[i + 2] = nv;
     }
   }
   gc.putImageData(img, 0, 0);
   gr.putImageData(rimg, 0, 0);
 
-  return { map: toTex(cc, true, opts.aniso), roughnessMap: toTex(cr, false, opts.aniso) };
+  // Derive seamless OpenGL tangent-space normal map from heightfield
+  const nimg = gn.createImageData(S, S);
+  const nd = nimg.data;
+  const ns = opts.normalStrength;
+  for (let py = 0; py < S; py++) {
+    const py0 = (py - 1 + S) % S;
+    const py1 = (py + 1) % S;
+    for (let px = 0; px < S; px++) {
+      const px0 = (px - 1 + S) % S;
+      const px1 = (px + 1) % S;
+      const dhx = (height[py * S + px0]! - height[py * S + px1]!) * ns;
+      const dhy = (height[py0 * S + px]! - height[py1 * S + px]!) * ns;
+      const inv = 1 / Math.hypot(dhx, dhy, 1);
+      const i = (py * S + px) * 4;
+      nd[i] = Math.round((dhx * inv * 0.5 + 0.5) * 255);
+      nd[i + 1] = Math.round((dhy * inv * 0.5 + 0.5) * 255);
+      nd[i + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      nd[i + 3] = 255;
+    }
+  }
+  gn.putImageData(nimg, 0, 0);
+
+  return {
+    map: toTex(cc, true, opts.aniso),
+    roughnessMap: toTex(cr, false, opts.aniso),
+    normalMap: toTex(cn, false, opts.aniso),
+  };
 }
 
 /** Add anti-tiling macro modulation (two incommensurate noise frequencies) so 400 m runs read naturally. */
-function applyMacroBreakup(mat: THREE.MeshStandardMaterial, tintAmp = 0.08, roughAmp = 0.14): void {
+function applyMacroBreakup(mat: THREE.MeshStandardMaterial, tintAmp = 0.06, roughAmp = 0.18): void {
   const prev = mat.onBeforeCompile.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prev(shader, renderer);
@@ -180,24 +245,23 @@ void main() {`,
         '#include <map_fragment>',
         `#include <map_fragment>
   {
-    float n1 = gpNoise(vMapUv * 0.23 + vec2(1.7, 4.3));
-    float n2 = gpNoise(vMapUv * 0.71 + vec2(8.1, 2.5));
-    float k = ((n1 * 0.65 + n2 * 0.35) - 0.5) * ${tintAmp.toFixed(3)};
-    diffuseColor.rgb *= vec3(1.0 + k, 1.0 + k * 0.92, 1.0 + k * 0.8);
+    float n1 = gpNoise(vMapUv * 0.21 + vec2(1.7, 4.3));
+    float n2 = gpNoise(vMapUv * 0.67 + vec2(8.1, 2.5));
+    float k = ((n1 * 0.62 + n2 * 0.38) - 0.5) * ${tintAmp.toFixed(3)};
+    diffuseColor.rgb *= vec3(1.0 + k, 1.0 + k * 0.94, 1.0 + k * 0.85);
   }`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-  roughnessFactor = clamp(roughnessFactor * (1.0 + (gpNoise(vMapUv * 0.63 + vec2(3.3, 9.1)) - 0.5) * ${roughAmp.toFixed(3)}), 0.14, 0.95);`,
+  roughnessFactor = clamp(roughnessFactor * (1.0 + (gpNoise(vMapUv * 0.59 + vec2(3.3, 9.1)) - 0.5) * ${roughAmp.toFixed(3)}), 0.14, 0.94);`,
       );
   };
   const key = mat.customProgramCacheKey.bind(mat);
-  mat.customProgramCacheKey = () => `${key()}|gpBreakup${tintAmp}`;
+  mat.customProgramCacheKey = () => `${key()}|gpBreakup2${tintAmp}`;
 }
 
 function worldBox(ctx: BuildContext, gs: THREE.BufferGeometry[], tile: number): THREE.BufferGeometry {
-  // Reuse shed's finish helper for non-indexed merge, then override world UV tile size directly.
   const merged = finish(ctx, gs, 'platformStone');
   const out = ctx.materials.applyWorldUVs(merged, tile);
   out.computeBoundingSphere();
@@ -205,142 +269,153 @@ function worldBox(ctx: BuildContext, gs: THREE.BufferGeometry[], tile: number): 
   return out;
 }
 
-/** Add a flat inlay slab sitting cleanly above y = 0 with polygonOffset to avoid z-fighting. */
 const inlayBox = (x0: number, x1: number, z0: number, z1: number, h = 0.004): THREE.BufferGeometry =>
   box(x0, x1, -0.02, h, z0, z1);
 
-export interface GrandFloorMeshes {
-  group: THREE.Group;
-}
-
-/**
- * Builds the 4 distinct platform surfaces + Cross-Platform Threshold for Restored Grandeur.
- * Returns a group ready to be added inside `shedPlatforms`.
- */
 export function buildGrandFloors(ctx: BuildContext, shedXMin: number, shedXMax: number): THREE.Group {
   const root = new THREE.Group();
   root.name = 'grandPlatformFloors';
   const aniso = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
 
-  // --------------------------------------------------------------------------- Procedural PBR materials
+  // --------------------------------------------------------------------------- Procedural PBR stone sets
   const travertineSet = coursedStoneSet({
     seed: 101,
     aniso,
     rows: 4,
     cols: 2,
-    baseRGB: [228, 212, 182],
-    altRGB: [212, 194, 162],
-    jointRGB: [152, 134, 106],
-    jointPx: 2.5,
-    jointContrast: 0.24,
-    veinStrength: 0.08,
-    roughMin: 0.42,
-    roughMax: 0.58,
+    baseRGB: [224, 209, 182],
+    altRGB: [215, 199, 171],
+    jointRGB: [158, 142, 118],
+    jointPx: 2.0,
+    jointContrast: 0.16,
+    veinStrength: 0.06,
+    roughMin: 0.34,
+    roughMax: 0.48,
+    normalStrength: 2.4,
+    pitting: 0.25,
   });
   const travertineMat = new THREE.MeshStandardMaterial({
     name: 'grandTravertine',
     map: travertineSet.map,
     roughnessMap: travertineSet.roughnessMap,
+    normalMap: travertineSet.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
     roughness: 1.0,
     metalness: 0.0,
-    envMapIntensity: 0.72,
+    envMapIntensity: 0.88,
   });
-  applyMacroBreakup(travertineMat, 0.09, 0.18);
+  applyMacroBreakup(travertineMat, 0.06, 0.22);
 
   const honeySet = coursedStoneSet({
     seed: 202,
     aniso,
     rows: 6,
     cols: 3,
-    baseRGB: [214, 186, 136],
-    altRGB: [198, 168, 118],
-    jointRGB: [130, 108, 76],
-    jointPx: 2.8,
-    jointContrast: 0.28,
-    veinStrength: 0.06,
-    roughMin: 0.56,
-    roughMax: 0.74,
+    baseRGB: [210, 184, 138],
+    altRGB: [200, 174, 128],
+    jointRGB: [138, 118, 86],
+    jointPx: 2.0,
+    jointContrast: 0.18,
+    veinStrength: 0.055,
+    roughMin: 0.42,
+    roughMax: 0.56,
+    normalStrength: 2.6,
+    pitting: 0.28,
   });
   const honeyMat = new THREE.MeshStandardMaterial({
     name: 'grandHoneyLimestone',
     map: honeySet.map,
     roughnessMap: honeySet.roughnessMap,
+    normalMap: honeySet.normalMap,
+    normalScale: new THREE.Vector2(0.6, 0.6),
     roughness: 1.0,
     metalness: 0.0,
-    envMapIntensity: 0.65,
+    envMapIntensity: 0.80,
   });
-  applyMacroBreakup(honeyMat, 0.10, 0.16);
+  applyMacroBreakup(honeyMat, 0.065, 0.20);
 
   const slateDarkSet = coursedStoneSet({
     seed: 303,
     aniso,
     rows: 4,
     cols: 2,
-    baseRGB: [72, 78, 84],
-    altRGB: [88, 94, 98],
-    jointRGB: [38, 42, 46],
-    jointPx: 2.4,
-    jointContrast: 0.26,
-    veinStrength: 0.09,
-    roughMin: 0.34,
-    roughMax: 0.52,
+    baseRGB: [72, 79, 85],
+    altRGB: [80, 87, 93],
+    jointRGB: [40, 44, 48],
+    jointPx: 2.0,
+    jointContrast: 0.18,
+    veinStrength: 0.075,
+    roughMin: 0.24,
+    roughMax: 0.38,
+    normalStrength: 3.1,
+    pitting: 0.34,
   });
   const feSlateMat = new THREE.MeshStandardMaterial({
     name: 'grandCharcoalSlate',
     map: slateDarkSet.map,
     roughnessMap: slateDarkSet.roughnessMap,
+    normalMap: slateDarkSet.normalMap,
+    normalScale: new THREE.Vector2(0.68, 0.68),
     roughness: 1.0,
     metalness: 0.0,
-    envMapIntensity: 0.85,
+    envMapIntensity: 1.18,
   });
-  applyMacroBreakup(feSlateMat, 0.12, 0.20);
+  applyMacroBreakup(feSlateMat, 0.08, 0.24);
 
   const slateGreySet = coursedStoneSet({
     seed: 404,
     aniso,
     rows: 6,
     cols: 3,
-    baseRGB: [98, 105, 112],
-    altRGB: [118, 124, 128],
-    jointRGB: [54, 58, 62],
-    jointPx: 2.5,
-    jointContrast: 0.26,
+    baseRGB: [98, 105, 111],
+    altRGB: [108, 115, 121],
+    jointRGB: [56, 61, 66],
+    jointPx: 2.0,
+    jointContrast: 0.18,
     veinStrength: 0.06,
-    roughMin: 0.52,
-    roughMax: 0.68,
+    roughMin: 0.32,
+    roughMax: 0.48,
+    normalStrength: 2.9,
+    pitting: 0.34,
   });
   const cSlateMat = new THREE.MeshStandardMaterial({
     name: 'grandHeritageSlate',
     map: slateGreySet.map,
     roughnessMap: slateGreySet.roughnessMap,
+    normalMap: slateGreySet.normalMap,
+    normalScale: new THREE.Vector2(0.65, 0.65),
     roughness: 1.0,
     metalness: 0.0,
-    envMapIntensity: 0.72,
+    envMapIntensity: 1.0,
   });
-  applyMacroBreakup(cSlateMat, 0.11, 0.18);
+  applyMacroBreakup(cSlateMat, 0.075, 0.22);
 
   const verdeSet = coursedStoneSet({
     seed: 505,
     aniso,
     rows: 2,
     cols: 2,
-    baseRGB: [24, 46, 36],
-    altRGB: [36, 62, 48],
-    jointRGB: [12, 22, 18],
-    jointPx: 1.5,
-    jointContrast: 0.15,
-    veinStrength: 0.16,
-    roughMin: 0.16,
-    roughMax: 0.28,
+    baseRGB: [22, 42, 34],
+    altRGB: [28, 50, 40],
+    jointRGB: [14, 24, 20],
+    jointPx: 1.2,
+    jointContrast: 0.12,
+    veinStrength: 0.06,
+    roughMin: 0.14,
+    roughMax: 0.22,
+    normalStrength: 1.2,
+    pitting: 0.08,
     size: 512,
   });
   const verdeMat = new THREE.MeshStandardMaterial({
     name: 'grandFloorVerde',
     map: verdeSet.map,
     roughnessMap: verdeSet.roughnessMap,
+    normalMap: verdeSet.normalMap,
+    normalScale: new THREE.Vector2(0.25, 0.25),
     roughness: 1.0,
     metalness: 0.0,
-    envMapIntensity: 1.0,
+    envMapIntensity: 1.12,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -349,27 +424,32 @@ export function buildGrandFloors(ctx: BuildContext, shedXMin: number, shedXMax: 
   const copingCreamMat = new THREE.MeshStandardMaterial({
     name: 'grandCopingCream',
     map: travertineSet.map,
-    roughness: 0.54,
+    normalMap: travertineSet.normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.48,
     metalness: 0.0,
-    color: new THREE.Color(0xf4ead6),
-    envMapIntensity: 0.68,
+    color: new THREE.Color(0xf0e6d2),
+    envMapIntensity: 0.78,
   });
 
-  const copingWarmAshlarMat = new THREE.MeshStandardMaterial({
+  // Calmer neutral honed ashlar curb for Island C & FE (eliminates bright orange bar!)
+  const copingAshlarMat = new THREE.MeshStandardMaterial({
     name: 'grandCopingAshlar',
-    map: honeySet.map,
-    roughness: 0.62,
+    map: travertineSet.map,
+    normalMap: travertineSet.normalMap,
+    normalScale: new THREE.Vector2(0.5, 0.5),
+    roughness: 0.46,
     metalness: 0.0,
-    color: new THREE.Color(0xdcc8a4),
-    envMapIntensity: 0.62,
+    color: new THREE.Color(0xc2bbb0),
+    envMapIntensity: 0.80,
   });
 
   const brassInlayMat = new THREE.MeshStandardMaterial({
     name: 'grandBrassInlay',
-    color: new THREE.Color(0xcfa34e),
+    color: new THREE.Color(0xc8a458),
     metalness: 0.94,
-    roughness: 0.30,
-    envMapIntensity: 1.35,
+    roughness: 0.26,
+    envMapIntensity: 1.45,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -378,16 +458,17 @@ export function buildGrandFloors(ctx: BuildContext, shedXMin: number, shedXMax: 
   const paleBandMat = new THREE.MeshStandardMaterial({
     name: 'grandPaleBand',
     map: travertineSet.map,
-    roughness: 0.48,
+    normalMap: travertineSet.normalMap,
+    normalScale: new THREE.Vector2(0.4, 0.4),
+    roughness: 0.40,
     metalness: 0.0,
-    color: new THREE.Color(0xe6dfd2),
-    envMapIntensity: 0.72,
+    color: new THREE.Color(0xd8d2c6),
+    envMapIntensity: 0.84,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
 
-  // Geometry bags
   const travertineG: THREE.BufferGeometry[] = [];
   const honeyG: THREE.BufferGeometry[] = [];
   const feSlateG: THREE.BufferGeometry[] = [];
@@ -403,7 +484,6 @@ export function buildGrandFloors(ctx: BuildContext, shedXMin: number, shedXMax: 
 
   // --------------------------------------------------------------------------- 1. Cross-Platform Threshold (z 102..108)
   travertineG.push(box(shedXMin, shedXMax, -0.1, 0, GRAND_THRESHOLD.zMin, edgeZ));
-  // Coping along the north edge gaps facing buffer stops
   let cursor = shedXMin;
   for (const isl of ISLANDS) {
     copingCreamG.push(box(cursor, isl.xMin, -0.25, 0.001, edgeZ - COPING, edgeZ + 0.04));
@@ -413,19 +493,16 @@ export function buildGrandFloors(ctx: BuildContext, shedXMin: number, shedXMax: 
   copingCreamG.push(box(cursor, shedXMax, -0.25, 0.001, edgeZ - COPING, edgeZ + 0.04));
   brassG.push(inlayBox(cursor, shedXMax, edgeZ - COPING - 0.08, edgeZ - COPING - 0.02, 0.004));
 
-  // Transverse dark-verde runner spanning across the three Grand Hall arches with double brass border strips
   verdeG.push(inlayBox(shedXMin + 0.5, shedXMax - 0.5, 102.6, 103.05, 0.003));
   verdeG.push(inlayBox(shedXMin + 0.5, shedXMax - 0.5, 106.5, 106.95, 0.003));
   brassG.push(inlayBox(shedXMin + 0.5, shedXMax - 0.5, 102.50, 102.56, 0.0045));
   brassG.push(inlayBox(shedXMin + 0.5, shedXMax - 0.5, 103.09, 103.15, 0.0045));
   brassG.push(inlayBox(shedXMin + 0.5, shedXMax - 0.5, 106.40, 106.46, 0.0045));
   brassG.push(inlayBox(shedXMin + 0.5, shedXMax - 0.5, 106.99, 107.05, 0.0045));
-  // Longitudinal verde threshold medallions bridging each arch centre into the train shed
   for (const ax of GRAND_THRESHOLD.archCentersX) {
     verdeG.push(inlayBox(ax - 3.6, ax + 3.6, 103.35, 106.2, 0.0025));
     brassG.push(inlayBox(ax - 3.68, ax - 3.60, 103.3, 106.25, 0.0045));
     brassG.push(inlayBox(ax + 3.60, ax + 3.68, 103.3, 106.25, 0.0045));
-    // Central inset diamond band (avoid cross-platform kiosk x 7.5..12.5; arches are -20, 0, +20 so clean!)
     paleBandG.push(inlayBox(ax - 2.2, ax + 2.2, 103.95, 105.6, 0.0038));
     brassG.push(inlayBox(ax - 2.26, ax + 2.26, 103.90, 103.95, 0.0048));
     brassG.push(inlayBox(ax - 2.26, ax + 2.26, 105.60, 105.65, 0.0048));
@@ -435,86 +512,76 @@ export function buildGrandFloors(ctx: BuildContext, shedXMin: number, shedXMax: 
   for (const isl of ISLANDS) {
     const { id, xMin, xMax, zMin, zMax } = isl;
     if (id === 'A') {
-      // Sunlit Continental Express: golden honey-limestone paving + cream coping + brass edge inlays
       honeyG.push(box(xMin + COPING, xMax - COPING, -0.1, 0, zMin, zMax - COPING));
       copingCreamG.push(box(xMin - 0.04, xMin + COPING, -0.25, 0.001, zMin, zMax + 0.04));
       copingCreamG.push(box(xMax - COPING, xMax + 0.04, -0.25, 0.001, zMin, zMax + 0.04));
       copingCreamG.push(box(xMin - 0.04, xMax + 0.04, -0.25, 0.001, zMax - COPING, zMax + 0.04));
-      // Recessed brass safety/border inlays inside coping (clear of edgeLight at +-24.3, +-15.7)
       brassG.push(inlayBox(xMin + COPING + 0.02, xMin + COPING + 0.09, zMin, zMax - COPING, 0.004));
       brassG.push(inlayBox(xMax - COPING - 0.09, xMax - COPING - 0.02, zMin, zMax - COPING, 0.004));
       brassG.push(inlayBox(xMin + COPING, xMax - COPING, zMax - COPING - 0.09, zMax - COPING - 0.02, 0.004));
-      // Subtle centre runner brass hairline framing the pavilion aisle and planter walk
       brassG.push(inlayBox(isl.centerX - 1.55, isl.centerX - 1.49, zMin + 1.0, zMax - 1.5, 0.0038));
       brassG.push(inlayBox(isl.centerX + 1.49, isl.centerX + 1.55, zMin + 1.0, zMax - 1.5, 0.0038));
       for (let z = zMin + 18; z < zMax - 10; z += 24) {
         brassG.push(inlayBox(xMin + COPING + 0.15, xMax - COPING - 0.15, z - 0.03, z + 0.03, 0.0038));
       }
     } else if (id === 'C') {
-      // Overnight Sleeper & Mail: deeper heritage slate-grey paving + warm ashlar curbs + brass edge inlays
       cSlateG.push(box(xMin + COPING, xMax - COPING, -0.1, 0, zMin, zMax - COPING));
       copingAshlarG.push(box(xMin - 0.04, xMin + COPING, -0.25, 0.001, zMin, zMax + 0.04));
       copingAshlarG.push(box(xMax - COPING, xMax + 0.04, -0.25, 0.001, zMin, zMax + 0.04));
       copingAshlarG.push(box(xMin - 0.04, xMax + 0.04, -0.25, 0.001, zMax - COPING, zMax + 0.04));
-      brassG.push(inlayBox(xMin + COPING + 0.02, xMin + COPING + 0.09, zMin, zMax - COPING, 0.004));
-      brassG.push(inlayBox(xMax - COPING - 0.09, xMax - COPING - 0.02, zMin, zMax - COPING, 0.004));
-      brassG.push(inlayBox(xMin + COPING, xMax - COPING, zMax - COPING - 0.09, zMax - COPING - 0.02, 0.004));
-      // Warm ashlar cross-bands every 24 m giving C a disciplined heritage railway rhythm
+      brassG.push(inlayBox(xMin + COPING + 0.02, xMin + COPING + 0.08, zMin, zMax - COPING, 0.004));
+      brassG.push(inlayBox(xMax - COPING - 0.08, xMax - COPING - 0.02, zMin, zMax - COPING, 0.004));
+      brassG.push(inlayBox(xMin + COPING, xMax - COPING, zMax - COPING - 0.08, zMax - COPING - 0.02, 0.004));
+      // Refined recessed double brushed-brass threshold strips (replaces loud flat orange bar at sleeperC z=292!)
       for (let z = zMin + 16; z < zMax - 10; z += 24) {
-        copingAshlarG.push(inlayBox(xMin + COPING + 0.12, xMax - COPING - 0.12, z - 0.22, z + 0.22, 0.0032));
-        brassG.push(inlayBox(xMin + COPING + 0.12, xMax - COPING - 0.12, z - 0.26, z - 0.22, 0.0042));
-        brassG.push(inlayBox(xMin + COPING + 0.12, xMax - COPING - 0.12, z + 0.22, z + 0.26, 0.0042));
+        if (z >= 290 && z <= 316) continue;
+        paleBandG.push(inlayBox(xMin + COPING + 0.14, xMax - COPING - 0.14, z - 0.09, z + 0.09, 0.003));
+        brassG.push(inlayBox(xMin + COPING + 0.14, xMax - COPING - 0.14, z - 0.115, z - 0.09, 0.0042));
+        brassG.push(inlayBox(xMin + COPING + 0.14, xMax - COPING - 0.14, z + 0.09, z + 0.115, 0.0042));
+      }
+      // Subtle recessed brushed-brass entrance thresholds at Sleeper Waiting Room portals (z = 292 & 314)
+      for (const ez of [292.0, 314.0] as const) {
+        brassG.push(inlayBox(xMin + COPING + 0.14, xMax - COPING - 0.14, ez - 0.04, ez + 0.04, 0.0046));
       }
     } else if (id === 'FW') {
-      // Flagship West ("The Sun Promenade"): bright cream travertine + dark-verde & brass geometric border inlays
-      // Keep edgeLight channel at x = -3.80 (+-0.25 -> -4.05..-3.55) flush & unobstructed!
       travertineG.push(box(xMin + 0.5, xMax - 0.44, -0.1, 0, zMin, zMax - 0.5));
       copingCreamG.push(box(xMin - 0.04, xMin + 0.5, -0.25, 0.001, zMin, zMax + 0.04));
       copingCreamG.push(box(xMax - 0.44, xMax + 0.04, -0.25, 0.001, zMin, zMax + 0.04));
       copingCreamG.push(box(xMin - 0.04, xMax + 0.04, -0.25, 0.001, zMax - 0.5, zMax + 0.04));
-      // Fine brass coping edge inlay on both long sides (outside edgeLight channel)
       brassG.push(inlayBox(xMin + 0.50, xMin + 0.55, zMin, zMax - 0.5, 0.0045));
       brassG.push(inlayBox(xMax - 0.49, xMax - 0.44, zMin, zMax - 0.5, 0.0045));
-      // Beaux-Arts dark-verde promenade borders framing the sunlit travertine field
       verdeG.push(inlayBox(-9.18, -8.92, zMin + 0.5, zMax - 19.0, 0.003));
       verdeG.push(inlayBox(-4.52, -4.26, zMin + 0.5, zMax - 19.0, 0.003));
       brassG.push(inlayBox(-8.92, -8.87, zMin + 0.5, zMax - 19.0, 0.0045));
       brassG.push(inlayBox(-4.57, -4.52, zMin + 0.5, zMax - 19.0, 0.0045));
-      // Transverse bay bars every 14.3 m (half Flagship section pitch = 28.6 / 2)
       for (let z = 111 + 14.3; z < 525.0; z += 14.3) {
         verdeG.push(inlayBox(-8.92, -4.52, z - 0.14, z + 0.14, 0.0028));
-        brassG.push(inlayBox(-8.92, -4.52, z - 0.18, z - 0.14, 0.0042));
-        brassG.push(inlayBox(-8.92, -4.52, z + 0.14, z + 0.18, 0.0042));
+        brassG.push(inlayBox(-8.92, -4.52, z - 0.17, z - 0.14, 0.0042));
+        brassG.push(inlayBox(-8.92, -4.52, z + 0.14, z + 0.17, 0.0042));
       }
-      // Subtle Belvedere warm travertine apron band (z 526..544.5)
       verdeG.push(inlayBox(-9.18, -4.26, 525.6, 526.0, 0.0032));
       brassG.push(inlayBox(-9.18, -4.26, 525.54, 525.60, 0.0046));
       brassG.push(inlayBox(-9.18, -4.26, 526.00, 526.06, 0.0046));
     } else if (id === 'FE') {
-      // Flagship East ("The Porter & Arrival Gallery"): honed charcoal-slate & pale-stone bands + brass guide lines
       feSlateG.push(box(xMin + 0.44, xMax - 0.5, -0.1, 0, zMin, zMax - 0.5));
       copingAshlarG.push(box(xMin - 0.04, xMin + 0.44, -0.25, 0.001, zMin, zMax + 0.04));
       copingAshlarG.push(box(xMax - 0.5, xMax + 0.04, -0.25, 0.001, zMin, zMax + 0.04));
       copingAshlarG.push(box(xMin - 0.04, xMax + 0.04, -0.25, 0.001, zMax - 0.5, zMax + 0.04));
-      // Warm brass longitudinal guide lines gleaming softly in the Flagship's shadow (outside edgeLight at 3.80!)
-      brassG.push(inlayBox(4.24, 4.31, zMin + 0.4, zMax - 19.0, 0.0046));
-      brassG.push(inlayBox(7.24, 7.31, zMin + 0.4, zMax - 19.0, 0.0046));
+      brassG.push(inlayBox(4.24, 4.30, zMin + 0.4, zMax - 19.0, 0.0046));
+      brassG.push(inlayBox(7.24, 7.30, zMin + 0.4, zMax - 19.0, 0.0046));
       brassG.push(inlayBox(xMax - 0.55, xMax - 0.50, zMin, zMax - 0.5, 0.0045));
       brassG.push(inlayBox(xMin + 0.44, xMin + 0.49, zMin, zMax - 0.5, 0.0045));
-      // Pale-stone architectural cross-bands every 14.3 m echoing the Flagship rhythm
       for (let z = 111 + 14.3; z < 525.0; z += 14.3) {
-        paleBandG.push(inlayBox(4.15, 9.35, z - 0.28, z + 0.28, 0.003));
-        brassG.push(inlayBox(4.15, 9.35, z - 0.32, z - 0.28, 0.0044));
-        brassG.push(inlayBox(4.15, 9.35, z + 0.28, z + 0.32, 0.0044));
+        paleBandG.push(inlayBox(4.15, 9.35, z - 0.22, z + 0.22, 0.003));
+        brassG.push(inlayBox(4.15, 9.35, z - 0.25, z - 0.22, 0.0044));
+        brassG.push(inlayBox(4.15, 9.35, z + 0.22, z + 0.25, 0.0044));
       }
-      // Belvedere transition threshold band at z = 526
       paleBandG.push(inlayBox(4.15, 9.35, 525.55, 526.05, 0.0032));
       brassG.push(inlayBox(4.15, 9.35, 525.50, 525.55, 0.0046));
       brassG.push(inlayBox(4.15, 9.35, 526.05, 526.10, 0.0046));
     }
   }
 
-  // Emit one draw call per material
   const emit = (gs: THREE.BufferGeometry[], mat: THREE.Material, tile: number, name: string): void => {
     if (gs.length === 0) return;
     const m = mesh(worldBox(ctx, gs, tile), mat, false, true);
@@ -527,7 +594,7 @@ export function buildGrandFloors(ctx: BuildContext, shedXMin: number, shedXMax: 
   emit(cSlateG, cSlateMat, 3.8, 'grandFloorHeritageSlate');
   emit(verdeG, verdeMat, 3.2, 'grandFloorVerdeInlay');
   emit(copingCreamG, copingCreamMat, 4.0, 'grandFloorCopingCream');
-  emit(copingAshlarG, copingWarmAshlarMat, 3.6, 'grandFloorCopingAshlar');
+  emit(copingAshlarG, copingAshlarMat, 3.6, 'grandFloorCopingAshlar');
   emit(paleBandG, paleBandMat, 3.8, 'grandFloorPaleBand');
   emit(brassG, brassInlayMat, 2.0, 'grandFloorBrassInlay');
 
