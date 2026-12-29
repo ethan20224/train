@@ -351,7 +351,7 @@ function aCornerSpandrel(p: GrandParts, y: number, z: number, dy: 1 | -1, dz: 1 
   const cz = z + dz * r;
   // In YZ plane, ExtrudeGeometry rotated +PI/2 around Y maps shape angle `a` to (dy, dz) = (+sin a, -cos a).
   const sStart = dy > 0 ? (dz > 0 ? Math.PI * 1.5 : Math.PI) : (dz > 0 ? 0 : Math.PI * 0.5);
-  p.gilt.push(arcRibbonYZ(-0.011, 0.011, cy, cz, r - 0.014, r, sStart, sStart + Math.PI * 0.5, 4));
+  p.gilt.push(arcRibbonYZ(-0.011, 0.011, cy, cz, r - 0.014, r, sStart, sStart + Math.PI * 0.5, 8));
   p.gilt.push(box(-0.013, 0.013, y + dy * 0.028 - 0.011, y + dy * 0.028 + 0.011, z + dz * 0.028 - 0.011, z + dz * 0.028 + 0.011));
 }
 
@@ -492,10 +492,10 @@ function cBay(p: GrandParts, z0: number, z1: number, skipStart = false, skipEnd 
     const mzc = mz0 + subW / 2;
     if (i > 0) p.iron.push(box(-0.02, 0.02, C_TRANSOM_Y + 0.042, C_H - 0.096, mz0 - 0.016, mz0 + 0.016));
     // Semicircular iron arch ring crowning each transom sub-light
-    p.iron.push(arcRibbonYZ(-0.02, 0.02, Math.max(C_TRANSOM_Y + 0.055, archBaseY), mzc, archR - 0.022, archR, 0, Math.PI, 6));
-    // Crisp octagonal gilt ring accent centred inside the arched frieze light
+    p.iron.push(arcRibbonYZ(-0.02, 0.02, Math.max(C_TRANSOM_Y + 0.055, archBaseY), mzc, archR - 0.022, archR, 0, Math.PI, 14));
+    // Smooth gilt ring accent centred inside the arched frieze light
     const ry = C_TRANSOM_Y + 0.18;
-    p.gilt.push(arcRibbonYZ(-0.015, 0.015, ry, mzc, 0.045, 0.06, 0, Math.PI * 2, 8));
+    p.gilt.push(arcRibbonYZ(-0.015, 0.015, ry, mzc, 0.045, 0.06, 0, Math.PI * 2, 16));
   }
 }
 

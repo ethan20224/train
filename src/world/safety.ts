@@ -425,11 +425,11 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     for (let k = 0; k < TRACKS.length; k++) {
       const st = states[k];
       const phase = st ? st.phase : null;
-      // --- doors: Flagship only, while it dwells and the player holds its ticket; never shut on the player
+      // --- doors: Flagship requires ticket + doorway/aboard holds; sister tracks (Option 3A) open automatically while dwelling (atmospheric only)
       let tgt = 0;
+      const dwelling = phase === 'dwell';
+      const closeAt = dwelling ? st!.dwell - PS.closedBeforeDeparture - PS.slideTime : 0;
       if (k === FLAGSHIP_TRACK) {
-        const dwelling = phase === 'dwell';
-        const closeAt = dwelling ? st!.dwell - PS.closedBeforeDeparture - PS.slideTime : 0;
         const scheduled = dwelling && ticketF && st!.t >= PS.openDelay && st!.t < closeAt;
         const blocking = dwelling && open[k]! > 0 && (inOpening(k, player.x, player.z) || inThreshold(player.x, player.y, player.z));
         if (blocking !== holding) {
@@ -459,6 +459,9 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
         tgt = scheduled || keep ? 1 : 0;
         // the platform doors wait for the train's doors to shut (and settle) before closing
         if (!tgt && dwelling && open[k]! > 0 && (trainDoor > 0 || trainShutFor < DM.beforePlatform)) tgt = 1;
+      } else if (dwelling) {
+        // Option 3A: outer platform doors open automatically while a sister streamliner dwells (non-boardable atmosphere)
+        tgt = st!.t >= PS.openDelay && st!.t < closeAt ? 1 : 0;
       }
       if (tgt !== wantOpen[k]) {
         wantOpen[k] = tgt;
