@@ -4,6 +4,7 @@ import { grandHallObstacles } from './world/grandHall/layoutData';
 
 import { footbridgeObstacles } from './world/footbridge/data';
 import { shedObstacles } from './world/shed/layoutData';
+import { grandPlatformDressingObstacles } from './world/shed/grandPlatforms/dressingData';
 import { hotelObstacles } from './world/hotel/layoutData';
 import { platformObstacles } from './world/platformEnds/data';
 import { shopObstacles } from './world/shops/layoutData';
@@ -35,7 +36,10 @@ export const CONCOURSE_OBSTACLES: readonly PropObstacle[] = [
 ];
 
 /** Owned by world/shed.ts (cross platform + islands, z >= 102). */
-export const SHED_OBSTACLES: readonly PropObstacle[] = shedObstacles();
+export const SHED_OBSTACLES: readonly PropObstacle[] = [
+  ...shedObstacles(),
+  ...(hallVersion === 'grand' ? grandPlatformDressingObstacles() : []),
+];
 
 /** Owned by world/hotel.ts (Phase 4B: lounge on the balcony at level 6, concierge desk, hall lounges). */
 export const HOTEL_OBSTACLES: readonly PropObstacle[] = hotelObstacles();

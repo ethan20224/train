@@ -106,6 +106,7 @@ export const PRESET_NAMES = [
   'ghostgrille', 'ghostgrilleup', 'ghostdoor', 'ghostdooropen', 'ghostpassage', 'ghostplatform', 'ghostvault', 'ghostcar', 'ghostcarinside', 'ghostbunks', 'ghostcanteen', 'ghostmap', 'ghosttunnel', 'ghostnorth', 'ghosthistory',
   'grovebridge', 'grovefloor', 'groveroof',
   'atriumentry', 'atriumstair', 'trunkroom',
+  'platwest', 'plateast', 'platfw', 'platfe', 'platpavwest', 'platpaveast', 'platcanopy', 'platbelvedere', 'platatriumarch', 'platporter', 'platluggage',
 ] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
@@ -731,6 +732,73 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     target: [1.0, 1.0, atriumZ + 10.4],
     fov: 68,
     intent: 'Just inside the Trunk Room: walnut racks of leather, canvas and brass steamer trunks either side, the birdcage trolley in the aisle, low sun through the flank glass.',
+  },
+  // Restored Grandeur upstairs platforms overhaul
+  platwest: {
+    position: [-20.8, EYE, 108.8],
+    target: [-20.0, 1.55, 142.0],
+    fov: 60,
+    intent: 'Island A entrance (Platforms 1-2): split-flap departure totem, coffee cart, floral planters, sunlit Conservatory Waiting Pavilion beyond.',
+  },
+  plateast: {
+    position: [22.8, EYE, 110.2],
+    target: [20.0, 1.45, 152.0],
+    fov: 60,
+    intent: 'Island C entrance (Platforms 3-4): split-flap departure totem, sculpted planter island, carriage markers, Porter Booth ahead.',
+  },
+  platfw: {
+    position: [-5.2, EYE, 122.0],
+    target: [-5.6, 1.85, 185.0],
+    fov: 60,
+    intent: 'Flagship West Sun Promenade: cream travertine inlay, low ocean-liner pier rail, Flagship flank, Departure Terrace and palm urns.',
+  },
+  platfe: {
+    position: [5.4, EYE, 122.0],
+    target: [6.6, 1.5, 165.0],
+    fov: 58,
+    intent: 'Flagship East Porter & Arrival Gallery: charcoal-slate floor with brass guide lines, Heritage Vitrine, luggage cart and glowing bollards.',
+  },
+  platpavwest: {
+    position: [-20.0, EYE, 141.5],
+    target: [-20.0, 1.9, 160.0],
+    fov: 62,
+    intent: 'Approaching the sunlit Conservatory Waiting Pavilion on Island A: cream limestone wainscot, vaulted iron-and-glass skylight, open walk-through aisle.',
+  },
+  platpaveast: {
+    position: [20.0, EYE, 286.5],
+    target: [20.0, 2.0, 305.0],
+    fov: 62,
+    intent: 'Approaching the Overnight Sleeper Waiting Room on Island C: dark verde-marble and cast-iron lantern glow, open walk-through aisle.',
+  },
+  platcanopy: {
+    position: [-5.4, EYE, 352.0],
+    target: [-6.0, 3.2, 412.0],
+    fov: 62,
+    intent: 'Shed-to-sky threshold on FW at z=360: glazed arched bays transitioning into bronze pergola louvres casting golden-hour stripes.',
+  },
+  platbelvedere: {
+    position: [-5.4, EYE, 526.0],
+    target: [-7.0, 1.25, 543.5],
+    fov: 60,
+    intent: 'The FW Belvedere observation terrace at the northern tip: curved limestone balustrade, cypress urns, viewing telescope and golden tracks.',
+  },
+  platatriumarch: {
+    position: [-7.2, EYE, atriumZ - 8.4],
+    target: [-3.95, 2.95, atriumZ],
+    fov: 62,
+    intent: 'Grand Atrium ceremonial boarding portico on FW: soaring bronze-and-glass arch, hanging chandelier, oxblood carpet runner and lectern.',
+  },
+  platporter: {
+    position: [18.6, EYE, 155.6],
+    target: [20.1, 1.5, 162.2],
+    fov: 58,
+    intent: 'Island C Porter Booth front service window: dark iron-and-mahogany kiosk, glowing green lamp, copper kettle, mail trolleys nearby.',
+  },
+  platluggage: {
+    position: [5.6, EYE, 311.5],
+    target: [8.2, 1.25, 322.5],
+    fov: 58,
+    intent: 'Flagship East luggage staging bay north of the Atrium portal: birdcage brass luggage carts, Customs Desk and Heritage Vitrine beyond.',
   },
 };
 

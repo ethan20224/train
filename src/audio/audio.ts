@@ -8,6 +8,7 @@ import type { TrainState } from '../metro/timetable';
 import { MetroAudio } from './metroAudio';
 import { sample } from './samples';
 import { ShelterAudio, type ShelterSound } from './shelterAudio';
+import { PLATFORM_PAVILION_ZONES } from '../world/shed/grandPlatforms/dressingData';
 
 /**
  * Fully procedural Web Audio for Grand Meridian Terminal. No sound files, nothing plays before start().
@@ -418,6 +419,7 @@ class Engine implements AudioEngine {
   private hallSendGain: GainNode | null = null;
   private hallReverbReturn: GainNode | null = null;
   private deepReverbReturn: GainNode | null = null;
+  private belvedereWindGain: GainNode | null = null;
   private metroAudio: MetroAudio | null = null;
   private shelterAudio: ShelterAudio | null = null;
   private shelterProvider: (() => ShelterSound) | null = null;
@@ -646,6 +648,63 @@ class Engine implements AudioEngine {
       og.connect(ambRoot);
       o.start(t0);
       l.start(t0);
+    }
+
+    // Restored Grandeur only: gentle open-air breeze & distant rail ambience past the shed roof (z >= 360).
+    if (hallVersion === 'grand') {
+      const windRoot = ctx.createGain();
+      windRoot.gain.value = 0;
+      windRoot.connect(bus.dry);
+      this.belvedereWindGain = windRoot;
+
+      const gust = ctx.createBufferSource();
+      gust.buffer = bus.brown;
+      gust.loop = true;
+      const gLp = ctx.createBiquadFilter();
+      gLp.type = 'lowpass';
+      gLp.frequency.value = 420;
+      gLp.Q.value = 0.6;
+      const gGain = ctx.createGain();
+      gGain.gain.value = 0.055;
+      gust.connect(gLp).connect(gGain).connect(windRoot);
+      const gLfo = ctx.createOscillator();
+      gLfo.frequency.value = 0.085;
+      const gLfoCut = ctx.createGain();
+      gLfoCut.gain.value = 180;
+      gLfo.connect(gLfoCut).connect(gLp.frequency);
+      const gLfoAmp = ctx.createGain();
+      gLfoAmp.gain.value = 0.022;
+      gLfo.connect(gLfoAmp).connect(gGain.gain);
+      gust.start(t0, rand() * 4);
+      gLfo.start(t0);
+
+      const airLeaf = ctx.createBufferSource();
+      airLeaf.buffer = bus.white;
+      airLeaf.loop = true;
+      const aBp = ctx.createBiquadFilter();
+      aBp.type = 'bandpass';
+      aBp.frequency.value = 2100;
+      aBp.Q.value = 0.45;
+      const aGain = ctx.createGain();
+      aGain.gain.value = 0.0055;
+      airLeaf.connect(aBp).connect(aGain).connect(windRoot);
+      const aLfo = ctx.createOscillator();
+      aLfo.frequency.value = 0.062;
+      const aLfoAmp = ctx.createGain();
+      aLfoAmp.gain.value = 0.0028;
+      aLfo.connect(aLfoAmp).connect(aGain.gain);
+      airLeaf.start(t0, rand() * 3);
+      aLfo.start(t0);
+
+      for (const [f, lvl] of [[49.0, 0.0032], [73.5, 0.0018]] as const) {
+        const hum = ctx.createOscillator();
+        hum.type = 'sine';
+        hum.frequency.value = f;
+        const hg2 = ctx.createGain();
+        hg2.gain.value = lvl;
+        hum.connect(hg2).connect(windRoot);
+        hum.start(t0);
+      }
     }
   }
 
@@ -978,6 +1037,77 @@ class Engine implements AudioEngine {
         body.disconnect();
         bg.disconnect();
         release();
+      };
+    }
+  }
+
+  /** Restored Grandeur only: lighter positional mechanical split-flap click for platform departure totems. */
+  platformBoardFlap(x: number, y: number, z: number): void {
+    const bus = this.bus;
+    if (hallVersion !== 'grand' || !bus || !this.started || this.lastHallKeep <= 0.005) return;
+    const { ctx } = bus;
+    const t0 = ctx.currentTime + 0.006;
+    const r = Math.random;
+
+    const p = ctx.createPanner();
+    p.panningModel = 'HRTF';
+    p.distanceModel = 'inverse';
+    p.refDistance = 4.5;
+    p.rolloffFactor = 1.4;
+    p.maxDistance = 85;
+    if (p.positionX) {
+      p.positionX.value = x;
+      p.positionY.value = y;
+      p.positionZ.value = z;
+    } else {
+      (p as unknown as { setPosition(px: number, py: number, pz: number): void }).setPosition(x, y, z);
+    }
+    const out = ctx.createGain();
+    const revSend = ctx.createGain();
+    revSend.gain.value = 0.55;
+    out.connect(p);
+    p.connect(bus.hallDry);
+    p.connect(revSend).connect(bus.hallSend);
+
+    const count = 4 + Math.floor(r() * 3);
+    let remaining = count;
+    for (let i = 0; i < count; i++) {
+      const when = t0 + i * (0.075 + r() * 0.045);
+      const lvl = 0.14 + r() * 0.08;
+
+      const snap = ctx.createBufferSource();
+      snap.buffer = bus.white;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2100 + r() * 1100;
+      bp.Q.value = 2.0;
+      const sg = ctx.createGain();
+      pluck(sg, when, lvl, 0.011 + r() * 0.006, 0.0005);
+      snap.connect(bp).connect(sg).connect(out);
+      snap.start(when, r() * 2, 0.04);
+
+      const spindle = ctx.createOscillator();
+      spindle.type = 'triangle';
+      spindle.frequency.setValueAtTime(520 + r() * 160, when);
+      spindle.frequency.exponentialRampToValueAtTime(240, when + 0.016);
+      const bg = ctx.createGain();
+      pluck(bg, when, lvl * 0.35, 0.016, 0.0005);
+      spindle.connect(bg).connect(out);
+      spindle.start(when);
+      spindle.stop(when + 0.025);
+
+      snap.onended = () => {
+        snap.disconnect();
+        bp.disconnect();
+        sg.disconnect();
+        spindle.disconnect();
+        bg.disconnect();
+        remaining -= 1;
+        if (remaining === 0) {
+          out.disconnect();
+          p.disconnect();
+          revSend.disconnect();
+        }
       };
     }
   }
@@ -1365,12 +1495,26 @@ class Engine implements AudioEngine {
     // Restored Grandeur: smooth hush when stepping inside the carpeted First-Class Lounge behind the glass doors.
     const loungeMix =
       hallVersion === 'grand' && p.y > 4.5 && Math.abs(p.x) < LOUNGE_ROOM.xMax + 0.2 ? smooth(-1.1, -2.5, p.z) : 0;
+    // Restored Grandeur: subtle acoustic warmth inside the Island A & C glass waiting pavilions.
+    let pavilionMix = 0;
+    let windMix = 0;
+    if (hallVersion === 'grand' && p.y > -2 && p.y < 5.5) {
+      for (const pav of PLATFORM_PAVILION_ZONES) {
+        if (p.x > pav.xMin && p.x < pav.xMax && p.z > pav.zMin && p.z < pav.zMax) {
+          pavilionMix = 1;
+          break;
+        }
+      }
+      windMix = (1 - depth) * smooth(354, 415, p.z);
+    }
     this.lastHallKeep = hallKeep;
-    this.hallReverbReturn?.gain.setTargetAtTime(0.85 * (1 - depth) * (1 - 0.72 * loungeMix), now, 0.2);
+    const roomDamp = (1 - 0.72 * loungeMix) * (1 - 0.34 * pavilionMix) * (1 - 0.55 * windMix);
+    this.hallReverbReturn?.gain.setTargetAtTime(0.85 * (1 - depth) * roomDamp, now, 0.22);
     this.deepReverbReturn?.gain.setTargetAtTime(0.68 * depth, now, 0.16);
-    this.hallAmbientGain?.gain.setTargetAtTime((1 - depth) * (1 - 0.65 * loungeMix), now, 0.22);
-    this.hallDryGain?.gain.setTargetAtTime(hallKeep * (1 - 0.55 * loungeMix), now, 0.22);
-    this.hallSendGain?.gain.setTargetAtTime(hallKeep * (1 - 0.78 * loungeMix), now, 0.22);
+    this.hallAmbientGain?.gain.setTargetAtTime((1 - depth) * (1 - 0.65 * loungeMix) * (1 - 0.25 * pavilionMix), now, 0.22);
+    this.hallDryGain?.gain.setTargetAtTime(hallKeep * (1 - 0.55 * loungeMix) * (1 - 0.18 * pavilionMix), now, 0.22);
+    this.hallSendGain?.gain.setTargetAtTime(hallKeep * (1 - 0.78 * loungeMix) * (1 - 0.32 * pavilionMix), now, 0.22);
+    this.belvedereWindGain?.gain.setTargetAtTime(windMix, now, 0.45);
 
     this.scheduleClock(f.time, hallKeep > 0.005);
     for (const v of this.voices) {
