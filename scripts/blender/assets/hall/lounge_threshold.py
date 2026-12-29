@@ -31,13 +31,14 @@ TRI_LIMITS = {
     'lounge:marquee_sign': 4000,
     'lounge:velvet_stanchion_run': 5400,
     'lounge:valet_podium': 6600,
-    'lounge:valet_stand': 6000,
+    'lounge:valet_stand': 6500,
 }
 
-EXTRA_MATS = {'hallLoungeSign', 'hallVelvet', 'hallLedgerPage'}
+EXTRA_MATS = {'hallLoungeSign', 'hallVelvet', 'hallLedgerPage', 'hallWoolCharcoal'}
 V.VALID_MATS.update(EXTRA_MATS)
 V.UV_SCALE.update({
     'hallVelvet': 0.25,
+    'hallWoolCharcoal': 0.45,
 })
 
 
@@ -49,6 +50,7 @@ def make_materials():
     )
     M['hallVelvet'] = V.make_mat('hallVelvet', (0.28, 0.022, 0.036), rough=0.88)
     M['hallLedgerPage'] = V.make_mat('hallLedgerPage', (0.90, 0.85, 0.74), rough=0.86)
+    M['hallWoolCharcoal'] = V.make_mat('hallWoolCharcoal', (0.088, 0.090, 0.096), rough=0.88)
     # Procedural ruled/lettered preview textures ONLY for Cycles lookdev (export_glb uses images=False)
     for tag, bg, ink, accent in (
         ('hallLoungeSign', (0.055, 0.095, 0.105), (0.90, 0.72, 0.32), (0.14, 0.21, 0.20)),
@@ -342,18 +344,22 @@ def build_valet_podium(M):
     # Verde marble inlaid desk slab
     verde_bms.append(V.bevel_box(0.74, 0.52, 0.026, bev=0.005, center=(0, 0, 0.0), xform=xf_desk))
 
-    # Dark walnut cabinet body (open recessed lower shelf at front + framed panels)
+    # Dark walnut cabinet body (open recessed lower shelf at front + framed panels;
+    # every sub-box is deliberately inset to avoid coplanar overlap / black corner normals)
     walnut_bms = [
-        # Solid rear/upper core + side cheeks creating recessed front shelf alcove z=0.22..0.48
-        V.bevel_box(0.56, 0.18, 0.78, bev=0.007, center=(0.0, 0.09, 0.505)),
-        V.bevel_box(0.56, 0.36, 0.12, bev=0.006, center=(0.0, 0.0, 0.175)),   # bottom shelf floor
-        V.bevel_box(0.56, 0.36, 0.42, bev=0.007, center=(0.0, 0.0, 0.705)),   # upper cabinet box
-        V.bevel_box(0.080, 0.352, 0.265, bev=0.005, center=(-0.240, 0.0, 0.365)),
-        V.bevel_box(0.080, 0.352, 0.265, bev=0.005, center=(0.240, 0.0, 0.365)),
+        # Rear backing panel strictly behind the shelf/core (y in [0.095, 0.174])
+        V.bevel_box(0.548, 0.079, 0.768, bev=0.006, center=(0.0, 0.1345, 0.505)),
+        # Bottom shelf plinth box (z in [0.115, 0.235])
+        V.bevel_box(0.560, 0.360, 0.120, bev=0.006, center=(0.0, 0.0, 0.175)),
+        # Upper cabinet box (z in [0.495, 0.905])
+        V.bevel_box(0.560, 0.360, 0.410, bev=0.007, center=(0.0, 0.0, 0.700)),
+        # Inset alcove side cheeks strictly between bottom shelf & upper cabinet (no coplanar faces)
+        V.bevel_box(0.072, 0.340, 0.256, bev=0.005, center=(-0.240, -0.004, 0.365)),
+        V.bevel_box(0.072, 0.340, 0.256, bev=0.005, center=(0.240, -0.004, 0.365)),
         # Recessed front upper raised panel + side raised panels
-        V.bevel_box(0.36, 0.024, 0.28, bev=0.006, center=(0.0, -0.182, 0.705)),
-        V.bevel_box(0.024, 0.22, 0.58, bev=0.006, center=(-0.282, 0.0, 0.52)),
-        V.bevel_box(0.024, 0.22, 0.58, bev=0.006, center=(0.282, 0.0, 0.52)),
+        V.bevel_box(0.36, 0.022, 0.28, bev=0.006, center=(0.0, -0.184, 0.705)),
+        V.bevel_box(0.020, 0.22, 0.58, bev=0.006, center=(-0.286, 0.0, 0.52)),
+        V.bevel_box(0.020, 0.22, 0.58, bev=0.006, center=(0.286, 0.0, 0.52)),
         # Sloped cantilevered walnut desk tray framing the verde marble top
         V.bevel_box(0.78, 0.56, 0.056, bev=0.008, center=(0.0, 0.0, -0.024), xform=xf_desk),
     ]
@@ -505,43 +511,144 @@ def build_valet_stand(M):
     gilt_bms.append(V.revolve_profile([(0.016, 1.695), (0.024, 1.708), (0.010, 1.720)], nseg=10,
                                       xform=Matrix.Translation((0.0, 0.16, 0.0))))
 
-    # Tailored charcoal overcoat draped cleanly on center hanger bar (x = -0.06, y = 0.16)
+    # Curved wooden shoulder hanger with visible brass hook looping over the arched coat rail
     cx_c, cy_c = -0.08, 0.16
+    brass_bms.append(V.sweep_tube([
+        Vector((cx_c, cy_c - 0.020, 1.712)),
+        Vector((cx_c, cy_c, 1.728)),
+        Vector((cx_c, cy_c + 0.022, 1.706)),
+        Vector((cx_c, cy_c, 1.674)),
+        Vector((cx_c, cy_c, 1.635)),
+    ], 0.0045, nseg=6, smooth_samples=3))
+    walnut_bms.append(V.sweep_tube([
+        Vector((cx_c - 0.215, cy_c, 1.568)),
+        Vector((cx_c - 0.110, cy_c, 1.622)),
+        Vector((cx_c, cy_c, 1.640)),
+        Vector((cx_c + 0.110, cy_c, 1.622)),
+        Vector((cx_c + 0.215, cy_c, 1.568)),
+    ], [0.011, 0.014, 0.016, 0.014, 0.011], nseg=7, smooth_samples=3))
+
+    # Tailored 1910s double-breasted matte charcoal wool overcoat
+    wool_bms = []
     coat_bm = bmesh.new()
     c_rings = []
-    nz_c, ns_c = 10, 16
+    nz_c, ns_c = 12, 22
     for i in range(nz_c):
-        t = i / (nz_c - 1)  # 0=collar at z=1.67, 1=hem at z=0.80
-        z_nom = 1.66 - t * 0.86
-        shoulder = V.smoothstep(0.0, 0.30, t)
-        flare = 0.045 * (t ** 1.5)
-        rx = 0.065 + 0.155 * shoulder + flare
-        ry = 0.042 + 0.062 * shoulder + 0.020 * t
+        t = i / (nz_c - 1)  # 0=collar base at z=1.615, 1=hem at z=0.76
+        z_nom = 1.615 - t * 0.855
+        # Defined structured shoulders -> subtle waist taper -> graceful A-line hem flare
+        if t < 0.16:
+            u = t / 0.16
+            rx = 0.088 + 0.132 * (u ** 0.65)
+            ry = 0.056 + 0.048 * (u ** 0.70)
+        else:
+            waist = math.exp(-(((t - 0.44) / 0.20) ** 2))
+            flare = max(0.0, (t - 0.48) / 0.52) ** 1.35
+            rx = 0.220 - 0.028 * waist + 0.052 * flare
+            ry = 0.104 - 0.010 * waist + 0.036 * flare
         row = []
         for j in range(ns_c):
             a = 2 * math.pi * j / ns_c
-            pleat = (0.015 * math.sin(3 * a + t * 0.6) + 0.009 * math.cos(5 * a)) * (t ** 1.2)
-            hem_wave = (0.022 * math.sin(2 * a + 0.3)) * (t ** 2.4)
-            row.append(Vector((cx_c + (rx + pleat) * math.cos(a), cy_c + (ry + pleat * 0.7) * math.sin(a), z_nom + hem_wave)))
+            ca, sa = math.cos(a), math.sin(a)
+            # Soft vertical drapery folds increasing toward the hem
+            pleat = (0.017 * math.sin(3 * a + 0.4 + t * 0.4) + 0.011 * math.cos(5 * a - 0.2)) * (t ** 1.25)
+            # Subtle front V-opening chest placket indentation facing -Y
+            v_open = 0.018 * math.exp(-((ca / 0.22) ** 2)) * (1.0 - V.smoothstep(0.0, 0.34, t)) if sa < -0.55 else 0.0
+            center_seam = 0.008 * math.exp(-((ca / 0.08) ** 2)) * V.smoothstep(0.28, 0.42, t) if sa < -0.65 else 0.0
+            hem_wave = (0.020 * math.sin(2 * a + 0.45) + 0.009 * math.cos(4 * a)) * (t ** 2.3)
+            row.append(Vector((
+                cx_c + (rx + pleat) * ca,
+                cy_c + (ry + pleat * 0.72) * sa + v_open + center_seam,
+                z_nom + hem_wave,
+            )))
         c_rings.append(row)
     V.loft_rings(coat_bm, c_rings, cap_bot=True, cap_top=True)
-    dark_bms.append(coat_bm)
-    for side in (-1.0, 1.0):
-        dark_bms.append(V.sweep_tube([
-            Vector((cx_c + side * 0.160, cy_c - 0.004, 1.52)),
-            Vector((cx_c + side * 0.212, cy_c - 0.010, 1.36)),
-            Vector((cx_c + side * 0.218, cy_c - 0.022, 1.14)),
-            Vector((cx_c + side * 0.200, cy_c - 0.030, 0.94)),
-        ], [0.042, 0.042, 0.036, 0.030], nseg=8, smooth_samples=3))
+    wool_bms.append(coat_bm)
 
-    # Draped cream silk scarf looped loosely over collar with soft asymmetric hanging ends
-    for side, z_end, x_off in ((-1.0, 1.22, -0.055), (1.0, 1.30, 0.062)):
-        cream_bms.append(V.sweep_tube([
-            Vector((cx_c + side * 0.05, cy_c + 0.05, 1.63)),
-            Vector((cx_c + x_off * 1.1, cy_c - 0.06, 1.61)),
-            Vector((cx_c + x_off * 1.25, cy_c - 0.095, 1.46)),
-            Vector((cx_c + x_off * 0.95, cy_c - 0.105, z_end)),
-        ], [0.028, 0.030, 0.026, 0.024], nseg=6, smooth_samples=3))
+    # Upturned folded tailored collar wrapping behind & beside the neck
+    col_pts = [
+        Vector((cx_c - 0.082, cy_c - 0.044, 1.592)),
+        Vector((cx_c - 0.092, cy_c + 0.018, 1.622)),
+        Vector((cx_c, cy_c + 0.068, 1.640)),
+        Vector((cx_c + 0.092, cy_c + 0.018, 1.622)),
+        Vector((cx_c + 0.082, cy_c - 0.044, 1.592)),
+    ]
+    wool_bms.append(V.sweep_tube(col_pts, 0.022, nseg=8, smooth_samples=3))
+    # Twin crisp V-cut notched lapels framing front opening
+    for side in (-1.0, 1.0):
+        wool_bms.append(V.bevel_box(
+            0.072, 0.026, 0.215, bev=0.008,
+            center=(cx_c + side * 0.064, cy_c - 0.092, 1.468),
+            xform=Matrix.Translation((cx_c + side * 0.064, cy_c - 0.092, 1.468))
+            @ Matrix.Rotation(side * 0.24, 4, 'Y')
+            @ Matrix.Rotation(-0.14, 4, 'X')
+            @ Matrix.Translation((-(cx_c + side * 0.064), -(cy_c - 0.092), -1.468)),
+        ))
+    # Crisp front double-breasted overlap placket + 3 pairs of subtle brass buttons
+    wool_bms.append(V.bevel_box(0.056, 0.018, 0.42, bev=0.005, center=(cx_c + 0.010, cy_c - 0.106, 1.155)))
+    for bz in (1.305, 1.185, 1.065):
+        for bx_off in (-0.036, 0.042):
+            brass_bms.append(V.revolve_profile(
+                [(0.010, -0.003), (0.010, 0.003)], nseg=8,
+                xform=Matrix.Translation((cx_c + bx_off, cy_c - 0.118, bz)) @ Matrix.Rotation(math.pi / 2.0, 4, 'X'),
+            ))
+
+    # Naturally separated tapered sleeves tucked cleanly into torso shoulders with turned cuffs
+    for side in (-1.0, 1.0):
+        wool_bms.append(V.sweep_tube([
+            Vector((cx_c + side * 0.168, cy_c + 0.004, 1.540)),
+            Vector((cx_c + side * 0.244, cy_c - 0.008, 1.385)),
+            Vector((cx_c + side * 0.252, cy_c - 0.024, 1.165)),
+            Vector((cx_c + side * 0.232, cy_c - 0.036, 0.945)),
+        ], [0.052, 0.045, 0.037, 0.032], nseg=10, smooth_samples=3))
+        # Turned wool cuff band at sleeve end
+        wool_bms.append(V.sweep_tube([
+            Vector((cx_c + side * 0.238, cy_c - 0.034, 0.975)),
+            Vector((cx_c + side * 0.234, cy_c - 0.038, 0.928)),
+        ], [0.038, 0.037], nseg=10))
+
+    # Flat ribbon-swept cream silk scarf wrapped organically around collar with asymmetric crossover & fringe
+    def scarf_ribbon(pts, width=0.068, thick=0.012):
+        bm_s = bmesh.new()
+        rings_s = []
+        m_s = len(pts)
+        for i, p in enumerate(pts):
+            pv = Vector(p)
+            t_vec = (Vector(pts[1]) - Vector(pts[0])) if i == 0 else ((Vector(pts[-1]) - Vector(pts[-2])) if i == m_s - 1 else (Vector(pts[i + 1]) - Vector(pts[i - 1])))
+            t_vec.normalize()
+            ref = Vector((0, 1, 0)) if abs(t_vec.y) < 0.7 else Vector((0, 0, 1))
+            w_dir = t_vec.cross(ref).normalized()
+            th_dir = w_dir.cross(t_vec).normalized()
+            hw, ht = width * 0.5, thick * 0.5
+            rings_s.append([
+                pv - w_dir * hw - th_dir * ht,
+                pv + w_dir * hw - th_dir * ht,
+                pv + w_dir * hw + th_dir * ht,
+                pv - w_dir * hw + th_dir * ht,
+            ])
+        V.loft_rings(bm_s, rings_s, cap_bot=True, cap_top=True)
+        return bm_s
+
+    scarf_main = [
+        (cx_c - 0.032, cy_c - 0.118, 1.245),
+        (cx_c - 0.048, cy_c - 0.122, 1.375),
+        (cx_c - 0.068, cy_c - 0.108, 1.505),
+        (cx_c - 0.066, cy_c - 0.040, 1.608),
+        (cx_c, cy_c + 0.064, 1.630),
+        (cx_c + 0.072, cy_c - 0.038, 1.605),
+        (cx_c + 0.042, cy_c - 0.114, 1.498),
+        (cx_c - 0.008, cy_c - 0.128, 1.395),
+        (cx_c + 0.018, cy_c - 0.130, 1.292),
+    ]
+    cream_bms.append(scarf_ribbon(scarf_main, width=0.068, thick=0.012))
+    # Soft hanging fringe tassel threads at both scarf ends
+    for fx, fy, fz in ((cx_c - 0.032, cy_c - 0.118, 1.242), (cx_c + 0.018, cy_c - 0.130, 1.289)):
+        for k in range(5):
+            fo = -0.024 + k * 0.012
+            cream_bms.append(V.sweep_tube([
+                Vector((fx + fo, fy, fz)),
+                Vector((fx + fo * 1.1, fy - 0.004, fz - 0.042)),
+            ], 0.0032, nseg=5))
 
     # Vintage Gladstone leather bag + round green hatbox strapped cleanly onto slatted walnut platform (z = 0.195)
     z_plat = 0.195
@@ -603,6 +710,7 @@ def build_valet_stand(M):
     objs.append(V.finalize_mesh('lounge:valet_stand:walnut', V.merge_bms(walnut_bms), M['hallWalnut'], root, sharp_deg=38.0))
     objs.append(V.finalize_mesh('lounge:valet_stand:brass', V.merge_bms(brass_bms), M['hallBrass'], root, sharp_deg=38.0))
     objs.append(V.finalize_mesh('lounge:valet_stand:gilt', V.merge_bms(gilt_bms), M['hallGilt'], root, sharp_deg=40.0))
+    objs.append(V.finalize_mesh('lounge:valet_stand:overcoat', V.merge_bms(wool_bms), M['hallWoolCharcoal'], root, sharp_deg=54.0))
     objs.append(V.finalize_mesh('lounge:valet_stand:dark', V.merge_bms(dark_bms), M['hallLeatherDark'], root, sharp_deg=46.0))
     objs.append(V.finalize_mesh('lounge:valet_stand:cream', V.merge_bms(cream_bms), M['hallFabricCream'], root, sharp_deg=48.0))
     objs.append(V.finalize_mesh('lounge:valet_stand:gladstone', V.merge_bms(cognac_bms), M['hallLeatherCognac'], root, sharp_deg=42.0))

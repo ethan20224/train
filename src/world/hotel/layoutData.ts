@@ -83,9 +83,11 @@ export const RUNNERS: readonly Runner[] = [
 const LV = LOUNGE_ROOM.floorY;
 /** Authored on the west half; mirrored to the east (leather colours swap). */
 const LOUNGE_SYMMETRIC: Piece[] = [
-  // north wall: chesterfields facing south either side of the doors, lamps and side tables
-  { kind: 'sofa', x: -7.0, z: -2.62, yaw: P, level: LV, tint: 'oxblood' },
-  { kind: 'sideTable', x: -4.9, z: -2.62, yaw: 0, level: LV },
+  // north wall: classic chesterfields/side tables omitted in Restored Grandeur (replaced by Reception Foyer + Cloak Alcove)
+  ...(hallVersion === 'grand' ? [] : [
+    { kind: 'sofa', x: -7.0, z: -2.62, yaw: P, level: LV, tint: 'oxblood' } as Piece,
+    { kind: 'sideTable', x: -4.9, z: -2.62, yaw: 0, level: LV } as Piece,
+  ]),
   { kind: 'standardLamp', x: -9.15, z: -2.6, yaw: 0, level: LV },
   { kind: 'palm', x: -13.9, z: -3.1, yaw: 0, level: LV, variant: 11 },
   // side conversation groups either side of the entrance axis: chesterfield, tea table, two wingbacks
@@ -138,7 +140,9 @@ const LOUNGE_EAST: Piece[] = [
   { kind: 'roundTable', x: 9.8, z: -21.2, yaw: 0, level: LV, variant: 1 },
   { kind: 'chair', x: 8.4, z: -22.3, yaw: face(8.4, -22.3, 9.8, -21.2), level: LV, tint: 'oxblood' },
   { kind: 'chair', x: 11.2, z: -20.0, yaw: face(11.2, -20.0, 9.8, -21.2), level: LV, tint: 'oxblood' },
-  { kind: 'centreTable', x: 0, z: -6.6, yaw: 0, level: LV },
+  ...(hallVersion === 'grand' ? [] : [
+    { kind: 'centreTable', x: 0, z: -6.6, yaw: 0, level: LV } as Piece,
+  ]),
   // the writing desk, centred under the middle south window
   { kind: 'desk', x: 0, z: -23.5, yaw: 0, level: LV },
   { kind: 'deskChair', x: 0.15, z: -22.45, yaw: P + 0.18, level: LV, tint: 'green' },

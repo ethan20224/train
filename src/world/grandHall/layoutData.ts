@@ -20,7 +20,16 @@ export type GrandAssetId =
   | 'hall:luggage_cluster'
   | 'hall:porter_trolley'
   | 'hall:floral_vase'
-  | 'hall:cafe_terrace';
+  | 'hall:cafe_terrace'
+  | 'lounge:marquee_sign'
+  | 'lounge:velvet_stanchion_run'
+  | 'lounge:valet_podium'
+  | 'lounge:valet_stand'
+  | 'lounge:checkin_desk'
+  | 'lounge:reception_credenza'
+  | 'lounge:cloak_alcove'
+  | 'lounge:champagne_console'
+  | 'lounge:foyer_centerpiece';
 
 export interface GrandPlacement {
   readonly asset: GrandAssetId;
@@ -118,6 +127,22 @@ export const GRAND_PLACEMENTS: readonly GrandPlacement[] = [
 
   // Outside Coffee & Pastries (east wall x=30, shopfront x=27.2, bay z=38); front (-X) faces into the hall.
   { asset: 'hall:cafe_terrace', x: 26.25, z: 38.0, yaw: -H, level: 0 },
+
+  // ── First-Class Lounge Grand Entrance (Balcony outside, always visible) ────────────────────
+  // Marquee rests squarely on the carved stone doorway cap shelf (y=11.80) against recess z=-0.55.
+  { asset: 'lounge:marquee_sign', x: 0, z: -0.54, yaw: 0, level: 6, y: 11.79 },
+  { asset: 'lounge:velvet_stanchion_run', x: -1.82, z: 3.6, yaw: 0, level: 6 },
+  { asset: 'lounge:velvet_stanchion_run', x: 1.82, z: 3.6, yaw: 0, level: 6 },
+  { asset: 'lounge:valet_podium', x: 2.90, z: 1.25, yaw: -0.28, level: 6 },
+  { asset: 'lounge:valet_stand', x: -2.95, z: 1.25, yaw: 0.25, level: 6 },
+
+  // ── First-Class Lounge Reception Foyer (Interior z < -1.5, culled past z = 40) ─────────────
+  // Low centerpiece keeps the straight-ahead sightline to chandeliers, piano & windows wide open.
+  { asset: 'lounge:foyer_centerpiece', x: 0, z: -6.6, yaw: 0, level: 6 },
+  { asset: 'lounge:checkin_desk', x: 5.45, z: -5.75, yaw: -0.40, level: 6 },
+  { asset: 'lounge:reception_credenza', x: 6.0, z: -2.32, yaw: PI, level: 6 },
+  { asset: 'lounge:cloak_alcove', x: -6.0, z: -2.40, yaw: PI, level: 6 },
+  { asset: 'lounge:champagne_console', x: -5.25, z: -5.75, yaw: 0.40, level: 6 },
 ];
 
 /** Transforms a local offset (lx, lz) by placement yaw into world (x, z). */
@@ -195,6 +220,45 @@ function circlesFor(p: GrandPlacement): GrandObstacle[] {
       out.push(at(p, -2.95, -0.35, 0.42), at(p, 2.95, -0.35, 0.42));
       return out;
     }
+    case 'lounge:marquee_sign':
+      return [];
+    case 'lounge:velvet_stanchion_run':
+      return [
+        at(p, 0, -2.0, 0.22),
+        at(p, 0, -1.0, 0.20),
+        at(p, 0, 0.0, 0.22),
+        at(p, 0, 1.0, 0.20),
+        at(p, 0, 2.0, 0.22),
+      ];
+    case 'lounge:valet_podium':
+      return [at(p, -0.18, 0, 0.30), at(p, 0.18, 0, 0.30)];
+    case 'lounge:valet_stand':
+      return [at(p, -0.24, 0, 0.30), at(p, 0.24, 0, 0.30)];
+    case 'lounge:foyer_centerpiece':
+      return [at(p, 0, 0, 0.84)];
+    case 'lounge:checkin_desk':
+      return [
+        at(p, -1.08, 0.05, 0.46),
+        at(p, -0.36, 0.08, 0.48),
+        at(p, 0.36, 0.08, 0.48),
+        at(p, 1.08, 0.05, 0.46),
+      ];
+    case 'lounge:reception_credenza':
+      return [
+        at(p, -1.05, 0, 0.28),
+        at(p, -0.35, 0, 0.28),
+        at(p, 0.35, 0, 0.28),
+        at(p, 1.05, 0, 0.28),
+      ];
+    case 'lounge:cloak_alcove':
+      return [
+        at(p, -1.0, 0, 0.35),
+        at(p, -0.34, 0, 0.35),
+        at(p, 0.34, 0, 0.35),
+        at(p, 1.0, 0, 0.35),
+      ];
+    case 'lounge:champagne_console':
+      return [at(p, -0.52, 0, 0.32), at(p, 0, 0, 0.32), at(p, 0.52, 0, 0.32)];
   }
 }
 

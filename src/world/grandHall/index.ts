@@ -19,6 +19,8 @@ const FILES = [
   'hall/furniture.glb',
   'hall/botany.glb',
   'hall/vignettes.glb',
+  'hall/lounge_threshold.glb',
+  'hall/lounge_foyer.glb',
 ] as const;
 
 /** Exact glTF-local espresso cup top positions on `hall:cafe_terrace` (reported by @vignettes). */
@@ -359,7 +361,226 @@ function makePaperNewsTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTextur
   return finishTexture(c, renderer);
 }
 
-/** Builds the complete shared material dictionary covering furniture, botany, and vignettes. */
+/** Warm backlit alabaster-glass Beaux-Arts transom sign for the First-Class Lounge doorway. */
+function makeLoungeSignTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+  const W = 1536;
+  const H = 256;
+  const [c, g] = makeCanvas(W, H);
+
+  // Soft warm alabaster backlit glass harmonizing with honey limestone & brass lanterns (matte so no hotspot obscures lettering)
+  const bg = g.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, W * 0.56);
+  bg.addColorStop(0, '#f3e5c6');
+  bg.addColorStop(0.55, '#e8d5ae');
+  bg.addColorStop(1, '#d3ba88');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, H);
+
+  // Refined double antique-bronze/gold hairline border
+  g.strokeStyle = '#6f4f1c';
+  g.lineWidth = 4;
+  g.strokeRect(18, 18, W - 36, H - 36);
+  g.strokeStyle = 'rgba(130, 96, 36, 0.72)';
+  g.lineWidth = 2;
+  g.strokeRect(30, 30, W - 60, H - 60);
+
+  // Subtle Art Deco corner chevrons
+  for (const [cx, cy, sx, sy] of [[30, 30, 1, 1], [W - 30, 30, -1, 1], [30, H - 30, 1, -1], [W - 30, H - 30, -1, -1]] as const) {
+    g.strokeStyle = '#7c5820';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(cx + sx * 36, cy);
+    g.lineTo(cx, cy + sy * 36);
+    g.stroke();
+    g.fillStyle = '#9a7028';
+    g.beginPath();
+    g.arc(cx + sx * 16, cy + sy * 16, 4.5, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // Main title + small-caps subtitle (deep espresso-bronze ink for crisp legibility at distance)
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#1d1206';
+  g.font = `700 84px ${SERIF}`;
+  g.fillText('FIRST CLASS LOUNGE', W / 2, H * 0.44);
+
+  g.fillStyle = '#533915';
+  g.font = `600 24px ${SERIF}`;
+  g.fillText('G R A N D   M E R I D I A N   ·   P R I V A T E   S A L O N', W / 2, H * 0.74);
+
+  return finishTexture(c, renderer);
+}
+
+/** Subtle antique beveled mirror reflection evoking the warm coffered lounge parlor & chandelier glow behind the guest. */
+function makeMirrorParlorTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+  const W = 512;
+  const H = 512;
+  const [c, g] = makeCanvas(W, H);
+
+  // Warm shadowed antique mercury-glass ground reflecting the parlor interior
+  const bg = g.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#5a432a');
+  bg.addColorStop(0.28, '#7a5c38');
+  bg.addColorStop(0.58, '#4a3520');
+  bg.addColorStop(0.70, '#2a1a0e');
+  bg.addColorStop(1, '#1a1109');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, H);
+
+  // Softly reflected coffered ceiling ribs
+  g.strokeStyle = 'rgba(218, 184, 128, 0.22)';
+  g.lineWidth = 6;
+  for (const ry of [52, 118]) {
+    g.beginPath();
+    g.moveTo(0, ry);
+    g.lineTo(W, ry);
+    g.stroke();
+  }
+  for (const rx of [128, 256, 384]) {
+    g.beginPath();
+    g.moveTo(rx, 0);
+    g.lineTo(rx, 148);
+    g.stroke();
+  }
+
+  // Softly reflected arched golden sunlit window & warm chandelier bokeh
+  const wg = g.createRadialGradient(340, 210, 12, 340, 210, 145);
+  wg.addColorStop(0, 'rgba(255, 224, 166, 0.42)');
+  wg.addColorStop(0.5, 'rgba(235, 188, 118, 0.16)');
+  wg.addColorStop(1, 'rgba(235, 188, 118, 0)');
+  g.fillStyle = wg;
+  g.fillRect(0, 0, W, H);
+
+  for (const [bx, by, br, a] of [[156, 98, 42, 0.34], [190, 92, 22, 0.28], [122, 108, 22, 0.26], [380, 165, 28, 0.24]] as const) {
+    const cg = g.createRadialGradient(bx, by, 2, bx, by, br);
+    cg.addColorStop(0, `rgba(255, 232, 178, ${a})`);
+    cg.addColorStop(1, 'rgba(255, 200, 120, 0)');
+    g.fillStyle = cg;
+    g.beginPath();
+    g.arc(bx, by, br, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // Reflected dark walnut wainscot rail line
+  g.fillStyle = 'rgba(225, 188, 116, 0.22)';
+  g.fillRect(0, 345, W, 3);
+
+  // Subtle diagonal glass sheen + beveled antique edge vignette
+  const sh = g.createLinearGradient(0, 0, W, H);
+  sh.addColorStop(0.0, 'rgba(255, 248, 230, 0.09)');
+  sh.addColorStop(0.32, 'rgba(255, 248, 230, 0.0)');
+  sh.addColorStop(0.50, 'rgba(255, 248, 230, 0.07)');
+  sh.addColorStop(0.66, 'rgba(255, 248, 230, 0.0)');
+  sh.addColorStop(1.0, 'rgba(255, 248, 230, 0.04)');
+  g.fillStyle = sh;
+  g.fillRect(0, 0, W, H);
+
+  g.strokeStyle = 'rgba(240, 226, 198, 0.24)';
+  g.lineWidth = 10;
+  g.strokeRect(5, 5, W - 10, H - 10);
+
+  return finishTexture(c, renderer);
+}
+
+/** Open two-page aged parchment First-Class guest register for `hallLedgerPage`. */
+function makeLedgerPageTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 768;
+  const [c, g] = makeCanvas(W, H);
+
+  g.fillStyle = '#f2e6cc';
+  g.fillRect(0, 0, W, H);
+
+  // Subtle central gutter shadow
+  const gut = g.createLinearGradient(W / 2 - 48, 0, W / 2 + 48, 0);
+  gut.addColorStop(0, 'rgba(72, 48, 22, 0)');
+  gut.addColorStop(0.5, 'rgba(54, 34, 14, 0.28)');
+  gut.addColorStop(1, 'rgba(72, 48, 22, 0)');
+  g.fillStyle = gut;
+  g.fillRect(W / 2 - 48, 0, 96, H);
+
+  // Double page frame rules
+  for (const px of [24, W / 2 + 24]) {
+    const pw = W / 2 - 48;
+    g.strokeStyle = 'rgba(116, 40, 36, 0.55)';
+    g.lineWidth = 3;
+    g.strokeRect(px, 30, pw, H - 60);
+    g.strokeStyle = 'rgba(168, 128, 52, 0.55)';
+    g.lineWidth = 1.5;
+    g.strokeRect(px + 8, 38, pw - 16, H - 76);
+  }
+
+  // Left page heading & entries
+  const lx = W * 0.25;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#5a1e1d';
+  g.font = `600 24px ${SERIF}`;
+  g.fillText('GRAND MERIDIAN', lx, 82);
+  g.fillStyle = '#3d2c19';
+  g.font = `500 17px ${SERIF}`;
+  g.fillText('FIRST CLASS REGISTER', lx, 110);
+  g.fillStyle = '#8b662c';
+  g.fillRect(68, 132, W / 2 - 136, 2);
+
+  g.textAlign = 'left';
+  g.fillStyle = '#6c4d28';
+  g.font = `600 14px ${SERIF}`;
+  g.fillText('TIME', 62, 160);
+  g.fillText('GUEST', 132, 160);
+  g.fillText('SUITE', 328, 160);
+
+  const entries: Array<[string, string, string]> = [
+    ['6:18', 'E. Vance', 'Grand Suite 2'],
+    ['6:29', 'H. Mercer', 'Suite 5'],
+    ['6:38', 'C. Valois', 'Grand Suite 1'],
+    ['6:41', 'M. Holloway', 'Suite 8'],
+    ['6:44', 'A. Delacroix', 'Grand Suite 4'],
+  ];
+  for (let i = 0; i < 11; i++) {
+    const ry = 204 + i * 44;
+    g.strokeStyle = 'rgba(120, 94, 58, 0.28)';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(54, ry + 14);
+    g.lineTo(W / 2 - 54, ry + 14);
+    g.stroke();
+    const row = entries[i];
+    if (row) {
+      g.fillStyle = '#322416';
+      g.font = `italic 19px ${SERIF}`;
+      g.fillText(row[0], 62, ry);
+      g.fillText(row[1], 132, ry);
+      g.fillText(row[2], 328, ry);
+    }
+  }
+
+  // Right page fresh ruled guest lines
+  const rx = W * 0.75;
+  g.textAlign = 'center';
+  g.fillStyle = '#5a1e1d';
+  g.font = `600 22px ${SERIF}`;
+  g.fillText('EVENING DEPARTURES', rx, 82);
+  g.fillStyle = '#3d2c19';
+  g.font = `italic 16px ${SERIF}`;
+  g.fillText('The Flagship · Platform FW & FE · 6:55', rx, 110);
+  g.fillStyle = '#8b662c';
+  g.fillRect(W / 2 + 68, 132, W / 2 - 136, 2);
+
+  for (let i = 0; i < 11; i++) {
+    const ry = 204 + i * 44;
+    g.strokeStyle = 'rgba(120, 94, 58, 0.28)';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(W / 2 + 54, ry + 14);
+    g.lineTo(W - 54, ry + 14);
+    g.stroke();
+  }
+
+  return finishTexture(c, renderer);
+}
+
+/** Builds the complete shared material dictionary covering furniture, botany, vignettes, and lounge assets. */
 function makeHallMaterialMap(ctx: BuildContext): {
   mats: Record<string, THREE.MeshStandardMaterial>;
   palmMat: THREE.MeshStandardMaterial;
@@ -371,6 +592,9 @@ function makeHallMaterialMap(ctx: BuildContext): {
   const leatherTex = makeLeatherTexture(renderer);
   const mapTex = makeMapPanelTexture(renderer);
   const newsTex = makePaperNewsTexture(renderer);
+  const loungeSignTex = makeLoungeSignTexture(renderer);
+  const ledgerTex = makeLedgerPageTexture(renderer);
+  const mirrorTex = makeMirrorParlorTexture(renderer);
 
   const env = (name: string, p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial =>
     tagHallEnv(new THREE.MeshStandardMaterial({ name, ...p }));
@@ -450,9 +674,9 @@ function makeHallMaterialMap(ctx: BuildContext): {
     hallGlass,
     hallGreenGlass,
     hallLeatherOxblood: leather('hallLeatherOxblood', 0x5c1a1e, 0.36),
-    hallLeatherGreen: leather('hallLeatherGreen', 0x19422e, 0.38),
-    hallLeatherCognac: leather('hallLeatherCognac', 0x8b4c24, 0.42),
-    hallLeatherDark: leather('hallLeatherDark', 0x241a14, 0.44),
+    hallLeatherGreen: leather('hallLeatherGreen', 0x22563c, 0.38),
+    hallLeatherCognac: leather('hallLeatherCognac', 0x9c5a2c, 0.40),
+    hallLeatherDark: leather('hallLeatherDark', 0x2c2018, 0.44),
     hallFabricCream: env('hallFabricCream', { color: 0xe9dec4, roughness: 0.86, metalness: 0, envMapIntensity: 0.4 }),
     hallFabricBurgundy: env('hallFabricBurgundy', { color: 0x5d141c, roughness: 0.88, metalness: 0, envMapIntensity: 0.4 }),
     hallPorcelain: env('hallPorcelain', { color: 0xf4eee0, roughness: 0.18, metalness: 0, envMapIntensity: 1.15 }),
@@ -476,12 +700,60 @@ function makeHallMaterialMap(ctx: BuildContext): {
       metalness: 0,
       envMapIntensity: 0.3,
     }),
+    hallLoungeSign: new THREE.MeshStandardMaterial({
+      name: 'hallLoungeSign',
+      map: loungeSignTex,
+      emissiveMap: loungeSignTex,
+      emissive: new THREE.Color(0xffe0a8),
+      emissiveIntensity: 0.36,
+      roughness: 0.78,
+      metalness: 0.0,
+    }),
+    hallLedgerPage: env('hallLedgerPage', {
+      map: ledgerTex,
+      roughness: 0.88,
+      metalness: 0,
+      envMapIntensity: 0.25,
+    }),
+    hallVelvet: env('hallVelvet', { color: 0x6c141d, roughness: 0.90, metalness: 0, envMapIntensity: 0.35 }),
+    hallSilver: env('hallSilver', { color: 0xe6e8ec, metalness: 1.0, roughness: 0.24, envMapIntensity: 1.15 }),
+    hallCrystal: new THREE.MeshStandardMaterial({
+      name: 'hallCrystal',
+      color: 0xf6fbff,
+      transparent: true,
+      opacity: 0.38,
+      roughness: 0.08,
+      metalness: 0.12,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    hallMirror: env('hallMirror', {
+      map: mirrorTex,
+      emissiveMap: mirrorTex,
+      emissive: new THREE.Color(0xffdfa8),
+      emissiveIntensity: 0.32,
+      color: 0xd8cdb8,
+      metalness: 0.45,
+      roughness: 0.14,
+      envMapIntensity: 0.9,
+    }),
+    hallWoolCharcoal: env('hallWoolCharcoal', { color: 0x42464f, roughness: 0.88, metalness: 0, envMapIntensity: 0.42 }),
+    hallWoolCamel: env('hallWoolCamel', { color: 0xa67c4f, roughness: 0.88, metalness: 0, envMapIntensity: 0.32 }),
+    hallWoolNavy: env('hallWoolNavy', { color: 0x283a5e, roughness: 0.88, metalness: 0, envMapIntensity: 0.36 }),
   };
+
+  // Satin-honed cream marble for sunlit interior lounge foyer pieces (prevents blinding low-sun specular bloom)
+  const hallCreamInterior = kit.cream.clone();
+  hallCreamInterior.name = 'hallCreamInterior';
+  hallCreamInterior.roughness = 0.52;
+  hallCreamInterior.metalness = 0;
+  hallCreamInterior.envMapIntensity = 0.38;
+  mats.hallCreamInterior = hallCreamInterior;
 
   return { mats, palmMat: hallPalmFrond };
 }
 
-const NO_SHADOW_MATS = new Set(['hallOpal', 'hallBulb', 'hallGlass', 'hallGreenGlass', 'hallMapPanel']);
+const NO_SHADOW_MATS = new Set(['hallOpal', 'hallBulb', 'hallGlass', 'hallGreenGlass', 'hallMapPanel', 'hallCrystal', 'hallLoungeSign']);
 
 /** Transforms local `(lx, ly, lz)` by a `GrandPlacement` to world `[x, y, z]`. */
 function localToWorld(p: GrandPlacement, local: readonly [number, number, number]): [number, number, number] {
@@ -551,12 +823,22 @@ export async function buildGrandHallDressing(ctx: BuildContext): Promise<GrandHa
     }),
   );
 
-  // 4. Group placements by asset ID and emit GPU InstancedMeshes for every sub-mesh
-  const byAsset = new Map<GrandAssetId, GrandPlacement[]>();
+  // 4. Group placements by (asset ID, interior foyer cull bucket) and emit GPU InstancedMeshes
+  const loungeFoyerGroup = new THREE.Group();
+  loungeFoyerGroup.name = 'loungeFoyerDressing';
+  loungeFoyerGroup.userData[NO_HALL_CAPTURE] = true;
+  root.add(loungeFoyerGroup);
+  updaters.push((f) => {
+    loungeFoyerGroup.visible = f.camera.position.z < 40;
+  });
+
+  const byBucket = new Map<string, { asset: GrandAssetId; interior: boolean; list: GrandPlacement[] }>();
   for (const p of GRAND_PLACEMENTS) {
-    const list = byAsset.get(p.asset) ?? [];
-    list.push(p);
-    byAsset.set(p.asset, list);
+    const interior = p.z < -1.5;
+    const key = `${interior ? 'in' : 'out'}:${p.asset}`;
+    const entry = byBucket.get(key) ?? { asset: p.asset, interior, list: [] };
+    entry.list.push(p);
+    byBucket.set(key, entry);
   }
 
   const dummy = new THREE.Matrix4();
@@ -566,7 +848,7 @@ export async function buildGrandHallDressing(ctx: BuildContext): Promise<GrandHa
   const scale = new THREE.Vector3(1, 1, 1);
   const yAxis = new THREE.Vector3(0, 1, 0);
 
-  for (const [assetId, list] of byAsset) {
+  for (const { asset: assetId, interior, list } of byBucket.values()) {
     const src = nodes.get(assetId);
     if (!src) {
       console.warn(`[grandHall] missing GLB node "${assetId}" (have: ${[...nodes.keys()].join(', ')})`);
@@ -579,12 +861,12 @@ export async function buildGrandHallDressing(ctx: BuildContext): Promise<GrandHa
 
     for (const { mesh, relMatrix } of parts) {
       const matName = String(mesh.userData.mat ?? (mesh.material as THREE.Material)?.name ?? '');
-      const mat = mats[matName] ?? mats.hallWalnut!;
+      const resolvedMat = interior && matName === 'hallCream' ? mats.hallCreamInterior! : (mats[matName] ?? mats.hallWalnut!);
       if (!mats[matName]) {
         console.warn(`[grandHall] unknown mat "${matName}" on ${assetId}/${mesh.userData.name ?? mesh.name}; using hallWalnut`);
       }
 
-      const inst = new THREE.InstancedMesh(mesh.geometry, mat, list.length);
+      const inst = new THREE.InstancedMesh(mesh.geometry, resolvedMat, list.length);
       inst.name = `${assetId}:${mesh.userData.name ?? mesh.name}`;
       inst.userData[NO_HALL_CAPTURE] = true;
       const casts = !NO_SHADOW_MATS.has(matName);
@@ -604,7 +886,7 @@ export async function buildGrandHallDressing(ctx: BuildContext): Promise<GrandHa
       assetGroup.add(inst);
     }
 
-    root.add(assetGroup);
+    (interior ? loungeFoyerGroup : root).add(assetGroup);
   }
 
   // 5. Rising sunlit coffee steam wisps above café terrace cups + Coffee & Pastries espresso machine

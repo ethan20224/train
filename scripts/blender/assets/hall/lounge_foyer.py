@@ -40,8 +40,8 @@ import common as C  # noqa: E402
 
 TRI_LIMITS = {
     'lounge:checkin_desk': 10500,
-    'lounge:reception_credenza': 6500,
-    'lounge:cloak_alcove': 8200,
+    'lounge:reception_credenza': 7500,
+    'lounge:cloak_alcove': 15000,
     'lounge:champagne_console': 5800,
     'lounge:foyer_centerpiece': 5200,
 }
@@ -421,34 +421,35 @@ def add_curved_wall_loft(bm, x_fn, y_front_fn, y_back_fn, z0, z1, nx=20, uv_scal
     loft_rings(bm, [ring_b, ring_t], cap_bot=cap_bot, cap_top=cap_top, uv_scale=uv_scale)
 
 
-def add_tailored_overcoat(bm_coat, bm_scarf, bm_brass, hanger_top, yaw=0.0, coat_len=1.06, has_scarf=False, seed=0.0):
-    """Sculpted hanging tailored wool overcoat on a curved brass hanger with optional silk scarf & claim tag."""
+def add_tailored_overcoat(bm_coat, bm_scarf, bm_brass, bm_wood, hanger_top, yaw=0.0, coat_len=1.06, has_scarf=False, seed=0.0):
+    """Sculpted hanging tailored wool overcoat on a curved wood-and-brass shoulder hanger with claim tag & ribbon scarf."""
     xf = Matrix.Translation(hanger_top) @ Matrix.Rotation(yaw, 4, 'Z')
-    # Brass hanger hook looping over z=0 coat rail (center at local z=0, shoulders drop to -0.10)
+    # Brass hanger hook looping over z=0 coat rail (prominent & clearly visible above shoulders)
     hook_pts = catmull_rom([
-        Vector((0.0, -0.018, 0.015)),
-        Vector((0.0, 0.0, 0.032)),
-        Vector((0.0, 0.022, 0.010)),
+        Vector((0.0, -0.020, 0.026)),
+        Vector((0.0, 0.0, 0.044)),
+        Vector((0.0, 0.024, 0.012)),
         Vector((0.0, 0.0, -0.028)),
-        Vector((0.0, 0.0, -0.068)),
+        Vector((0.0, 0.0, -0.072)),
     ], subs=2)
-    _sweep(bm_brass, [xf @ p for p in hook_pts], 0.0042, nseg=6)
-    # Curved hanger shoulders
-    bar_pts = [xf @ Vector((x, 0.0, -0.072 - 0.055 * (x / 0.21) ** 2)) for x in (-0.20, -0.10, 0.0, 0.10, 0.20)]
-    _sweep(bm_brass, bar_pts, 0.007, nseg=6)
-    # Tiny hanging brass claim-tag disc off the left side of the hanger hook
-    tag_xf = xf @ Matrix.Translation((0.035, -0.024, -0.052)) @ Matrix.Rotation(math.pi / 2, 4, 'X')
-    add_revolved(bm_brass, [(0.014, -0.0015), (0.014, 0.0015)], nseg=8, xform=tag_xf)
+    _sweep(bm_brass, [xf @ p for p in hook_pts], 0.0052, nseg=6)
+    # Visible curved wooden shoulder hanger cradling the coat collar
+    bar_pts = [xf @ Vector((x, 0.0, -0.074 - 0.058 * (x / 0.22) ** 2)) for x in (-0.215, -0.11, 0.0, 0.11, 0.215)]
+    _sweep(bm_wood, bar_pts, 0.013, nseg=7, uv_scale=UV_WOOD)
+    # Prominent gleaming oval brass claim-tag disc hanging neatly off the front of the hook
+    tag_xf = xf @ Matrix.Translation((0.028, -0.030, -0.046)) @ Matrix.Rotation(math.pi / 2, 4, 'X')
+    add_revolved(bm_brass, [(0.022, -0.0022), (0.022, 0.0022)], nseg=12, xform=tag_xf)
+    _sweep(bm_brass, [xf @ Vector((0.0, -0.006, -0.010)), xf @ Vector((0.024, -0.028, -0.028))], 0.0022, nseg=5)
 
-    # Coat body lofted hanging downward from collar (rounded tailored shoulders, front lapel crease & A-line hem)
-    nseg = 18
+    # Coat body lofted hanging downward from collar (structured shoulders, waist taper, crisp A-line hem folds)
+    nseg = 20
     levels = [
-        (-0.072, 0.076, 0.056, 0.00),
-        (-0.118, 0.205, 0.084, 0.03),
-        (-0.240, 0.198, 0.102, 0.06),
-        (-0.480, 0.184, 0.110, 0.09),
-        (-0.740, 0.214, 0.128, 0.12),
-        (-0.078 - coat_len, 0.244, 0.148, 0.16),
+        (-0.088, 0.082, 0.058, 0.00),
+        (-0.132, 0.210, 0.082, 0.03),
+        (-0.260, 0.194, 0.098, 0.05),
+        (-0.480, 0.178, 0.106, 0.09),
+        (-0.740, 0.212, 0.128, 0.13),
+        (-0.092 - coat_len, 0.242, 0.148, 0.18),
     ]
     rings = []
     for lz, rx, ry, pleat_amp in levels:
@@ -458,44 +459,55 @@ def add_tailored_overcoat(bm_coat, bm_scarf, bm_brass, hanger_top, yaw=0.0, coat
             ca, sa = math.cos(a), math.sin(a)
             pl = 1.0 + pleat_amp * math.sin(a * 5.0 + seed)
             px = rx * ca * pl
-            # Subtle vertical front coat-opening placket indent facing -Y (sa < 0)
-            lapel = 0.016 * math.exp(-((ca / 0.18) ** 2)) if (sa < -0.6 and lz < -0.15) else 0.0
+            lapel = 0.018 * math.exp(-((ca / 0.18) ** 2)) if (sa < -0.6 and lz < -0.14) else 0.0
             py = ry * sa * (1.0 + 0.06 * math.cos(a * 3.0 + seed * 1.7)) + lapel
             row.append(xf @ Vector((px, py, lz)))
         rings.append(row)
     loft_rings(bm_coat, rings, cap_bot=True, cap_top=True, uv_scale=UV_FABRIC)
 
-    # Twin sculpted tapered sleeves draping down gently beside torso
+    # Upturned tailored collar band framing the wooden hanger neck
+    col_pts = catmull_rom([
+        Vector((-0.072, -0.042, -0.105)),
+        Vector((-0.082, 0.018, -0.080)),
+        Vector((0.0, 0.060, -0.070)),
+        Vector((0.082, 0.018, -0.080)),
+        Vector((0.072, -0.042, -0.105)),
+    ], subs=2)
+    _sweep(bm_coat, [xf @ p for p in col_pts], 0.020, nseg=7, uv_scale=UV_FABRIC)
+
+    # Separated tapered sleeves draping gently beside torso with turned cuffs
     for sgn in (-1.0, 1.0):
         sl_pts = catmull_rom([
-            Vector((sgn * 0.185, 0.005, -0.135)),
-            Vector((sgn * 0.222, -0.018, -0.340)),
-            Vector((sgn * 0.208, -0.042, -0.580)),
-            Vector((sgn * 0.194, -0.056, -0.710)),
+            Vector((sgn * 0.190, 0.004, -0.145)),
+            Vector((sgn * 0.236, -0.018, -0.345)),
+            Vector((sgn * 0.224, -0.044, -0.585)),
+            Vector((sgn * 0.206, -0.058, -0.715)),
         ], subs=2)
-        sl_rads = [0.052, 0.050, 0.046, 0.042, 0.038, 0.035, 0.032]
+        sl_rads = [0.050, 0.048, 0.044, 0.040, 0.036, 0.033, 0.030]
         _sweep(bm_coat, [xf @ p for p in sl_pts], sl_rads[:len(sl_pts)], nseg=8, uv_scale=UV_FABRIC)
+        _sweep(bm_coat, [xf @ Vector((sgn * 0.208, -0.056, -0.692)), xf @ Vector((sgn * 0.204, -0.060, -0.728))],
+               [0.035, 0.034], nseg=8, uv_scale=UV_FABRIC)
 
-    # Tailored folded wool lapel collar & twin brass buttons along front placket
+    # Tailored folded notched lapels & twin rows of small brass buttons along front placket
     for sgn in (-1.0, 1.0):
-        add_bevel_box(bm_coat, 0.064, 0.046, 0.165, (sgn * 0.052, -0.072, -0.175),
-                      bevel=0.012, rot=(0.08, sgn * 0.24, sgn * 0.12), uv_scale=UV_FABRIC, xform=xf)
-    for bz in (-0.34, -0.49, -0.64):
-        add_revolved(bm_brass, [(0.008, -0.003), (0.008, 0.003)], nseg=6,
+        add_bevel_box(bm_coat, 0.064, 0.038, 0.175, (sgn * 0.052, -0.076, -0.185),
+                      bevel=0.011, rot=(0.08, sgn * 0.24, sgn * 0.12), uv_scale=UV_FABRIC, xform=xf)
+    for bz in (-0.34, -0.48, -0.62):
+        add_revolved(bm_brass, [(0.0085, -0.003), (0.0085, 0.003)], nseg=6,
                      xform=xf @ Matrix.Translation((0.022, -0.106, bz)) @ Matrix.Rotation(math.pi / 2, 4, 'X'))
 
-    # Optional gracefully draped cream silk scarf curving softly over lapel
+    # Organically ribbon-draped cream silk scarf curving over collar with asymmetric crossover
     if has_scarf:
         sc_pts = catmull_rom([
-            Vector((-0.048, -0.098, -0.42)),
-            Vector((-0.066, -0.112, -0.26)),
-            Vector((-0.058, -0.072, -0.088)),
-            Vector((0.0, 0.058, -0.070)),
-            Vector((0.058, -0.072, -0.088)),
-            Vector((0.068, -0.116, -0.24)),
-            Vector((0.044, -0.102, -0.46)),
+            Vector((-0.038, -0.106, -0.46)),
+            Vector((-0.058, -0.116, -0.28)),
+            Vector((-0.062, -0.080, -0.105)),
+            Vector((0.0, 0.058, -0.074)),
+            Vector((0.066, -0.076, -0.105)),
+            Vector((0.032, -0.120, -0.255)),
+            Vector((-0.008, -0.124, -0.405)),
         ], subs=2)
-        _sweep(bm_scarf, [xf @ p for p in sc_pts], 0.022, rect_aspect=(1.45, 0.34), uv_scale=UV_FABRIC)
+        _sweep(bm_scarf, [xf @ p for p in sc_pts], 0.028, rect_aspect=(1.65, 0.26), uv_scale=UV_FABRIC)
 
 
 def add_furled_umbrella(bm_cloth, bm_wood, bm_brass, base_pt, top_pt):
@@ -841,22 +853,33 @@ def build_reception_credenza(M):
     add_bevel_box(bm_wood, 2.74, 0.024, 0.980, (0, 0.248, 1.410), bevel=0.004, uv_scale=UV_WOOD)
     # Center solid backing panel behind mirror
     add_bevel_box(bm_wood, 1.12, 0.255, 0.980, (0, 0.125, 1.410), bevel=0.006, uv_scale=UV_WOOD)
-    # Side wings dividers & open cubbies (left x in [-1.30,-0.56], right x in [0.56,1.30])
+    # Side wings: dark Verde marble backing + crisp 3x4 cubby grid + forward brass suite keys & wax-sealed envelopes + cornice gallery light!
     for sgn in (-1.0, 1.0):
+        # Rich verde marble recess lining behind the cubbies so brass fobs & cream mail pop vividly
+        add_bevel_box(bm_verde, 0.735, 0.014, 0.945, (sgn * 0.93, 0.228, 1.400), bevel=0.002, uv_scale=UV_MARBLE)
         for dx in (0.56, 0.805, 1.05, 1.295):
-            add_bevel_box(bm_wood, 0.020, 0.255, 0.955, (sgn * dx, 0.118, 1.400), bevel=0.003, uv_scale=UV_WOOD)
-        for sz in (1.23, 1.54):
-            add_bevel_box(bm_wood, 0.74, 0.245, 0.018, (sgn * 0.93, 0.118, sz), bevel=0.002, uv_scale=UV_WOOD)
-        # Brass guard wires & hanging suite key-fobs + envelopes inside open pigeonholes!
-        for gz in (1.02, 1.33, 1.64):
-            _sweep(bm_brass, [Vector((sgn * 0.57, 0.008, gz)), Vector((sgn * 1.28, 0.008, gz))], 0.0038, nseg=6)
-        for row_z in (1.20, 1.51, 1.82):
-            for col_x in (0.68, 0.93, 1.17):
-                # Brass hanging key fob disc + stem hook
-                add_revolved(bm_brass, [(0.014, -0.003), (0.014, 0.003)], nseg=8,
-                             xform=Matrix.Translation((sgn * col_x, 0.16, row_z - 0.045)) @ Matrix.Rotation(math.pi / 2, 4, 'X'))
-                if int((col_x + row_z) * 10) % 2 == 0:
-                    add_bevel_box(bm_paper, 0.15, 0.012, 0.105, (sgn * col_x, 0.085, row_z - 0.20), bevel=0.001, rot=(-0.14, 0, sgn * 0.06), uv_scale=UV_PAPER)
+            add_bevel_box(bm_wood, 0.020, 0.240, 0.955, (sgn * dx, 0.110, 1.400), bevel=0.003, uv_scale=UV_WOOD)
+        for sz in (1.16, 1.40, 1.64):
+            add_bevel_box(bm_wood, 0.74, 0.230, 0.018, (sgn * 0.93, 0.110, sz), bevel=0.002, uv_scale=UV_WOOD)
+        # Front brass guard wires across all 4 rows
+        for gz in (0.99, 1.23, 1.47, 1.71):
+            _sweep(bm_brass, [Vector((sgn * 0.57, 0.005, gz)), Vector((sgn * 1.28, 0.005, gz))], 0.0038, nseg=6)
+        # Prominent forward brass suite key-fobs + key stems & alternating wax-sealed cream envelopes
+        for r_idx, row_top in enumerate((1.15, 1.39, 1.63, 1.87)):
+            for c_idx, col_x in enumerate((0.682, 0.928, 1.172)):
+                # Hook + ring + sculpted oval brass key fob brought clearly forward (y = 0.075)
+                hook_z = row_top - 0.014
+                _sweep(bm_brass, [Vector((sgn * col_x, 0.095, hook_z)), Vector((sgn * col_x, 0.075, hook_z - 0.032))], 0.0028, nseg=5)
+                fob_xf = Matrix.Translation((sgn * col_x, 0.075, hook_z - 0.056)) @ Matrix.Rotation(math.pi / 2, 4, 'X')
+                add_revolved(bm_gilt, [(0.018, -0.0035), (0.018, 0.0035)], nseg=10, xform=fob_xf)
+                # Key blade hanging beside fob
+                add_bevel_box(bm_brass, 0.005, 0.004, 0.048, (sgn * (col_x + 0.012), 0.075, hook_z - 0.068), bevel=0.001)
+                if (r_idx + c_idx) % 2 == 0:
+                    add_bevel_box(bm_paper, 0.145, 0.010, 0.098, (sgn * col_x, 0.092, row_top - 0.175),
+                                  bevel=0.001, rot=(-0.18, 0, sgn * 0.06), uv_scale=UV_PAPER)
+        # Slim brass gallery light hood + glowing bulb bar tucked under each wing's upper cornice
+        _sweep(bm_brass, [Vector((sgn * 0.62, -0.042, 1.898)), Vector((sgn * 1.24, -0.042, 1.898))], 0.016, nseg=8)
+        _sweep(bm_bulb, [Vector((sgn * 0.64, -0.036, 1.884)), Vector((sgn * 1.22, -0.036, 1.884))], 0.0075, nseg=6)
 
     # ---- C. Stepped Beaux-Arts arched pediment crown peaking at exact z = 2.050m ----
     cap_rings = []
@@ -952,19 +975,21 @@ def build_cloak_alcove(M):
     add_bevel_box(bm_wood, 2.80, 0.70, 0.044, (0, -0.010, 2.128), bevel=0.007, uv_scale=UV_WOOD)
     add_bevel_box(bm_brass, 2.76, 0.018, 0.016, (0, -0.342, 2.078), bevel=0.002)
 
-    # ---- B. Polished brass coat rail (z = 1.66) + 5 tailored wool overcoats & silk scarves ----
+    # ---- B. Polished brass coat rail (z = 1.66) + 6 layered angled wool overcoats & silk scarves ----
     _sweep(bm_brass, [Vector((-1.31, 0.06, 1.66)), Vector((0.86, 0.06, 1.66))], 0.015, nseg=8)
     # Divider upright separating coat rail from right-side umbrella stand
     add_bevel_box(bm_wood, 0.036, 0.56, 1.98, (0.87, 0.05, 1.07), bevel=0.005, uv_scale=UV_WOOD)
+    # Authentic cloakroom 3/4-angled hanger yaw so every coat shows collar, lapel, sleeve & brass claim tag with ZERO overlap
     coats = [
-        (-1.02, 0.14, 1.08, bm_char, True, 0.2),
-        (-0.62, -0.10, 1.02, bm_camel, False, 1.1),
-        (-0.22, 0.08, 1.10, bm_burg, True, 2.3),
-        (0.18, -0.12, 1.04, bm_navy, False, 3.0),
-        (0.56, 0.10, 1.06, bm_char, False, 4.1),
+        (-1.02, 1.12, 1.08, bm_char, True, 0.2),
+        (-0.71, 1.18, 0.99, bm_camel, False, 1.1),
+        (-0.40, 1.10, 1.10, bm_burg, True, 2.3),
+        (-0.08, 1.22, 1.03, bm_navy, False, 3.0),
+        (0.24, 1.14, 1.07, bm_char, False, 4.1),
+        (0.55, 1.20, 0.96, bm_camel, False, 5.2),
     ]
     for cx, yaw, clen, cbm, scarf, sd in coats:
-        add_tailored_overcoat(cbm, bm_cream, bm_brass, Vector((cx, 0.06, 1.66)),
+        add_tailored_overcoat(cbm, bm_cream, bm_brass, bm_wood, Vector((cx, 0.06, 1.66)),
                               yaw=yaw, coat_len=clen, has_scarf=scarf, seed=sd)
 
     # ---- C. Upper slatted brass hat rack (z = 1.84) holding 2 fedoras & folded leather gloves ----

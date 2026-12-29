@@ -294,10 +294,10 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
     const keyFill = new THREE.PointLight(0xffcf88, 11, 14, 1.15);
     keyFill.name = 'conciergeKeyFill';
     keyFill.position.set(20, 4.45, 9.8);
-    // subtle overhead brass marquee wash from the balcony side
-    const marqueeGlow = new THREE.PointLight(0xffcf88, 7, 7.5, 1.6);
+    // soft warm overhead marquee wash pulled forward so it never blows out the sign lettering
+    const marqueeGlow = new THREE.PointLight(0xffcf88, 3.2, 7.5, 1.6);
     marqueeGlow.name = 'loungeMarqueeGlow';
-    marqueeGlow.position.set(0, 11.45, 0.95);
+    marqueeGlow.position.set(0, 12.85, 1.45);
     root.add(keyFill, marqueeGlow);
   }
 
