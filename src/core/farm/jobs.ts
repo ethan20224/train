@@ -10,7 +10,7 @@ import type { ForestJob } from '../../world/metro/forest';
  * same function its builder falls back on.
  */
 export type JobName = StoneJob | SoundJob | SectionJob | CavernJob | ForestJob | `train/${DesignId}`
-  | 'hall/concourse' | 'hall/hotel' | 'hall/shops' | 'hall/safety' | 'flagship/body' | 'void/discGlass' | 'void/escalators' | 'deep/escalators' | 'void/city' | 'stream/water';
+  | 'hall/concourse' | 'hall/hotel' | 'hall/shops' | 'hall/safety/classic' | 'hall/safety/grand' | 'flagship/body' | 'void/discGlass' | 'void/escalators' | 'deep/escalators' | 'void/city' | 'stream/water';
 
 type Work = (name: never) => Promise<unknown>;
 /** A table of jobs in a module of its own. */
@@ -22,7 +22,8 @@ const ONE: Record<string, Work> = {
   'hall/concourse': async () => (await import('../../world/concourse')).concourseShapes(),
   'hall/hotel': async () => (await import('../../world/hotel')).hotelShapes(),
   'hall/shops': async () => (await import('../../world/shops')).shopShapes(),
-  'hall/safety': async () => (await import('../../world/safety')).safetyShapes(),
+  'hall/safety/classic': async () => (await import('../../world/safety')).safetyShapesClassic(),
+  'hall/safety/grand': async () => (await import('../../world/safety')).safetyShapesGrand(),
   'flagship/body': async () => (await import('../../flagship/exterior/body')).bodyShapes(),
   'void/discGlass': async () => (await import('../../world/metro/discGlass')).discGlassShapes(),
   'void/city': async () => (await import('../../world/metro/threshold/centrepieces/city')).cityShapes(),

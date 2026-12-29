@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PLATFORM_END, PLATFORM_SAFETY as PS, platformEdges } from '../../layout';
+import { PLATFORM_END, PLATFORM_SAFETY as PS, TRACKS, platformEdges } from '../../layout';
 
 /** Platform faces carrying an edge strip (index = platformEdges() index; F has one on each of FW / FE). */
 const EDGES = platformEdges();
@@ -40,21 +40,69 @@ void main() {
   #include <fog_fragment>
 }`;
 
+const VERT_GRAND = /* glsl */ `
+#include <fog_pars_vertex>
+uniform vec4 uCol[${EDGES.length}];
+attribute float aEdge;
+attribute float aKind;
+varying vec2 vUv;
+varying vec4 vCol;
+varying float vKind;
+void main() {
+  vUv = uv;
+  vCol = uCol[int(aEdge + 0.5)];
+  vKind = aKind;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`;
+
+const FRAG_GRAND = /* glsl */ `
+#include <fog_pars_fragment>
+varying vec2 vUv;
+varying vec4 vCol;
+varying float vKind;
+void main() {
+  float c = abs(vUv.x - 0.5) * 2.0;
+  float rgbScale;
+  float a;
+  if (vKind > 0.5) {
+    // Flagship recessed brass channel (0.16 m inner slot sits at c = 0.44 inside the 0.36 m strip):
+    // crisp warm champagne-gold filament inside the channel with a faint stone-graze spill outside.
+    float slot = 1.0 - smoothstep(0.32, 0.46, c);
+    float core = 1.0 - smoothstep(0.14, 0.34, c);
+    float spill = pow(max(0.0, 1.0 - c), 3.4) * 0.22;
+    rgbScale = core * 1.05 + slot * 0.32 + spill * vCol.a;
+    a = clamp(core * 0.92 + slot * 0.28 + spill * vCol.a, 0.0, 1.0);
+  } else {
+    float core = 1.0 - smoothstep(0.11, 0.20, c);
+    float halo = pow(max(0.0, 1.0 - c), 2.8);
+    rgbScale = core + halo * 0.32 * vCol.a;
+    a = clamp(core * 0.9 + halo * 0.35 * vCol.a, 0.0, 1.0);
+  }
+  gl_FragColor = vec4(vCol.rgb * rgbScale, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`;
+
 export interface EdgeLight {
   mesh: THREE.Mesh;
   uCol: THREE.Vector4[];
 }
 
 /** One mesh (one draw call) holding every edge strip; per-edge colour/intensity lives in a uniform array. */
-export function buildEdgeLight(): EdgeLight {
+export function buildEdgeLight(grand = false): EdgeLight {
   const n = EDGES.length;
   const pos = new Float32Array(n * 4 * 3);
   const uv = new Float32Array(n * 4 * 2);
   const edge = new Float32Array(n * 4);
+  const kind = grand ? new Float32Array(n * 4) : null;
   const idx: number[] = [];
-  const W = 0.5;
-  const y = 0.012;
+  const y = grand ? 0.0115 : 0.012;
   for (let k = 0; k < n; k++) {
+    const isF = TRACKS[EDGES[k]!.track]!.id === 'F';
+    const W = grand ? (isF ? 0.36 : 0.42) : 0.5;
     const x = edgeLightX(k);
     // the strip ends where the island ends (A / C: 379.4, as before; FW / FE run on to their own end)
     const zMax = EDGES[k]!.island.zMax - (PLATFORM_END.endZ - PS.edgeLightZMax);
@@ -68,6 +116,7 @@ export function buildEdgeLight(): EdgeLight {
       pos.set([vx, y, vz], (k * 4 + i) * 3);
       uv.set([u, w], (k * 4 + i) * 2);
       edge[k * 4 + i] = k;
+      if (kind) kind[k * 4 + i] = isF ? 1 : 0;
     });
     const b = k * 4;
     idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
@@ -76,14 +125,15 @@ export function buildEdgeLight(): EdgeLight {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setAttribute('aEdge', new THREE.BufferAttribute(edge, 1));
+  if (kind) g.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
   g.setIndex(idx);
   g.computeBoundingSphere();
   const uCol = Array.from({ length: n }, () => new THREE.Vector4(1, 0.6, 0.25, 0.3));
   const mat = new THREE.ShaderMaterial({
     name: 'platformEdgeLight',
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uCol: { value: uCol } }]),
-    vertexShader: VERT,
-    fragmentShader: FRAG,
+    vertexShader: grand ? VERT_GRAND : VERT,
+    fragmentShader: grand ? FRAG_GRAND : FRAG,
     transparent: true,
     depthWrite: false,
     fog: true,

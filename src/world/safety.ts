@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { farmed, ripe } from '../core/farm';
+import { hallVersion } from '../core/hallVersion';
 import { shapeLibrary } from '../materials/shapeLibrary';
 import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
 import { FLAGSHIP, FLAGSHIP_DOORS, FLAGSHIP_DOOR_MOTION as DM, FLAGSHIP_TRACK, ISLANDS, PLATFORM_SAFETY as PS, RAIL, SHED, TRACKS, platformEdges } from '../layout';
@@ -8,6 +9,17 @@ import { trainControl } from '../trains/scheduler';
 import { finish, mesh, tinted } from './shed/common';
 import { buildLeaf, buildRun, emptyParts, STANDARD_HALF_OPEN, type DoorSpec, type RunParts } from './safety/parts';
 import { buildEdgeLight } from './safety/edgeLight';
+import {
+  buildGrandLeaf,
+  buildGrandRun,
+  emptyGrandParts,
+  GRAND_PART_KEYS,
+  makeTimetableAtlas,
+  makeVerdeMarbleTexture,
+  mergeKeepUVs,
+  type BarrierTier,
+  type GrandParts,
+} from './safety/grandBarriers';
 import { flagshipDoorState, inThreshold, isAboard } from '../flagship/boarding';
 
 /**
@@ -15,11 +27,12 @@ import { flagshipDoorState, inThreshold, isAboard } from '../flagship/boarding';
  * platform face (platformEdges(): F has one on FW and one on FE, driven together), plus a glowing edge line that
  * pulses amber when a train approaches / leaves. Sister faces use PLATFORM_SAFETY.sisterDoorOffsets; the Flagship faces
  * use FLAGSHIP_DOORS with each door's own clear opening (1.6 m guest doors, 4.0 m Atrium portal).
+ * In Restored Grandeur (`hallVersion === 'grand'`), the uniform barrier is replaced by three distinct architectural
+ * barrier tiers (`F` low yacht rail + monumental portals, `A` sunlit cream-marble/walnut glass, `C` tall verde-marble
+ * cast-iron windbreak + backlit timetable totems). Classic (`?hall=classic`) stays bit-for-bit unchanged.
  * Only the Flagship's doors ever open: while it dwells AND the player holds a Flagship ticket (spec §7). They never close
  * on a player standing in an opening (the train is held at the platform meanwhile). Sister-track doors stay shut until
  * the Phase 8 sister trains.
- * Draw calls: 4 static (dark/wood/brass/glass) + 3 leaf instanced (brass/dark/glass) per distinct opening width
- * (1.5 / 1.6 / 4.0 -> 9) + 1 edge-light = 14.
  */
 const LEAF_OFFSET = 0.115; // leaves run on the track side of the posts, hidden behind the fixed bays
 const SOUND_RANGE = 45;
@@ -32,10 +45,19 @@ function place(parts: RunParts, into: RunParts, m: THREE.Matrix4): void {
   for (const k of ['dark', 'wood', 'brass', 'glass'] as const) for (const g of parts[k]) into[k].push(g.applyMatrix4(m));
 }
 
+function placeGrand(parts: GrandParts, into: GrandParts, m: THREE.Matrix4): void {
+  for (const k of GRAND_PART_KEYS) for (const g of parts[k]) into[k].push(g.applyMatrix4(m));
+}
+
 const runZMax = (track: number): number => (TRACKS[track]!.id === 'F' ? PS.flagshipZMax : PS.zMax);
 type Edge = ReturnType<typeof platformEdges>[number];
 /** World x of the barrier line on a platform face. */
 const edgeAt = (e: Edge): number => (e.side === 'west' ? e.island.xMin + PS.barrierInset : e.island.xMax - PS.barrierInset);
+const edgeTier = (e: Edge): BarrierTier => {
+  const id = TRACKS[e.track]!.id;
+  if (id === 'F') return 'F';
+  return e.island.id === 'A' ? 'A' : 'C';
+};
 function faces(): { edges: Edge[]; doors: DoorSpec[][] } {
   // ---------------------------------------------------------------- platform faces + door z centres (world)
   const edges = platformEdges();
@@ -50,22 +72,24 @@ function faces(): { edges: Edge[]; doors: DoorSpec[][] } {
   });
   return { edges, doors };
 }
-/** Everything of the barriers that stands still, one geometry per material. */
-export function safetyShapes(): Record<keyof RunParts, THREE.BufferGeometry> {
-  const { edges, doors } = faces();
-  // ---------------------------------------------------------------- static geometry
-  const all = emptyParts();
-  edges.forEach((e, k) => {
-    place(buildRun(PS.zMin, runZMax(e.track), doors[k]!), all, new THREE.Matrix4().makeTranslation(edgeAt(e), 0, 0));
-  });
-  // Cross-platform north edge facing the buffer stops: fixed panels only (run rotated to lie along x).
-  const crossSegs: [number, number][] = [
+
+function crossSegments(): [number, number][] {
+  return [
     [SHED.xMin + 0.3, ISLANDS[0]!.xMin + PS.barrierInset],
     ...ISLANDS.slice(0, -1).map((isl, i): [number, number] => [isl.xMax - PS.barrierInset, ISLANDS[i + 1]!.xMin + PS.barrierInset]),
     [ISLANDS[ISLANDS.length - 1]!.xMax - PS.barrierInset, SHED.xMax - 0.3],
   ];
+}
+
+/** Everything of the classic barriers that stands still, one geometry per material. */
+export function safetyShapesClassic(): Record<keyof RunParts, THREE.BufferGeometry> {
+  const { edges, doors } = faces();
+  const all = emptyParts();
+  edges.forEach((e, k) => {
+    place(buildRun(PS.zMin, runZMax(e.track), doors[k]!), all, new THREE.Matrix4().makeTranslation(edgeAt(e), 0, 0));
+  });
   const crossM = new THREE.Matrix4().makeRotationY(Math.PI / 2);
-  for (const [x0, x1] of crossSegs) {
+  for (const [x0, x1] of crossSegments()) {
     const m = new THREE.Matrix4().makeTranslation(0, 0, PS.zMin).multiply(crossM);
     place(buildRun(x0, x1, []), all, m);
   }
@@ -73,54 +97,53 @@ export function safetyShapes(): Record<keyof RunParts, THREE.BufferGeometry> {
   return { dark: finish(ctx, all.dark, 'darkMarble'), wood: finish(ctx, all.wood, 'wood'), brass: finish(ctx, all.brass, 'brass'), glass: finish(ctx, all.glass, 'glass') };
 }
 
+/** Everything of the Restored Grandeur barriers that stands still, one geometry per material. */
+export function safetyShapesGrand(): Record<keyof GrandParts, THREE.BufferGeometry> {
+  const { edges, doors } = faces();
+  const all = emptyGrandParts();
+  edges.forEach((e, k) => {
+    const trackSide: 1 | -1 = e.side === 'west' ? -1 : 1;
+    placeGrand(buildGrandRun(edgeTier(e), PS.zMin, runZMax(e.track), doors[k]!, trackSide, k % 4), all, new THREE.Matrix4().makeTranslation(edgeAt(e), 0, 0));
+  });
+  // Cross-platform north buffer spans (z = 107.65): match adjacent platform tier; R_y(+pi/2) maps local -x to world +z (track/buffer side).
+  const crossTiers: readonly BarrierTier[] = ['A', 'A', 'F', 'C', 'C'];
+  const crossM = new THREE.Matrix4().makeRotationY(Math.PI / 2);
+  crossSegments().forEach(([x0, x1], i) => {
+    const m = new THREE.Matrix4().makeTranslation(0, 0, PS.zMin).multiply(crossM);
+    placeGrand(buildGrandRun(crossTiers[i]!, x0, x1, [], -1), all, m);
+  });
+  const ctx = { materials: shapeLibrary } as BuildContext;
+  const f = (bag: THREE.BufferGeometry[], key: Parameters<BuildContext['materials']['tileSize']>[0]): THREE.BufferGeometry =>
+    bag.length ? finish(ctx, bag, key) : new THREE.BufferGeometry();
+  return {
+    limestone: f(all.limestone, 'columnMarble'),
+    cream: f(all.cream, 'columnMarble'),
+    verde: f(all.verde, 'darkMarble'),
+    bronze: f(all.bronze, 'brass'),
+    gilt: f(all.gilt, 'brass'),
+    iron: f(all.iron, 'castIron'),
+    walnut: f(all.walnut, 'wood'),
+    opal: f(all.opal, 'glass'),
+    timetable: mergeKeepUVs(all.timetable),
+    glassClear: f(all.glassClear, 'glass'),
+    glassTint: f(all.glassTint, 'glass'),
+  };
+}
+
+/** Backwards-compatible wrapper keyed to the active `hallVersion`. */
+export const safetyShapes = (): Record<keyof RunParts, THREE.BufferGeometry> | Record<keyof GrandParts, THREE.BufferGeometry> =>
+  hallVersion === 'grand' ? safetyShapesGrand() : safetyShapesClassic();
+
 export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
-  await ripe(['hall/safety']);
+  const isGrand = hallVersion === 'grand';
+  await ripe([isGrand ? 'hall/safety/grand' : 'hall/safety/classic']);
   const root = new THREE.Group();
   root.name = 'safety';
 
   const { edges, doors } = faces();
-
-  // ---------------------------------------------------------------- static geometry
   const edgeX = edges.map(edgeAt), edgeDir = edges.map((e) => (e.side === 'west' ? -1 : 1));
-  const all = farmed('hall/safety', safetyShapes);
+  const isFlagshipEdge = edges.map((e) => TRACKS[e.track]!.id === 'F');
 
-  // ---------------------------------------------------------------- materials (same family as the gates)
-  const brassMat = ctx.materials.get('brass');
-  const dark = tinted(ctx, 'darkMarble', 0xffffff, { roughness: 0.3 });
-  const wood = tinted(ctx, 'wood', 0x9a6a4a, { roughness: 0.45 });
-  const glass = ctx.materials.get('glass').clone();
-  glass.name = 'safetyGlass';
-  glass.side = THREE.DoubleSide;
-  glass.color.set(0xf4f8f6);
-  // clear bevelled glass: barely-there pane, faint sky reflection only (the brass hairline frame carries the read)
-  glass.opacity = 0.07;
-  glass.envMapIntensity = 0.45;
-  (glass as THREE.MeshPhysicalMaterial).specularIntensity = 0.35;
-
-  const sDark = mesh(all.dark, dark, true);
-  const sWood = mesh(all.wood, wood, true);
-  const sBrass = mesh(all.brass, brassMat, true);
-  const sGlass = mesh(all.glass, glass, false);
-  sGlass.renderOrder = 2;
-  root.add(sDark, sWood, sBrass, sGlass);
-
-  // ---------------------------------------------------------------- door leaves (instanced per opening width; one shared matrix buffer per width)
-  interface LeafGroup {
-    half: number;
-    count: number;
-    brass?: THREE.InstancedMesh;
-  }
-  const groups: LeafGroup[] = [];
-  /** Per edge, per door: [group, first instance]. */
-  const slot: [LeafGroup, number][][] = doors.map((list) =>
-    list.map((d) => {
-      let gr = groups.find((g) => Math.abs(g.half - d.half) < 1e-6);
-      if (!gr) groups.push((gr = { half: d.half, count: 0 }));
-      const at = gr.count;
-      gr.count += 2;
-      return [gr, at];
-    }),
-  );
   const mk = (geo: THREE.BufferGeometry, mat: THREE.Material, cast: boolean, count: number, shared?: THREE.InstancedMesh): THREE.InstancedMesh => {
     const m = new THREE.InstancedMesh(geo, mat, count);
     if (shared) m.instanceMatrix = shared.instanceMatrix;
@@ -130,17 +153,198 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     m.matrixAutoUpdate = false;
     return m;
   };
-  for (const gr of groups) {
-    const leaf = buildLeaf(gr.half);
-    const lBrass = mk(finish(ctx, leaf.brass, 'brass'), brassMat, true, gr.count);
-    const lDark = mk(finish(ctx, leaf.dark, 'darkMarble'), dark, true, gr.count, lBrass);
-    const lGlass = mk(finish(ctx, leaf.glass, 'glass'), glass, false, gr.count, lBrass);
-    lGlass.renderOrder = 2;
-    root.add(lBrass, lDark, lGlass);
-    gr.brass = lBrass;
+
+  interface LeafGroup {
+    key: string;
+    tier: BarrierTier | 'classic';
+    half: number;
+    count: number;
+    primary?: THREE.InstancedMesh;
   }
+  const groups: LeafGroup[] = [];
+  const slot: [LeafGroup, number][][] = doors.map((list, ei) => {
+    const tier: BarrierTier | 'classic' = isGrand ? edgeTier(edges[ei]!) : 'classic';
+    return list.map((d) => {
+      const key = `${tier}:${d.half}`;
+      let gr = groups.find((g) => g.key === key);
+      if (!gr) groups.push((gr = { key, tier, half: d.half, count: 0 }));
+      const at = gr.count;
+      gr.count += 2;
+      return [gr, at];
+    });
+  });
+
+  if (isGrand) {
+    const all = farmed('hall/safety/grand', safetyShapesGrand);
+    const brassBase = ctx.materials.get('brass');
+
+    // Honed matte cream limestone (Flagship pier curb + portals)
+    const limestone = ctx.materials.get('columnMarble').clone();
+    limestone.name = 'barrierLimestone';
+    limestone.color.set(0xf6eedf);
+    limestone.roughness = 0.62;
+    if (limestone.normalScale) limestone.normalScale.set(0.14, 0.14);
+
+    // Polished cream marble (Platforms 1-2 sunlit heritage barrier)
+    const cream = ctx.materials.get('columnMarble').clone();
+    cream.name = 'barrierCreamMarble';
+    cream.color.set(0xfff6e6);
+    cream.roughness = 0.34;
+    if (cream.normalScale) cream.normalScale.set(0.18, 0.18);
+
+    // Procedural deep green-black verde marble (Platforms 3-4 sleeper barrier, zero hallEnv coupling)
+    const verdeTex = makeVerdeMarbleTexture();
+    verdeTex.anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
+    const verde = new THREE.MeshStandardMaterial({
+      name: 'barrierVerdeMarble',
+      map: verdeTex,
+      roughness: 0.24,
+      metalness: 0,
+      envMapIntensity: 0.9,
+    });
+
+    // Patinated Beaux-Arts architectural bronze & warm water-gilded brass
+    const bronze = new THREE.MeshStandardMaterial({
+      name: 'barrierBronze',
+      color: 0x8d7148,
+      metalness: 0.92,
+      roughness: 0.35,
+      roughnessMap: brassBase.roughnessMap,
+      envMapIntensity: 1.25,
+    });
+    const gilt = new THREE.MeshStandardMaterial({
+      name: 'barrierGilt',
+      color: 0xe4bd70,
+      metalness: 0.96,
+      roughness: 0.28,
+      roughnessMap: brassBase.roughnessMap,
+      envMapIntensity: 1.35,
+    });
+
+    // Deep green-black painted cast iron (matches shedIron family)
+    const iron = ctx.materials.get('castIron').clone();
+    iron.name = 'barrierCastIron';
+    iron.color.set(0x1f2e26);
+    iron.metalness = 0.55;
+    iron.roughness = 0.58;
+
+    // Warm satin walnut handrail (Platforms 1-2)
+    const walnut = tinted(ctx, 'wood', 0xc0906a, { roughness: 0.42 });
+    walnut.name = 'barrierWalnut';
+
+    // Emissive fixture materials ONLY (zero new real Three.js lights)
+    const opal = new THREE.MeshStandardMaterial({
+      name: 'barrierOpal',
+      color: 0xfff0d4,
+      roughness: 0.3,
+      metalness: 0,
+      emissive: new THREE.Color(0xffbe70),
+      emissiveIntensity: 1.55,
+    });
+    const timetableTex = makeTimetableAtlas();
+    const timetable = new THREE.MeshStandardMaterial({
+      name: 'barrierTimetable',
+      map: timetableTex,
+      emissiveMap: timetableTex,
+      color: 0xffffff,
+      emissive: new THREE.Color(0xffe4b6),
+      emissiveIntensity: 0.72,
+      roughness: 0.28,
+      metalness: 0,
+    });
+
+    // Crystal-clear bevelled safety glass (F & A) and slightly tinted protective windbreak glass (C)
+    const glassClear = ctx.materials.get('glass').clone();
+    glassClear.name = 'safetyGlassClear';
+    glassClear.side = THREE.DoubleSide;
+    glassClear.color.set(0xf4f9f7);
+    glassClear.opacity = 0.08;
+    glassClear.envMapIntensity = 0.72;
+    (glassClear as THREE.MeshPhysicalMaterial).specularIntensity = 0.5;
+
+    const glassTint = ctx.materials.get('glass').clone();
+    glassTint.name = 'safetyGlassWindbreak';
+    glassTint.side = THREE.DoubleSide;
+    glassTint.color.set(0xd8e6e2);
+    glassTint.opacity = 0.14;
+    glassTint.envMapIntensity = 0.85;
+    (glassTint as THREE.MeshPhysicalMaterial).specularIntensity = 0.65;
+
+    const addStatic = (geo: THREE.BufferGeometry, mat: THREE.Material, cast: boolean, renderOrder = 0): void => {
+      if (!geo.getAttribute('position') || geo.getAttribute('position').count === 0) return;
+      const m = mesh(geo, mat, cast);
+      if (renderOrder) m.renderOrder = renderOrder;
+      root.add(m);
+    };
+    addStatic(all.limestone, limestone, true);
+    addStatic(all.cream, cream, true);
+    addStatic(all.verde, verde, true);
+    addStatic(all.bronze, bronze, true);
+    addStatic(all.gilt, gilt, true);
+    addStatic(all.iron, iron, true);
+    addStatic(all.walnut, walnut, true);
+    addStatic(all.opal, opal, false);
+    addStatic(all.timetable, timetable, false);
+    addStatic(all.glassClear, glassClear, false, 2);
+    addStatic(all.glassTint, glassTint, false, 2);
+
+    // Tier-matched instanced sliding door leaves
+    for (const gr of groups) {
+      const tier = gr.tier as BarrierTier;
+      const leaf = buildGrandLeaf(tier, gr.half);
+      const primaryMat = tier === 'A' ? cream : tier === 'C' ? verde : bronze;
+      const primaryKey = tier === 'A' ? 'columnMarble' : tier === 'C' ? 'darkMarble' : 'brass';
+      const frameMat = tier === 'F' ? bronze : tier === 'A' ? bronze : iron;
+      const frameKey = tier === 'C' ? 'castIron' : 'brass';
+      const accentMat = tier === 'A' ? walnut : gilt;
+      const accentKey = tier === 'A' ? 'wood' : 'brass';
+      const glassMat = tier === 'C' ? glassTint : glassClear;
+
+      const lFrame = mk(finish(ctx, leaf.frame, frameKey), frameMat, true, gr.count);
+      const lAccent = mk(finish(ctx, leaf.accent, accentKey), accentMat, true, gr.count, lFrame);
+      const lGlass = mk(finish(ctx, leaf.glass, 'glass'), glassMat, false, gr.count, lFrame);
+      lGlass.renderOrder = 2;
+      root.add(lFrame, lAccent, lGlass);
+      if (leaf.primary.length > 0) root.add(mk(finish(ctx, leaf.primary, primaryKey), primaryMat, true, gr.count, lFrame));
+      gr.primary = lFrame;
+    }
+  } else {
+    const all = farmed('hall/safety/classic', safetyShapesClassic);
+
+    // ---------------------------------------------------------------- materials (same family as the gates)
+    const brassMat = ctx.materials.get('brass');
+    const dark = tinted(ctx, 'darkMarble', 0xffffff, { roughness: 0.3 });
+    const wood = tinted(ctx, 'wood', 0x9a6a4a, { roughness: 0.45 });
+    const glass = ctx.materials.get('glass').clone();
+    glass.name = 'safetyGlass';
+    glass.side = THREE.DoubleSide;
+    glass.color.set(0xf4f8f6);
+    // clear bevelled glass: barely-there pane, faint sky reflection only (the brass hairline frame carries the read)
+    glass.opacity = 0.07;
+    glass.envMapIntensity = 0.45;
+    (glass as THREE.MeshPhysicalMaterial).specularIntensity = 0.35;
+
+    const sDark = mesh(all.dark, dark, true);
+    const sWood = mesh(all.wood, wood, true);
+    const sBrass = mesh(all.brass, brassMat, true);
+    const sGlass = mesh(all.glass, glass, false);
+    sGlass.renderOrder = 2;
+    root.add(sDark, sWood, sBrass, sGlass);
+
+    // ---------------------------------------------------------------- door leaves (instanced per opening width; one shared matrix buffer per width)
+    for (const gr of groups) {
+      const leaf = buildLeaf(gr.half);
+      const lBrass = mk(finish(ctx, leaf.brass, 'brass'), brassMat, true, gr.count);
+      const lDark = mk(finish(ctx, leaf.dark, 'darkMarble'), dark, true, gr.count, lBrass);
+      const lGlass = mk(finish(ctx, leaf.glass, 'glass'), glass, false, gr.count, lBrass);
+      lGlass.renderOrder = 2;
+      root.add(lBrass, lDark, lGlass);
+      gr.primary = lBrass;
+    }
+  }
+
   const markLeaves = (): void => {
-    for (const gr of groups) gr.brass!.instanceMatrix.needsUpdate = true;
+    for (const gr of groups) gr.primary!.instanceMatrix.needsUpdate = true;
   };
 
   const mx = new THREE.Matrix4();
@@ -154,8 +358,8 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
         const [gr, base] = slot[ei]![j]!;
         const leafHalf = d.half / 2;
         const slide = e * d.half;
-        gr.brass!.setMatrixAt(base, mx.makeTranslation(x, 0, d.z - leafHalf - slide));
-        gr.brass!.setMatrixAt(base + 1, mx.makeTranslation(x, 0, d.z + leafHalf + slide));
+        gr.primary!.setMatrixAt(base, mx.makeTranslation(x, 0, d.z - leafHalf - slide));
+        gr.primary!.setMatrixAt(base + 1, mx.makeTranslation(x, 0, d.z + leafHalf + slide));
       });
     });
   };
@@ -163,7 +367,7 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   markLeaves();
 
   // ---------------------------------------------------------------- glowing edge line
-  const edge = buildEdgeLight();
+  const edge = buildEdgeLight(isGrand);
   root.add(edge.mesh);
 
   // ---------------------------------------------------------------- behaviour
@@ -204,6 +408,9 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   };
   const IDLE = { r: 1.0, g: 0.52, b: 0.16, i: 0.32, h: 0.25 };
   const AMBER = { r: 1.0, g: 0.4, b: 0.03, i: 1.5, h: 1.0 };
+  const GRAND_IDLE_F = { r: 1.0, g: 0.78, b: 0.42, i: 0.42, h: 0.3 };
+  const GRAND_IDLE_SISTER = { r: 1.0, g: 0.62, b: 0.24, i: 0.26, h: 0.18 };
+  const GRAND_AMBER = { r: 1.0, g: 0.44, b: 0.05, i: 1.5, h: 0.95 };
 
   const update = (f: FrameInfo): void => {
     const states = trainControl.trackStates();
@@ -294,14 +501,16 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
       level[k] = L;
       const p = ease(pulse);
       const lv = ease(clamp01(L));
-      const intensity = IDLE.i + (AMBER.i * (0.55 + 0.75 * p) - IDLE.i) * lv;
+      const activeCol = isGrand ? GRAND_AMBER : AMBER;
       edges.forEach((ed, ei) => {
         if (ed.track !== k) return;
+        const idleCol = isGrand ? (isFlagshipEdge[ei] ? GRAND_IDLE_F : GRAND_IDLE_SISTER) : IDLE;
+        const intensity = idleCol.i + (activeCol.i * (0.55 + 0.75 * p) - idleCol.i) * lv;
         edge.uCol[ei]!.set(
-          (IDLE.r + (AMBER.r - IDLE.r) * lv) * intensity,
-          (IDLE.g + (AMBER.g - IDLE.g) * lv) * intensity,
-          (IDLE.b + (AMBER.b - IDLE.b) * lv) * intensity,
-          IDLE.h + (AMBER.h - IDLE.h) * lv,
+          (idleCol.r + (activeCol.r - idleCol.r) * lv) * intensity,
+          (idleCol.g + (activeCol.g - idleCol.g) * lv) * intensity,
+          (idleCol.b + (activeCol.b - idleCol.b) * lv) * intensity,
+          idleCol.h + (activeCol.h - idleCol.h) * lv,
         );
       });
     }
