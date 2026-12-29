@@ -49,14 +49,15 @@ TRI_LIMITS = {
     'plat:customs_desk': 14000,
     'plat:heritage_vitrine': 12000,
     'plat:bollard_lantern': 5500,
-    'plat:porters_booth': 22000,
+    'plat:porters_booth': 24000,
     'plat:mail_trolley': 14500,
     'plat:carriage_marker': 5500,
+    'plat:east_timetable_pier': 9500,
 }
 
 EXTRA_MATS = {
     'hallGreenGlass', 'hallVelvet', 'hallLedgerPage',
-    'platVitrineMap', 'platCarriageSign',
+    'platVitrineMap', 'platCarriageSign', 'platBoothSign', 'platEastTimetable',
     'platCopper', 'platSlateRoof', 'platCanvasMail',
     'platKraftPaper', 'platWaxRed', 'platOak', 'platRubber',
 }
@@ -83,6 +84,8 @@ def make_materials(preview_textures=True):
         emit=(0.04, 0.34, 0.14), emit_str=0.85,
     )
     M['hallOpal'] = V.make_mat('hallOpal', (0.99, 0.87, 0.64), rough=0.22, emit=(1.0, 0.78, 0.40), emit_str=2.6)
+    M['hallCastIron'] = V.make_mat('hallCastIron', (0.088, 0.112, 0.102), rough=0.36, metal=0.78)
+    M['hallWalnut'] = V.make_mat('hallWalnut', (0.165, 0.072, 0.032), rough=0.32, coat=0.36)
     M['hallVelvet'] = V.make_mat('hallVelvet', (0.22, 0.020, 0.030), rough=0.90)
     M['hallLedgerPage'] = V.make_mat('hallLedgerPage', (0.91, 0.85, 0.72), rough=0.86)
     # New East-platform material keys
@@ -93,6 +96,14 @@ def make_materials(preview_textures=True):
     M['platCarriageSign'] = V.make_mat(
         'platCarriageSign', (0.038, 0.088, 0.072), rough=0.16, coat=0.62,
         emit=(0.94, 0.82, 0.56), emit_str=0.18,
+    )
+    M['platBoothSign'] = V.make_mat(
+        'platBoothSign', (0.036, 0.088, 0.070), rough=0.18, coat=0.58,
+        emit=(0.94, 0.80, 0.46), emit_str=0.28,
+    )
+    M['platEastTimetable'] = V.make_mat(
+        'platEastTimetable', (0.040, 0.068, 0.072), rough=0.20, coat=0.42,
+        emit=(0.98, 0.84, 0.52), emit_str=0.68,
     )
     M['platCopper'] = V.make_mat('platCopper', (0.78, 0.36, 0.19), rough=0.19, metal=1.0)
     M['platSlateRoof'] = V.make_mat('platSlateRoof', (0.075, 0.125, 0.112), rough=0.44, metal=0.58)
@@ -108,6 +119,8 @@ def make_materials(preview_textures=True):
             ('hallLedgerPage', (0.91, 0.85, 0.72), (0.28, 0.21, 0.14), (0.84, 0.78, 0.66), 14.0, 0.07),
             ('platVitrineMap', (0.042, 0.095, 0.105), (0.88, 0.71, 0.34), (0.11, 0.20, 0.19), 7.0, 0.05),
             ('platCarriageSign', (0.036, 0.088, 0.072), (0.94, 0.84, 0.58), (0.08, 0.15, 0.12), 4.0, 0.08),
+            ('platBoothSign', (0.034, 0.085, 0.068), (0.96, 0.82, 0.44), (0.06, 0.13, 0.10), 6.0, 0.10),
+            ('platEastTimetable', (0.032, 0.058, 0.062), (0.96, 0.82, 0.48), (0.10, 0.16, 0.15), 9.0, 0.08),
         ):
             m = M[tag]
             nt = m.node_tree
@@ -1099,62 +1112,107 @@ def build_porters_booth(M):
     z_eave = 2.22
 
     # ---- Base curb & planked interior floor ----
-    verde_bms.append(V.bevel_box(W, D, 0.145, bev=0.008, center=(0, 0, 0.0725)))
+    verde_bms.append(V.stepped_box([
+        (W + 0.04, D + 0.04, 0.000),
+        (W + 0.04, D + 0.04, 0.080),
+        (W, D, 0.120),
+        (W - 0.02, D - 0.02, 0.148),
+    ]))
+    brass_bms.append(V.bevel_box(W + 0.052, D + 0.052, 0.024, bev=0.004, center=(0, 0, 0.012)))
     # Interior warm walnut planked floor flush inside base curb
-    walnut_bms.append(V.bevel_box(W - 0.16, D - 0.16, 0.055, bev=0.004, center=(0, 0, 0.118)))
+    walnut_bms.append(V.bevel_box(W - 0.16, D - 0.16, 0.055, bev=0.004, center=(0, 0, 0.120)))
 
-    # ---- 4 cast-iron corner pilasters & horizontal framing rails ----
+    # ---- 4 sculpted fluted cast-iron corner pilasters w/ stepped plinths, collars & capitals ----
     for sx in (-1.0, 1.0):
         for sy in (-1.0, 1.0):
-            px, py = sx * (hw - 0.065), sy * (hd - 0.065)
-            iron_bms.append(V.bevel_box(0.13, 0.13, z_eave - 0.14, bev=0.008, center=(px, py, (0.14 + z_eave) * 0.5)))
-            iron_bms.append(V.bevel_box(0.165, 0.165, 0.11, bev=0.008, center=(px, py, 0.20)))
-            iron_bms.append(V.bevel_box(0.165, 0.165, 0.09, bev=0.008, center=(px, py, z_eave - 0.045)))
-            # Brass decorative corner rosettes
-            brass_bms.append(V.uv_sphere_bm(0.018, seg=8, rings=4, zscale=0.55,
-                                            xform=Matrix.Translation((px, sy * (hd + 0.002), 0.94)) @ Matrix.Rotation(math.pi / 2, 4, 'X')))
+            px, py = sx * (hw - 0.068), sy * (hd - 0.068)
+            # Moulded pedestal base plinth (z = 0.14..0.28)
+            iron_bms.append(V.stepped_box([
+                (0.175, 0.175, 0.145), (0.175, 0.175, 0.220), (0.150, 0.150, 0.265), (0.136, 0.136, 0.290),
+            ], center=(px, py)))
+            # Core recessed chamfered shaft + engaged fluted outer corner column
+            iron_bms.append(V.bevel_box(0.124, 0.124, z_eave - 0.36, bev=0.008, center=(px, py, 1.21)))
+            iron_bms.append(V.fluted_column(0.072, 0.066, 0.29, 2.09, n_flutes=10, flute_depth=0.0068, nz=6,
+                                            xform=Matrix.Translation((px, py, 0.0)), entasis=0.003))
+            # Turned brass base collar, waist astragal ring & capital rings
+            brass_bms.append(V.revolve_profile([(0.074, 0.285), (0.084, 0.305), (0.072, 0.330)], nseg=14,
+                                               xform=Matrix.Translation((px, py, 0.0))))
+            brass_bms.append(V.revolve_profile([(0.068, 0.960), (0.082, 0.978), (0.082, 0.996), (0.068, 1.014)], nseg=14,
+                                               xform=Matrix.Translation((px, py, 0.0))))
+            brass_bms.append(V.revolve_profile([(0.066, 2.065), (0.084, 2.095), (0.088, 2.125), (0.076, 2.145)], nseg=14,
+                                               xform=Matrix.Translation((px, py, 0.0))))
+            # Stepped moulded capital abacus
+            iron_bms.append(V.stepped_box([
+                (0.145, 0.145, 2.125), (0.175, 0.175, 2.165), (0.186, 0.186, 2.205),
+            ], center=(px, py)))
+            # Prominent gilt rosette bosses on waist block
+            gilt_bms.append(V.uv_sphere_bm(0.020, seg=8, rings=4, zscale=0.55,
+                                           xform=Matrix.Translation((px, sy * (hd + 0.012), 0.988)) @ Matrix.Rotation(math.pi / 2, 4, 'X')))
 
     # ---- Lower raised-panel mahogany/walnut wainscot walls (z = 0.14..1.00) ----
-    # Front (-Y), Rear (+Y, with door opening on +X side!), Left (-X), Right (+X)
-    # Front wall (y = -hd + 0.06) — horizontal rails inset strictly between corner pilasters (zero coplanar corner z-fighting!)
-    walnut_bms.append(V.bevel_box(W - 0.26, 0.09, z_wain - 0.14, bev=0.005, center=(0, -hd + 0.06, 0.57)))
-    iron_bms.append(V.bevel_box(W - 0.26, 0.105, 0.075, bev=0.006, center=(0, -hd + 0.06, z_wain - 0.02)))
-    for bx in (-0.70, 0.0, 0.70):
-        walnut_bms.append(V.bevel_box(0.56, 0.026, 0.62, bev=0.008, center=(bx, -hd + 0.012, 0.56)))
-        iron_bms.append(V.make_frame_rect(
-            0.60, 0.66, 0.020, 0.022,
-            V.face_matrix((bx, -hd + 0.016, 0.56), (1, 0, 0), (0, 0, 1), (0, -1, 0)),
-        ))
+    # Front wall (y = -hd + 0.06) — horizontal rails inset strictly between corner pilasters!
+    walnut_bms.append(V.bevel_box(W - 0.28, 0.09, z_wain - 0.14, bev=0.005, center=(0, -hd + 0.06, 0.57)))
+    iron_bms.append(V.bevel_box(W - 0.28, 0.112, 0.078, bev=0.006, center=(0, -hd + 0.06, z_wain - 0.02)))
+    for bx in (-0.68, 0.0, 0.68):
+        walnut_bms.append(V.bevel_box(0.54, 0.028, 0.60, bev=0.009, center=(bx, -hd + 0.012, 0.56)))
+        xf_p = V.face_matrix((bx, -hd + 0.014, 0.56), (1, 0, 0), (0, 0, 1), (0, -1, 0))
+        iron_bms.append(V.make_frame_rect(0.58, 0.64, 0.020, 0.022, xf_p))
+        gilt_bms.append(V.make_frame_rect(0.49, 0.55, 0.014, 0.012, xf_p @ Matrix.Translation((0, 0, 0.010))))
+        # 4 gilt corner rosettes per raised front panel
+        for rx_o in (-0.20, 0.20):
+            for rz_o in (-0.23, 0.23):
+                gilt_bms.append(V.uv_sphere_bm(0.012, seg=6, rings=3, zscale=0.5,
+                                               xform=Matrix.Translation((bx + rx_o, -hd - 0.004, 0.56 + rz_o)) @ Matrix.Rotation(math.pi / 2, 4, 'X')))
 
-    # Exterior front cantilevered marble/walnut transaction ledge + twin scrolled corbel brackets!
+    # Exterior front cantilevered verde-marble inlaid transaction ledge + scrolled iron & brass corbels!
     walnut_bms.append(V.bevel_box(1.56, 0.34, 0.044, bev=0.008, center=(0.0, -hd - 0.09, z_wain + 0.02)))
-    brass_bms.append(V.bevel_box(1.58, 0.020, 0.016, bev=0.003, center=(0.0, -hd - 0.262, z_wain + 0.02)))
+    verde_bms.append(V.bevel_box(1.46, 0.24, 0.016, bev=0.004, center=(0.0, -hd - 0.08, z_wain + 0.042)))
+    brass_bms.append(V.bevel_box(1.58, 0.022, 0.018, bev=0.004, center=(0.0, -hd - 0.262, z_wain + 0.02)))
     for cx in (-0.56, 0.56):
         iron_bms.append(V.sweep_tube([
-            (cx, -hd - 0.20, z_wain - 0.01),
-            (cx, -hd - 0.16, z_wain - 0.14),
-            (cx, -hd - 0.06, z_wain - 0.24),
-            (cx, -hd + 0.01, z_wain - 0.32),
-        ], 0.016, nseg=6, smooth_samples=3))
+            (cx, -hd - 0.21, z_wain - 0.005),
+            (cx, -hd - 0.17, z_wain - 0.14),
+            (cx, -hd - 0.07, z_wain - 0.25),
+            (cx, -hd + 0.012, z_wain - 0.33),
+        ], 0.017, nseg=7, smooth_samples=3))
+        brass_bms.append(V.sweep_tube([
+            (cx, -hd - 0.09 + 0.042 * math.cos(a), z_wain - 0.12 + 0.042 * math.sin(a))
+            for a in [k * 0.52 for k in range(11)]
+        ], 0.007, nseg=5))
 
     # Left (-X) & Right (+X) wainscot walls (inset rails strictly between corner pilasters)
     for sx in (-1.0, 1.0):
-        walnut_bms.append(V.bevel_box(0.09, D - 0.26, z_wain - 0.14, bev=0.005, center=(sx * (hw - 0.06), 0.0, 0.57)))
-        iron_bms.append(V.bevel_box(0.105, D - 0.26, 0.075, bev=0.006, center=(sx * (hw - 0.06), 0.0, z_wain - 0.02)))
-        for by in (-0.42, 0.42):
-            walnut_bms.append(V.bevel_box(0.026, 0.62, 0.62, bev=0.008, center=(sx * (hw - 0.012), by, 0.56)))
-            iron_bms.append(V.make_frame_rect(
-                0.66, 0.66, 0.020, 0.022,
-                V.face_matrix((sx * (hw - 0.016), by, 0.56), (0, sx, 0), (0, 0, 1), (sx, 0, 0)),
-            ))
+        walnut_bms.append(V.bevel_box(0.09, D - 0.28, z_wain - 0.14, bev=0.005, center=(sx * (hw - 0.06), 0.0, 0.57)))
+        iron_bms.append(V.bevel_box(0.112, D - 0.28, 0.078, bev=0.006, center=(sx * (hw - 0.06), 0.0, z_wain - 0.02)))
+        for by in (-0.40, 0.40):
+            walnut_bms.append(V.bevel_box(0.028, 0.58, 0.60, bev=0.009, center=(sx * (hw - 0.012), by, 0.56)))
+            xf_s = V.face_matrix((sx * (hw - 0.014), by, 0.56), (0, sx, 0), (0, 0, 1), (sx, 0, 0))
+            iron_bms.append(V.make_frame_rect(0.62, 0.64, 0.020, 0.022, xf_s))
+            gilt_bms.append(V.make_frame_rect(0.53, 0.55, 0.014, 0.012, xf_s @ Matrix.Translation((0, 0, 0.010))))
+            gilt_bms.append(V.uv_sphere_bm(0.016, seg=8, rings=4, zscale=0.55,
+                                           xform=Matrix.Translation((sx * (hw + 0.006), by, 0.56)) @ Matrix.Rotation(math.pi / 2, 4, 'Y')))
 
     # Rear (+Y) wall: left solid wainscot + right panelled stationmaster's door (x = 0.25..1.05)
     walnut_bms.append(V.bevel_box(1.36, 0.09, z_wain - 0.14, bev=0.005, center=(-0.44, hd - 0.06, 0.57)))
     iron_bms.append(V.bevel_box(1.36, 0.105, 0.075, bev=0.006, center=(-0.44, hd - 0.06, z_wain - 0.02)))
-    # Panelled stationmaster door (closed rear-right, x = 0.64, y = hd - 0.06)
+    # Panelled stationmaster door (closed rear-right, x = 0.66, y = hd - 0.06) w/ raised wainscot panels & gilt molding
     walnut_bms.append(V.bevel_box(0.80, 0.065, 2.02, bev=0.006, center=(0.66, hd - 0.06, 1.15)))
     brass_bms.append(V.bevel_box(0.76, 0.012, 0.16, bev=0.003, center=(0.66, hd - 0.024, 0.22)))  # kickplate
     brass_bms.append(V.uv_sphere_bm(0.028, seg=10, rings=6, center=(0.35, hd + 0.018, 0.98)))  # doorknob
+    # Recessed decorative lower & upper door raised panels facing +Y
+    for dz, dh in ((0.62, 0.56), (1.56, 0.80)):
+        walnut_bms.append(V.bevel_box(0.56, 0.024, dh, bev=0.007, center=(0.66, hd - 0.020, dz)))
+        xf_dr = V.face_matrix((0.66, hd - 0.016, dz), (-1, 0, 0), (0, 0, 1), (0, 1, 0))
+        gilt_bms.append(V.make_frame_rect(0.52, dh - 0.06, 0.014, 0.012, xf_dr @ Matrix.Translation((0, 0, 0.009))))
+    # Also dress the rear-left lower wainscot panel facing +Y with raised panel, iron frame & gilt fillet!
+    walnut_bms.append(V.bevel_box(1.10, 0.026, 0.60, bev=0.008, center=(-0.44, hd - 0.012, 0.56)))
+    xf_rw = V.face_matrix((-0.44, hd - 0.014, 0.56), (-1, 0, 0), (0, 0, 1), (0, 1, 0))
+    iron_bms.append(V.make_frame_rect(1.14, 0.64, 0.020, 0.022, xf_rw))
+    gilt_bms.append(V.make_frame_rect(1.04, 0.54, 0.014, 0.012, xf_rw @ Matrix.Translation((0, 0, 0.010))))
+    for rx_o in (-0.46, 0.46):
+        for rz_o in (-0.22, 0.22):
+            gilt_bms.append(V.uv_sphere_bm(0.012, seg=6, rings=3, zscale=0.5,
+                                           xform=Matrix.Translation((-0.44 + rx_o, hd + 0.004, 0.56 + rz_o)) @ Matrix.Rotation(math.pi / 2, 4, 'X')))
     iron_bms.append(V.make_frame_rect(0.84, 2.05, 0.095, 0.032,
                                       V.face_matrix((0.66, hd - 0.055, 1.16), (-1, 0, 0), (0, 0, 1), (0, 1, 0))))
     # Door upper window glass
@@ -1164,15 +1222,28 @@ def build_porters_booth(M):
     # Front wall mullions flanking wide center sliding pass-through sash (opening x in [-0.56, +0.56])
     for mx in (-0.58, 0.58):
         iron_bms.append(V.bevel_box(0.072, 0.105, z_eave - z_wain, bev=0.006, center=(mx, -hd + 0.06, (z_wain + z_eave) * 0.5)))
-    # Side fixed front glazing bays (left x=-0.86, right x=+0.86)
+    # Side fixed front glazing bays + moulded brass muntins + curved spandrel corner brackets
     for sx in (-1.0, 1.0):
-        iron_bms.append(V.bevel_box(0.52, 0.045, 0.038, bev=0.004, center=(sx * 0.85, -hd + 0.06, 1.68)))
+        iron_bms.append(V.bevel_box(0.50, 0.045, 0.036, bev=0.004, center=(sx * 0.85, -hd + 0.06, 1.72)))
+        brass_bms.append(V.bevel_box(0.020, 0.030, 1.14, bev=0.003, center=(sx * 0.85, -hd + 0.06, 1.60)))
+        brass_bms.append(V.bevel_box(0.49, 0.028, 0.022, bev=0.003, center=(sx * 0.85, -hd + 0.06, 1.38)))
+        # Delicate arched brass corner transom bracket in upper bay corners
+        for s_in in (-1.0, 1.0):
+            ax0 = sx * 0.85 + s_in * 0.22
+            brass_bms.append(V.sweep_tube([
+                (ax0, -hd + 0.055, 2.02),
+                (ax0 - s_in * 0.075, -hd + 0.055, 2.09),
+                (ax0 - s_in * 0.145, -hd + 0.055, 2.13),
+            ], 0.0075, nseg=5, smooth_samples=2))
         glass_bms.append(V.bevel_box(0.49, 0.010, 1.14, bev=0.002, center=(sx * 0.85, -hd + 0.06, 1.60)))
+    # Vertical brass sash guide channels inside front mullions
+    for sx in (-1.0, 1.0):
+        brass_bms.append(V.bevel_box(0.018, 0.026, 0.86, bev=0.002, center=(sx * 0.548, -hd + 0.055, 1.44)))
     # Transom bar above center sliding window (z = 1.88)
     iron_bms.append(V.bevel_box(1.16, 0.09, 0.046, bev=0.004, center=(0.0, -hd + 0.06, 1.88)))
     glass_bms.append(V.bevel_box(1.10, 0.010, 0.28, bev=0.002, center=(0.0, -hd + 0.06, 2.04)))
     for tx in (-0.28, 0.0, 0.28):
-        brass_bms.append(V.bevel_box(0.020, 0.028, 0.29, bev=0.002, center=(tx, -hd + 0.06, 2.04)))
+        brass_bms.append(V.bevel_box(0.022, 0.030, 0.29, bev=0.003, center=(tx, -hd + 0.06, 2.04)))
     # **Half-open sliding brass window sash** pushed halfway UP (aperture z = 1.04..1.44 wide open!)
     sash_z0, sash_z1 = 1.44, 1.88
     brass_bms.append(V.make_frame_rect(
@@ -1184,50 +1255,103 @@ def build_porters_booth(M):
     brass_bms.append(V.bevel_box(0.070, 0.026, 0.014, bev=0.003, center=(0.26, -hd + 0.026, sash_z0 + 0.022)))
     glass_bms.append(V.bevel_box(1.03, 0.009, sash_z1 - sash_z0 - 0.07, bev=0.002, center=(0.0, -hd + 0.055, (sash_z0 + sash_z1) * 0.5)))
 
-    # Left & Right side multi-pane windows
+    # **Gilt-framed front fascia enamel plaque** (`platBoothSign`, upright [0..1] UV flipY=false!)
+    # Mounted proudly on the front entablature band above the transom window (z = 2.13..2.37, y = -hd - 0.145)
+    sg_w, sg_h, sg_z, sg_y = 1.32, 0.24, 2.275, -hd - 0.165
+    iron_bms.append(V.bevel_box(sg_w + 0.08, 0.048, sg_h + 0.06, bev=0.006, center=(0.0, sg_y + 0.026, sg_z)))
+    xf_sg = V.face_matrix((0.0, sg_y - 0.002, sg_z), (1, 0, 0), (0, 0, 1), (0, -1, 0))
+    gilt_bms.append(V.make_frame_rect(sg_w + 0.052, sg_h + 0.052, 0.024, 0.026, xf_sg))
+    for rx_s in (-sg_w * 0.5 - 0.012, sg_w * 0.5 + 0.012):
+        for rz_s in (-sg_h * 0.5 - 0.012, sg_h * 0.5 + 0.012):
+            gilt_bms.append(V.uv_sphere_bm(0.013, seg=6, rings=3, zscale=0.6,
+                                           xform=Matrix.Translation((rx_s, sg_y - 0.015, sg_z + rz_s)) @ Matrix.Rotation(math.pi / 2, 4, 'X')))
+    # Tiny arched gilt crest atop fascia plaque
+    gilt_bms.append(V.sweep_tube([
+        (-0.22, sg_y - 0.008, sg_z + sg_h * 0.5 + 0.020),
+        (-0.11, sg_y - 0.008, sg_z + sg_h * 0.5 + 0.062),
+        (0.0, sg_y - 0.008, sg_z + sg_h * 0.5 + 0.075),
+        (0.11, sg_y - 0.008, sg_z + sg_h * 0.5 + 0.062),
+        (0.22, sg_y - 0.008, sg_z + sg_h * 0.5 + 0.020),
+    ], 0.011, nseg=6, smooth_samples=3))
+    objs.append(V.uv_quad('plat:porters_booth:sign_fascia', sg_w, sg_h, M['platBoothSign'], root,
+                          xf_sg @ Matrix.Translation((0.0, 0.0, 0.005))))
+
+    # Left & Right side multi-pane windows w/ corner transom brackets
     for sx in (-1.0, 1.0):
         iron_bms.append(V.bevel_box(0.072, 0.072, z_eave - z_wain, bev=0.005, center=(sx * (hw - 0.06), 0.0, (z_wain + z_eave) * 0.5)))
         iron_bms.append(V.bevel_box(0.065, D - 0.16, 0.040, bev=0.004, center=(sx * (hw - 0.06), 0.0, 1.78)))
         brass_bms.append(V.bevel_box(0.038, D - 0.22, 0.024, bev=0.003, center=(sx * (hw - 0.06), 0.0, 1.38)))
+        brass_bms.append(V.bevel_box(0.024, 0.028, 1.14, bev=0.003, center=(sx * (hw - 0.06), -0.40, 1.60)))
+        brass_bms.append(V.bevel_box(0.024, 0.028, 1.14, bev=0.003, center=(sx * (hw - 0.06), 0.40, 1.60)))
         glass_bms.append(V.bevel_box(0.010, D - 0.22, 1.14, bev=0.002, center=(sx * (hw - 0.06), 0.0, 1.60)))
     # Rear left fixed window
     iron_bms.append(V.bevel_box(0.065, 0.08, z_eave - z_wain, bev=0.005, center=(-0.44, hd - 0.06, (z_wain + z_eave) * 0.5)))
     iron_bms.append(V.bevel_box(1.36, 0.065, 0.040, bev=0.004, center=(-0.44, hd - 0.06, 1.78)))
     glass_bms.append(V.bevel_box(1.28, 0.010, 1.14, bev=0.002, center=(-0.44, hd - 0.06, 1.60)))
 
-    # ---- Moulded cornice & stepped hipped copper/slate roof topped with brass finial (z = 2.22..2.85 m!) ----
+    # ---- Moulded cornice, dentils, acroteria, standing-seam hipped roof & wrought-iron cresting ----
     iron_bms.append(V.stepped_box([
         (W + 0.04, D + 0.04, 2.200),
         (W + 0.14, D + 0.14, 2.238),
-        (W + 0.28, D + 0.28, 2.282),
-        (W + 0.28, D + 0.28, 2.318),
-        (W + 0.22, D + 0.22, 2.340),
+        (W + 0.30, D + 0.30, 2.282),
+        (W + 0.30, D + 0.30, 2.322),
+        (W + 0.24, D + 0.24, 2.345),
     ]))
-    # Subtle classical dentil teeth around front & rear cornice
+    # Classical dentil block row around ALL 4 cornice faces
     for i in range(13):
         dx = -1.08 + i * (2.16 / 12.0)
         for sy in (-1.0, 1.0):
-            brass_bms.append(V.bevel_box(0.045, 0.028, 0.030, bev=0.003, center=(dx, sy * (hd + 0.065), 2.238)))
-    # Stepped hipped slate/patinated-copper roof (z = 2.335..2.665)
+            brass_bms.append(V.bevel_box(0.044, 0.028, 0.032, bev=0.003, center=(dx, sy * (hd + 0.072), 2.238)))
+    for i in range(9):
+        dy = -0.74 + i * (1.48 / 8.0)
+        for sx in (-1.0, 1.0):
+            brass_bms.append(V.bevel_box(0.028, 0.044, 0.032, bev=0.003, center=(sx * (hw + 0.072), dy, 2.238)))
+    # 4 gilded corner acroteria urn finials atop cornice corners
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            gilt_bms.append(V.revolve_profile([
+                (0.036, 2.322), (0.042, 2.350), (0.028, 2.392), (0.016, 2.418), (0.006, 2.442),
+            ], nseg=12, xform=Matrix.Translation((sx * (hw + 0.105), sy * (hd + 0.105), 0.0))))
+    # Sculpted stepped hipped patinated green-slate roof (z = 2.340..2.700)
     slate_bms.append(V.stepped_box([
-        (W + 0.20, D + 0.20, 2.335),
-        (W - 0.34, D - 0.34, 2.505),
-        (W - 0.68, D - 0.68, 2.535),
-        (W - 1.12, D - 1.12, 2.665),
+        (W + 0.22, D + 0.22, 2.340),
+        (W - 0.30, D - 0.30, 2.525),
+        (W - 0.62, D - 0.62, 2.560),
+        (W - 1.08, D - 1.08, 2.700),
     ]))
-    # Standing-seam copper roof ribs & ridge cap
-    copper_bms.append(V.sweep_tube([(-0.66, 0.0, 2.670), (0.66, 0.0, 2.670)], 0.020, nseg=8))
-    for i in range(7):
-        rx = -0.96 + i * (1.92 / 6.0)
+    # Burnished-copper standing-seam roof ribs, bold corner hip rolls & ridge cap
+    copper_bms.append(V.sweep_tube([(-0.68, 0.0, 2.708), (0.68, 0.0, 2.708)], 0.024, nseg=8))
+    for sx in (-1.0, 1.0):
         for sy in (-1.0, 1.0):
             copper_bms.append(V.sweep_tube([
-                (rx, sy * (hd + 0.09), 2.340),
-                (rx * 0.56, sy * 0.34, 2.662),
-            ], 0.0085, nseg=5))
-    # Centered turned brass spire finial reaching exact z = 2.850 m!
+                (sx * (hw + 0.10), sy * (hd + 0.10), 2.345),
+                (sx * 0.66, sy * 0.36, 2.702),
+            ], 0.017, nseg=7))
+    for i in range(9):
+        rx = -1.04 + i * (2.08 / 8.0)
+        for sy in (-1.0, 1.0):
+            copper_bms.append(V.sweep_tube([
+                (rx, sy * (hd + 0.10), 2.345),
+                (rx * 0.56, sy * 0.35, 2.695),
+            ], 0.009, nseg=5))
+    # **Ornate wrought-iron Beaux-Arts ridge cresting** running along ridge + twin corner ridge finials
+    iron_bms.append(V.sweep_tube([(-0.64, 0.0, 2.815), (0.64, 0.0, 2.815)], 0.0085, nseg=6))
+    for i in range(8):
+        cx0 = -0.58 + i * (1.16 / 8.0)
+        cx1 = cx0 + (1.16 / 8.0)
+        cm = 0.5 * (cx0 + cx1)
+        iron_bms.append(V.sweep_tube([
+            (cx0, 0.0, 2.712), (cx0 + 0.03, 0.0, 2.785), (cm, 0.0, 2.818), (cx1 - 0.03, 0.0, 2.785), (cx1, 0.0, 2.712),
+        ], 0.0065, nseg=5, smooth_samples=2))
+        gilt_bms.append(V.revolve_profile([(0.008, 2.815), (0.013, 2.836), (0.003, 2.868)], nseg=8,
+                                          xform=Matrix.Translation((cm, 0.0, 0.0))))
+    for sx in (-0.64, 0.64):
+        brass_bms.append(V.revolve_profile([(0.030, 2.705), (0.034, 2.735), (0.022, 2.790), (0.008, 2.845)], nseg=12,
+                                           xform=Matrix.Translation((sx, 0.0, 0.0))))
+    # Centered turned brass & gilt spire finial reaching exact z = 2.98 m!
     brass_bms.append(V.revolve_profile([
-        (0.072, 2.658), (0.076, 2.678), (0.052, 2.705), (0.036, 2.732),
-        (0.048, 2.758), (0.028, 2.790), (0.014, 2.820), (0.006, 2.850),
+        (0.076, 2.695), (0.082, 2.718), (0.056, 2.752), (0.040, 2.785),
+        (0.052, 2.815), (0.032, 2.865), (0.018, 2.915), (0.006, 2.980),
     ], nseg=16))
 
     # ---- Rich cozy interior (visible through open sliding window & multi-pane glazing!) ----
@@ -1262,9 +1386,17 @@ def build_porters_booth(M):
         M['hallLedgerPage'], root, sharp_deg=55.0, auto_uv=False, recalc_normals=False,
     ))
 
-    # Rear interior pigeonhole timetable rack (tucked neatly against left rear pier, clear of door!)
+    # Rear interior pigeonhole timetable rack (tucked neatly against left rear pier, clear of door; panelled back!)
     rx, ry = -0.60, hd - 0.24
     walnut_bms.append(V.bevel_box(0.84, 0.24, 0.72, bev=0.006, center=(rx, ry, 1.32)))
+    gilt_bms.append(V.make_frame_rect(
+        0.74, 0.60, 0.014, 0.014,
+        V.face_matrix((rx, ry + 0.122, 1.32), (-1, 0, 0), (0, 0, 1), (0, 1, 0)),
+    ))
+    iron_bms.append(V.make_frame_rect(
+        0.80, 0.68, 0.016, 0.018,
+        V.face_matrix((rx, ry + 0.120, 1.32), (-1, 0, 0), (0, 0, 1), (0, 1, 0)),
+    ))
     for i in range(5):
         cx = rx - 0.34 + i * 0.17
         walnut_bms.append(V.bevel_box(0.018, 0.26, 0.68, bev=0.002, center=(cx, ry - 0.02, 1.32)))
@@ -1288,18 +1420,26 @@ def build_porters_booth(M):
     brass_bms.append(V.revolve_profile([(0.032, -0.008), (0.036, 0.0), (0.032, 0.008)], nseg=14, xform=xf_pw))
     porc_bms.append(V.revolve_profile([(0.028, -0.006), (0.028, -0.010)], nseg=14, xform=xf_pw))
 
-    # Small hanging overhead opal pendant globe inside booth ceiling
-    brass_bms.append(V.sweep_tube([(0.0, -0.05, 2.28), (0.0, -0.05, 2.08)], 0.007, nseg=6))
-    brass_bms.append(V.revolve_profile([(0.025, 2.095), (0.058, 2.060), (0.062, 2.045)], nseg=14,
-                                       xform=Matrix.Translation((0.0, -0.05, 0.0))))
-    opal_bms.append(V.uv_sphere_bm(0.088, seg=14, rings=8, zscale=0.92, center=(0.0, -0.05, 1.975)))
-    bulb_bms.append(V.uv_sphere_bm(0.036, seg=8, rings=5, center=(0.0, -0.05, 1.98)))
+    # Larger sculpted hanging ribbed opal & brass ceiling lantern inside booth (glows warmly through glazing!)
+    brass_bms.append(V.sweep_tube([(0.0, -0.10, 2.28), (0.0, -0.10, 2.09)], 0.009, nseg=6))
+    brass_bms.append(V.revolve_profile([(0.026, 2.110), (0.088, 2.075), (0.096, 2.055)], nseg=16,
+                                       xform=Matrix.Translation((0.0, -0.10, 0.0))))
+    opal_bms.append(V.uv_sphere_bm(0.118, seg=16, rings=10, zscale=0.88, center=(0.0, -0.10, 1.965)))
+    bulb_bms.append(V.uv_sphere_bm(0.052, seg=10, rings=6, center=(0.0, -0.10, 1.970)))
+    brass_bms.append(V.sweep_tube([
+        (0.124 * math.cos(2 * math.pi * k / 18), -0.10 + 0.124 * math.sin(2 * math.pi * k / 18), 1.965)
+        for k in range(18)
+    ], 0.0055, nseg=5, closed=True))
+    # Warm interior brass wall sconce flanking pigeonhole rack (highlights kettle, watch & cubbies!)
+    brass_bms.append(V.sweep_tube([(-0.14, hd - 0.16, 1.48), (-0.14, hd - 0.25, 1.52)], 0.008, nseg=5))
+    opal_bms.append(V.uv_sphere_bm(0.052, seg=10, rings=6, center=(-0.14, hd - 0.26, 1.56)))
+    bulb_bms.append(V.uv_sphere_bm(0.024, seg=6, rings=4, center=(-0.14, hd - 0.26, 1.56)))
 
     # **Gleaming copper kettle on small brass warmer** centered clearly inside open front sash window!
     kettle_spout_bl = copper_kettle_parts((0.32, -0.44, zd), copper_bms, brass_bms, walnut_bms)
 
     objs.append(V.finalize_mesh('plat:porters_booth:verde', V.merge_bms(verde_bms), M['hallVerde'], root, sharp_deg=40.0))
-    objs.append(V.finalize_mesh('plat:porters_booth:cast_iron', V.merge_bms(iron_bms), M['hallCastIron'], root, sharp_deg=38.0))
+    objs.append(V.finalize_mesh('plat:porters_booth:cast_iron', V.merge_bms(iron_bms), M['hallCastIron'], root, sharp_deg=26.0))
     objs.append(V.finalize_mesh('plat:porters_booth:walnut', V.merge_bms(walnut_bms), M['hallWalnut'], root, sharp_deg=36.0))
     objs.append(V.finalize_mesh('plat:porters_booth:brass', V.merge_bms(brass_bms), M['hallBrass'], root, sharp_deg=38.0))
     objs.append(V.finalize_mesh('plat:porters_booth:gilt', V.merge_bms(gilt_bms), M['hallGilt'], root, sharp_deg=40.0))
@@ -1581,6 +1721,150 @@ def build_carriage_marker(M):
     return root, objs
 
 
+# ------------------------------------------------------------------ 8. plat:east_timetable_pier
+
+def build_east_timetable_pier(M):
+    """2.45 m tall Beaux-Arts cast-iron, verde-marble & brass timetable pier for Platforms 3 & 4 (C).
+    Dimensions: 0.64 m wide along glTF Z (BL Y [-0.32,+0.32]) x 0.36 m deep across glTF X (BL X [-0.18,+0.18]).
+    Grounded at z = 0.000. Backlit upright [0..1] UV screen (`platEastTimetable`, flipY=false) faces +X
+    so @wiring-life mounts yaw=0 on C-west (facing +X onto Island C) & yaw=PI on C-east (facing -X onto Island C).
+    """
+    root = V.make_root('plat:east_timetable_pier')
+    objs = []
+
+    verde_bms = []
+    iron_bms = []
+    brass_bms = []
+    gilt_bms = []
+    bronze_bms = []
+    opal_bms = []
+    bulb_bms = []
+    glass_bms = []
+
+    # Stepped bevelled dark verde-marble plinth (z = 0..0.34, width 0.64 Y x depth 0.36 X!)
+    verde_bms.append(V.stepped_box([
+        (0.36, 0.64, 0.000),
+        (0.36, 0.64, 0.125),
+        (0.32, 0.60, 0.165),
+        (0.28, 0.56, 0.300),
+        (0.31, 0.59, 0.335),
+    ]))
+    # Brass kickplate band & 4 corner bronze anchor studs
+    brass_bms.append(V.bevel_box(0.372, 0.652, 0.032, bev=0.004, center=(0, 0, 0.016)))
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            bronze_bms.append(V.uv_sphere_bm(0.012, seg=6, rings=3, zscale=0.6,
+                                             center=(sx * 0.148, sy * 0.288, 0.135)))
+
+    # Main cast-iron structural body (z = 0.33..1.76, inset inside corner columns -> zero coplanar z-fighting!)
+    iron_bms.append(V.bevel_box(0.24, 0.50, 1.43, bev=0.008, center=(0, 0, 1.045)))
+
+    # 4 engaged fluted cast-iron corner columns with turned brass collars & capitals
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            px, py = sx * 0.125, sy * 0.258
+            iron_bms.append(V.fluted_column(0.040, 0.036, 0.38, 1.66, n_flutes=8, flute_depth=0.0048, nz=6,
+                                            xform=Matrix.Translation((px, py, 0.0)), entasis=0.002))
+            brass_bms.append(V.revolve_profile([(0.042, 0.335), (0.050, 0.358), (0.042, 0.385)], nseg=12,
+                                               xform=Matrix.Translation((px, py, 0.0))))
+            brass_bms.append(V.revolve_profile([(0.038, 0.750), (0.048, 0.768), (0.048, 0.786), (0.038, 0.802)], nseg=12,
+                                               xform=Matrix.Translation((px, py, 0.0))))
+            brass_bms.append(V.revolve_profile([(0.036, 1.640), (0.050, 1.670), (0.054, 1.702), (0.044, 1.720)], nseg=12,
+                                               xform=Matrix.Translation((px, py, 0.0))))
+
+    # Lower dado verde-marble panels framed in gilt fillet & central rosettes (+X front & -X track side)
+    for sx in (-1.0, 1.0):
+        verde_bms.append(V.bevel_box(0.022, 0.38, 0.28, bev=0.006, center=(sx * 0.124, 0.0, 0.56)))
+        xf_d = V.face_matrix((sx * 0.126, 0.0, 0.56), (0, sx, 0), (0, 0, 1), (sx, 0, 0))
+        gilt_bms.append(V.make_frame_rect(0.41, 0.31, 0.016, 0.016, xf_d))
+        gilt_bms.append(V.revolve_profile([(0.026, -0.004), (0.030, 0.005), (0.016, 0.012)], nseg=12,
+                                          xform=Matrix.Translation((sx * 0.136, 0.0, 0.56)) @ Matrix.Rotation(math.pi / 2 if sx > 0 else -math.pi / 2, 4, 'Y')))
+
+    # Rear (-X track side) panelled cast-iron & verde-marble backplate with circular bronze crest medallion
+    verde_bms.append(V.bevel_box(0.022, 0.38, 0.72, bev=0.006, center=(-0.124, 0.0, 1.24)))
+    xf_bk = V.face_matrix((-0.126, 0.0, 1.24), (0, -1, 0), (0, 0, 1), (-1, 0, 0))
+    gilt_bms.append(V.make_frame_rect(0.41, 0.75, 0.016, 0.016, xf_bk))
+    brass_bms.append(V.revolve_profile([(0.072, -0.006), (0.078, 0.006), (0.052, 0.016), (0.018, 0.022)], nseg=16,
+                                       xform=Matrix.Translation((-0.136, 0.0, 1.24)) @ Matrix.Rotation(-math.pi / 2, 4, 'Y')))
+
+    # **Deeply recessed bevelled brass bezel + upright [0..1] UV backlit glass timetable panel (+X face!)**
+    xf_tt = V.face_matrix((0.126, 0.0, 1.245), (0, 1, 0), (0, 0, 1), (1, 0, 0))
+    brass_bms.append(V.make_frame_rect(0.46, 0.84, 0.044, 0.036, xf_tt @ Matrix.Translation((0, 0, 0.012))))
+    gilt_bms.append(V.make_frame_rect(0.41, 0.79, 0.024, 0.014, xf_tt @ Matrix.Translation((0, 0, 0.022))))
+    # Arched decorative brass pediment cap crowning top bezel
+    gilt_bms.append(V.sweep_tube([
+        (0.148, -0.17, 1.66), (0.148, -0.085, 1.71), (0.148, 0.0, 1.725), (0.148, 0.085, 1.71), (0.148, 0.17, 1.66),
+    ], 0.010, nseg=6, smooth_samples=3))
+    # Backlit screen quad (`platEastTimetable`, flipY=false, facing +X!)
+    objs.append(V.uv_quad('plat:east_timetable_pier:screen', 0.39, 0.77, M['platEastTimetable'], root,
+                          xf_tt @ Matrix.Translation((0, 0, 0.008))))
+    # Optically flat crystal-clear protective glass pane slightly proud (+0.024 m)
+    glass_bms.append(V.bevel_box(0.007, 0.40, 0.78, bev=0.002, center=(0.150, 0.0, 1.245)))
+
+    # Stepped moulded cornice with classical brass dentils & 4 corner acorn finials (z = 1.72..1.92)
+    iron_bms.append(V.stepped_box([
+        (0.30, 0.56, 1.715),
+        (0.34, 0.62, 1.758),
+        (0.38, 0.66, 1.805),
+        (0.38, 0.66, 1.838),
+        (0.28, 0.52, 1.885),
+    ]))
+    for sy_d in (-0.24, -0.16, -0.08, 0.0, 0.08, 0.16, 0.24):
+        for sx_d in (-1.0, 1.0):
+            brass_bms.append(V.bevel_box(0.022, 0.032, 0.026, bev=0.003, center=(sx_d * 0.172, sy_d, 1.768)))
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            gilt_bms.append(V.revolve_profile([
+                (0.022, 1.836), (0.028, 1.856), (0.018, 1.886), (0.005, 1.908),
+            ], nseg=10, xform=Matrix.Translation((sx * 0.155, sy * 0.295, 0.0))))
+
+    # **Sculpted hexagonal Beaux-Arts bronze railway lantern** atop cornice (z = 1.885..2.450 m!)
+    bronze_bms.append(V.revolve_profile([
+        (0.115, 1.882), (0.122, 1.910), (0.095, 1.945), (0.132, 1.978), (0.138, 1.995), (0.122, 2.008),
+    ], nseg=6))
+    # Curved hexagonal warm opal glass diffuser globe + bright inner bulb core
+    opal_bm = V.revolve_profile([
+        (0.105, 2.002), (0.118, 2.075), (0.120, 2.165), (0.108, 2.240), (0.095, 2.268),
+    ], nseg=6, cap_bot=True, cap_top=True)
+    opal_bms.append(opal_bm)
+    bulb_bms.append(V.uv_sphere_bm(0.052, seg=10, rings=6, zscale=1.35, center=(0, 0, 2.135)))
+    # 6 slender curved bronze corner ribs framing opal panels
+    for k in range(6):
+        a = math.pi * 2.0 * k / 6.0
+        ca, sa = math.cos(a), math.sin(a)
+        bronze_bms.append(V.sweep_tube([
+            (0.124 * ca, 0.124 * sa, 1.998),
+            (0.136 * ca, 0.136 * sa, 2.085),
+            (0.138 * ca, 0.138 * sa, 2.165),
+            (0.126 * ca, 0.126 * sa, 2.268),
+        ], 0.0085, nseg=6, smooth_samples=2))
+    # Mid hexagonal brass belt ring
+    brass_bms.append(V.sweep_tube([
+        (0.138 * math.cos(2 * math.pi * k / 6), 0.138 * math.sin(2 * math.pi * k / 6), 2.130)
+        for k in range(6)
+    ], 0.0065, nseg=5, closed=True))
+    # Flared hexagonal stepped bronze pagoda hood cap + turned gilded acorn finial hitting exact z = 2.450 m!
+    bronze_bms.append(V.revolve_profile([
+        (0.130, 2.262), (0.178, 2.280), (0.180, 2.298), (0.132, 2.322),
+        (0.088, 2.352), (0.044, 2.378), (0.032, 2.388),
+    ], nseg=6))
+    gilt_bms.append(V.revolve_profile([
+        (0.030, 2.386), (0.038, 2.406), (0.028, 2.428), (0.012, 2.440), (0.005, 2.450),
+    ], nseg=12))
+
+    objs.append(V.finalize_mesh('plat:east_timetable_pier:verde', V.merge_bms(verde_bms), M['hallVerde'], root, sharp_deg=36.0))
+    objs.append(V.finalize_mesh('plat:east_timetable_pier:cast_iron', V.merge_bms(iron_bms), M['hallCastIron'], root, sharp_deg=24.0))
+    objs.append(V.finalize_mesh('plat:east_timetable_pier:brass', V.merge_bms(brass_bms), M['hallBrass'], root, sharp_deg=36.0))
+    objs.append(V.finalize_mesh('plat:east_timetable_pier:gilt', V.merge_bms(gilt_bms), M['hallGilt'], root, sharp_deg=40.0))
+    objs.append(V.finalize_mesh('plat:east_timetable_pier:bronze', V.merge_bms(bronze_bms), M['hallBronze'], root, sharp_deg=34.0))
+    objs.append(V.finalize_mesh('plat:east_timetable_pier:opal', V.merge_bms(opal_bms), M['hallOpal'], root, sharp_deg=24.0))
+    objs.append(V.finalize_mesh('plat:east_timetable_pier:bulb', V.merge_bms(bulb_bms), M['hallBulb'], root, sharp_deg=60.0))
+    objs.append(V.finalize_mesh('plat:east_timetable_pier:glass', V.merge_bms(glass_bms), M['hallGlass'], root, flat_faces=True))
+
+    V.ground_root(root, 0.0)
+    return root, objs
+
+
 # ------------------------------------------------------------------ Cycles contact sheet & close-ups
 
 def render_qa(parts, sheet_path, closeups_dir=None, samples=32):
@@ -1607,14 +1891,14 @@ def render_qa(parts, sheet_path, closeups_dir=None, samples=32):
     cm_orig = cm_root.location.copy()
 
     views = [
+        ('porters_booth_front', parts['plat:porters_booth'][0], (2.15, -4.65, 1.72), (0.0, -0.10, 1.48), 34.0),
+        ('porters_booth_rear', parts['plat:porters_booth'][0], (-2.45, 4.35, 1.85), (0.0, 0.0, 1.42), 34.0),
+        ('porters_interior', parts['plat:porters_booth'][0], (0.28, -2.05, 1.38), (0.05, -0.40, 1.04), 48.0),
+        ('timetable_pier_front', parts['plat:east_timetable_pier'][0], (3.45, -2.55, 1.62), (0.0, 0.0, 1.24), 38.0),
+        ('timetable_pier_back', parts['plat:east_timetable_pier'][0], (-3.45, 2.35, 1.62), (0.0, 0.0, 1.24), 38.0),
         ('luggage_cart', parts['plat:luggage_cart'][0], (1.85, -2.55, 1.48), (0.0, 0.0, 0.92), 40.0),
         ('customs_desk', parts['plat:customs_desk'][0], (1.45, -4.05, 1.78), (-0.02, -0.05, 0.76), 36.0),
-        ('heritage_vitrine', parts['plat:heritage_vitrine'][0], (1.45, -3.55, 1.48), (0.0, 0.0, 1.12), 40.0),
-        ('bollard_lantern', parts['plat:bollard_lantern'][0], (0.95, -1.65, 0.92), (0.0, 0.0, 0.58), 44.0),
-        ('porters_booth', parts['plat:porters_booth'][0], (2.05, -4.55, 1.65), (0.0, -0.10, 1.38), 34.0),
         ('mail_trolley', parts['plat:mail_trolley'][0], (1.85, -2.95, 1.36), (-0.06, 0.0, 0.70), 38.0),
-        ('carriage_marker', cm_root, (1.45, -1.45, 1.38), (0.0, -0.45, 1.06), 44.0),
-        ('porters_interior', parts['plat:porters_booth'][0], (0.28, -2.05, 1.38), (0.05, -0.40, 1.04), 48.0),
     ]
 
     cam = C.add_camera((0, -4, 1.5), (0, 0, 0.8), 40.0)
@@ -1684,6 +1968,7 @@ def main():
     p_booth_root, p_booth_objs, kettle_spout_bl = build_porters_booth(M)
     p_mail = build_mail_trolley(M)
     p_marker = build_carriage_marker(M)
+    p_pier = build_east_timetable_pier(M)
 
     parts = {
         'plat:luggage_cart': p_cart,
@@ -1693,6 +1978,7 @@ def main():
         'plat:porters_booth': (p_booth_root, p_booth_objs),
         'plat:mail_trolley': p_mail,
         'plat:carriage_marker': p_marker,
+        'plat:east_timetable_pier': p_pier,
     }
 
     allobjs = []
