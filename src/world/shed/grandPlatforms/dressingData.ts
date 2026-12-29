@@ -14,6 +14,10 @@ import type { PlatformBoardTier } from './textures';
 
 export type PlatformAssetId =
   | 'plat:atrium_chandelier'
+  | 'plat:atrium_portal_arch'
+  | 'plat:guest_portal_arch'
+  | 'plat:pavilion_banquette'
+  | 'plat:east_timetable_pier'
   | 'plat:belvedere_telescope'
   | 'plat:splitflap_totem'
   | 'plat:planter_island'
@@ -42,6 +46,10 @@ export interface PlatformPlacement {
   readonly boardTier?: PlatformBoardTier;
   /** Per-marker carriage enamel plaque label (`plat:carriage_marker` only). */
   readonly carriageLabel?: string;
+  /** Leather/velvet theme variant (`plat:pavilion_banquette` only). */
+  readonly banquetteTheme?: 'cognac' | 'oxblood';
+  /** Timetable panel variant (`plat:east_timetable_pier` only). */
+  readonly timetableVariant?: number;
 }
 
 export interface PlatformObstacle {
@@ -54,12 +62,14 @@ export interface PlatformObstacle {
 const PI = Math.PI;
 const H = Math.PI / 2;
 const ATRIUM_Z = FLAGSHIP.noseZ + FLAGSHIP_DOORS.find((d) => d.id === 'atrium')!.offset; // 296.6
+const GUEST_FWD_Z = FLAGSHIP.noseZ + FLAGSHIP_DOORS.find((d) => d.id === 'guestFwd')!.offset; // 153.6
+const GUEST_AFT_Z = FLAGSHIP.noseZ + FLAGSHIP_DOORS.find((d) => d.id === 'guestAft')!.offset; // 496.8
 const ROMAN = ['CAR I', 'CAR II', 'CAR III', 'CAR IV', 'CAR V', 'CAR VI'] as const;
 
-/** Exact Atrium portico chandelier anchors confirmed by @barriers (#9) & @architecture (#10). */
+/** Exact Atrium portico chandelier anchors (Round 2 #37/#38/#39: freestanding portal at |x| = 4.10). */
 export const ATRIUM_CHANDELIER_ANCHORS = {
-  FW: [-4.05, 4.95, ATRIUM_Z] as const,
-  FE: [4.05, 4.95, ATRIUM_Z] as const,
+  FW: [-4.10, 4.95, ATRIUM_Z] as const,
+  FE: [4.10, 4.95, ATRIUM_Z] as const,
 };
 
 /** Exact pavilion interior acoustic zones matching @architecture (#10) `GRAND_PAVILIONS`. */
@@ -71,9 +81,28 @@ export const PLATFORM_PAVILION_ZONES = [
 const CARRIAGE_ZS = [128, 174, 206, 282, 326, 366] as const;
 
 export const PLATFORM_PLACEMENTS: readonly PlatformPlacement[] = [
-  // ── Grand Atrium Portal Chandeliers (@barriers #9) ─────────────────────────────────────────
+  // ── Grand Atrium & Guest Sculpted Ceremonial Portals (@assets-west #40, @barriers #39) ─────
+  // 100% symmetric ±X and ±Z: mount at yaw=0 so clear openings run along Z (4.00 m Atrium, 1.60 m guest).
+  { asset: 'plat:atrium_portal_arch', x: -4.10, y: 0, z: ATRIUM_Z, yaw: 0 },
+  { asset: 'plat:atrium_portal_arch', x: 4.10, y: 0, z: ATRIUM_Z, yaw: 0 },
+  { asset: 'plat:guest_portal_arch', x: -3.72, y: 0, z: GUEST_FWD_Z, yaw: 0 },
+  { asset: 'plat:guest_portal_arch', x: 3.72, y: 0, z: GUEST_FWD_Z, yaw: 0 },
+  { asset: 'plat:guest_portal_arch', x: -3.72, y: 0, z: GUEST_AFT_Z, yaw: 0 },
+  { asset: 'plat:guest_portal_arch', x: 3.72, y: 0, z: GUEST_AFT_Z, yaw: 0 },
+
+  // ── Grand Atrium Portal Chandeliers (centered under freestanding arch at |x|=4.10) ─────────
   { asset: 'plat:atrium_chandelier', x: ATRIUM_CHANDELIER_ANCHORS.FW[0], y: ATRIUM_CHANDELIER_ANCHORS.FW[1], z: ATRIUM_CHANDELIER_ANCHORS.FW[2], yaw: 0 },
   { asset: 'plat:atrium_chandelier', x: ATRIUM_CHANDELIER_ANCHORS.FE[0], y: ATRIUM_CHANDELIER_ANCHORS.FE[1], z: ATRIUM_CHANDELIER_ANCHORS.FE[2], yaw: 0 },
+
+  // ── Pavilion Tufted Banquettes (@architecture #38 GRAND_PAVILION_BANQUETTES) ───────────────
+  { asset: 'plat:pavilion_banquette', x: -21.84, y: 0, z: 148.75, yaw: H, banquetteTheme: 'cognac' },
+  { asset: 'plat:pavilion_banquette', x: -18.16, y: 0, z: 148.75, yaw: -H, banquetteTheme: 'cognac' },
+  { asset: 'plat:pavilion_banquette', x: -21.84, y: 0, z: 165.25, yaw: H, banquetteTheme: 'cognac' },
+  { asset: 'plat:pavilion_banquette', x: -18.16, y: 0, z: 165.25, yaw: -H, banquetteTheme: 'cognac' },
+  { asset: 'plat:pavilion_banquette', x: 18.16, y: 0, z: 294.75, yaw: H, banquetteTheme: 'oxblood' },
+  { asset: 'plat:pavilion_banquette', x: 21.84, y: 0, z: 294.75, yaw: -H, banquetteTheme: 'oxblood' },
+  { asset: 'plat:pavilion_banquette', x: 18.16, y: 0, z: 311.25, yaw: H, banquetteTheme: 'oxblood' },
+  { asset: 'plat:pavilion_banquette', x: 21.84, y: 0, z: 311.25, yaw: -H, banquetteTheme: 'oxblood' },
 
   // ── Per-Platform Live Split-Flap Departure Totems (@architecture #10) ──────────────────────
   { asset: 'plat:splitflap_totem', x: -20, z: 113.5, yaw: 0, boardTier: 'A' },
@@ -131,11 +160,12 @@ export const PLATFORM_PLACEMENTS: readonly PlatformPlacement[] = [
   { asset: 'plat:belvedere_telescope', x: -6.75, y: 0.012, z: 542.6, yaw: 0 },
 
   // ── Island FE (Flagship East · Porter & Arrival Gallery) ───────────────────────────────────
-  { asset: 'plat:luggage_cart', x: 8.35, z: 144, yaw: 0.12 },
-  { asset: 'plat:luggage_cart', x: 8.35, z: 316, yaw: -0.14 },
-  { asset: 'plat:luggage_cart', x: 8.35, z: 319.2, yaw: 0.08 },
-  { asset: 'plat:luggage_cart', x: 8.35, z: 322.4, yaw: -0.1 },
-  { asset: 'plat:luggage_cart', x: 8.35, z: 486, yaw: 0.15 },
+  // Organic staggered bellman staging (avoids cloned-row look).
+  { asset: 'plat:luggage_cart', x: 8.38, z: 144.0, yaw: 0.22 },
+  { asset: 'plat:luggage_cart', x: 8.08, z: 315.4, yaw: 0.34 },
+  { asset: 'plat:luggage_cart', x: 8.62, z: 319.1, yaw: -0.28 },
+  { asset: 'plat:luggage_cart', x: 8.18, z: 323.1, yaw: 0.14 },
+  { asset: 'plat:luggage_cart', x: 8.32, z: 486.0, yaw: -0.19 },
   { asset: 'plat:customs_desk', x: 8.45, z: 178, yaw: -H },
   { asset: 'plat:customs_desk', x: 8.45, z: 332, yaw: -H },
   { asset: 'plat:heritage_vitrine', x: 8.45, z: 132, yaw: -H },
@@ -178,6 +208,10 @@ function at(p: PlatformPlacement, lx: number, lz: number, r: number): PlatformOb
 function circlesFor(p: PlatformPlacement): PlatformObstacle[] {
   switch (p.asset) {
     case 'plat:atrium_chandelier':
+    case 'plat:atrium_portal_arch':
+    case 'plat:guest_portal_arch':
+    case 'plat:pavilion_banquette':
+    case 'plat:east_timetable_pier':
     case 'plat:carriage_marker':
       return [];
     case 'plat:belvedere_telescope':

@@ -143,16 +143,17 @@ float fbm(vec2 p) {
 void main() {
   float h = clamp(vUv.y, 0.0, 1.0);
   float u = vUv.x - 0.5;
-  float curl = sin(h * 5.0 - uTime * 1.18 + vPhase * 6.2831) * 0.14 * smoothstep(0.0, 0.48, h);
+  // Curl displacement bends the thin core into delicate drifting vapor ribbons.
+  float curl = sin(h * 4.4 - uTime * 0.92 + vPhase * 6.2831) * 0.18 * smoothstep(0.0, 0.55, h);
   float dist = abs(u + curl);
-  float width = mix(0.20, 0.46, h);
-  float horiz = 1.0 - smoothstep(width * 0.18, width, dist);
-  float vert = smoothstep(0.0, 0.16, h) * (1.0 - smoothstep(0.34, 1.0, h));
-  float n = fbm(vec2(u * 3.7 + curl * 1.6, h * 3.0 - uTime * 0.48 + vPhase * 7.0));
-  float wisp = smoothstep(0.25, 0.78, n);
-  float alpha = horiz * vert * wisp * 0.28;
-  if (alpha < 0.004) discard;
-  vec3 tint = mix(vec3(1.0, 0.96, 0.89), vec3(0.96, 0.91, 0.80), h);
+  float width = mix(0.22, 0.62, h);
+  float horiz = 1.0 - smoothstep(width * 0.12, width, dist);
+  float vert = smoothstep(0.0, 0.24, h) * (1.0 - smoothstep(0.28, 1.0, h));
+  float n = fbm(vec2(u * 3.4 + curl * 1.4, h * 2.6 - uTime * 0.36 + vPhase * 7.0));
+  float wisp = smoothstep(0.32, 0.84, n);
+  float alpha = horiz * vert * wisp * 0.11;
+  if (alpha < 0.003) discard;
+  vec3 tint = mix(vec3(0.98, 0.94, 0.86), vec3(0.94, 0.88, 0.78), h);
   gl_FragColor = vec4(tint, alpha);
 }
 `;
@@ -283,11 +284,11 @@ export const PLATFORM_BOARD_INITIAL: Record<PlatformBoardTier, readonly SplitFla
     { time: '10:04', dest: 'DUSKHAVEN', plat: '2', rem: 'ON TIME' },
   ],
   C: [
-    { time: '08:34', dest: 'THE LAST SUMMR', plat: '3', rem: 'ON TIME' },
+    { time: '08:34', dest: 'THE LAST SUMMER', plat: '3', rem: 'ON TIME' },
     { time: '08:47', dest: 'VESPER FALLS', plat: '4', rem: 'DELAYED' },
     { time: '09:30', dest: 'LANTERN SOUND', plat: '4', rem: 'ON TIME' },
     { time: '09:56', dest: 'PAPER HARBOUR', plat: '3', rem: 'ON TIME' },
-    { time: '10:15', dest: 'QUIET HOURS', plat: '4', rem: 'SLEEPER' },
+    { time: '10:15', dest: 'THE QUIET HOURS', plat: '4', rem: 'SLEEPER' },
     { time: '10:40', dest: 'OLD NOSTALGIA', plat: '3', rem: 'MAIL' },
   ],
 };
@@ -297,7 +298,7 @@ const FLAP_DUR = 1.65;
 
 const SISTER_DESTS: Record<'A' | 'C', readonly string[]> = {
   A: ['ELSEWHERE', 'HOLLOW BAY', 'ASHGROVE', 'HALCYON', 'VESPER FALLS', 'DUSKHAVEN', 'MERIDIAN', 'SOMEWHERE ELSE'],
-  C: ['THE LAST SUMMR', 'LANTERN SOUND', 'PAPER HARBOUR', 'QUIET HOURS', 'OLD NOSTALGIA', 'NOWHERE JCT', 'LOW MERIDIAN', 'THE LONG WAY'],
+  C: ['THE LAST SUMMER', 'LANTERN SOUND', 'PAPER HARBOUR', 'THE QUIET HOURS', 'OLD NOSTALGIA', 'NOWHERE JUNCTION', 'LOW MERIDIAN', 'THE LONG WAY'],
 };
 
 const SISTER_REMARKS = ['ON TIME', 'ON TIME', 'BOARDING', 'DELAYED', 'SLEEPER'] as const;

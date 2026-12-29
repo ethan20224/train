@@ -106,7 +106,7 @@ export const PRESET_NAMES = [
   'ghostgrille', 'ghostgrilleup', 'ghostdoor', 'ghostdooropen', 'ghostpassage', 'ghostplatform', 'ghostvault', 'ghostcar', 'ghostcarinside', 'ghostbunks', 'ghostcanteen', 'ghostmap', 'ghosttunnel', 'ghostnorth', 'ghosthistory',
   'grovebridge', 'grovefloor', 'groveroof',
   'atriumentry', 'atriumstair', 'trunkroom',
-  'platwest', 'plateast', 'platfw', 'platfe', 'platpavwest', 'platpaveast', 'platcanopy', 'platbelvedere', 'platatriumarch', 'platporter', 'platluggage',
+  'platwest', 'plateast', 'platfw', 'platfe', 'platpavwest', 'platpaveast', 'platcanopy', 'platbelvedere', 'platatriumarch', 'platporter', 'platluggage', 'platportalclear', 'platcustoms', 'platbarriereast',
 ] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
@@ -406,11 +406,11 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'Close on the forward guest door from FE: bronze leaves flush with the skin, the fine reveal, the doorway when open.',
   },
   flagshipnameplate: {
-    // FE at the barrier beside the Atrium portal: the small engraved brass nameplate on the Bow side of the portal.
-    position: [4.3, EYE, atriumZ - 3.4],
+    // FE looking through the clear corridor between the freestanding Atrium portal pier (|x| >= 3.58) and hull (|x| = 3.00).
+    position: [3.34, 1.48, atriumZ - 3.65],
     target: [3.0, 1.42, atriumZ - 1.975],
-    fov: 32,
-    intent: 'Close on the Flagship nameplate beside the Atrium portal: a small engraved brass plate, emblem only, flush on the bronze flank.',
+    fov: 38,
+    intent: 'Close on the Flagship nameplate beside the Atrium portal: unobstructed through the open gap between portal pier and hull.',
   },
   flagshipbridge: {
     // On the footbridge deck over the Grove, looking down the roofline north: glass roofs, Promenade strip, towers, the Dome.
@@ -741,10 +741,10 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'Island A entrance (Platforms 1-2): split-flap departure totem, coffee cart, floral planters, sunlit Conservatory Waiting Pavilion beyond.',
   },
   plateast: {
-    position: [22.8, EYE, 110.2],
-    target: [20.0, 1.45, 152.0],
-    fov: 60,
-    intent: 'Island C entrance (Platforms 3-4): split-flap departure totem, sculpted planter island, carriage markers, Porter Booth ahead.',
+    position: [21.3, EYE, 108.4],
+    target: [20.1, 1.48, 130.0],
+    fov: 62,
+    intent: 'Island C entrance (Platforms 3-4): full split-flap departure totem framed with margin, planter island, carriage markers, Porter Booth ahead.',
   },
   platfw: {
     position: [-5.2, EYE, 122.0],
@@ -753,10 +753,10 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     intent: 'Flagship West Sun Promenade: cream travertine inlay, low ocean-liner pier rail, Flagship flank, Departure Terrace and palm urns.',
   },
   platfe: {
-    position: [5.4, EYE, 122.0],
-    target: [6.6, 1.5, 165.0],
+    position: [5.2, EYE, 126.8],
+    target: [6.8, 1.48, 165.0],
     fov: 58,
-    intent: 'Flagship East Porter & Arrival Gallery: charcoal-slate floor with brass guide lines, Heritage Vitrine, luggage cart and glowing bollards.',
+    intent: 'Flagship East Porter & Arrival Gallery: past THE BOW plaque looking down charcoal-slate floor, Heritage Vitrine, luggage cart and bollards.',
   },
   platpavwest: {
     position: [-20.0, EYE, 141.5],
@@ -799,6 +799,24 @@ export const PRESETS: Record<PresetName, CameraPreset> = {
     target: [8.2, 1.25, 322.5],
     fov: 58,
     intent: 'Flagship East luggage staging bay north of the Atrium portal: birdcage brass luggage carts, Customs Desk and Heritage Vitrine beyond.',
+  },
+  platportalclear: {
+    position: [-3.3, EYE, atriumZ - 7.8],
+    target: [-3.42, 2.25, atriumZ],
+    fov: 52,
+    intent: 'Side-angle clearance shot proving generous open air between the freestanding Atrium portal arch and the Flagship hull.',
+  },
+  platcustoms: {
+    position: [5.45, EYE - 0.08, 329.2],
+    target: [8.45, 1.18, 332.2],
+    fov: 54,
+    intent: 'Close-up of the FE Customs Desk: walnut panelling, steamer trunks, brass balance scale, manifest ledger, Heritage Vitrine beyond.',
+  },
+  platbarriereast: {
+    position: [17.5, EYE - 0.1, 124.2],
+    target: [15.35, 1.32, 129.18],
+    fov: 54,
+    intent: 'Close-up of Platforms 3-4 tall cast-iron windbreak barrier, arched transom filigree, sculpted timetable pier and PBR slate floor.',
   },
 };
 

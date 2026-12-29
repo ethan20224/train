@@ -72,13 +72,13 @@ function drawDecoBorder(
 }
 
 // ---------------------------------------------------------------------------------------------
-// 1. Live Per-Platform Split-Flap Departure Board (`platSplitFlap`)
+// 1. Live Per-Platform Split-Flap Departure Board (`platSplitFlap`) — 2048×1024 high-DPI
 // ---------------------------------------------------------------------------------------------
 
-const BOARD_W = 1024;
-const BOARD_H = 768;
+const BOARD_W = 2048;
+const BOARD_H = 1024;
 const C_TIME = 5;
-const C_DEST = 14;
+const C_DEST = 16;
 const C_PLAT = 3;
 const C_REM = 8;
 const TOTAL_CELLS = C_TIME + C_DEST + C_PLAT + C_REM;
@@ -160,13 +160,13 @@ export function createSplitFlapCanvas(
   const theme = BOARD_THEMES[tier];
   const [c, g] = makeCanvas(BOARD_W, BOARD_H);
 
-  const marginX = 36;
-  const colGap = 16;
+  const marginX = 92;
+  const colGap = 32;
   const availW = BOARD_W - marginX * 2 - colGap * 3;
   const cellW = Math.floor(availW / TOTAL_CELLS);
-  const cellH = 66;
-  const rowPitch = 78;
-  const topY = 232;
+  const cellH = 92;
+  const rowPitch = 108;
+  const topY = 264;
 
   const colX = [
     marginX,
@@ -178,41 +178,41 @@ export function createSplitFlapCanvas(
   const drawStatic = (): void => {
     g.fillStyle = theme.bg;
     g.fillRect(0, 0, BOARD_W, BOARD_H);
-    drawDecoBorder(g, 14, 14, BOARD_W - 28, BOARD_H - 28, theme.rule, 4, 10);
+    drawDecoBorder(g, 26, 26, BOARD_W - 52, BOARD_H - 52, theme.rule, 6, 18);
 
     // Header title
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = theme.headerAccent;
-    g.font = `600 58px ${SERIF}`;
-    g.fillText(theme.title, BOARD_W / 2, 82);
+    g.font = `600 92px ${SERIF}`;
+    g.fillText(theme.title, BOARD_W / 2, 108);
 
     g.fillStyle = theme.subText;
-    g.font = `500 22px ${SERIF}`;
-    g.fillText(theme.subtitle, BOARD_W / 2, 130);
+    g.font = `500 32px ${SERIF}`;
+    g.fillText(theme.subtitle, BOARD_W / 2, 162);
 
     // Double brass rule
     g.fillStyle = theme.rule;
-    g.fillRect(marginX, 158, BOARD_W - marginX * 2, 3.5);
-    g.fillRect(marginX + 36, 166, BOARD_W - (marginX + 36) * 2, 1.5);
+    g.fillRect(marginX, 192, BOARD_W - marginX * 2, 5);
+    g.fillRect(marginX + 64, 203, BOARD_W - (marginX + 64) * 2, 2);
 
     // Column headings
     g.textAlign = 'left';
     g.fillStyle = theme.subText;
-    g.font = `600 20px ${SANS}`;
-    g.fillText('TIME', colX[0], 202);
-    g.fillText('DESTINATION / SERVICE', colX[1], 202);
-    g.fillText(theme.platHead, colX[2], 202);
-    g.fillText('STATUS', colX[3], 202);
+    g.font = `600 26px ${SANS}`;
+    g.fillText('TIME', colX[0], 242);
+    g.fillText('DESTINATION / SERVICE', colX[1], 242);
+    g.fillText(theme.platHead, colX[2], 242);
+    g.fillText('STATUS', colX[3], 242);
 
     // Bottom footer rule
-    const footY = BOARD_H - 52;
+    const footY = BOARD_H - 68;
     g.fillStyle = theme.rule;
-    g.fillRect(marginX + 48, footY - 16, BOARD_W - (marginX + 48) * 2, 1.5);
+    g.fillRect(marginX + 72, footY - 22, BOARD_W - (marginX + 72) * 2, 2);
     g.textAlign = 'center';
     g.fillStyle = theme.subText;
-    g.font = `500 18px ${SERIF}`;
-    g.fillText('GRAND MERIDIAN TERMINAL  ·  EST. 1910', BOARD_W / 2, footY + 6);
+    g.font = `500 26px ${SERIF}`;
+    g.fillText('GRAND MERIDIAN TERMINAL  ·  EST. 1910', BOARD_W / 2, footY + 10);
   };
 
   const remColor = (rem: string): string => {
@@ -224,37 +224,45 @@ export function createSplitFlapCanvas(
   };
 
   const drawCell = (x: number, y: number, ch: string, color: string): void => {
+    // Outer recessed cell pocket
+    g.fillStyle = '#050403';
+    g.beginPath();
+    g.roundRect(x, y - 2, cellW, cellH + 4, 6);
+    g.fill();
+
+    // Flap body (subtle upper-to-lower Solari shading)
     g.fillStyle = theme.flapBody;
     g.beginPath();
-    g.roundRect(x + 1, y, cellW - 2, cellH, 4);
+    g.roundRect(x + 2, y + 1, cellW - 4, cellH - 2, 5);
     g.fill();
-    g.strokeStyle = '#070605';
-    g.lineWidth = 1.5;
-    g.stroke();
 
-    // Subtle upper flap specular lift
-    g.fillStyle = 'rgba(255, 240, 208, 0.06)';
-    g.fillRect(x + 2, y + 2, cellW - 4, cellH / 2 - 2);
+    g.fillStyle = 'rgba(255, 240, 208, 0.08)';
+    g.fillRect(x + 3, y + 3, cellW - 6, cellH / 2 - 4);
+    g.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    g.fillRect(x + 3, y + cellH / 2, cellW - 6, cellH / 2 - 4);
 
     if (ch.trim()) {
       g.fillStyle = color;
-      g.font = `700 38px ${SANS}`;
+      g.font = `700 56px ${SANS}`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillText(ch, x + cellW / 2, y + cellH / 2 + 2);
     }
 
-    // Center mechanical split hairline & pins
-    g.fillStyle = '#050403';
-    g.fillRect(x + 1, y + cellH / 2 - 1, cellW - 2, 2);
-    g.fillStyle = 'rgba(255, 232, 192, 0.12)';
-    g.fillRect(x + 1, y + cellH / 2 + 1, cellW - 2, 1);
+    // Center mechanical split seam, catchlight & side hinge pins
+    g.fillStyle = '#030302';
+    g.fillRect(x + 1, y + cellH / 2 - 1.5, cellW - 2, 3);
+    g.fillStyle = 'rgba(255, 232, 192, 0.15)';
+    g.fillRect(x + 2, y + cellH / 2 + 1.5, cellW - 4, 1.5);
+    g.fillStyle = '#5c5140';
+    g.fillRect(x + 1, y + cellH / 2 - 5, 4, 10);
+    g.fillRect(x + cellW - 5, y + cellH / 2 - 5, 4, 10);
   };
 
   const drawRow = (rowIdx: number, chars: readonly string[] | null, entry: SplitFlapEntry): void => {
     const y = topY + rowIdx * rowPitch;
     g.fillStyle = theme.bg;
-    g.fillRect(marginX - 4, y - 4, BOARD_W - (marginX - 4) * 2, rowPitch);
+    g.fillRect(marginX - 8, y - 6, BOARD_W - (marginX - 8) * 2, rowPitch);
     const list = chars ?? splitFlapRowChars(entry);
     const statusCol = remColor(entry.rem);
     for (let i = 0; i < TOTAL_CELLS; i++) {
@@ -806,6 +814,132 @@ export function makePaperNewsTexture(renderer: THREE.WebGLRenderer): THREE.Canva
   g.strokeStyle = 'rgba(27, 22, 16, 0.45)';
   g.lineWidth = 2;
   g.strokeRect(20, 20, W - 40, H - 40);
+
+  return finishTexture(c, renderer);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 7. Platforms 3–4 Sculpted Timetable Pier Glass (`platEastTimetable`)
+// ---------------------------------------------------------------------------------------------
+
+const EAST_TIMETABLE_VARIANTS: ReadonlyArray<{
+  cars: string;
+  title: string;
+  time: string;
+  dest: string;
+  note: string;
+}> = [
+  { cars: 'CAR I–II', title: 'WAGON-LITS SLEEPER', time: '21:40', dest: 'ELSEWHERE · GRAND LIT', note: 'FIRST CLASS BERTHS' },
+  { cars: 'CAR III–IV', title: 'OVERNIGHT EXPRESS', time: '22:15', dest: 'LANTERN SOUND · VIA VIENNA', note: 'DINING & SALOON' },
+  { cars: 'CAR V–VI', title: 'ROYAL MAIL & PARCEL', time: '23:05', dest: 'PAPER HARBOUR · DUSKHAVEN', note: 'SORTING VAN' },
+];
+
+export function makeEastTimetableTexture(
+  renderer: THREE.WebGLRenderer,
+  variant: number,
+): THREE.CanvasTexture {
+  const info = EAST_TIMETABLE_VARIANTS[Math.abs(variant) % EAST_TIMETABLE_VARIANTS.length]!;
+  const W = 768;
+  const H = 1152;
+  const [c, g] = makeCanvas(W, H);
+
+  const bg = g.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#132822');
+  bg.addColorStop(0.5, '#0c1b17');
+  bg.addColorStop(1, '#08120f');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, H);
+
+  drawDecoBorder(g, 28, 28, W - 56, H - 56, '#d6b262', 6, 16);
+
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#c4a45c';
+  g.font = `600 28px ${SERIF}`;
+  g.fillText('PLATFORMS 3 & 4', W / 2, 114);
+
+  g.fillStyle = '#f6e4bc';
+  g.font = `700 84px ${SERIF}`;
+  g.fillText(info.cars, W / 2, 224);
+
+  g.fillStyle = '#d6b262';
+  g.fillRect(108, 294, W - 216, 4);
+  g.fillRect(156, 306, W - 312, 2);
+
+  // Cream illuminated departure time card
+  g.fillStyle = '#f2e6c8';
+  g.beginPath();
+  g.roundRect(116, 372, W - 232, 164, 10);
+  g.fill();
+  g.strokeStyle = '#9a7836';
+  g.lineWidth = 5;
+  g.stroke();
+  g.fillStyle = '#1b1610';
+  g.font = `700 104px ${SANS}`;
+  g.fillText(info.time, W / 2, 456);
+
+  g.fillStyle = '#eed490';
+  g.font = `600 38px ${SERIF}`;
+  g.fillText(info.title, W / 2, 628);
+
+  g.fillStyle = '#f2e4c2';
+  g.font = `500 30px ${SANS}`;
+  g.fillText(info.dest, W / 2, 706);
+
+  g.fillStyle = '#99b8aa';
+  g.font = `italic 28px ${SERIF}`;
+  g.fillText(info.note, W / 2, 774);
+
+  g.fillStyle = '#c4a258';
+  g.fillRect(148, 868, W - 296, 2);
+
+  const stops: ReadonlyArray<readonly [string, string]> = [
+    ['00:12', 'PAPER HARBOUR'],
+    ['02:45', 'ASHGROVE JUNCT.'],
+    ['05:30', 'EARLY MAIL POST'],
+  ];
+  stops.forEach(([tm, nm], i) => {
+    const ry = 928 + i * 52;
+    g.textAlign = 'left';
+    g.fillStyle = '#eed490';
+    g.font = `700 26px ${SANS}`;
+    g.fillText(tm, 118, ry);
+    g.textAlign = 'right';
+    g.fillStyle = '#e6d8b4';
+    g.font = `500 26px ${SERIF}`;
+    g.fillText(nm, W - 118, ry);
+  });
+
+  return finishTexture(c, renderer);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 8. Porter's Booth Fascia Enamel Plaque (`platBoothSign`)
+// ---------------------------------------------------------------------------------------------
+
+export function makeBoothSignTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 256;
+  const [c, g] = makeCanvas(W, H);
+
+  const bg = g.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#142c24');
+  bg.addColorStop(0.5, '#0c1d18');
+  bg.addColorStop(1, '#081310');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, H);
+
+  drawDecoBorder(g, 14, 14, W - 28, H - 28, '#d4af5e', 5, 10);
+
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#f0cf80';
+  g.font = `700 72px ${SERIF}`;
+  g.fillText('STATIONMASTER', W / 2, 104);
+
+  g.fillStyle = '#c8aa66';
+  g.font = `600 26px ${SERIF}`;
+  g.fillText('PLATFORMS 3 & 4   ·   SLEEPER & MAIL', W / 2, 182);
 
   return finishTexture(c, renderer);
 }
