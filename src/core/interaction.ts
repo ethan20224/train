@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BOOKING_OFFICE, CONCIERGE, FLAGSHIP_TRACK, GATES, LOUNGE_ROOM, PLAYER } from '../layout';
+import { BOOKING_OFFICE, CONCIERGE, FLAGSHIP_TRACK, GATES, LOUNGE_ROOM, PLAYER, TRACKS } from '../layout';
 import { hallVersion } from './hallVersion';
 import { DISC, LIFTS, OCULUS, OCULUS_CONTROLS, discExteriorButtonPos, discHelmButtonPos, discHelmCenter } from '../layoutMetro';
 import { disc, type DiscEnd, type DiscState } from '../metro/disc';
@@ -16,8 +16,8 @@ import { citadelAim } from '../world/metro/shelter/citadel/aim';
 import { DOOR_TIMING, EMBLEM_AT, shelterDoor } from '../world/metro/ghostStation/doorState';
 import type { AudioEngine } from './types';
 import { ticketRequired } from '../player/navigation';
-import { FLAGSHIP_DESTINATION, buildFlagshipTicket, tickets } from './ticket';
-import { boardControl, flagshipEntry } from '../world/props/board';
+import { FLAGSHIP_DESTINATION, buildFlagshipTicket, buildTicket, tickets } from './ticket';
+import { DESTS, boardControl, flagshipEntry } from '../world/props/board';
 import { trainControl } from '../trains/scheduler';
 import type { TicketUI } from '../ui/ticketUi';
 
@@ -330,8 +330,7 @@ export class Interaction {
     }
     switch (this.target.kind) {
       case 'window':
-        // Until the sister trains run (Phase 8) the windows issue nothing: shutters down, "NO DEPARTURES".
-        ui.setPrompt('No departures', false);
+        ui.setPrompt('Book a ticket (Platforms 1–4)', true);
         break;
       case 'bell':
         ui.setPrompt('Ring for the concierge', true);
@@ -343,7 +342,7 @@ export class Interaction {
         ui.setPrompt(this.valetChecked ? 'Reclaim coat & luggage' : 'Check coat & luggage', true);
         break;
       case 'gate':
-        ui.setPrompt('Ticket required — Booking Office', false);
+        ui.setPrompt('Ticket required — Booking Office (1–4) or Concierge (Flagship)', false);
         break;
       case 'switch':
         ui.setPrompt(shelter.engaged ? 'Return the lever: open the station' : 'Pull the lever: seal the station', true);
@@ -410,7 +409,10 @@ export class Interaction {
     if (this.d.disabled) return null;
     const t = this.currentTarget();
     if (!t) return null;
-    if (t.kind === 'window') return null; // closed: no departures to book
+    if (t.kind === 'window') {
+      this.bookClassicTicket();
+      return 'window';
+    }
     if (t.kind === 'bell') {
       const now = performance.now() / 1000;
       if (now - this.lastBell < 1.0) return null; // one ring at a time
@@ -493,6 +495,36 @@ export class Interaction {
     const b = ped === 'helm' ? discHelmButtonPos('hold', disc.y) : discExteriorButtonPos(ped);
     this.d.audio.click?.(b.x, b.y, b.z);
     return ped;
+  }
+
+  /**
+   * The Booking Office issues a classic ticket strictly for one of the four sister tracks (T1/T2/T5/T6 -> Platforms 1–4,
+   * never the Flagship). Summons or extends a streamliner on that track and flips its live row on the departures board.
+   */
+  private bookClassicTicket(): void {
+    const sisterTracks = TRACKS.flatMap((_, k) => (k === FLAGSHIP_TRACK ? [] : [k]));
+    const free = trainControl.freeTracks().filter((k) => k !== FLAGSHIP_TRACK);
+    const occupied = trainControl.occupiedTracks().filter((k) => k !== FLAGSHIP_TRACK);
+    const pool = trainControl.hasFreeSlot() && free.length > 0 ? free : occupied.length > 0 ? occupied : free;
+    const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
+    const track = pool.length > 0 ? pick(pool) : pick(sisterTracks);
+    const onBoard = new Set(boardControl?.destinations() ?? []);
+    const eligible = DESTS.filter((d) => d !== FLAGSHIP_DESTINATION);
+    const unused = eligible.filter((d) => !onBoard.has(d));
+    const ticket = buildTicket(pick(unused.length > 0 ? unused : eligible), track);
+    tickets.set(ticket);
+    this.d.audio.ticket();
+    trainControl.requestTrain(track);
+    const moving = trainControl.trackStates()[track]?.moving;
+    const rem = moving === 'dwelling' ? 'BOARDING' : moving === 'arriving' ? 'ARRIVING' : 'DUE';
+    const [h, m] = ticket.departs.split(':');
+    boardControl?.forceRow({
+      time: `${String(Number(h)).padStart(2, '0')}:${String(Number(m)).padStart(2, '0')}`,
+      dest: ticket.destination,
+      plat: ticket.platform,
+      rem,
+    });
+    this.d.ui.showTicket(ticket, 'The booking window is unattended. A ticket for Platforms 1–4 awaits you.');
   }
 
   /**

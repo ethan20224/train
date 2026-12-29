@@ -135,8 +135,13 @@ function build(): Network {
           gSignals.push(sg);
         }
       }
-      const xMin = half < 0 ? Math.min(...xs) - LEG_MARGIN : Math.min(...xs) - INNER_LEG;
-      const xMax = half < 0 ? Math.max(...xs) + INNER_LEG : Math.max(...xs) + LEG_MARGIN;
+      let xMin = half < 0 ? Math.min(...xs) - LEG_MARGIN : Math.min(...xs) - INNER_LEG;
+      let xMax = half < 0 ? Math.max(...xs) + INNER_LEG : Math.max(...xs) + LEG_MARGIN;
+      // Clear outer leads crossing z = 610: west yard lead Y0 (x -21.86) and east spur E1 (x 19.01).
+      if (z === 610) {
+        if (half < 0) xMin = Math.min(xMin, -24.5);
+        else xMax = Math.max(xMax, 21.8);
+      }
       gantries.push({ id: gi, z, xMin, xMax, spans, signals: gSignals });
     }
   }

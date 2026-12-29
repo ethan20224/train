@@ -13,7 +13,7 @@ const { page, errors } = await open(browser, `autostart=1&timescale=${TS}&q=low`
 await page.mouse.click(720, 450).catch(() => {});
 await page.waitForTimeout(500);
 const mem0 = await page.evaluate(() => ({ ...window.__meridian.renderer.info.memory }));
-const F = await page.evaluate(() => window.__meridian.traffic.opts.activePlatforms[0]);
+const F = await page.evaluate(() => window.__meridian.traffic.opts.isolatedPlatform ?? window.__meridian.traffic.opts.activePlatforms[0]);
 await page.evaluate((F) => {
   const rec = (window.__rec = { frames: 0, conflicts: new Set(), throatMaxV: 0, nan: false, dev: 0, devPoints: 0, stopErr: 0, stops: 0, dwellPlatforms: new Set(), maxActive: 0, kinds: {} });
   let nextReq = 0;
@@ -65,8 +65,8 @@ console.log(JSON.stringify({ simTime: +snap.t.toFixed(0), frames: r.frames, arri
 console.log(`conflicts ${r.conflicts.length}, bogie deviation max ${(r.dev * 100).toExponential(2)} cm over ${r.devPoints} samples, stop error ${r.stopErr.toExponential(2)} m over ${r.stops} dwell samples, max speed in throat zone ${r.throatMaxV.toFixed(2)} m/s`);
 console.log(`renderer.info.memory start ${JSON.stringify(mem0)} end ${JSON.stringify(snap.mem)}; voices created ${snap.voicesCreated} disposed ${snap.voicesDisposed} active ${act}`);
 check(snap.arrivals >= NEED && snap.departures >= NEED, `only ${snap.arrivals} arrivals / ${snap.departures} departures`);
-check(r.dwellPlatforms.length === 1 && r.dwellPlatforms[0] === 'F', `platforms served: ${r.dwellPlatforms}`);
-check(r.maxActive === 1, `max active trains ${r.maxActive}`);
+check(r.dwellPlatforms.includes('F') && r.dwellPlatforms.length >= 2, `platforms served: ${r.dwellPlatforms}`);
+check(r.maxActive <= 5, `max active trains ${r.maxActive}`);
 check(r.devPoints > 0, 'no bogie points sampled');
 check(r.conflicts.length === 0, `conflicting reservations: ${r.conflicts.slice(0, 5)}`);
 check(r.dev <= 0.02, `bogie deviation ${r.dev} m`);

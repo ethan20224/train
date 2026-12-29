@@ -224,35 +224,44 @@ test('hold: placed after the departure route was reserved, the reservation is ca
 });
 
 
-test('station config: the scheduler options run only the Flagship on F (428.4 m), docking at the stop', () => {
+test('station config: Flagship on F (428.4 m) runs independently alongside classic streamliners on T1/T2/T5/T6 + yard', () => {
   const opts = (TrafficMod as Record<string, unknown>).stationTrafficOptions as (() => TrafficOptions) | undefined;
   assert.ok(opts, 'traffic.ts must export stationTrafficOptions()');
   const o = opts();
-  assert.deepEqual(o.activePlatforms, [FLAGSHIP_TRACK]);
-  assert.equal(o.maxActive, 1);
-  assert.equal(o.yard, false);
+  assert.deepEqual(o.activePlatforms, [0, 1, 2, 3, 4]);
+  assert.equal(o.maxActive, 5);
+  assert.equal(o.yard, true);
+  assert.equal(o.isolatedPlatform, FLAGSHIP_TRACK);
+  assert.deepEqual(o.classicDwell, [28, 45]);
   assert.equal(o.trainLength(FLAGSHIP_TRACK), flagshipLength());
   assert.equal(o.trainLength(kOf('T2')), 154);
-  const tf = new Traffic(mulberry(21), {}, undefined, o);
+  const tf = new Traffic(mulberry(21), {}, undefined, { ...o, startDocked: FLAGSHIP_TRACK });
+  tf.startDockPlatform(kOf('T2'));
+  tf.startDockPlatform(kOf('T5'));
+  tf.stable('Y2', 35);
   const before = fails;
-  let stops = 0;
+  let fStops = 0;
   let stopErr = 0;
+  const seen = new Set<number>();
   for (let step = 0; step < 1800 / dt; step++) {
     tf.update(dt);
-    assert.ok(tf.activeCount() <= 1, 'more than one train');
+    assert.ok(tf.activeCount() <= 5, `more than 5 trains active (${tf.activeCount()})`);
     for (const tr of tf.trains) {
       if (!tr.active || !tr.route) continue;
-      if (tr.platform !== null) assert.equal(tr.platform, FLAGSHIP_TRACK);
-      assert.ok(tr.kind !== 'shuntIn' && tr.kind !== 'stabled' && tr.kind !== 'shuntOut', `yard move ${tr.kind}`);
-      assert.ok(tr.routeName === 'F>F' || tr.routeName === 'F', `route ${tr.routeName}`);
+      if (tr.platform !== null) seen.add(tr.platform);
+      if (tr.homePlatform === FLAGSHIP_TRACK) {
+        assert.ok(tr.kind !== 'shuntIn' && tr.kind !== 'stabled' && tr.kind !== 'shuntOut', `Flagship yard move ${tr.kind}`);
+        assert.ok(tr.routeName === 'F>F' || tr.routeName === 'F', `Flagship route ${tr.routeName}`);
+      }
       checkTrain(tf, tr);
       if (tr.kind === 'dwell') {
-        stops++;
+        if (tr.platform === FLAGSHIP_TRACK) fStops++;
         stopErr = Math.max(stopErr, Math.abs(tf.noseZ(tr) - RAIL.trainStopNoseZ));
       }
     }
   }
-  assert.ok(stops > 0 && tf.stats.departures >= 1, `stops ${stops} departures ${tf.stats.departures}`);
+  assert.ok(fStops > 0 && tf.stats.departures >= 1, `fStops ${fStops} departures ${tf.stats.departures}`);
+  assert.deepEqual([...seen].sort(), [0, 1, 2, 3, 4], `not all platforms served: ${[...seen].sort()}`);
   assert.ok(stopErr < 0.05, `nose error ${stopErr}`);
   assert.equal(fails, before, 'reservation invariants violated');
 });
@@ -435,7 +444,7 @@ test("a released 'doorway' hold alone owes only the doors-closed margin; 'aboard
   }
 });
 
-test('timetable (spec §7): station Flagship dwell 420-540 s, away 120-180 s, approach 60-90 s, over 3 cycles', () => {
+test('timetable (spec §7): station Flagship dwell 420-540 s, away 120-180 s, approach 60-90 s, over 3 cycles alongside live sisters', () => {
   const o = { ...TrafficMod.stationTrafficOptions(), startDocked: FLAGSHIP_TRACK };
   const sched = (Layout as Record<string, unknown>).FLAGSHIP_SCHEDULE as { dwell: [number, number]; away: [number, number]; approach: [number, number] };
   assert.ok(sched, 'layout.ts must export FLAGSHIP_SCHEDULE');
@@ -443,14 +452,16 @@ test('timetable (spec §7): station Flagship dwell 420-540 s, away 120-180 s, ap
   const ev: { t: number; e: string }[] = [];
   let tf!: Traffic;
   tf = new Traffic(mulberry(5), {
-    onSpawn: () => ev.push({ t: tf?.time ?? 0, e: 'spawn' }),
-    onDespawn: () => ev.push({ t: tf.time, e: 'despawn' }),
-    onDepart: () => ev.push({ t: tf.time, e: 'depart' }),
+    onSpawn: (t) => { if (t.homePlatform === FLAGSHIP_TRACK) ev.push({ t: tf?.time ?? 0, e: 'spawn' }); },
+    onDespawn: (t) => { if (t.homePlatform === FLAGSHIP_TRACK) ev.push({ t: tf.time, e: 'despawn' }); },
+    onDepart: (t) => { if (t.homePlatform === FLAGSHIP_TRACK) ev.push({ t: tf.time, e: 'depart' }); },
   }, undefined, o);
+  tf.startDockPlatform(kOf('T2'));
+  tf.startDockPlatform(kOf('T5'));
   let prev = tf.trainOnPlatform(FLAGSHIP_TRACK)?.kind;
   for (let i = 0; i < 4000 / dt; i++) {
     tf.update(dt);
-    const tr = tf.trains.find((x) => x.active);
+    const tr = tf.trains.find((x) => x.active && x.homePlatform === FLAGSHIP_TRACK);
     if (tr && tr.kind === 'dwell' && prev !== 'dwell') ev.push({ t: tf.time, e: 'dock' });
     prev = tr?.kind;
   }
@@ -476,11 +487,11 @@ test('summon during approach keeps the timetabled dwell (a ticket never cuts it 
   const o = { ...TrafficMod.stationTrafficOptions(), startDocked: FLAGSHIP_TRACK };
   const sched = o.schedule!;
   const tf = new Traffic(mulberry(11), {}, undefined, o);
-  const active = () => tf.trains.find((x) => x.active);
+  const activeF = () => tf.trains.find((x) => x.active && x.homePlatform === FLAGSHIP_TRACK);
   let guard = 0;
-  // run through the boot dwell, departure and away until the next arrival is on its way in
-  while (!(active()?.kind === 'arrival' && tf.time > 60) && guard++ < 2000 / dt) tf.update(dt);
-  const tr = active()!;
+  // run through the boot dwell, departure and away until the next Flagship arrival is on its way in
+  while (!(activeF()?.kind === 'arrival' && tf.time > 60) && guard++ < 2000 / dt) tf.update(dt);
+  const tr = activeF()!;
   assert.equal(tr.kind, 'arrival', 'no timetabled arrival appeared');
   const timetabled = tr.dwell;
   assert.ok(tf.requestTrain(FLAGSHIP_TRACK), 'request refused');
@@ -494,7 +505,10 @@ test('summon during approach keeps the timetabled dwell (a ticket never cuts it 
 
 test('ticket while the departing Flagship is past z 400 but still in the world: summoned, reserved, right after it leaves', () => {
   const o = { ...TrafficMod.stationTrafficOptions(), startDocked: FLAGSHIP_TRACK };
-  const tf = new Traffic(mulberry(13), {}, undefined, o);
+  let tDespawn = -1;
+  const tf = new Traffic(mulberry(13), {
+    onDespawn: (t) => { if (t.homePlatform === FLAGSHIP_TRACK && tDespawn < 0) tDespawn = tf.time; },
+  }, undefined, o);
   // a high frame rate (50 updates / s): the old 400-update drop would fire after only 8 s of the window
   const dt = 0.02;
   const dep = tf.trainOnPlatform(FLAGSHIP_TRACK)!;
@@ -505,16 +519,13 @@ test('ticket while the departing Flagship is past z 400 but still in the world: 
   assert.equal(tf.trainOnPlatform(FLAGSHIP_TRACK), null);
   assert.ok(tf.requestTrain(FLAGSHIP_TRACK), 'request refused');
   const tReq = tf.time;
-  const despawns0 = tf.stats.despawns;
-  let tDespawn = -1;
+  tDespawn = -1;
   let spawned: Traffic['trains'][number] | null = null;
   let tSpawn = -1;
   guard = 0;
   while (!spawned && guard++ < 400 / dt) {
     tf.update(dt);
-    // (the same pooled slot may despawn and be re-spawned by the summon within one update)
-    if (tDespawn < 0 && tf.stats.despawns > despawns0) tDespawn = tf.time;
-    const s = tf.trains.find((x) => x.active && x.kind === 'arrival');
+    const s = tf.trains.find((x) => x.active && x.homePlatform === FLAGSHIP_TRACK && x.kind === 'arrival');
     if (s) {
       spawned = s;
       tSpawn = tf.time;

@@ -157,23 +157,20 @@ await goto(-3, 60, { run: true, label: 'kiosk-north' });
 await goto(-14, 62, { run: true, label: 'skirt-oculus' }); await goto(-14, 85, { run: true, label: 'skirt-oculus' }); // Meridian Deep: the oculus now sits on the straight line north (x -12..-8.4 throat also avoided)
 await goto(0, 85, { run: true, label: 'to-gates' });
 
-// 4. TICKETS: the quiet station. Gates let everyone through (no ticket, no "Ticket required" prompt), both ways.
+// 4. TICKETS: gates require a ticket (Option 2A — Booking Office or Concierge opens any bank).
 check(await page.evaluate(() => window.__meridian.ticket === null), 'holding a ticket before the gates');
 await goto(0, 92.6, { tol: 0.4, label: 'lane-approach' });
 await page.waitForTimeout(400);
 const gp = await ui();
 console.log(`gate prompt without a ticket: "${gp.prompt}"`);
-check(!/Ticket required/.test(gp.prompt), 'gates still ask for a ticket');
+check(/Ticket required/.test(gp.prompt), 'gates must ask for a ticket without one');
 await goto(0, 99.5, { tol: 0.5, bump: true, maxMs: 9000, label: 'lane' });
 const g0 = await state();
-console.log(`no ticket: through the lane to z=${g0.fz.toFixed(2)}`);
-check(g0.fz > 96, 'gates did not let a ticketless player through');
-await shot('gates_open_no_ticket');
-await goto(0, 92, { tol: 0.5, bump: true, maxMs: 9000, label: 'lane-back' });
-const g0b = await state();
-check(g0b.fz < 94.4, `could not come back south through the lane: z=${g0b.fz.toFixed(2)}`);
+console.log(`no ticket: stopped at z=${g0.fz.toFixed(2)}`);
+check(g0.fz < 94.4, 'gates let a ticketless player through');
+await shot('gates_closed_no_ticket');
 
-// 5. the booking office windows are closed: "No departures", and E does nothing
+// 5. the booking office windows are open: prompt offers Platforms 1–4, E issues a classic ticket and opens the gates
 await goto(0, 85, { run: true, label: 'to-booking' });
 await goto(-14, 85, { run: true, label: 'skirt-oculus3' }); await goto(-14, 62, { run: true, label: 'skirt-oculus3' });
 await goto(-10, 40, { run: true, label: 'to-booking' });
@@ -184,12 +181,15 @@ const ws = await state();
 console.log(`at window: feet (${ws.fx.toFixed(2)}, ${ws.fy.toFixed(2)}, ${ws.fz.toFixed(2)}) yaw ${ws.yaw.toFixed(2)}`);
 const wp = await ui();
 console.log(`window prompt: "${wp.prompt}"`);
-check(/No departures/.test(wp.prompt), 'no "No departures" prompt at the window');
-check(!/^E/.test(wp.prompt), `window prompt must not offer E: "${wp.prompt}"`);
-await shot('window_closed');
-await page.keyboard.press('KeyE'); await page.waitForTimeout(800);
-check(await page.evaluate(() => window.__meridian.ticket === null), 'E at a closed window issued a ticket');
-check((await ui()).card === 'idle', 'E at a closed window showed a ticket card');
+check(/Book a ticket/.test(wp.prompt), 'no "Book a ticket" prompt at the window');
+await shot('window_open');
+await page.keyboard.press('KeyE');
+await waitFor(() => window.__meridian.ticket !== null, 3000, 'classic ticket issued');
+const classicTicket = await page.evaluate(() => window.__meridian.ticket);
+console.log(`classic ticket: ${JSON.stringify(classicTicket)}`);
+check(classicTicket && ['1', '2', '3', '4'].includes(classicTicket.platform) && classicTicket.track !== L.TRACKS.indexOf('F'), `classic ticket must be Platforms 1–4, got ${classicTicket?.platform}`);
+await page.keyboard.press('KeyE'); // dismiss classic ticket card
+await page.waitForTimeout(1900);
 
 // 6. the Concierge bell books the Flagship: suite ticket, track F reserved, board row 1 FLAGSHIP
 await goto(-12, 22, { run: true, label: 'to-concierge' });
@@ -222,7 +222,7 @@ check(bd.includes('F'), 'the Flagship is not reserved for the ticket');
 const board = await waitFor(() => { const b = window.__meridian.board?.(); return b && b[0].plat === 'FLAGSHIP' ? b : null; }, 6000, 'board row 1 FLAGSHIP');
 console.log(`board row 1: ${JSON.stringify(board?.[0])}`);
 check(board && ['BOARDING', 'DUE'].includes(board[0].rem) && board[0].dest !== '', `board row 1 ${JSON.stringify(board?.[0])}`);
-check(board && board.slice(1).every((r) => r.dest === '' && r.plat === '' && r.rem === ''), 'board rows 2.. are not blank');
+check(board && board.slice(1, 5).every((r) => ['1', '2', '3', '4'].includes(r.plat) && r.dest !== '' && r.rem !== ''), `board rows 2–5 must show live Platforms 1–4: ${JSON.stringify(board?.slice(1, 5))}`);
 // E dismisses the card into the corner badge
 await page.keyboard.press('KeyE');
 await page.waitForTimeout(1900);

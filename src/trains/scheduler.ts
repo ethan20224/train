@@ -17,15 +17,36 @@ import { flagshipDockedOffset } from '../flagship/interior/section';
 import { boardingRegions, isAboard } from '../flagship/boarding';
 import { heightAt, setTrainRegions } from '../player/navigation';
 import { Traffic, stationTrafficOptions, type TrafficOptions, type Train, type TrackStateOut, type TPhase } from './traffic';
+import {
+  STREAMLINER_LENGTH,
+  STREAMLINER_LIVERY_COUNT,
+  STREAMLINER_LIVERY_NAMES,
+  STREAMLINER_VEHICLES,
+  buildStreamliner,
+  poseStreamliner,
+  setStreamlinerLivery,
+  type RigPoint,
+} from './streamliner';
 
 /**
- * Three.js glue for the traffic simulation (src/trains/traffic.ts): the Flagship's model, its voice, the TrainControl
- * API used by the ticket ritual / platform safety / signals, and the debug handles.
- * Only the Flagship runs (one 428.4 m train on F, docked at load). There is one model; it is lent to whichever traffic
- * train is active (the single-track line never holds two at once). Track F is straight, so the consist is posed as one
- * rigid body.
+ * Three.js glue for the traffic simulation (src/trains/traffic.ts): the Flagship model on F plus pooled articulated
+ * classic streamliners on T1/T2/T5/T6 and the west carriage yard, their positional voices, culling, the TrainControl
+ * API used by the ticket ritual / platform safety / boards / signals, and debug handles.
  */
-const VOICE_ANCHOR_Z = 18; // near the Bow (model z)
+const VOICE_ANCHOR_Z = 18; // near the Bow / cab (model z)
+const CLASSIC_POOL = 6; // max simultaneous non-Flagship trains across outer tracks + west yard (POOL 7 - 1 Flagship)
+const T2_TRACK = TRACKS.findIndex((t) => t.id === 'T2');
+const T5_TRACK = TRACKS.findIndex((t) => t.id === 'T5');
+
+interface StreamlinerSlot {
+  holder: THREE.Group;
+  model: THREE.Group;
+  skinnedMeshes: THREE.SkinnedMesh[];
+  anchor: THREE.Object3D;
+  voice: TrainVoice | null;
+  owner: number | null;
+  livery: number;
+}
 
 export interface TrainControl {
   /** Tracks with no train present (arriving, dwelling or departing) and no reservation. */
@@ -207,43 +228,130 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   anchor.name = 'voiceAnchor';
   anchor.position.set(0, 1 - RAIL.topY, VOICE_ANCHOR_Z); // model frame: rail top at y 0
   model.add(anchor);
-  /** Traffic train id currently carrying the model (null: the Flagship is away). */
+  /** Traffic train id currently carrying the Flagship model (null: the Flagship is away). */
   let owner: number | null = null;
   let voice: TrainVoice | null = null;
 
+  // Classic streamliner pool (shared cached geometry/textures inside buildStreamliner).
+  const classicSlots: StreamlinerSlot[] = [];
+  const classicByOwner = new Map<number, StreamlinerSlot>();
+  for (let i = 0; i < CLASSIC_POOL; i++) {
+    const sm = buildStreamliner(ctx, i % STREAMLINER_LIVERY_COUNT);
+    const skinnedMeshes: THREE.SkinnedMesh[] = [];
+    // Pre-populate each SkinnedMesh's boundingSphere so Three.js sortObjects never calls computeBoundingSphere()
+    // after releaseOnUpload frees the shared static position/skinIndex/skinWeight arrays.
+    sm.traverse((o) => {
+      const m = o as THREE.SkinnedMesh;
+      if (!m.isSkinnedMesh) return;
+      m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, STREAMLINER_LENGTH / 2), STREAMLINER_LENGTH / 2 + 16);
+      skinnedMeshes.push(m);
+    });
+    const holder = new THREE.Group();
+    holder.name = `streamliner-${i}`;
+    holder.visible = false;
+    holder.add(sm);
+    const sAnchor = new THREE.Object3D();
+    sAnchor.name = 'voiceAnchor';
+    const bones = sm.userData.bones as THREE.Bone[];
+    sAnchor.position.set(0, 1, VOICE_ANCHOR_Z - STREAMLINER_VEHICLES[0]!.centre);
+    bones[0]!.add(sAnchor);
+    root.add(holder);
+    classicSlots.push({ holder, model: sm, skinnedMeshes, anchor: sAnchor, voice: null, owner: null, livery: i % STREAMLINER_LIVERY_COUNT });
+  }
+  const pickRandomLivery = (): number => {
+    const used = new Set<number>();
+    for (const s of classicByOwner.values()) used.add(s.livery);
+    const fresh: number[] = [];
+    for (let i = 0; i < STREAMLINER_LIVERY_COUNT; i++) if (!used.has(i)) fresh.push(i);
+    const pool = fresh.length > 0 ? fresh : Array.from({ length: STREAMLINER_LIVERY_COUNT }, (_, i) => i);
+    return pool[Math.floor(Math.random() * pool.length)]!;
+  };
+  const isFlagshipTrain = (t: Train): boolean => t.homePlatform === FLAGSHIP_TRACK || t.platform === FLAGSHIP_TRACK;
+
   const traffic = new Traffic(seedRandom(), {
     onSpawn(t) {
-      if (owner !== null) {
-        console.warn(`trains: train ${t.id} spawned while train ${owner} holds the Flagship model; it stays invisible`);
+      if (isFlagshipTrain(t)) {
+        if (owner !== null) {
+          console.warn(`trains: train ${t.id} spawned while train ${owner} holds the Flagship model; it stays invisible`);
+          return;
+        }
+        owner = t.id;
+        model.visible = true;
+        voice = ctx.audio.createTrainVoice(anchor);
+        stats.voicesCreated++;
         return;
       }
-      owner = t.id;
-      model.visible = true;
-      voice = ctx.audio.createTrainVoice(anchor);
+      const slot = classicSlots.find((s) => s.owner === null);
+      if (!slot) {
+        console.warn(`trains: no free streamliner slot for train ${t.id}`);
+        return;
+      }
+      const liv = pickRandomLivery();
+      slot.owner = t.id;
+      slot.livery = liv;
+      setStreamlinerLivery(slot.model, liv);
+      slot.holder.visible = true;
+      slot.voice = ctx.audio.createTrainVoice(slot.anchor);
+      classicByOwner.set(t.id, slot);
       stats.voicesCreated++;
     },
     onDespawn(t) {
-      if (owner !== t.id) return;
-      if (voice) stats.voicesDisposed++;
-      voice?.dispose();
-      voice = null;
-      owner = null;
-      model.visible = false;
+      if (owner === t.id) {
+        if (voice) stats.voicesDisposed++;
+        voice?.dispose();
+        voice = null;
+        owner = null;
+        model.visible = false;
+        return;
+      }
+      const slot = classicByOwner.get(t.id);
+      if (!slot) return;
+      if (slot.voice) stats.voicesDisposed++;
+      slot.voice?.dispose();
+      slot.voice = null;
+      slot.owner = null;
+      slot.holder.visible = false;
+      classicByOwner.delete(t.id);
     },
     onBrake(t) {
       if (owner === t.id) voice?.brake();
+      else classicByOwner.get(t.id)?.voice?.brake();
     },
     onDepart(t) {
       if (owner === t.id) voice?.depart();
+      else classicByOwner.get(t.id)?.voice?.depart();
     },
   }, interlocking, trafficOptions);
 
+  // Boot-time station population: two classic streamliners docked symmetrically beside the Flagship + one stabled in the west yard.
+  const dockedT2 = T2_TRACK >= 0 ? traffic.startDockPlatform(T2_TRACK) : null;
+  const dockedT5 = T5_TRACK >= 0 ? traffic.startDockPlatform(T5_TRACK) : null;
+  traffic.stable('Y2', 35);
+
   if (screenshotMode) {
-    // the Flagship standing at its platforms for a long dwell
+    // Showcase state: Flagship on F plus two contrasting classic streamliners on Platforms 2 & 3.
+    const params = new URLSearchParams(window.location.search);
     const docked = traffic.trainOnPlatform(FLAGSHIP_TRACK);
-    // `?flagshipDwell=<s>` (shots of the departure / the empty track), else a long dwell
-    const dwellParam = Number(new URLSearchParams(window.location.search).get('flagshipDwell'));
+    const dwellParam = Number(params.get('flagshipDwell'));
     if (docked) docked.dwell = Number.isFinite(dwellParam) && dwellParam > 0 ? dwellParam : 150;
+    const sisterParam = Number(params.get('sisterDwell'));
+    const sisterDwell = Number.isFinite(sisterParam) && sisterParam > 0 ? sisterParam : 150;
+    if (dockedT2) {
+      dockedT2.dwell = sisterDwell;
+      const slot = classicByOwner.get(dockedT2.id);
+      if (slot) {
+        slot.livery = 1 % STREAMLINER_LIVERY_COUNT; // Deep Emerald Green & Gold
+        setStreamlinerLivery(slot.model, slot.livery);
+      }
+    }
+    if (dockedT5) {
+      dockedT5.dwell = sisterDwell;
+      const slot = classicByOwner.get(dockedT5.id);
+      if (slot) {
+        slot.livery = (STREAMLINER_LIVERY_COUNT >= 4 ? 3 : 2) % STREAMLINER_LIVERY_COUNT; // Orient Burgundy & Cream (grand) / Midnight Navy (classic)
+        setStreamlinerLivery(slot.model, slot.livery);
+      }
+    }
     traffic.setNextArrival(70);
   }
 
@@ -277,7 +385,9 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
       noseZ: t.active ? traffic.noseZ(t) : 0,
       leaderU: t.u,
       speed: t.v,
-      visible: owner === t.id && model.visible,
+      visible: owner === t.id ? model.visible : classicByOwner.has(t.id),
+      livery: owner === t.id ? null : classicByOwner.get(t.id)?.livery ?? null,
+      liveryName: owner === t.id ? 'flagship' : classicByOwner.has(t.id) ? STREAMLINER_LIVERY_NAMES[classicByOwner.get(t.id)!.livery] ?? null : null,
       reserved: t.reserved,
       held: t.held,
       waiting: t.waiting,
@@ -294,28 +404,47 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     doorForced = typeof on === 'number' ? on : on ? 1 : null;
   };
 
-  /** Test hook: for the active train, the distance (m) of each rendered bogie point (every section) to the route path. */
+  /** Test hook: for every active train, the distance (m) of each rendered bogie point to the route path. */
   const bogieDeviation = (): { max: number; points: number } => {
     let max = 0;
     let points = 0;
     const p = new THREE.Vector3();
+    const checkBogie = (t: Train, bx: number, by: number, bz: number): void => {
+      void by;
+      if (!t.route) return;
+      let best = Infinity;
+      for (const pc of t.route.pieces) {
+        const path = network.graph.paths[pc.pathIdx]!.path;
+        const lo = Math.min(pc.sFrom, pc.sTo) - 200;
+        const hi = Math.max(pc.sFrom, pc.sTo) + 200;
+        const r = path.project(bx, bz, Math.max(0, lo), Math.min(path.length, hi));
+        if (r.d < best) best = r.d;
+      }
+      max = Math.max(max, best);
+      points++;
+    };
     const t = owner !== null ? traffic.trains[owner] : undefined;
-    if (!t || !t.active || !t.route) return { max, points };
-    model.updateMatrixWorld(true);
-    for (const v of vehicles) {
-      for (const bz of [v.bogieA, v.bogieB]) {
-        p.set(0, 0, bz).applyMatrix4(model.matrixWorld); // rail-top frame
-        // nearest point on any piece's path (independent of the sampling used to place the body)
-        let best = Infinity;
-        for (const pc of t.route.pieces) {
-          const path = network.graph.paths[pc.pathIdx]!.path;
-          const lo = Math.min(pc.sFrom, pc.sTo) - 200;
-          const hi = Math.max(pc.sFrom, pc.sTo) + 200;
-          const r = path.project(p.x, p.z, Math.max(0, lo), Math.min(path.length, hi));
-          if (r.d < best) best = r.d;
+    if (t && t.active && t.route) {
+      model.updateMatrixWorld(true);
+      for (const v of vehicles) {
+        for (const bz of [v.bogieA, v.bogieB]) {
+          p.set(0, 0, bz).applyMatrix4(model.matrixWorld); // rail-top frame
+          checkBogie(t, p.x, p.y, p.z);
         }
-        max = Math.max(max, best);
-        points++;
+      }
+    }
+    for (const [tid, slot] of classicByOwner) {
+      const ct = traffic.trains[tid];
+      if (!ct || !ct.active || !ct.route) continue;
+      slot.holder.updateMatrixWorld(true);
+      const bones = slot.model.userData.bones as THREE.Bone[];
+      for (let k = 0; k < STREAMLINER_VEHICLES.length; k++) {
+        const v = STREAMLINER_VEHICLES[k]!;
+        const bone = bones[k]!;
+        for (const bz of [v.bogieA, v.bogieB]) {
+          p.set(0, RAIL.topY, bz - v.centre).applyMatrix4(bone.matrixWorld);
+          checkBogie(ct, p.x, p.y, p.z);
+        }
       }
     }
     return { max, points };
@@ -353,6 +482,10 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
 
   // ----------------------------------------------------------------------------------------- frame
   const pose = { x: 0, z: 0, h: 0 };
+  const midPose = { x: 0, z: 0, h: 0 };
+  const frustum = new THREE.Frustum();
+  const projScreen = new THREE.Matrix4();
+  const cullSphere = new THREE.Sphere(new THREE.Vector3(), STREAMLINER_LENGTH / 2 + 8);
   const poseOne = (t: Train, defs: readonly VehicleDef[]): void => {
     const route = t.route!;
     const orient = t.orient;
@@ -365,9 +498,49 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
       out.y = route.yAt(ud);
     });
   };
+  const poseClassic = (t: Train, slot: StreamlinerSlot): void => {
+    const route = t.route!;
+    const orient = t.orient;
+    const u = t.u;
+    poseStreamliner(slot.model, (d: number, out: RigPoint) => {
+      const ud = orient > 0 ? u - d : u - t.length + d;
+      route.outwardPose(ud, pose);
+      out.x = pose.x;
+      out.z = pose.z;
+      out.y = route.yAt(ud);
+    });
+    const udMid = Math.max(0, u - t.length / 2);
+    route.outwardPose(udMid, midPose);
+    const my = route.yAt(udMid) + 2;
+    for (const m of slot.skinnedMeshes) {
+      if (m.boundingSphere) {
+        m.boundingSphere.center.set(midPose.x, my, midPose.z);
+        m.boundingSphere.radius = STREAMLINER_LENGTH / 2 + 16;
+      }
+    }
+  };
 
   const update = (f: FrameInfo): void => {
     traffic.update(f.dt);
+    // Update classic streamliners (frustum-culled beyond 250 m while moving; docked trains stay visible).
+    f.camera.updateMatrixWorld();
+    projScreen.multiplyMatrices(f.camera.projectionMatrix, f.camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(projScreen);
+    for (const [tid, slot] of classicByOwner) {
+      const ct = traffic.trains[tid];
+      if (!ct || !ct.active || !ct.route) {
+        slot.holder.visible = false;
+        continue;
+      }
+      const udMid = Math.max(0, ct.u - ct.length / 2);
+      ct.route.outwardPose(udMid, midPose);
+      cullSphere.center.set(midPose.x, ct.route.yAt(udMid) + 2, midPose.z);
+      const vis = ct.kind === 'dwell' || f.camera.position.distanceTo(cullSphere.center) < 250 || frustum.intersectsSphere(cullSphere);
+      slot.holder.visible = vis;
+      if (vis) poseClassic(ct, slot);
+      slot.voice?.setSpeed(ct.v);
+    }
+
     const t = owner !== null ? traffic.trains[owner] : undefined;
     setDockedShadow(!!t && t.active && t.kind === 'dwell' && traffic.phaseOf(t) === 'dwell' && model.visible);
     if (shadowRefreshIn >= 0) {
@@ -403,10 +576,14 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     }
   };
 
-  // pose the docked train before the first frame (shadow / environment captures see it in place)
+  // pose all docked / stabled trains before the first frame (shadow / environment captures see them in place)
   {
     const t = owner !== null ? traffic.trains[owner] : undefined;
     if (t && t.active && t.route) poseOne(t, vehicles);
+    for (const [tid, slot] of classicByOwner) {
+      const ct = traffic.trains[tid];
+      if (ct && ct.active && ct.route) poseClassic(ct, slot);
+    }
   }
 
   /** One environment capture on FE beside the docked train (mid-length, y 3) for the exterior metals only. */
@@ -453,6 +630,15 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     uploadBuffers(c.renderer, model, c.camera);
     for (const l of lods) l.autoUpdate = true;
     model.visible = shown;
+    // Warm up one classic streamliner so the first frame showing a streamliner never hitches compiling shaders.
+    const s0 = classicSlots[0];
+    if (s0) {
+      const was = s0.holder.visible;
+      s0.holder.visible = true;
+      startPrograms(c.renderer, s0.model, c.camera, c.scene);
+      uploadBuffers(c.renderer, s0.model, c.camera);
+      s0.holder.visible = was;
+    }
   };
 
   return {

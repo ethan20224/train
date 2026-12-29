@@ -29,19 +29,20 @@ const browser = await launch();
       if (o.name === 'flagship-nameplate') plates++;
       else (o.parent?.name === 'flagship-doors' ? doorMats : mats).add(o.material);
     });
-    return { t: m.time, act: tr.trains.filter((x) => x.active), meshes, materials: mats.size, doorMaterials: doorMats.size, plates, oldTrain: !!m.scene.getObjectByName('train-0') }; // the retired streamliner's pooled holders
+    return { t: m.time, act: tr.trains.filter((x) => x.active), meshes, materials: mats.size, doorMaterials: doorMats.size, plates, streamliners: tr.trains.filter((x) => x.active && x.track !== 'F').length };
   });
-  console.log(`at load (t=${s.t.toFixed(2)} s): ${JSON.stringify(s.act.map((x) => ({ track: x.track, kind: x.kind, phase: x.phase, noseZ: +x.noseZ.toFixed(4), visible: x.visible })))}, model meshes ${s.meshes}, materials ${s.materials} + door leaves ${s.doorMaterials}`);
-  check(s.act.length === 1, `expected exactly one active train at load, got ${s.act.length}`);
-  const a = s.act[0];
+  console.log(`at load (t=${s.t.toFixed(2)} s): ${JSON.stringify(s.act.map((x) => ({ track: x.track, kind: x.kind, phase: x.phase, noseZ: +x.noseZ.toFixed(4), visible: x.visible })))}, model meshes ${s.meshes}, materials ${s.materials} + door leaves ${s.doorMaterials}, streamliners ${s.streamliners}`);
+  const fList = s.act.filter((x) => x.track === 'F');
+  check(fList.length === 1, `expected exactly one Flagship on F at load, got ${fList.length}`);
+  const a = fList[0];
   check(a?.track === 'F', `train not on F (${a?.track})`);
   check(a?.kind === 'dwell' && a?.phase === 'dwell', `train not docked at load (${a?.kind}/${a?.phase})`);
   check(a && Math.abs(a.noseZ - 111) <= 0.05, `nose z ${a?.noseZ} not 111 +- 0.05`);
   check(a?.visible === true, 'docked train not visible');
+  check(s.streamliners >= 2, `expected >= 2 classic streamliners active at load, got ${s.streamliners}`);
   check(s.meshes > 0 && s.materials > 0 && s.materials <= 8, `model materials ${s.materials} / meshes ${s.meshes} (want 1..8 materials)`);
   check(s.doorMaterials > 0 && s.doorMaterials <= 5, `door leaf materials ${s.doorMaterials} (want 1..5: one draw call each for every leaf)`);
   check(s.plates === 1, `nameplate meshes ${s.plates} (want 1: both sides in one draw call)`);
-  check(!s.oldTrain, 'the retired streamliner is still in the scene');
   check(errors.length === 0, `console errors at load: ${errors.join(' | ')}`);
   await context.close();
 }
@@ -56,14 +57,13 @@ const browser = await launch();
     const rec = (window.__rec = { rows: [], maxActive: 0, mismatch: [], offF: [] });
     const loop = () => {
       const m = window.__meridian;
+      const F = m.traffic.opts.isolatedPlatform ?? 2;
       const tr = m.trains();
       const act = tr.trains.filter((x) => x.active);
       rec.maxActive = Math.max(rec.maxActive, act.length);
       for (const x of tr.trains) if (x.active !== x.visible && rec.mismatch.length < 5) rec.mismatch.push(`t=${m.time.toFixed(1)} slot ${x.slot} active=${x.active} visible=${x.visible}`);
-      for (const x of act) {
-        if (x.track !== null && x.track !== 'F' && rec.offF.length < 5) rec.offF.push(`${x.track}`);
-        rec.rows.push([m.time, x.slot, x.kind, x.phase, x.noseZ, x.speed]);
-      }
+      const f = m.traffic.trains.find((x) => x.active && x.homePlatform === F);
+      if (f) rec.rows.push([m.time, f.id, f.kind, m.traffic.phaseOf(f), m.traffic.noseZ(f), f.v]);
       rec.despawns = tr.despawns;
       rec.arrivals = tr.arrivals;
       requestAnimationFrame(loop);
@@ -108,9 +108,8 @@ const browser = await launch();
   check(tDep >= 420 - TOL && tDep <= 540 + TOL, `boot dwell ${tDep} s not in 420-540`);
   check(timetable.away >= 120 - TOL && timetable.away <= 180 + TOL, `away ${timetable.away} s not in 120-180`);
   check(timetable.approach >= 60 - TOL && timetable.approach <= 90 + TOL, `approach ${timetable.approach} s not in 60-90`);
-  check(r.maxActive === 1, `more than one train active (${r.maxActive})`);
+  check(r.maxActive <= 5, `more than 5 trains active (${r.maxActive})`);
   check(r.mismatch.length === 0, `active/visible mismatch: ${r.mismatch.join('; ')}`);
-  check(r.offF.length === 0, `train on a track other than F: ${r.offF.join(',')}`);
   check(firstDep.length > 5, 'never departed');
   check(firstDep.length && firstDep[0][4] < 112 && firstDep.at(-1)[4] > 600, 'departure did not run from the stop down the line');
   check(mono, 'nose moved backward while departing (not tail-first away)');

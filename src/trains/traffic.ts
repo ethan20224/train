@@ -49,9 +49,14 @@ export interface TrafficOptions {
   /**
    * Timetable ranges (s, uniform [min, max]). dwell: normal dwell; away: gap from a departure's despawn to the next
    * scheduled arrival spawn; approach: spawn-to-stop time of a scheduled arrival (ticket summons still arrive promptly).
+   * When `isolatedPlatform` is set, this timetable governs ONLY that platform (leaving the others on classic rhythm).
    * Omitted: the legacy busy-station timings (dwell 25-40 s, arrivals every 8-20 s from 700 m out).
    */
   schedule?: TrafficSchedule;
+  /** Optional platform (TRACKS index) running independently on `schedule` with its own reserved slot and timer (the Flagship). */
+  isolatedPlatform?: number;
+  /** Dwell range [min, max] (s) for non-isolated platforms (defaults to [25, 40] when omitted). */
+  classicDwell?: readonly [number, number];
 }
 
 export interface TrafficSchedule {
@@ -60,13 +65,18 @@ export interface TrafficSchedule {
   approach: readonly [number, number];
 }
 
-/** Today's station traffic (spec §8): only the Flagship runs, on F; the sister tracks sit idle until Phase 8. */
+/** Dwell range (s) for the outer classic streamliners (Platforms 1–4). */
+export const CLASSIC_DWELL: readonly [number, number] = [28, 45];
+
+/** Live station traffic: the Flagship runs independently on F alongside full classic streamliner traffic on T1/T2/T5/T6 + west yard. */
 export const stationTrafficOptions = (): TrafficOptions => ({
   trainLength: (k) => (k === FLAGSHIP_TRACK ? flagshipLength() : 154),
-  activePlatforms: [FLAGSHIP_TRACK],
-  maxActive: 1,
-  yard: false,
+  activePlatforms: TRACKS.map((_, i) => i),
+  maxActive: 5,
+  yard: true,
   schedule: FLAGSHIP_SCHEDULE,
+  isolatedPlatform: FLAGSHIP_TRACK,
+  classicDwell: CLASSIC_DWELL,
 });
 
 export type Kind = 'arrival' | 'dwell' | 'departure' | 'shuntIn' | 'stabled' | 'shuntOut';
@@ -79,6 +89,8 @@ export interface Train {
   active: boolean;
   kind: Kind;
   platform: number | null;
+  /** Original platform this train serves (retained after platform clears past z > 400 on departure). */
+  homePlatform: number | null;
   route: RoutePath | null;
   routeName: string;
   profile: Profile | null;
@@ -137,14 +149,15 @@ export class Traffic {
   readonly stats = { spawns: 0, despawns: 0, arrivals: 0, departures: 0, shuntsIn: 0, shuntsOut: 0, blockedArrivals: 0, heldDepartures: 0 };
   time = 0;
   private nextArrival = 6;
+  private isolatedNextArrival = 6;
   private lastPlatform = -1;
-  private pendingRequest: number | null = null;
-  /** Sim seconds the pending ticket request has waited (it is kept while a departing train still blocks the line). */
-  private pendingAge = 0;
+  private pendingSister: { k: number; age: number } | null = null;
+  private pendingIsolated: { k: number; age: number } | null = null;
   private platformPath: number[];
   private firstEdge: number[];
   private lastEdge = new Map<string, number>();
   private farIdx: string[];
+  private readonly yardReachable: boolean[];
   /** Sim time already spent for the very first arrival logic. */
   firstArrival = true;
 
@@ -176,18 +189,42 @@ export class Traffic {
       this.lastEdge.set(d.id, es[es.length - 1]!);
     }
     this.farIdx = network.farPaths.slice();
+    this.yardReachable = TRACKS.map((_, k) =>
+      k !== opts.isolatedPlatform && SIDING_PATHS.some((sid) => this.shuntInRoute(k, sid, 0) !== null),
+    );
     if (opts.startDocked !== undefined) this.startDock(opts.startDocked);
   }
 
-  /** A fresh normal dwell (s). */
-  private newDwell(): number {
-    const d = this.opts.schedule?.dwell;
-    return d ? rand(this.rnd, d[0], d[1]) : rand(this.rnd, 25, 40);
+  private hasIsolated(): boolean {
+    return this.opts.isolatedPlatform !== undefined && this.allowed.has(this.opts.isolatedPlatform);
   }
 
-  /** Dwell of a train summoned by a ticket: at least RESERVED_DWELL, a full timetabled dwell when there is a timetable. */
-  private summonDwell(): number {
-    return this.opts.schedule ? Math.max(RESERVED_DWELL, this.newDwell()) : RESERVED_DWELL;
+  private isIsolatedPlatform(k: number | null): boolean {
+    return k !== null && k === this.opts.isolatedPlatform;
+  }
+
+  private isIsolatedTrain(tr: Train): boolean {
+    return this.opts.isolatedPlatform !== undefined && tr.homePlatform === this.opts.isolatedPlatform;
+  }
+
+  private usesSchedule(k: number): boolean {
+    if (!this.opts.schedule) return false;
+    return this.opts.isolatedPlatform === undefined || k === this.opts.isolatedPlatform;
+  }
+
+  /** A fresh normal dwell (s). */
+  private newDwell(k: number): number {
+    if (this.usesSchedule(k)) {
+      const d = this.opts.schedule!.dwell;
+      return rand(this.rnd, d[0], d[1]);
+    }
+    const cd = this.opts.classicDwell;
+    return cd ? rand(this.rnd, cd[0], cd[1]) : rand(this.rnd, 25, 40);
+  }
+
+  /** Dwell of a train summoned by a ticket: at least RESERVED_DWELL, a full timetabled dwell when it has a timetable. */
+  private summonDwell(k: number): number {
+    return this.usesSchedule(k) ? Math.max(RESERVED_DWELL, this.newDwell(k)) : RESERVED_DWELL;
   }
 
   /** Length of the train that serves platform k. */
@@ -202,6 +239,7 @@ export class Traffic {
       active: false,
       kind: 'arrival',
       platform: null,
+      homePlatform: null,
       route: null,
       routeName: '',
       profile: null,
@@ -323,7 +361,13 @@ export class Traffic {
   private deactivate(tr: Train): void {
     // timetable: the next scheduled arrival appears `away` seconds after a departure leaves the world
     const away = this.opts.schedule?.away;
-    if (away && tr.kind === 'departure') this.nextArrival = Math.max(this.nextArrival, rand(this.rnd, away[0], away[1]));
+    if (away && tr.kind === 'departure') {
+      if (this.opts.isolatedPlatform !== undefined) {
+        if (this.isIsolatedTrain(tr)) this.isolatedNextArrival = Math.max(this.isolatedNextArrival, rand(this.rnd, away[0], away[1]));
+      } else {
+        this.nextArrival = Math.max(this.nextArrival, rand(this.rnd, away[0], away[1]));
+      }
+    }
     this.il.releaseAll(tr.id);
     this.heldByHold.delete(tr.id);
     tr.active = false;
@@ -332,13 +376,20 @@ export class Traffic {
     tr.profile = null;
     this.stats.despawns++;
     this.hooks.onDespawn?.(tr);
+    tr.homePlatform = null;
+    tr.routeName = '';
   }
 
   /** Try to set up a new arrival to platform k. Returns the train or null. */
   spawnArrival(k: number, opts: { far?: string; spawnDist?: number; noseZ?: number; dwell?: number; reserved?: boolean; force?: boolean } = {}): Train | null {
     const tr = this.freeSlot();
     if (!tr) return null;
-    if (!opts.force && this.activeCount() >= this.opts.maxActive) return null;
+    const isolated = this.isIsolatedPlatform(k);
+    if (!opts.force && !isolated) {
+      const cap = this.hasIsolated() ? Math.max(0, this.opts.maxActive - 1) : this.opts.maxActive;
+      const count = this.hasIsolated() ? this.trains.filter((x) => x.active && !this.isIsolatedTrain(x)).length : this.activeCount();
+      if (count >= cap) return null;
+    }
     if (!this.allowed.has(k) || this.platformBusy(k)) return null;
     const length = this.lengthFor(k);
     const fars = opts.far ? [opts.far] : this.shuffled(this.farIdx);
@@ -350,7 +401,7 @@ export class Traffic {
       const lim = this.limits(route, cruise, length);
       const prof = buildProfile(length + 2, cruise, uEnd, 0, cruise, lim);
       let u0 = Math.max(length + 2, uEnd - (opts.spawnDist ?? SPAWN_DIST));
-      const approach = this.opts.schedule?.approach;
+      const approach = this.usesSchedule(k) ? this.opts.schedule?.approach : undefined;
       if (approach && opts.spawnDist === undefined && opts.noseZ === undefined) {
         // scheduled arrival: start where the remaining profile takes the timetabled approach time
         const want = rand(this.rnd, approach[0], approach[1]);
@@ -371,14 +422,15 @@ export class Traffic {
       }
       const startPiece = route.pieceIndex(Math.max(0, u0 - length));
       if (!this.il.reserve(tr.id, route, startPiece)) continue;
-      this.activate(tr, 'arrival', length);
       tr.platform = k;
-      tr.dwell = opts.dwell ?? this.newDwell();
+      tr.homePlatform = k;
+      tr.routeName = `${far}>${TRACKS[k]!.id}`;
+      this.activate(tr, 'arrival', length);
+      tr.dwell = opts.dwell ?? this.newDwell(k);
       tr.dwellT = 0;
       tr.reserved = !!opts.reserved;
       tr.cruise = cruise;
       tr.route = route;
-      tr.routeName = `${far}>${TRACKS[k]!.id}`;
       tr.orient = 1;
       tr.profile = prof;
       tr.t = prof.timeAtU(u0);
@@ -388,7 +440,7 @@ export class Traffic {
       tr.waiting = true;
       tr.piece0 = startPiece;
       tr.age = 0;
-      this.lastPlatform = k;
+      if (!isolated) this.lastPlatform = k;
       this.stats.arrivals++;
       return tr;
     }
@@ -415,16 +467,18 @@ export class Traffic {
     // route from the buffer (u = 0 at the buffer end, outward-reversed) with the nose standing at u = 2.5 + L
     const route = this.stub(siding);
     this.il.edgeOwner[edge] = tr.id;
-    this.activate(tr, 'stabled', this.lengthFor(this.opts.activePlatforms[0] ?? 0));
-    tr.route = route;
+    const sisterFallback = this.opts.activePlatforms.find((p) => !this.isIsolatedPlatform(p)) ?? this.opts.activePlatforms[0] ?? 0;
+    tr.platform = null;
+    tr.homePlatform = null;
     tr.routeName = `${siding}`;
+    this.activate(tr, 'stabled', this.lengthFor(sisterFallback));
+    tr.route = route;
     tr.orient = 1;
     tr.u = 2.5 + tr.length;
     tr.v = 0;
     tr.profile = null;
     tr.stableT = 0;
     tr.stableFor = stableFor;
-    tr.platform = null;
     return tr;
   }
 
@@ -434,7 +488,11 @@ export class Traffic {
   }
   requestTrain(k: number): boolean {
     if (!this.allowed.has(k)) return false;
-    for (const s of this.trains) if (s.reserved && s.platform !== k) s.reserved = false;
+    const iso = this.isIsolatedPlatform(k);
+    // Keep Flagship and classic ticket reservations independent of each other.
+    for (const s of this.trains) {
+      if (s.reserved && s.platform !== k && this.isIsolatedPlatform(s.platform) === iso) s.reserved = false;
+    }
     const tr = this.trainOnPlatform(k);
     if (tr) {
       if (tr.kind === 'dwell') {
@@ -447,7 +505,7 @@ export class Traffic {
       if (tr.kind === 'arrival' || tr.kind === 'shuntOut') {
         tr.reserved = true;
         // a timetabled dwell is never cut short by a ticket; without a timetable the reserved dwell applies
-        tr.dwell = this.opts.schedule ? Math.max(tr.dwell, RESERVED_DWELL) : RESERVED_DWELL;
+        tr.dwell = this.usesSchedule(k) ? Math.max(tr.dwell, RESERVED_DWELL) : RESERVED_DWELL;
         // bring a distant train closer (invisible in the haze) so it arrives promptly
         if (tr.profile && tr.route) {
           const target = tr.route.length - REQUEST_SPAWN_DIST;
@@ -459,34 +517,44 @@ export class Traffic {
       }
       return false;
     }
-    this.pendingRequest = k;
-    this.pendingAge = 0;
+    if (this.isIsolatedPlatform(k)) this.pendingIsolated = { k, age: 0 };
+    else this.pendingSister = { k, age: 0 };
     this.tryPending(0);
     return true;
   }
   private tryPending(dt: number): void {
-    if (this.pendingRequest === null) return;
-    const k = this.pendingRequest;
-    this.pendingAge += dt;
+    this.tryPendingSlot(true, dt);
+    this.tryPendingSlot(false, dt);
+  }
+  private tryPendingSlot(iso: boolean, dt: number): void {
+    const req = iso ? this.pendingIsolated : this.pendingSister;
+    if (!req) return;
+    const clear = (): void => {
+      if (iso) this.pendingIsolated = null;
+      else this.pendingSister = null;
+    };
+    const k = req.k;
+    req.age += dt;
     if (this.platformBusy(k)) {
-      this.pendingRequest = null;
+      clear();
       return;
     }
-    // make room: if the pool / active cap blocks, recycle a far departing train
-    let tr = this.spawnArrival(k, { spawnDist: REQUEST_SPAWN_DIST, dwell: this.summonDwell(), reserved: true, force: this.activeCount() < POOL });
+    // make room: if the pool / active cap blocks, recycle a far departing train from the same group
+    let tr = this.spawnArrival(k, { spawnDist: REQUEST_SPAWN_DIST, dwell: this.summonDwell(k), reserved: true, force: this.activeCount() < POOL });
     if (!tr) {
-      const victim = this.trains.find((x) => x.active && x.kind === 'departure' && x.u > (x.route?.length ?? 0) * 0.5 && !this.visibleNear(x));
+      const victim = this.trains.find(
+        (x) => x.active && x.kind === 'departure' && this.isIsolatedTrain(x) === iso && x.u > (x.route?.length ?? 0) * 0.5 && !this.visibleNear(x),
+      );
       if (victim) {
         this.deactivate(victim);
-        tr = this.spawnArrival(k, { spawnDist: REQUEST_SPAWN_DIST, dwell: this.summonDwell(), reserved: true, force: true });
+        tr = this.spawnArrival(k, { spawnDist: REQUEST_SPAWN_DIST, dwell: this.summonDwell(k), reserved: true, force: true });
       }
     }
-    if (tr) this.pendingRequest = null;
+    if (tr) clear();
     else {
-      // Keep the request while a departing train still holds the line (it spawns, reserved, as soon as that train
-      // leaves the world); otherwise give up after PENDING_TIMEOUT sim seconds. Time-based, not frame-count based.
-      const departing = this.trains.some((x) => x.active && (x.kind === 'departure' || x.kind === 'shuntIn'));
-      if (!departing && this.pendingAge > PENDING_TIMEOUT) this.pendingRequest = null;
+      // Keep the request while a departing train on the same group still holds the line; otherwise give up after PENDING_TIMEOUT.
+      const departing = this.trains.some((x) => x.active && this.isIsolatedTrain(x) === iso && (x.kind === 'departure' || x.kind === 'shuntIn'));
+      if (!departing && req.age > PENDING_TIMEOUT) clear();
     }
   }
   private visibleNear(x: Train): boolean {
@@ -518,14 +586,33 @@ export class Traffic {
     this.direct(dt);
   }
 
+  private directIsolated(dt: number): void {
+    if (!this.hasIsolated()) return;
+    const iso = this.opts.isolatedPlatform!;
+    if (this.trains.some((x) => x.active && this.isIsolatedTrain(x))) return;
+    this.isolatedNextArrival -= dt;
+    if (this.isolatedNextArrival > 0) return;
+    if (this.spawnArrival(iso)) {
+      this.isolatedNextArrival = 6;
+    } else {
+      this.stats.blockedArrivals++;
+      this.isolatedNextArrival = 3;
+    }
+  }
+
   private direct(dt: number): void {
+    this.directIsolated(dt);
     this.nextArrival -= dt;
     if (this.nextArrival > 0) return;
-    // yard stock leaves for a platform now and then
+    const hasIso = this.hasIsolated();
+    const freeAll = this.freePlatforms().filter((k) => !hasIso || k !== this.opts.isolatedPlatform);
+    const activeNonIso = hasIso ? this.trains.filter((x) => x.active && !this.isIsolatedTrain(x)).length : this.activeCount();
+    const cap = hasIso ? Math.max(0, this.opts.maxActive - 1) : this.opts.maxActive;
+    // yard stock leaves for a reachable platform now and then
     const stabled = this.trains.filter((x) => x.active && x.kind === 'stabled' && x.stableT >= x.stableFor);
-    const free = this.freePlatforms().filter((k) => k !== this.lastPlatform);
-    const pool = free.length > 0 ? free : this.freePlatforms();
-    if (this.activeCount() >= this.opts.maxActive || pool.length === 0) {
+    const free = freeAll.filter((k) => k !== this.lastPlatform);
+    const pool = free.length > 0 ? free : freeAll;
+    if (activeNonIso >= cap || pool.length === 0) {
       this.nextArrival = 4;
       return;
     }
@@ -538,7 +625,8 @@ export class Traffic {
         if (!route || !this.il.reserve(tr.id, route, 0)) continue;
         this.il.edgeOwner[this.lastEdge.get(sid)!] = tr.id;
         tr.platform = kk;
-        tr.dwell = this.newDwell();
+        tr.homePlatform = kk;
+        tr.dwell = this.newDwell(kk);
         tr.dwellT = 0;
         tr.cruise = rand(this.rnd, 21, 23.5);
         const lim = this.limits(route, tr.cruise, tr.length);
@@ -607,6 +695,8 @@ export class Traffic {
             this.il.releaseExcept(tr.id, edge);
             this.il.edgeOwner[edge] = tr.id;
             tr.kind = 'stabled';
+            tr.platform = null;
+            tr.homePlatform = null;
             tr.stableT = 0;
             tr.stableFor = rand(this.rnd, 35, 75);
             tr.routeName = tr.routeName.split('>')[1] ?? tr.routeName;
@@ -670,12 +760,17 @@ export class Traffic {
     return { edges, nodes };
   }
 
+  /** Boot-time helper: dock a train directly on platform k (nose at the stop, full normal dwell). */
+  startDockPlatform(k: number): Train | null {
+    return this.startDock(k);
+  }
+
   /** Boot-time: a dwelling train stands on platform k (nose at the stop) with a full normal dwell. */
-  private startDock(k: number): void {
+  private startDock(k: number): Train | null {
     const tr = this.freeSlot();
     if (!tr || !this.allowed.has(k)) {
       console.warn(`traffic.startDock: cannot dock on platform ${TRACKS[k]?.id ?? k} (${tr ? 'not in activePlatforms' : 'no free train'})`);
-      return;
+      return null;
     }
     const length = this.lengthFor(k);
     for (const far of this.shuffled(this.farIdx)) {
@@ -683,26 +778,28 @@ export class Traffic {
       if (!route) continue;
       // own what the body covers plus CLEAR_MARGIN behind the rear, as a train that had just arrived would
       if (!this.il.reserve(tr.id, route, route.pieceIndex(Math.max(0, route.length - length - CLEAR_MARGIN)))) continue;
-      this.activate(tr, 'dwell', length);
       tr.platform = k;
-      tr.dwell = this.newDwell();
+      tr.homePlatform = k;
+      tr.routeName = `${far}>${TRACKS[k]!.id}`;
+      this.activate(tr, 'dwell', length);
+      tr.dwell = this.newDwell(k);
       tr.dwellT = 0;
       tr.route = route;
-      tr.routeName = `${far}>${TRACKS[k]!.id}`;
       tr.orient = 1;
       tr.profile = null;
       tr.u = route.length;
       tr.v = 0;
       tr.waiting = false;
       tr.age = 0;
-      this.lastPlatform = k;
+      if (!this.isIsolatedPlatform(k)) this.lastPlatform = k;
       this.stats.arrivals++;
       const claimed = this.dockClaim(tr);
       // the train is already standing there: its points are in position at boot (no blades moving under it)
       for (const n of claimed.nodes) this.il.points[n]!.pos = this.il.points[n]!.target;
-      return;
+      return tr;
     }
     console.warn(`traffic.startDock: no free arrival route to platform ${TRACKS[k]!.id}; nothing docked`);
+    return null;
   }
 
   /**
@@ -766,7 +863,7 @@ export class Traffic {
     }
     if (!tr.nextRoute && tr.dwellT >= tr.dwell - DEPART_LEAD) {
       // choose a destination and reserve the route; if blocked, extend the dwell and retry
-      const toYard = this.opts.yard && this.stabledCount() < 2 && this.rnd() < 0.25;
+      const toYard = this.opts.yard && this.yardReachable[k] && this.stabledCount() < 2 && this.rnd() < 0.35;
       let found = false;
       const tryRoute = (route: RoutePath | null, name: string, kind: Kind): boolean => {
         if (!route || !this.compatibleWithBody(tr, route)) return false;

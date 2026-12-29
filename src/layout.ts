@@ -594,10 +594,11 @@ export const START_POSE = {
 /** Ticket barrier gates across the concourse in front of the three north arches. */
 export const GATES = {
   /**
-   * true = the ticket ritual: gate lanes open only for a player holding a ticket (navigation + paddles + prompt).
-   * false for now: a quiet station until Phase 8 (spec §2). Tests force the gated path with setRequireTicketOverride.
+   * true = the ticket ritual: gate lanes open only for a player holding a ticket (either a Booking Office ticket for
+   * Platforms 1–4 or a Concierge ticket for the Flagship opens any concourse gate bank).
+   * Tests may force the gated path on/off with setRequireTicketOverride.
    */
-  requireTicket: false,
+  requireTicket: true,
   lineZ: 95,
   /** Cabinets occupy this z band; navigation blocks it except open lanes. */
   zMin: 94.4,

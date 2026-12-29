@@ -170,8 +170,8 @@ test('FW / FE run from the cross platform to beyond the docked stern (+5 m)', ()
   near(isl('A').zMax, 380);
   near(isl('C').zMax, 380);
 });
-test('quiet station: ticket gates open (GATES.requireTicket = false); TRAIN_ROUTE removed', () => {
-  assert.equal(L.GATES.requireTicket, false);
+test('ticket gates require a ticket (GATES.requireTicket = true); TRAIN_ROUTE removed', () => {
+  assert.equal(L.GATES.requireTicket, true);
   assert.ok(!('TRAIN_ROUTE' in L), 'TRAIN_ROUTE still exported');
 });
 

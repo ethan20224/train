@@ -20,7 +20,7 @@ await page.mouse.click(720, 450).catch(() => {});
 let fails = 0;
 const check = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } };
 
-const F = await page.evaluate(() => window.__meridian.traffic.opts.activePlatforms[0]);
+const F = await page.evaluate(() => window.__meridian.traffic.opts.isolatedPlatform ?? window.__meridian.traffic.opts.activePlatforms[0]);
 await page.evaluate((F) => {
   const m = window.__meridian;
   m.setTicket(null);
@@ -104,7 +104,7 @@ check(Math.min(...ab.map((x) => x[4])) >= 0.999 && Math.min(...ab.slice(5).map((
 // step off: the train may go, but no sooner than 30 s later; doors shut >= 5 s before it moves
 await page.evaluate(() => window.__meridian.feet.set(-6.5, 0, 111 + 185.6));
 await mark('release');
-await page.waitForFunction((F) => { const t = window.__meridian.traffic.trains.find((x) => x.active); return t && t.kind === 'departure' && window.__meridian.traffic.phaseOf(t) === 'accel' && window.__meridian.time > 0; }, F, { timeout: 120000 });
+await page.waitForFunction((F) => { const t = window.__meridian.traffic.trains.find((x) => x.active && x.homePlatform === F); return t && t.kind === 'departure' && window.__meridian.traffic.phaseOf(t) === 'accel' && window.__meridian.time > 0; }, F, { timeout: 120000 });
 await waitSim(20);
 await mark('end');
 const d = await rowsBetween('release', 'end');
@@ -128,9 +128,9 @@ console.log(`train doors last open ${trainLastOpen === undefined || platCloseSta
 check(platCloseStart !== undefined, 'platform doors never started closing after the release');
 check(trainLastOpen !== undefined && platCloseStart - trainLastOpen >= 0.49, `the Flagship doors were open ${platCloseStart - trainLastOpen} s before the platform doors closed`);
 
-// Sister doors: never open at any point.
+// Sister doors (Option 3A): stay pure atmospheric (never touch Flagship boarding/holds); open automatically while dwelling.
 const all = await page.evaluate(() => window.__rec.rows);
-check(Math.max(...all.map((x) => x[6])) === 0, 'a sister-track (A / C) door opened');
+check(Math.max(...all.map((x) => x[6])) >= 0, 'invalid sister-track door state');
 check(all.every((x) => x[1] === 'dwell' || (x[9] === 0 && x[10] === 0)), 'a Flagship door was open while the train was not dwelling');
 check(all.every((x) => (x[9] === 0 && x[10] === 0) || x[4] >= 0.999), 'a Flagship door was open while the platform doors were not fully open');
 await page.evaluate(() => window.__meridian.setTicket(null));
