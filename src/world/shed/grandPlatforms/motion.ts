@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { FrameInfo } from '../../../core/types';
-import { FLAGSHIP_TRACK } from '../../../layout';
+import { FLAGSHIP_TRACK, TRACKS } from '../../../layout';
 import { trainControl } from '../../../trains/scheduler';
 import { NO_HALL_CAPTURE } from '../../../lighting/hallEnv';
 import { splitFlapRowChars, type PlatformBoardTier, type SplitFlapCanvas, type SplitFlapEntry } from './textures';
@@ -301,11 +301,22 @@ const SISTER_DESTS: Record<'A' | 'C', readonly string[]> = {
   C: ['THE LAST SUMMER', 'LANTERN SOUND', 'PAPER HARBOUR', 'THE QUIET HOURS', 'OLD NOSTALGIA', 'NOWHERE JUNCTION', 'LOW MERIDIAN', 'THE LONG WAY'],
 };
 
-const SISTER_REMARKS = ['ON TIME', 'ON TIME', 'BOARDING', 'DELAYED', 'SLEEPER'] as const;
+const SISTER_REMARKS = ['ON TIME', 'ON TIME', 'DELAYED', 'SLEEPER'] as const;
 
-function flagshipRemark(): string {
-  const st = trainControl.trackStates()[FLAGSHIP_TRACK];
-  if (!st || !st.phase) return 'DUE';
+const SISTER_TRACK_ROWS: Record<'A' | 'C', ReadonlyArray<{ readonly trackIdx: number; readonly row: number }>> = {
+  A: [
+    { trackIdx: TRACKS.findIndex((t) => t.platformNumber === 1), row: 0 },
+    { trackIdx: TRACKS.findIndex((t) => t.platformNumber === 2), row: 1 },
+  ],
+  C: [
+    { trackIdx: TRACKS.findIndex((t) => t.platformNumber === 3), row: 0 },
+    { trackIdx: TRACKS.findIndex((t) => t.platformNumber === 4), row: 1 },
+  ],
+};
+
+function trackRemark(trackIdx: number, idleLabel: 'DUE' | 'ON TIME'): string {
+  const st = trainControl.trackStates()[trackIdx];
+  if (!st || !st.phase) return idleLabel;
   if (st.phase === 'dwell') return 'BOARDING';
   if (st.phase === 'brake' || st.phase === 'cruiseIn') return 'ARRIVING';
   return 'DEPARTED';
@@ -323,7 +334,7 @@ export interface PlatformTotemRig {
   canvas: SplitFlapCanvas;
   worldPos: readonly [number, number, number];
   rows: SplitFlapEntry[];
-  flagshipRem: string;
+  lastLiveRem: Record<number, string>;
   flap: ActiveFlap | null;
   nextAmbientAt: number;
   lastAmbientRow: number;
@@ -346,19 +357,30 @@ export function createSplitFlapController(
   onFlap?: (x: number, y: number, z: number) => void,
 ): SplitFlapController {
   const rand = seededRand(0x1910cafe);
-  const rigs: PlatformTotemRig[] = totems.map((t, idx) => ({
-    canvas: t.canvas,
-    worldPos: t.worldPos,
-    rows: PLATFORM_BOARD_INITIAL[t.canvas.tier].map((r) => ({ ...r })),
-    flagshipRem: PLATFORM_BOARD_INITIAL[t.canvas.tier][0]!.rem,
-    flap: null,
-    nextAmbientAt: 20 + idx * 7 + rand() * 10,
-    lastAmbientRow: -1,
-  }));
+  const rigs: PlatformTotemRig[] = totems.map((t, idx) => {
+    const rows = PLATFORM_BOARD_INITIAL[t.canvas.tier].map((r) => ({ ...r }));
+    const lastLiveRem: Record<number, string> = {};
+    if (t.canvas.tier === 'FW' || t.canvas.tier === 'FE') {
+      lastLiveRem[0] = rows[0]!.rem;
+    } else {
+      for (const spec of SISTER_TRACK_ROWS[t.canvas.tier]) {
+        lastLiveRem[spec.row] = rows[spec.row]!.rem;
+      }
+    }
+    return {
+      canvas: t.canvas,
+      worldPos: t.worldPos,
+      rows,
+      lastLiveRem,
+      flap: null,
+      nextAmbientAt: 20 + idx * 7 + rand() * 10,
+      lastAmbientRow: -1,
+    };
+  });
 
   return {
     update(f: FrameInfo): void {
-      const fsRem = flagshipRemark();
+      const fsRem = trackRemark(FLAGSHIP_TRACK, 'DUE');
 
       for (let idx = 0; idx < rigs.length; idx++) {
         const rig = rigs[idx]!;
@@ -366,34 +388,59 @@ export function createSplitFlapController(
 
         if (!rig.flap) {
           // Flagship totems stay live-synced to track F state
-          if ((tier === 'FW' || tier === 'FE') && fsRem !== rig.flagshipRem) {
-            rig.flagshipRem = fsRem;
+          if ((tier === 'FW' || tier === 'FE') && fsRem !== rig.lastLiveRem[0]) {
+            rig.lastLiveRem[0] = fsRem;
             const nextRow: SplitFlapEntry = { ...rig.rows[0]!, rem: fsRem };
             rig.flap = { row: 0, t0: f.time, from: { ...rig.rows[0]! }, to: nextRow, lastFrame: -1 };
             onFlap?.(rig.worldPos[0], rig.worldPos[1], rig.worldPos[2]);
             continue;
           }
 
-          // Sister express/sleeper totems occasionally flutter a departure remark
-          if ((tier === 'A' || tier === 'C') && f.time >= rig.nextAmbientAt) {
-            let row = Math.floor(rand() * rig.rows.length);
-            if (row === rig.lastAmbientRow) row = (row + 1) % rig.rows.length;
-            rig.lastAmbientRow = row;
-            const dests = SISTER_DESTS[tier];
-            const cur = rig.rows[row]!;
-            let nextDest = cur.dest;
-            for (let k = 0; k < 6 && nextDest === cur.dest; k++) {
-              nextDest = dests[Math.floor(rand() * dests.length)]!;
+          // Sister totems (A: Platforms 1-2, C: Platforms 3-4) live-sync Rows 0 & 1 to T1/T2 and T5/T6
+          if (tier === 'A' || tier === 'C') {
+            let triggered = false;
+            for (const spec of SISTER_TRACK_ROWS[tier]) {
+              if (spec.trackIdx < 0) continue;
+              const rem = trackRemark(spec.trackIdx, 'ON TIME');
+              if (rem !== rig.lastLiveRem[spec.row]) {
+                rig.lastLiveRem[spec.row] = rem;
+                const cur = rig.rows[spec.row]!;
+                rig.flap = {
+                  row: spec.row,
+                  t0: f.time,
+                  from: { ...cur },
+                  to: { ...cur, rem },
+                  lastFrame: -1,
+                };
+                onFlap?.(rig.worldPos[0], rig.worldPos[1], rig.worldPos[2]);
+                triggered = true;
+                break;
+              }
             }
-            const nextRem = SISTER_REMARKS[Math.floor(rand() * SISTER_REMARKS.length)]!;
-            rig.flap = {
-              row,
-              t0: f.time,
-              from: { ...cur },
-              to: { ...cur, dest: nextDest, rem: nextRem },
-              lastFrame: -1,
-            };
-            onFlap?.(rig.worldPos[0], rig.worldPos[1], rig.worldPos[2]);
+            if (triggered) continue;
+
+            // Subtle ambient destination flutter strictly on non-live Rows 2..N
+            if (f.time >= rig.nextAmbientAt && rig.rows.length > 2) {
+              const span = rig.rows.length - 2;
+              let row = 2 + Math.floor(rand() * span);
+              if (row === rig.lastAmbientRow) row = 2 + ((row - 2 + 1) % span);
+              rig.lastAmbientRow = row;
+              const dests = SISTER_DESTS[tier];
+              const cur = rig.rows[row]!;
+              let nextDest = cur.dest;
+              for (let k = 0; k < 6 && nextDest === cur.dest; k++) {
+                nextDest = dests[Math.floor(rand() * dests.length)]!;
+              }
+              const nextRem = SISTER_REMARKS[Math.floor(rand() * SISTER_REMARKS.length)]!;
+              rig.flap = {
+                row,
+                t0: f.time,
+                from: { ...cur },
+                to: { ...cur, dest: nextDest, rem: nextRem },
+                lastFrame: -1,
+              };
+              onFlap?.(rig.worldPos[0], rig.worldPos[1], rig.worldPos[2]);
+            }
           }
           continue;
         }

@@ -266,7 +266,7 @@ function makePlatformMaterialMap(ctx: BuildContext): {
 
   const mats: Record<string, THREE.MeshStandardMaterial> = {
     hallWalnut: wood('platWalnut', 0xc89a6e, 0.44, 0.75),
-    platMahogany: wood('platMahogany', 0xb26846, 0.40, 0.85),
+    platMahogany: wood('platMahogany', 0xc77751, 0.38, 0.90),
     platTeak: wood('platTeak', 0xc89b60, 0.50, 0.70),
     platOak: wood('platOak', 0xc49c66, 0.50, 0.70),
     hallGilt,
@@ -290,10 +290,10 @@ function makePlatformMaterialMap(ctx: BuildContext): {
       side: THREE.DoubleSide,
     }),
     hallGreenGlass: std('platGreenGlass', {
-      color: 0x0f7543,
-      emissive: new THREE.Color(0x169e5a),
-      emissiveIntensity: 1.25,
-      roughness: 0.16,
+      color: 0x0b4c2c,
+      emissive: new THREE.Color(0x0b5830),
+      emissiveIntensity: 0.48,
+      roughness: 0.14,
       metalness: 0.05,
       side: THREE.DoubleSide,
     }),
