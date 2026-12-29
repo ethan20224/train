@@ -454,8 +454,19 @@ function buildOnePavilion(ctx: BuildContext, p: GrandPavilionDef, aniso: number)
       addFlutedColumn(frameG, brassG, cx + s * (iw + 0.14), ez + outSign * 0.16, wallY + 0.02, p.eavesY - 0.14, 0.13);
       addFlutedColumn(frameG, brassG, cx + s * (hw - 0.14), ez + outSign * 0.16, wallY + 0.02, p.eavesY - 0.14, 0.13);
       addFlutedColumn(frameG, brassG, cx + s * (iw + 0.14), ez - outSign * 0.16, wallY + 0.02, p.eavesY - 0.14, 0.11);
-      // Corner brass rosette medallion on pier front
-      brassG.push(zCylinder(0.11, 0.04, pMidX, wallY + 1.25, ez + outSign * 0.22, 12));
+      // Stepped bevelled gilt rosette ring on pier front between paired fluted columns
+      const rz = ez + outSign * 0.205;
+      const ry = wallY + 1.25;
+      const outerRosette = new THREE.TorusGeometry(0.105, 0.016, 8, 20);
+      outerRosette.translate(pMidX, ry, rz);
+      brassG.push(outerRosette);
+      const innerRosette = new THREE.TorusGeometry(0.062, 0.011, 8, 16);
+      innerRosette.translate(pMidX, ry, rz + outSign * 0.012);
+      brassG.push(innerRosette);
+      const boss = new THREE.BoxGeometry(0.042, 0.042, 0.024);
+      boss.rotateZ(Math.PI / 4);
+      boss.translate(pMidX, ry, rz + outSign * 0.016);
+      brassG.push(boss);
     }
 
     // Smooth 24-segment curved Beaux-Arts arch with moulded bronze inner bead & spandrel filigree rings
@@ -598,22 +609,22 @@ function buildOnePavilion(ctx: BuildContext, p: GrandPavilionDef, aniso: number)
       })
     : new THREE.MeshStandardMaterial({
         name: 'pavSleeperIron',
-        color: new THREE.Color(0x35443c),
-        metalness: 0.74,
+        color: new THREE.Color(0x42564c),
+        metalness: 0.72,
         roughness: 0.34,
-        envMapIntensity: 1.28,
+        envMapIntensity: 1.40,
       });
 
   const wainscotTex = sunlit
     ? makeCalmStoneTexture([232, 220, 198], [186, 168, 138], 0.16, aniso)
-    : makeCalmStoneTexture([28, 52, 42], [78, 108, 90], 0.12, aniso);
+    : makeCalmStoneTexture([42, 74, 60], [102, 136, 114], 0.14, aniso);
 
   const wainscotMat = new THREE.MeshStandardMaterial({
     name: sunlit ? 'pavSunlitLimestone' : 'pavSleeperVerde',
     map: wainscotTex,
     roughness: sunlit ? 0.44 : 0.22,
     metalness: 0.0,
-    envMapIntensity: sunlit ? 0.80 : 1.08,
+    envMapIntensity: sunlit ? 0.80 : 1.18,
   });
 
   const brassMat = new THREE.MeshStandardMaterial({
