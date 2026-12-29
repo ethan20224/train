@@ -1,4 +1,6 @@
 import { FLAGSHIP, FLAGSHIP_DOORS, FOOTBRIDGE, ISLANDS, PLATFORM_END, PLATFORM_SAFETY, PLAYER, SHED, TRACKS, type IslandPlatform } from '../../layout';
+import { hallVersion } from '../../core/hallVersion';
+import { grandKeepClear, grandPlatformObstacles } from './grandPlatforms/grandData';
 
 /**
  * Pure-data placement of platform furniture, shared by the renderer (furniture.ts) and
@@ -56,15 +58,19 @@ export const FP_BENCH_ZS = [156, 228, 348, 396, 468] as const;
 /** Flagship sign: two posts this far either side of the row centre (the panel spans across the platform). */
 export const FP_SIGN_POST = 0.75;
 
+const isGrand = hallVersion === 'grand';
+const freeAt = (i: IslandPlatform, z: number): boolean => !isGrand || !grandKeepClear(i.id, z);
+
 export const LAMPS: readonly Placed[] = [
   ...FURNISHED.flatMap((i) => {
     const out: Placed[] = [];
     for (let z = LAMP_Z0; z <= LAMP_ZN + 0.1; z += LAMP_PITCH) {
+      if (!freeAt(i, z)) continue;
       out.push({ x: i.centerX - LAMP_OFFSET, z }, { x: i.centerX + LAMP_OFFSET, z });
     }
     return out;
   }),
-  ...FLAGSHIP_ISLANDS.flatMap((i) => FP_LAMP_ZS.map((z) => ({ x: fpRowX(i), z }))),
+  ...FLAGSHIP_ISLANDS.flatMap((i) => FP_LAMP_ZS.filter((z) => freeAt(i, z)).map((z) => ({ x: fpRowX(i), z }))),
 ];
 
 const SISTER_SIGNS: readonly PlacedSign[] = FURNISHED.flatMap((i) => {
@@ -74,24 +80,25 @@ const SISTER_SIGNS: readonly PlacedSign[] = FURNISHED.flatMap((i) => {
   const out: PlacedSign[] = [];
   if (!west || !east) return out;
   for (const z of SIGN_ZS) {
+    if (!freeAt(i, z)) continue;
     out.push({ x: i.centerX - SIGN_OFFSET, z, number: west }, { x: i.centerX + SIGN_OFFSET, z, number: east });
   }
   return out;
 });
 export const SIGNS: readonly PlacedSign[] = [
   ...SISTER_SIGNS,
-  ...FLAGSHIP_ISLANDS.flatMap((i) => FP_SIGN_ZS.map((z) => ({ x: fpRowX(i), z, number: 'flagship' as const }))),
+  ...(isGrand ? [] : FLAGSHIP_ISLANDS.flatMap((i) => FP_SIGN_ZS.map((z) => ({ x: fpRowX(i), z, number: 'flagship' as const })))),
 ];
 
 export const BENCHES: readonly PlacedBench[] = [
   ...FURNISHED.flatMap((i) =>
-    BENCH_ZS.flatMap((z) => [
+    BENCH_ZS.filter((z) => freeAt(i, z)).flatMap((z) => [
       { x: i.centerX - BENCH_OFFSET, z, facing: -1 as const },
       { x: i.centerX + BENCH_OFFSET, z, facing: 1 as const },
     ]),
   ),
   // Flagship platforms: backs to the sister track, facing the train
-  ...FLAGSHIP_ISLANDS.flatMap((i) => FP_BENCH_ZS.map((z) => ({ x: fpRowX(i), z, facing: towardF(i) }))),
+  ...FLAGSHIP_ISLANDS.flatMap((i) => FP_BENCH_ZS.filter((z) => freeAt(i, z)).map((z) => ({ x: fpRowX(i), z, facing: towardF(i) }))),
 ];
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -186,5 +193,6 @@ export const shedObstacles = (): Circle[] => {
   }
   for (const b of BENCHES) for (const dz of [-0.75, -0.25, 0.25, 0.75]) out.push({ x: b.x, z: b.z + dz, r: 0.5 });
   out.push(...boardingObstacles());
+  if (isGrand) out.push(...grandPlatformObstacles());
   return out;
 };

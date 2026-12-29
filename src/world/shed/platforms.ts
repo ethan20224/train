@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { BuildContext } from '../../core/types';
 import { CROSS_PLATFORM, ISLANDS, RAIL, SHED, TRACKS } from '../../layout';
+import { hallVersion } from '../../core/hallVersion';
 import { box, finish, instanced, mesh, T, tinted } from './common';
+import { buildGrandFloors } from './grandPlatforms/floors';
 import { sleeperHalfLength, STD_SLEEPER_HALF, WIDE_SLEEPER_HALF } from '../tracks/sleepers';
 
 const BED_TOP = -1.36;
@@ -27,42 +29,49 @@ export function buildPlatforms(ctx: BuildContext): THREE.Object3D {
 
   // Cross platform (z 102..108), widened to the shed walls.
   face.push(box(X0, X1, FACE_BOTTOM, -0.05, CROSS_PLATFORM.zMin, CROSS_PLATFORM.zMax));
-  const edgeZ = CROSS_PLATFORM.zMax;
-  top.push(box(X0, X1, -0.1, 0, CROSS_PLATFORM.zMin, edgeZ - 0.72));
-  const gaps: [number, number][] = [];
-  let cursor: number = X0;
-  for (const i of ISLANDS) {
-    gaps.push([cursor, i.xMin]);
-    cursor = i.xMax;
-    top.push(box(i.xMin, i.xMax, -0.1, 0, edgeZ - 0.72, edgeZ));
-  }
-  gaps.push([cursor, X1]);
-  for (const [a, b] of gaps) {
-    line.push(box(a, b, -0.1, 0, edgeZ - 0.72, edgeZ - 0.6));
-    coping.push(box(a, b, -0.25, 0, edgeZ - COPING, edgeZ + 0.04));
-  }
-
-  // Islands.
   for (const isl of ISLANDS) {
-    const { xMin, xMax, zMin, zMax } = isl;
-    face.push(box(xMin, xMax, FACE_BOTTOM, -0.05, zMin, zMax));
-    top.push(box(xMin + COPING + LINE_W, xMax - COPING - LINE_W, -0.1, 0, zMin, zMax - COPING - LINE_W));
-    for (const s of [-1, 1]) {
-      const [a, b] = s < 0 ? [xMin - 0.04, xMin + COPING] : [xMax - COPING, xMax + 0.04];
-      coping.push(box(a, b, -0.25, 0, zMin, zMax + 0.04));
-      const la = s < 0 ? xMin + COPING : xMax - COPING - LINE_W;
-      line.push(box(la, la + LINE_W, -0.1, 0, zMin, zMax - COPING));
-    }
-    // End coping + line across the northern end.
-    coping.push(box(xMin - 0.04, xMax + 0.04, -0.25, 0, zMax - COPING, zMax + 0.04));
-    line.push(box(xMin + COPING + LINE_W, xMax - COPING - LINE_W, -0.1, 0, zMax - COPING - LINE_W, zMax - COPING));
+    face.push(box(isl.xMin, isl.xMax, FACE_BOTTOM, -0.05, isl.zMin, isl.zMax));
   }
-  const faceMat = tinted(ctx, 'wallStone', 0xc9b08a);
+  const faceMat = tinted(ctx, 'wallStone', hallVersion === 'grand' ? 0xd9c7a6 : 0xc9b08a);
   root.add(mesh(finish(ctx, face, 'wallStone'), faceMat, false));
-  root.add(mesh(finish(ctx, top, 'platformStone'), ctx.materials.get('platformStone'), false));
-  root.add(mesh(finish(ctx, coping, 'darkMarble'), ctx.materials.get('darkMarble'), false));
-  const lineMat = tinted(ctx, 'platformStone', 0xf2dc8a, { roughness: 0.85 });
-  root.add(mesh(finish(ctx, line, 'platformStone'), lineMat, false));
+
+  if (hallVersion === 'grand') {
+    root.add(buildGrandFloors(ctx, X0, X1));
+  } else {
+    const edgeZ = CROSS_PLATFORM.zMax;
+    top.push(box(X0, X1, -0.1, 0, CROSS_PLATFORM.zMin, edgeZ - 0.72));
+    const gaps: [number, number][] = [];
+    let cursor: number = X0;
+    for (const i of ISLANDS) {
+      gaps.push([cursor, i.xMin]);
+      cursor = i.xMax;
+      top.push(box(i.xMin, i.xMax, -0.1, 0, edgeZ - 0.72, edgeZ));
+    }
+    gaps.push([cursor, X1]);
+    for (const [a, b] of gaps) {
+      line.push(box(a, b, -0.1, 0, edgeZ - 0.72, edgeZ - 0.6));
+      coping.push(box(a, b, -0.25, 0, edgeZ - COPING, edgeZ + 0.04));
+    }
+
+    // Islands.
+    for (const isl of ISLANDS) {
+      const { xMin, xMax, zMin, zMax } = isl;
+      top.push(box(xMin + COPING + LINE_W, xMax - COPING - LINE_W, -0.1, 0, zMin, zMax - COPING - LINE_W));
+      for (const s of [-1, 1]) {
+        const [a, b] = s < 0 ? [xMin - 0.04, xMin + COPING] : [xMax - COPING, xMax + 0.04];
+        coping.push(box(a, b, -0.25, 0, zMin, zMax + 0.04));
+        const la = s < 0 ? xMin + COPING : xMax - COPING - LINE_W;
+        line.push(box(la, la + LINE_W, -0.1, 0, zMin, zMax - COPING));
+      }
+      // End coping + line across the northern end.
+      coping.push(box(xMin - 0.04, xMax + 0.04, -0.25, 0, zMax - COPING, zMax + 0.04));
+      line.push(box(xMin + COPING + LINE_W, xMax - COPING - LINE_W, -0.1, 0, zMax - COPING - LINE_W, zMax - COPING));
+    }
+    root.add(mesh(finish(ctx, top, 'platformStone'), ctx.materials.get('platformStone'), false));
+    root.add(mesh(finish(ctx, coping, 'darkMarble'), ctx.materials.get('darkMarble'), false));
+    const lineMat = tinted(ctx, 'platformStone', 0xf2dc8a, { roughness: 0.85 });
+    root.add(mesh(finish(ctx, line, 'platformStone'), lineMat, false));
+  }
 
   // Ballast beds between consecutive platforms, generic over ISLANDS order (west wall | A | FW | FE | C | east wall).
   const spans: [number, number][] = [];

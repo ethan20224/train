@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BuildContext } from '../../core/types';
 import { RAIL, TRACKS } from '../../layout';
+import { hallVersion } from '../../core/hallVersion';
 import { BENCHES, CLOCK_XS, CLOCK_Z, FP_SIGN_POST, LAMPS, SIGNS, SIGNAL_GANTRY_ZS } from './layoutData';
 import { beam, box, finish, ironPaint, mesh, T, plain, zCylinder } from './common';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -254,16 +255,43 @@ export function buildFurniture(ctx: BuildContext): THREE.Object3D {
   const bi: THREE.BufferGeometry[] = [];
   for (const x of [-0.17, 0, 0.17]) wood.push(box(x - 0.075, x + 0.075, 0.44, 0.48, -0.9, 0.9));
   for (const y of [0.66, 0.8, 0.94]) wood.push(box(-0.3, -0.26, y - 0.06, y + 0.06, -0.9, 0.9));
-  for (const z of [-0.8, 0.8]) {
-    bi.push(box(-0.28, 0.24, 0.4, 0.44, z - 0.04, z + 0.04));
-    bi.push(box(0.16, 0.2, 0, 0.44, z - 0.04, z + 0.04));
-    bi.push(box(-0.3, -0.26, 0, 1.02, z - 0.04, z + 0.04));
-    bi.push(box(-0.3, 0.2, 0.62, 0.66, z - 0.045, z + 0.045));
-    bi.push(box(-0.32, 0.3, 1.0, 1.05, z - 0.05, z + 0.05));
+  if (hallVersion === 'grand') {
+    for (const z of [-0.8, 0.8]) {
+      // Foot pads grounded at y = 0
+      bi.push(box(0.12, 0.25, 0, 0.04, z - 0.06, z + 0.06));
+      bi.push(box(-0.34, -0.22, 0, 0.04, z - 0.06, z + 0.06));
+      // Seat rail + lower tie stretcher
+      bi.push(box(-0.28, 0.22, 0.4, 0.44, z - 0.04, z + 0.04));
+      bi.push(box(-0.27, 0.18, 0.16, 0.2, z - 0.025, z + 0.025));
+      // Front leg rising continuously to support the armrest (fixes floating arm)
+      bi.push(box(0.16, 0.21, 0, 0.64, z - 0.04, z + 0.04));
+      // Rear leg rising to backrest top
+      bi.push(box(-0.3, -0.25, 0, 1.01, z - 0.04, z + 0.04));
+      // Supported armrest resting solidly on both uprights
+      bi.push(box(-0.31, 0.23, 0.62, 0.665, z - 0.045, z + 0.045));
+      // Clean backrest top cap (no stray projecting gallows bar)
+      bi.push(box(-0.32, -0.24, 0.99, 1.04, z - 0.05, z + 0.05));
+    }
+    // Centre cast-iron leg support under seat slats
+    bi.push(box(-0.28, 0.22, 0.4, 0.44, -0.035, 0.035));
+    bi.push(box(0.16, 0.21, 0, 0.44, -0.035, 0.035));
+    bi.push(box(-0.3, -0.25, 0, 0.99, -0.035, 0.035));
+    // Grand: local +x is bench front, so facing > 0 (+x) needs ry = 0, facing < 0 (-x) needs ry = PI
+    const bm = BENCHES.map((b) => T(b.x, 0, b.z, b.facing > 0 ? 0 : Math.PI));
+    bake('wood', wood, bm);
+    bake('iron', bi, bm);
+  } else {
+    for (const z of [-0.8, 0.8]) {
+      bi.push(box(-0.28, 0.24, 0.4, 0.44, z - 0.04, z + 0.04));
+      bi.push(box(0.16, 0.2, 0, 0.44, z - 0.04, z + 0.04));
+      bi.push(box(-0.3, -0.26, 0, 1.02, z - 0.04, z + 0.04));
+      bi.push(box(-0.3, 0.2, 0.62, 0.66, z - 0.045, z + 0.045));
+      bi.push(box(-0.32, 0.3, 1.0, 1.05, z - 0.05, z + 0.05));
+    }
+    const bm = BENCHES.map((b) => T(b.x, 0, b.z, b.facing > 0 ? Math.PI : 0)); // local +x faces the track; rotate for +x-side benches
+    bake('wood', wood, bm);
+    bake('iron', bi, bm);
   }
-  const bm = BENCHES.map((b) => T(b.x, 0, b.z, b.facing > 0 ? Math.PI : 0)); // local +x faces the track; rotate for +x-side benches
-  bake('wood', wood, bm);
-  bake('iron', bi, bm);
 
   // --- hanging four-faced clocks on projecting brackets (frozen 6:47) ------------------------------------
   const dial = clockDial();

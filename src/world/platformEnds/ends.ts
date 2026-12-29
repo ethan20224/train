@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PLATFORM_END as PE } from '../../layout';
+import { hallVersion } from '../../core/hallVersion';
 import { END_ISLANDS, END_LAMPS, FLAGSHIP_END_ISLANDS } from './data';
 import { at, ball, box, lathe, plate, strut, type Bags, type Geo } from './kit';
 import type { EnamelAtlas } from './textures';
@@ -122,8 +123,8 @@ export function buildEnds(b: Bags, atlas: EnamelAtlas): void {
   }
 
   // ---------------------------------------------------------------------------------------- Flagship platform ends (z 545)
-  // Full-width railing (same iron, balusters and brass finials), a centre pier carrying the crossing-line plate.
-  for (const isl of FLAGSHIP_END_ISLANDS) {
+  // Full-width railing (classic only; Restored Grandeur replaces FW/FE z 526..545 with the Belvedere terrace).
+  if (hallVersion !== 'grand') for (const isl of FLAGSHIP_END_ISLANDS) {
     const rz = isl.zMax - 0.22;
     const cx = isl.centerX;
     const segs: [number, number][] = [
