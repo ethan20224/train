@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { FLAGSHIP, FLAGSHIP_DOORS, PLATFORM_SAFETY as PS } from '../../layout';
-import { box, plain } from '../shed/common';
+import { FLAGSHIP, FLAGSHIP_DOORS, ISLANDS, PLATFORM_SAFETY as PS } from '../../layout';
+import { box } from '../shed/common';
 import type { DoorSpec } from './parts';
 
 /**
@@ -11,32 +10,35 @@ import type { DoorSpec } from './parts';
  * and -1 when it lies on -x). Classic (`?hall=classic`) never imports or executes this module.
  *
  * Three architectural tiers:
- *  - 'F': Ocean-liner low pier curb & bronze yacht rail (0.78 m) with monumental ceremonial portals at the 3 doors.
- *  - 'A': Classical sunlit heritage glass barrier (1.25 m) — cream marble plinth, urn finials, walnut & gilt rail, brass studs.
- *  - 'C': Tall protective windbreak glass barrier (1.85 m) — verde-marble, riveted cast iron, glowing timetable totems.
+ *  - 'F': Ocean-liner low honed-limestone pier curb & turned bronze yacht rail (0.78 m), stopping cleanly
+ *         against `@assets-west`'s Blender-sculpted `plat:atrium_portal_arch` and `plat:guest_portal_arch`.
+ *  - 'A': Classical sunlit heritage glass barrier (1.25 m) — calm honed cream-marble plinth, fluted bronze
+ *         posts with turned urn finials, warm walnut & gilt rail, curved gilt corner spandrels, brass studs.
+ *  - 'C': Tall protective windbreak glass barrier (1.85 m) — calm antique verde-marble plinth, riveted &
+ *         fluted verdigris-iron frames, ornate arched Beaux-Arts transom rings & gilt rosettes, leaving clean
+ *         0.64 m bays for `@assets-east`'s Blender-sculpted `plat:east_timetable_pier` instances.
  */
 export type BarrierTier = 'F' | 'A' | 'C';
 
 export interface GrandParts {
-  limestone: THREE.BufferGeometry[];
-  cream: THREE.BufferGeometry[];
-  verde: THREE.BufferGeometry[];
-  bronze: THREE.BufferGeometry[];
-  gilt: THREE.BufferGeometry[];
-  iron: THREE.BufferGeometry[];
-  walnut: THREE.BufferGeometry[];
-  opal: THREE.BufferGeometry[];
-  timetable: THREE.BufferGeometry[];
+  limestone: THREE.BufferGeometry[];   // calm honed warm cream travertine (FW + Flagship cross)
+  limestoneFE: THREE.BufferGeometry[]; // cooler honed greige-limestone (FE dark slate gallery)
+  cream: THREE.BufferGeometry[];       // polished calm ivory-cream stone (Island A + T1/T2 cross)
+  verde: THREE.BufferGeometry[];       // calm antique verde-marble (Island C + T5/T6 cross)
+  bronze: THREE.BufferGeometry[];      // warm patinated Beaux-Arts bronze
+  gilt: THREE.BufferGeometry[];        // soft water-gilded brass (filigree, studs, beads, clamps, channels)
+  iron: THREE.BufferGeometry[];        // lifted heritage verdigris cast iron (Island C)
+  walnut: THREE.BufferGeometry[];      // warm satin walnut handrail (Island A)
   glassClear: THREE.BufferGeometry[];
   glassTint: THREE.BufferGeometry[];
 }
 
 export const GRAND_PART_KEYS = [
-  'limestone', 'cream', 'verde', 'bronze', 'gilt', 'iron', 'walnut', 'opal', 'timetable', 'glassClear', 'glassTint',
+  'limestone', 'limestoneFE', 'cream', 'verde', 'bronze', 'gilt', 'iron', 'walnut', 'glassClear', 'glassTint',
 ] as const;
 
 export const emptyGrandParts = (): GrandParts => ({
-  limestone: [], cream: [], verde: [], bronze: [], gilt: [], iron: [], walnut: [], opal: [], timetable: [], glassClear: [], glassTint: [],
+  limestone: [], limestoneFE: [], cream: [], verde: [], bronze: [], gilt: [], iron: [], walnut: [], glassClear: [], glassTint: [],
 });
 
 /** Height of each tier's horizontal rail/cornice (m). */
@@ -46,15 +48,61 @@ export const TIER_HEIGHT: Record<BarrierTier, number> = {
   C: 1.85,
 };
 
-/** Exact Atrium portico crown chandelier mounting offset from `edgeX` toward the platform (m). */
-export const ATRIUM_PORTICO = {
-  depthTrack: 0.22,   // |x| = 3.23 (0.23 m clear of Flagship hull at |x| = 3.00)
-  depthPlat: 1.10,    // |x| = 4.55 (clear of lectern at |x| = 6.05 and stanchions at |dz| = 1.55)
-  springY: 3.00,
-  archR: 2.00,        // inner soffit crown y = 5.00
-  bossBottomY: 4.95,  // exact anchor Y for plat:atrium_chandelier top mounting rosette
-  chandelierOffset: 0.60, // platform-side offset from edgeX -> |x| = 4.05 (0.30 m clear of hull for 1.5 m wide fixture)
+/** Footprint constants matching `@assets-west`'s Round 2 sculpted Blender portals (`portal_arch_hero.glb`). */
+export const FLAGSHIP_PORTAL_METRICS = {
+  atriumCenterAbsX: 4.10,   // |x| in [3.58, 4.62] (>= 0.58 m clear air from Flagship hull |x| = 3.00)
+  atriumHalfOpening: 2.00,  // clear doorway z in [atriumZ - 2.00, atriumZ + 2.00]
+  atriumPierWidth: 0.78,    // outer pier faces at |dz| = 2.78
+  guestCenterAbsX: 3.72,    // |x| in [3.46, 3.98] (>= 0.46 m clear air from hull)
+  guestHalfOpening: 0.80,
+  guestPierWidth: 0.38,     // outer pier faces at |dz| = 1.18
+  chandelierBossY: 4.95,
 } as const;
+
+/** Exact coordinates for `@assets-east`'s sculpted `plat:east_timetable_pier` (0.64 m along Z, 0.36 m across X). */
+export interface EastTimetablePier {
+  readonly x: number;
+  readonly z: number;
+  readonly side: 'west' | 'east';
+  readonly variant: number;
+}
+
+export const EAST_PIER_HALF_Z = 0.32;
+
+/** Compute timetable pier centers along a fixed segment [s0, s1] of Island C (shared by geometry and exported data). */
+function computeCPierCenters(s0: number, s1: number): number[] {
+  const len = s1 - s0;
+  if (len < 14) return [];
+  const count = Math.max(1, Math.round(len / 15.5));
+  return Array.from({ length: count }, (_, k) => s0 + (len * (k + 0.5)) / count);
+}
+
+/** Single source of truth for all 30 Island C sculpted timetable pier positions (15 per side). */
+export const EAST_TIMETABLE_PIERS: readonly EastTimetablePier[] = (() => {
+  const islandC = ISLANDS.find((i) => i.id === 'C')!;
+  const doors = PS.sisterDoorOffsets
+    .map((o) => ({ z: FLAGSHIP.noseZ + o, half: PS.openingWidth / 2 }))
+    .filter((d) => d.z - d.half > PS.zMin + 0.4 && d.z + d.half < PS.zMax - 0.4);
+  const out: EastTimetablePier[] = [];
+  const sides: readonly { side: 'west' | 'east'; x: number; seed: number }[] = [
+    { side: 'west', x: islandC.xMin + PS.barrierInset, seed: 0 },
+    { side: 'east', x: islandC.xMax - PS.barrierInset, seed: 1 },
+  ];
+  for (const s of sides) {
+    let cursor = PS.zMin;
+    let v = s.seed;
+    for (const d of doors) {
+      for (const z of computeCPierCenters(cursor, d.z - d.half)) {
+        out.push({ x: s.x, z, side: s.side, variant: (v++) % 4 });
+      }
+      cursor = d.z + d.half;
+    }
+    for (const z of computeCPierCenters(cursor, PS.zMax)) {
+      out.push({ x: s.x, z, side: s.side, variant: (v++) % 4 });
+    }
+  }
+  return out;
+})();
 
 /** Box along z with end caps removed (buried inside adjacent posts). */
 function railZ(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): THREE.BufferGeometry {
@@ -66,12 +114,12 @@ function railZ(x0: number, x1: number, y0: number, y1: number, z0: number, z1: n
   return g;
 }
 
-/** Signed x-axis box helper (`a`, `b` can be in either order). */
+/** Signed x-axis / z-axis box helper (min/max sorted automatically). */
 function sbox(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): THREE.BufferGeometry {
   return box(Math.min(x0, x1), Math.max(x0, x1), y0, y1, Math.min(z0, z1), Math.max(z0, z1));
 }
 
-function lathe(pts: readonly (readonly [number, number])[], x: number, y0: number, z: number, seg = 12): THREE.BufferGeometry {
+function lathe(pts: readonly (readonly [number, number])[], x: number, y0: number, z: number, seg = 10): THREE.BufferGeometry {
   const g = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
   g.translate(x, y0, z);
   return g;
@@ -84,70 +132,63 @@ function glassPane(x: number, y0: number, y1: number, z0: number, z1: number): T
   return g;
 }
 
-/** Semicircular arch ring extruded along x in [xLo, xHi], springing from `cy` centred at `cz`. */
-function archRing(x0: number, x1: number, cy: number, cz: number, rIn: number, rOut: number, seg = 28): THREE.BufferGeometry {
+/** Lean quad-strip circular arc ribbon extruded along x in [x0, x1] in the YZ plane (angles: 0 = +z, PI/2 = +y). */
+function arcRibbonYZ(
+  x0: number,
+  x1: number,
+  cy: number,
+  cz: number,
+  rIn: number,
+  rOut: number,
+  a0: number,
+  a1: number,
+  seg = 6,
+): THREE.BufferGeometry {
   const xLo = Math.min(x0, x1);
   const xHi = Math.max(x0, x1);
-  const s = new THREE.Shape();
-  s.absarc(0, 0, rOut, 0, Math.PI, false);
-  s.lineTo(-rIn, 0);
-  s.absarc(0, 0, rIn, Math.PI, 0, true);
-  s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: xHi - xLo, bevelEnabled: false, curveSegments: seg });
-  g.rotateY(Math.PI / 2); // local (x, y, z) -> (z, y, -x), depth spans world +x
-  g.translate(xLo, cy, cz);
-  return g;
-}
-
-/** Semicircular solid disc/tympanum extruded along x (for glazed fanlights). */
-function fanlightDisc(x: number, cy: number, cz: number, r: number, seg = 24): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  s.absarc(0, 0, r, 0, Math.PI, false);
-  s.closePath();
-  const g = new THREE.ShapeGeometry(s, seg);
-  g.rotateY(Math.PI / 2);
-  g.translate(x, cy, cz);
-  return g;
-}
-
-/** Radial bar from radius r0 to r1 at angle theta (0 = +z, pi/2 = +y, pi = -z), spanning x0..x1. */
-function archSpoke(x0: number, x1: number, cy: number, cz: number, r0: number, r1: number, theta: number, thick: number): THREE.BufferGeometry {
-  const xLo = Math.min(x0, x1);
-  const xHi = Math.max(x0, x1);
-  const len = r1 - r0;
-  const g = new THREE.BoxGeometry(xHi - xLo, thick, len);
-  const rm = (r0 + r1) / 2;
-  g.rotateX(-theta);
-  g.translate((xLo + xHi) / 2, cy + Math.sin(theta) * rm, cz + Math.cos(theta) * rm);
-  return g;
-}
-
-/** Box rotated around X in YZ plane, centred at radius `r`, angle `theta` (0 = +z, pi/2 = +y). */
-function archTangentBlock(x0: number, x1: number, cy: number, cz: number, r: number, theta: number, radThick: number, arcLen: number): THREE.BufferGeometry {
-  const xLo = Math.min(x0, x1);
-  const xHi = Math.max(x0, x1);
-  const g = new THREE.BoxGeometry(xHi - xLo, radThick, arcLen);
-  g.rotateX(Math.PI / 2 - theta);
-  g.translate((xLo + xHi) / 2, cy + Math.sin(theta) * r, cz + Math.cos(theta) * r);
-  return g;
-}
-
-/** Timetable plate with UVs mapped directly onto one quadrant of the 2x2 atlas (`tile` 0..3). */
-function timetablePlate(x: number, y0: number, y1: number, z0: number, z1: number, faceSign: 1 | -1, tile: number): THREE.BufferGeometry {
-  const g = new THREE.PlaneGeometry(z1 - z0, y1 - y0);
-  g.rotateY(faceSign > 0 ? Math.PI / 2 : -Math.PI / 2);
-  g.translate(x, (y0 + y1) / 2, (z0 + z1) / 2);
-  const col = tile % 2;
-  const row = Math.floor(tile / 2); // 0 = top row of canvas -> v in [0.5, 1.0]
-  const u0 = col * 0.5;
-  const v0 = row === 0 ? 0.5 : 0.0;
-  const uv = g.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * 0.5, v0 + uv.getY(i) * 0.5);
+  const closed = Math.abs(a1 - a0 - Math.PI * 2) < 1e-4;
+  const pos: number[] = [];
+  const pushQ = (
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy2: number, cz2: number,
+    dx: number, dy: number, dz: number,
+  ): void => {
+    pos.push(ax, ay, az, bx, by, bz, cx, cy2, cz2, ax, ay, az, cx, cy2, cz2, dx, dy, dz);
+  };
+  for (let i = 0; i < seg; i++) {
+    const t0 = a0 + ((a1 - a0) * i) / seg;
+    const t1 = a0 + ((a1 - a0) * (i + 1)) / seg;
+    const s0 = Math.sin(t0), c0 = -Math.cos(t0);
+    const s1 = Math.sin(t1), c1 = -Math.cos(t1);
+    const yi0 = cy + s0 * rIn, zi0 = cz + c0 * rIn;
+    const yo0 = cy + s0 * rOut, zo0 = cz + c0 * rOut;
+    const yi1 = cy + s1 * rIn, zi1 = cz + c1 * rIn;
+    const yo1 = cy + s1 * rOut, zo1 = cz + c1 * rOut;
+    // +x face, -x face, outer rim, inner soffit (outward normals)
+    pushQ(xHi, yi0, zi0, xHi, yo0, zo0, xHi, yo1, zo1, xHi, yi1, zi1);
+    pushQ(xLo, yo0, zo0, xLo, yi0, zi0, xLo, yi1, zi1, xLo, yo1, zo1);
+    pushQ(xLo, yo0, zo0, xLo, yo1, zo1, xHi, yo1, zo1, xHi, yo0, zo0);
+    pushQ(xLo, yi1, zi1, xLo, yi0, zi0, xHi, yi0, zi0, xHi, yi1, zi1);
+  }
+  if (!closed) {
+    for (const [ang, flip] of [[a0, false], [a1, true]] as const) {
+      const s = Math.sin(ang), c = -Math.cos(ang);
+      const yi = cy + s * rIn, zi = cz + c * rIn;
+      const yo = cy + s * rOut, zo = cz + c * rOut;
+      if (!flip) pushQ(xLo, yi, zi, xLo, yo, zo, xHi, yo, zo, xHi, yi, zi);
+      else pushQ(xHi, yi, zi, xHi, yo, zo, xLo, yo, zo, xLo, yi, zi);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
   return g;
 }
 
 // =================================================================================================
-// TIER F: Ocean-liner low pier curb, yacht bronze rail, recessed edge channel & ceremonial portals
+// TIER F: Ocean-liner low honed-limestone pier curb, turned bronze yacht rail & recessed brass slot
 // =================================================================================================
 const F_H = TIER_HEIGHT.F; // 0.78
 const F_CURB = 0.32;
@@ -158,7 +199,7 @@ const F_STANCHION_PROFILE: readonly (readonly [number, number])[] = [
 ];
 
 function fStanchion(p: GrandParts, t: 1 | -1, z: number, endPost: boolean): void {
-  const cx = -0.03 * t; // sits cleanly over the curb centre, leaving track leaf plane +0.115 clear
+  const cx = -0.03 * t;
   p.bronze.push(sbox(cx - 0.046, cx + 0.046, F_CURB, F_CURB + 0.028, z - 0.046, z + 0.046));
   p.bronze.push(lathe(F_STANCHION_PROFILE, cx, F_CURB + 0.022, z, endPost ? 10 : 7));
   p.gilt.push(sbox(cx - 0.028, cx + 0.028, F_CURB + 0.38, F_CURB + 0.40, z - 0.028, z + 0.028));
@@ -170,13 +211,13 @@ function fBay(p: GrandParts, t: 1 | -1, z0: number, z1: number, skipStartPost = 
   const b = skipEndPost ? z1 : z1 - 0.028;
   if (b - a < 0.08) return;
   const cx = -0.03 * t;
-  // Honed limestone/travertine pier curb, recessed toward platform so sliding leaf clears track face (+0.070 max)
-  p.limestone.push(railZ(-0.135 * t, 0.07 * t, -0.02, F_CURB - 0.05, z0, z1));
-  // Bevelled projecting cap
-  p.limestone.push(railZ(-0.155 * t, 0.076 * t, F_CURB - 0.05, F_CURB, z0, z1));
-  // Warm gilt brass base flashing and shadow-reveal trim beneath the cap
-  p.gilt.push(railZ(-0.141 * t, 0.073 * t, 0.0, 0.026, z0, z1));
-  p.gilt.push(railZ(-0.144 * t, 0.074 * t, F_CURB - 0.062, F_CURB - 0.049, z0, z1));
+  // Calm honed travertine pier curb with chamfered step cap (track side max +0.076 clears sliding leaf at +0.115)
+  p.limestone.push(railZ(-0.135 * t, 0.07 * t, -0.02, F_CURB - 0.055, z0, z1));
+  p.limestone.push(railZ(-0.156 * t, 0.076 * t, F_CURB - 0.055, F_CURB - 0.012, z0, z1));
+  p.limestone.push(railZ(-0.144 * t, 0.068 * t, F_CURB - 0.012, F_CURB, z0, z1));
+  // Subtle gilt flashing and shadow-reveal inlay
+  p.gilt.push(railZ(-0.141 * t, 0.073 * t, 0.0, 0.024, z0, z1));
+  p.gilt.push(railZ(-0.146 * t, 0.074 * t, F_CURB - 0.066, F_CURB - 0.054, z0, z1));
   // Slim bronze yacht handrail + gilt top crown bead
   p.bronze.push(railZ(cx - 0.032, cx + 0.032, F_RAIL_Y, F_H - 0.008, z0, z1));
   p.gilt.push(railZ(cx - 0.026, cx + 0.026, F_H - 0.008, F_H + 0.004, z0, z1));
@@ -191,15 +232,12 @@ function fBay(p: GrandParts, t: 1 | -1, z0: number, z1: number, skipStartPost = 
   }
 }
 
-function fFixedSegment(p: GrandParts, t: 1 | -1, s0: number, s1: number, skipStartPost = false, skipEndPost = false): void {
+function fFixedSegment(p: GrandParts, t: 1 | -1, s0: number, s1: number, endCaps: [boolean, boolean]): void {
   const len = s1 - s0;
   if (len < 0.25) return;
   const n = Math.max(1, Math.round(len / 2.2));
-  for (let i = 0; i <= n; i++) {
-    if ((i === 0 && skipStartPost) || (i === n && skipEndPost)) continue;
-    fStanchion(p, t, s0 + (len * i) / n, i === 0 || i === n);
-  }
-  for (let i = 0; i < n; i++) fBay(p, t, s0 + (len * i) / n, s0 + (len * (i + 1)) / n, i === 0 && skipStartPost, i === n - 1 && skipEndPost);
+  for (let i = 0; i <= n; i++) fStanchion(p, t, s0 + (len * i) / n, (i === 0 && endCaps[0]) || (i === n && endCaps[1]));
+  for (let i = 0; i < n; i++) fBay(p, t, s0 + (len * i) / n, s0 + (len * (i + 1)) / n);
 }
 
 /** Low honed limestone threshold sill + bronze sliding guide track across a Flagship door opening. */
@@ -212,229 +250,53 @@ function fOpeningSill(p: GrandParts, t: 1 | -1, zc: number, half: number): void 
   p.bronze.push(sbox(t * 0.095, t * 0.135, 0.045, 0.056, a, b));
 }
 
-/** Fluted vertical bronze pilaster shaft on a stone pedestal (leaves leaf pocket [t*0.085, t*0.155] clear below y=0.84!). */
-function addFlutedPier(p: GrandParts, x0: number, x1: number, z0: number, z1: number, yBase: number, yCap: number, platSign: 1 | -1, flutedFaceZ = false): void {
-  const xLo = Math.min(x0, x1);
-  const xHi = Math.max(x0, x1);
-  const zLo = Math.min(z0, z1);
-  const zHi = Math.max(z0, z1);
-  const zm = (zLo + zHi) / 2;
-  const zw = zHi - zLo;
-  // Limestone pedestal base + bevelled plinth cap
-  p.limestone.push(box(xLo, xHi, -0.02, yBase - 0.06, zLo, zHi));
-  p.limestone.push(box(xLo - 0.025, xHi + 0.025, yBase - 0.06, yBase, zLo - 0.025, zHi + 0.025));
-  p.gilt.push(box(xLo - 0.028, xHi + 0.028, 0.0, 0.035, zLo - 0.028, zHi + 0.028));
-  p.gilt.push(box(xLo - 0.03, xHi + 0.03, yBase, yBase + 0.028, zLo - 0.03, zHi + 0.03));
-  // Core bronze shaft
-  p.bronze.push(box(xLo + 0.015, xHi - 0.015, yBase + 0.028, yCap - 0.16, zLo + 0.015, zHi - 0.015));
-  // Three proud flutes along platform-facing X face
-  const fx = platSign > 0 ? xHi - 0.015 : xLo + 0.015;
-  const fOut = fx + platSign * 0.024;
-  for (let k = -1; k <= 1; k++) {
-    const fz = zm + k * (zw * 0.27);
-    p.bronze.push(sbox(fx, fOut, yBase + 0.08, yCap - 0.22, fz - 0.038, fz + 0.038));
-  }
-  if (flutedFaceZ) {
-    for (const s of [-1, 1]) {
-      const faceZ = s > 0 ? zHi - 0.015 : zLo + 0.015;
-      p.bronze.push(sbox(xLo + 0.06, xHi - 0.06, yBase + 0.08, yCap - 0.22, faceZ, faceZ + s * 0.022));
-    }
-  }
-  // Gilt necking collar + stepped Beaux-Arts capital
-  p.gilt.push(box(xLo - 0.015, xHi + 0.015, yCap - 0.18, yCap - 0.145, zLo - 0.015, zHi + 0.015));
-  p.bronze.push(box(xLo - 0.025, xHi + 0.025, yCap - 0.145, yCap - 0.055, zLo - 0.025, zHi + 0.025));
-  p.gilt.push(box(xLo - 0.04, xHi + 0.04, yCap - 0.055, yCap, zLo - 0.04, zHi + 0.04));
-}
-
-/** Wall-mounted warm opal sconce globe on scrolled bronze bracket (zero real light). */
-function addSconce(p: GrandParts, xMount: number, y: number, z: number, dirX: 1 | -1, r: number): void {
-  const reach = r * 1.45;
-  const cx = xMount + dirX * reach;
-  // Backplate + collar
-  p.gilt.push(sbox(xMount, xMount + dirX * 0.022, y - 0.14, y + 0.14, z - 0.065, z + 0.065));
-  // Arm + lower cup
-  p.bronze.push(sbox(xMount, cx, y - 0.09, y - 0.06, z - 0.016, z + 0.016));
-  p.bronze.push(sbox(cx - 0.018, cx + 0.018, y - 0.09, y - r * 0.65, z - 0.018, z + 0.018));
-  p.gilt.push(lathe([[0.016, 0], [r * 0.72, 0.022], [r * 0.78, 0.04], [r * 0.62, 0.048]], cx, y - r * 0.92, z, 12));
-  // Opal globe + finial tip
-  const globe = new THREE.SphereGeometry(r, 12, 10);
-  globe.translate(cx, y + 0.015, z);
-  p.opal.push(globe);
-  p.gilt.push(lathe([[r * 0.25, 0], [r * 0.1, 0.032], [0.001, 0.048]], cx, y + r + 0.008, z, 8));
-}
-
-/** Monumental Grand Atrium coffered barrel-vaulted Beaux-Arts boarding portal (~5.4 m tall + crest). */
-function buildAtriumPortal(p: GrandParts, t: 1 | -1, zc: number, half: number): void {
-  const plat = -t as 1 | -1;
-  const xTrack = t * ATRIUM_PORTICO.depthTrack; // 0.22 (0.23 m clear of hull)
-  const xPlat = plat * ATRIUM_PORTICO.depthPlat; // -1.10 * t (|x| = 4.55)
-  const xLo = Math.min(xTrack, xPlat);
-  const xHi = Math.max(xTrack, xPlat);
-  const springY = ATRIUM_PORTICO.springY; // 3.00
-  const rIn = ATRIUM_PORTICO.archR; // 2.00
-
-  fOpeningSill(p, t, zc, half);
-
+/**
+ * Neat low transition curb linking the barrier line (|x|=3.45) to the freestanding Blender Atrium pier
+ * (|x|=3.58..4.62), leaving the track-side sliding leaf pocket at t*0.115 completely open.
+ */
+function fPortalReturnCheeks(p: GrandParts, t: 1 | -1, zc: number, half: number, pierW: number): void {
   for (const s of [-1, 1] as const) {
-    const zIn = zc + s * half;         // inner clear face at +-2.00
-    const zOut = zc + s * (half + 0.74); // outer face at +-2.74
-    const zLo = Math.min(zIn, zOut);
-    const zHi = Math.max(zIn, zOut);
-
-    // 1. Barrier-line pilaster (platform side of sliding leaf plane: stops at t * 0.080!)
-    addFlutedPier(p, t * 0.075, plat * 0.34, zIn, zOut, 0.76, springY, plat, true);
-    // 2. Slim track-side outer fascia cheek (starts at t * 0.160, leaving [0.080..0.160] leaf pocket open!)
-    p.bronze.push(sbox(t * 0.162, t * 0.222, -0.02, springY, zLo, zHi));
-    p.gilt.push(sbox(t * 0.16, t * 0.228, 0.0, 0.032, zLo - 0.015, zHi + 0.015));
-    // Bridge header sealing above the leaf pocket (y >= 0.86 — well above 0.78 m sliding leaves!)
-    p.bronze.push(sbox(t * 0.075, t * 0.165, 0.86, springY, zLo + 0.01, zHi - 0.01));
-
-    // 3. Outer platform-edge pilaster forming the projecting 1.32 m portico
-    addFlutedPier(p, plat * 0.72, xPlat, zIn, zOut, 0.76, springY, plat, true);
-
-    // 4. Airy side-wall infill between inner & outer pilasters: limestone dado + glazed lancet window + bronze cornice
-    const midX0 = plat * 0.34;
-    const midX1 = plat * 0.72;
-    p.limestone.push(sbox(midX0, midX1, -0.02, 0.70, zLo + 0.08, zHi - 0.08));
-    p.gilt.push(sbox(midX0, midX1, 0.70, 0.74, zLo + 0.06, zHi - 0.06));
-    p.bronze.push(sbox(midX0, midX1, 2.74, springY, zLo + 0.04, zHi - 0.04));
-    // Side glazing + slim bronze mullion cross
-    const gz = (zLo + zHi) / 2;
-    const gSide = new THREE.PlaneGeometry(Math.abs(midX1 - midX0) - 0.06, 1.94);
-    gSide.translate((midX0 + midX1) / 2, 1.74, gz);
-    p.glassClear.push(gSide);
-    p.bronze.push(sbox(midX0, midX1, 1.72, 1.76, gz - 0.018, gz + 0.018));
-    const midXM = (midX0 + midX1) / 2;
-    p.bronze.push(sbox(midXM - 0.02, midXM + 0.02, 0.74, 2.74, gz - 0.02, gz + 0.02));
-
-    // 5. Flanking entablature cornice & attic parapet shoulder wrapping the portico piers
-    p.bronze.push(sbox(xLo - 0.04, xHi + 0.04, springY, springY + 0.28, zLo - 0.05, zHi + 0.05));
-    p.gilt.push(sbox(xLo - 0.06, xHi + 0.06, springY + 0.28, springY + 0.34, zLo - 0.07, zHi + 0.07));
-    p.limestone.push(sbox(xLo + 0.02, xHi - 0.02, springY + 0.34, springY + 0.50, zLo + 0.06, zHi - 0.06));
-    // Pier urn finial atop outer corners
-    const fx = plat * 0.92;
-    const fz = zc + s * (half + 0.42);
-    p.gilt.push(lathe([
-      [0.001, 0], [0.09, 0], [0.095, 0.04], [0.055, 0.09], [0.11, 0.18], [0.125, 0.26], [0.09, 0.35], [0.105, 0.38], [0.06, 0.42], [0.025, 0.48], [0.001, 0.52],
-    ], fx, springY + 0.50, fz, 12));
-
-    // 6. Warm opal sconce globes on the platform face of the outer piers + bronze rosette boss on inner jamb
-    addSconce(p, xPlat, 2.25, zc + s * (half + 0.37), plat, 0.115);
-    p.gilt.push(sbox(plat * 0.50, plat * 0.56, 2.15, 2.25, zIn - s * 0.022, zIn));
+    const zOuter = zc + s * (half + pierW);
+    const zInner = zc + s * half;
+    // Low honed limestone bridge apron tucked flush beneath the pier's inner side edge (no vertical clash with sculpted columns)
+    p.limestone.push(sbox(-0.18 * t, 0.072 * t, -0.02, F_CURB, zOuter, zInner));
+    p.gilt.push(sbox(-0.184 * t, 0.074 * t, 0.0, 0.024, zOuter, zInner));
+    p.gilt.push(sbox(-0.186 * t, 0.074 * t, F_CURB - 0.058, F_CURB - 0.046, zOuter, zInner));
+    // Slim bronze continuation rail from barrier end stanchion to the inner jamb (keeps leaf plane t*0.115 open!)
+    const cx = -0.03 * t;
+    p.bronze.push(sbox(cx - 0.028, cx + 0.028, F_RAIL_Y, F_H - 0.008, zOuter, zInner));
+    p.gilt.push(sbox(cx - 0.022, cx + 0.022, F_H - 0.008, F_H + 0.004, zOuter, zInner));
   }
-
-  // Semicircular barrel vault shell (r = 2.13..2.40) + crisp coffered ribs underneath (r = 2.00..2.14)
-  p.bronze.push(archRing(xLo, xHi, springY, zc, rIn + 0.13, rIn + 0.40, 32));
-  // 5 transverse bronze arch ribs dividing the soffit into 4 coffered bays
-  const nTrans = 5;
-  for (let i = 0; i < nTrans; i++) {
-    const rx = xLo + ((xHi - xLo - 0.09) * i) / (nTrans - 1);
-    p.bronze.push(archRing(rx, rx + 0.09, springY, zc, rIn, rIn + 0.14, 32));
-  }
-  // Longitudinal ribs dividing the arch arc into 8 coffers
-  for (let j = 1; j < 8; j++) {
-    const th = (Math.PI * j) / 8;
-    p.bronze.push(archTangentBlock(xLo + 0.02, xHi - 0.02, springY, zc, rIn + 0.068, th, 0.136, 0.07));
-  }
-  // Gilt coffer rosette bosses inside each bay
-  for (let i = 0; i < nTrans - 1; i++) {
-    const bx = xLo + ((xHi - xLo) * (i + 0.5)) / (nTrans - 1);
-    for (let j = 0; j < 8; j++) {
-      const th = (Math.PI * (j + 0.5)) / 8;
-      p.gilt.push(archTangentBlock(bx - 0.045, bx + 0.045, springY, zc, rIn + 0.115, th, 0.028, 0.09));
-    }
-  }
-
-  // Moulded gilt archivolt bands + radial voussoir crown trims on both platform-side and track-side faces
-  for (const fx of [xPlat, xTrack]) {
-    const dir = fx === xPlat ? plat : t;
-    p.gilt.push(archRing(fx, fx + dir * 0.032, springY, zc, rIn - 0.01, rIn + 0.065, 32));
-    p.gilt.push(archRing(fx, fx + dir * 0.045, springY, zc, rIn + 0.35, rIn + 0.44, 32));
-    // Projecting gilded keystone & meridian crest cartouche (crown y = 5.00..5.72)
-    p.gilt.push(box(Math.min(fx, fx + dir * 0.095), Math.max(fx, fx + dir * 0.095), springY + rIn - 0.04, springY + rIn + 0.56, zc - 0.22, zc + 0.22));
-    p.bronze.push(box(Math.min(fx, fx + dir * 0.075), Math.max(fx, fx + dir * 0.075), springY + rIn + 0.02, springY + rIn + 0.50, zc - 0.17, zc + 0.17));
-    p.gilt.push(lathe([[0.001, 0], [0.14, 0.03], [0.16, 0.08], [0.11, 0.15], [0.05, 0.20], [0.001, 0.24]], fx + dir * 0.05, springY + rIn + 0.48, zc, 10));
-    // Gilded side accent medallions flanking the keystone
-    for (const s of [-1, 1]) {
-      for (const ang of [Math.PI * 0.36, Math.PI * 0.22]) {
-        const th = s > 0 ? ang : Math.PI - ang;
-        p.gilt.push(archTangentBlock(fx, fx + dir * 0.055, springY, zc, rIn + 0.21, th, 0.07, 0.07));
-      }
-    }
-  }
-  // Subtle curved gilt crest cap unifying the crown spine along X
-  p.gilt.push(sbox(xLo, xHi, springY + rIn + 0.39, springY + rIn + 0.46, zc - 0.08, zc + 0.08));
-
-  // Exact chandelier hanger boss at crown (x = plat * 0.60, y = 4.95, z = zc -> FW [-4.05, 4.95, 296.60], FE [+4.05, 4.95, 296.60])
-  const chanX = plat * ATRIUM_PORTICO.chandelierOffset;
-  p.gilt.push(sbox(chanX - 0.045, chanX + 0.045, ATRIUM_PORTICO.bossBottomY, springY + rIn + 0.04, zc - 0.045, zc + 0.045));
-  p.bronze.push(lathe([[0.001, 0], [0.15, 0.01], [0.17, 0.035], [0.12, 0.06], [0.08, 0.08]], chanX, ATRIUM_PORTICO.bossBottomY, zc, 16));
-  p.gilt.push(lathe([[0.001, 0], [0.10, 0.005], [0.115, 0.022], [0.07, 0.032]], chanX, ATRIUM_PORTICO.bossBottomY, zc, 14));
 }
 
-/** Guest ceremonial boarding portal (~3.62 m tall + crest, glazed arched transom fanlight). */
-function buildGuestPortal(p: GrandParts, t: 1 | -1, zc: number, half: number): void {
-  const plat = -t as 1 | -1;
-  const xTrack = t * 0.21;
-  const xPlat = plat * 0.30;
-  const xLo = Math.min(xTrack, xPlat);
-  const xHi = Math.max(xTrack, xPlat);
-  const entY = 2.52;
-  const springY = 2.74;
-
-  fOpeningSill(p, t, zc, half);
-
-  for (const s of [-1, 1] as const) {
-    const zIn = zc + s * half;
-    const zOut = zc + s * (half + 0.38);
-    const zLo = Math.min(zIn, zOut);
-    const zHi = Math.max(zIn, zOut);
-    // Main platform-side pilaster (stops at t * 0.078 so sliding leaf clears pocket!)
-    addFlutedPier(p, t * 0.075, xPlat, zIn, zOut, 0.62, entY, plat, false);
-    // Track-side outer cheek clearing pocket [0.08..0.16]
-    p.bronze.push(sbox(t * 0.162, xTrack, -0.02, entY, zLo, zHi));
-    p.gilt.push(sbox(t * 0.16, xTrack + t * 0.008, 0.0, 0.03, zLo - 0.012, zHi + 0.012));
-    p.bronze.push(sbox(t * 0.075, t * 0.165, 0.86, entY, zLo + 0.01, zHi - 0.01));
-    // Warm opal sconce globe on platform face
-    addSconce(p, xPlat, 2.02, (zLo + zHi) / 2, plat, 0.085);
-  }
-
-  // Moulded entablature beam spanning across opening
-  const zMinAll = zc - half - 0.42;
-  const zMaxAll = zc + half + 0.42;
-  p.bronze.push(sbox(xLo - 0.02, xHi + 0.02, entY, springY - 0.05, zMinAll, zMaxAll));
-  p.gilt.push(sbox(xLo - 0.04, xHi + 0.04, springY - 0.05, springY, zMinAll - 0.03, zMaxAll + 0.03));
-
-  // Arched glazed transom fanlight (inner r = 0.72, outer ring r = 0.88 -> crown y = 3.62 m!)
-  const rIn = half - 0.08;
-  const rOut = half + 0.08;
-  p.bronze.push(archRing(xLo + 0.03, xHi - 0.03, springY, zc, rIn, rOut, 24));
-  p.gilt.push(archRing(xPlat, xPlat + plat * 0.025, springY, zc, rOut - 0.04, rOut + 0.03, 24));
-  p.gilt.push(archRing(xTrack, xTrack + t * 0.025, springY, zc, rOut - 0.04, rOut + 0.03, 24));
-  p.glassClear.push(fanlightDisc((xLo + xHi) / 2, springY, zc, rIn + 0.01, 20));
-  // Radial fanlight spokes & inner ring
-  p.bronze.push(archRing((xLo + xHi) / 2 - 0.018, (xLo + xHi) / 2 + 0.018, springY, zc, rIn * 0.36, rIn * 0.43, 18));
-  for (let k = 1; k <= 5; k++) {
-    const th = (Math.PI * k) / 6;
-    p.bronze.push(archSpoke((xLo + xHi) / 2 - 0.016, (xLo + xHi) / 2 + 0.016, springY, zc, rIn * 0.36, rIn, th, 0.024));
-  }
-  // Gilded keystone crest
-  p.gilt.push(sbox(xLo - 0.02, xHi + 0.02, springY + rIn + 0.01, springY + rOut + 0.16, zc - 0.09, zc + 0.09));
-}
-
-/** Flush chamfered gilt-brass channel bezels flanking the Flagship edge light strip at local x = -0.35 * t. */
+/** Flush chamfered gilt-brass channel bezels flanking the Flagship edge light strip at local x = -0.35 * t,
+ * broken cleanly across all 6 Blender portal pier plinths (guest/atrium) and the Atrium carpet runner. */
 function addFlagshipEdgeChannel(p: GrandParts, t: 1 | -1, zStart: number, zEnd: number, doors: readonly DoorSpec[]): void {
   const cx = -0.35 * t;
-  // Break cleanly across the Atrium carpet runner (atriumZ +- 1.24) so oxblood wool lies flat over the slot
-  const atrium = doors.find((d) => d.half >= 1.5);
-  const segs: [number, number][] = atrium
-    ? [[zStart, atrium.z - 1.24], [atrium.z + 1.24, zEnd]]
-    : [[zStart, zEnd]];
+  const cuts: [number, number][] = [];
+  for (const d of doors) {
+    if (d.half >= 1.5) {
+      const pw = FLAGSHIP_PORTAL_METRICS.atriumPierWidth;
+      cuts.push([d.z - d.half - pw - 0.02, d.z - d.half + 0.02]);
+      cuts.push([d.z - 1.24, d.z + 1.24]); // Atrium oxblood carpet runner
+      cuts.push([d.z + d.half - 0.02, d.z + d.half + pw + 0.02]);
+    } else {
+      const pw = FLAGSHIP_PORTAL_METRICS.guestPierWidth;
+      cuts.push([d.z - d.half - pw - 0.02, d.z - d.half + 0.02]);
+      cuts.push([d.z + d.half - 0.02, d.z + d.half + pw + 0.02]);
+    }
+  }
+  cuts.sort((a, b) => a[0] - b[0]);
+  const segs: [number, number][] = [];
+  let cur = zStart;
+  for (const [c0, c1] of cuts) {
+    if (c1 <= cur || c0 >= zEnd) continue;
+    if (c0 - cur > 0.08) segs.push([cur, c0]);
+    cur = Math.max(cur, c1);
+  }
+  if (zEnd - cur > 0.08) segs.push([cur, zEnd]);
   for (const [z0, z1] of segs) {
-    if (z1 - z0 < 0.1) continue;
-    // Recessed dark bronze well bed beneath the light strip (edgeLight shader sits at y = 0.0115)
     p.bronze.push(sbox(cx - 0.08, cx + 0.08, -0.002, 0.005, z0, z1));
-    // Twin slim gilt-brass side flanges framing the 0.16 m luminous slot
     p.gilt.push(sbox(cx - 0.104, cx - 0.078, 0.0, 0.013, z0, z1));
     p.gilt.push(sbox(cx + 0.078, cx + 0.104, 0.0, 0.013, z0, z1));
   }
@@ -442,23 +304,23 @@ function addFlagshipEdgeChannel(p: GrandParts, t: 1 | -1, zStart: number, zEnd: 
 
 function buildRunF(p: GrandParts, a: number, b: number, doors: readonly DoorSpec[], t: 1 | -1): void {
   let cursor = a;
-  let prevPortalEnd = false;
+  let prevPortal = false;
   for (const d of doors) {
     const isAtrium = d.half >= 1.5;
-    const pierW = isAtrium ? 0.74 : 0.38;
+    const pierW = isAtrium ? FLAGSHIP_PORTAL_METRICS.atriumPierWidth : FLAGSHIP_PORTAL_METRICS.guestPierWidth;
     const segEnd = d.z - d.half - pierW;
-    fFixedSegment(p, t, cursor, segEnd, prevPortalEnd, true);
-    if (isAtrium) buildAtriumPortal(p, t, d.z, d.half);
-    else buildGuestPortal(p, t, d.z, d.half);
+    fFixedSegment(p, t, cursor, segEnd, [prevPortal, true]);
+    fOpeningSill(p, t, d.z, d.half);
+    if (isAtrium) fPortalReturnCheeks(p, t, d.z, d.half, pierW);
     cursor = d.z + d.half + pierW;
-    prevPortalEnd = true;
+    prevPortal = true;
   }
-  fFixedSegment(p, t, cursor, b, prevPortalEnd, false);
+  fFixedSegment(p, t, cursor, b, [prevPortal, false]);
   if (doors.length > 0) addFlagshipEdgeChannel(p, t, Math.max(a, 108), Math.min(b, PS.flagshipZMax - 0.25), doors);
 }
 
 // =================================================================================================
-// TIER A: Classical Sunlit Heritage Beaux-Arts Glass Barrier (1.25 m, cream marble, urns, walnut)
+// TIER A: Classical Sunlit Heritage Beaux-Arts Glass Barrier (1.25 m, calm cream stone, urns, walnut)
 // =================================================================================================
 const A_H = TIER_HEIGHT.A; // 1.25
 const A_PLINTH = 0.36;
@@ -474,7 +336,6 @@ function aPost(p: GrandParts, z: number, jamb: boolean): void {
   p.gilt.push(box(-w - 0.032, w + 0.032, 0.08, 0.102, z - w - 0.032, z + w + 0.032));
   p.cream.push(box(-w - 0.018, w + 0.018, 0.102, A_PLINTH + 0.02, z - w - 0.018, z + w + 0.018));
   p.bronze.push(box(-w * 0.85, w * 0.85, A_PLINTH + 0.02, A_RAIL_Y, z - w * 0.85, z + w * 0.85));
-  // Subtle flute ribs on both faces
   for (const s of [-1, 1]) {
     p.gilt.push(box(-w * 0.92, w * 0.92, A_PLINTH + 0.08, A_RAIL_Y - 0.08, z + s * (w * 0.45) - 0.008, z + s * (w * 0.45) + 0.008));
   }
@@ -483,13 +344,15 @@ function aPost(p: GrandParts, z: number, jamb: boolean): void {
   p.gilt.push(lathe(A_URN_PROFILE, 0, A_H, z, 8));
 }
 
+/** Graceful curved quarter-circle gilt brass corner spandrel + small rosette boss. */
 function aCornerSpandrel(p: GrandParts, y: number, z: number, dy: 1 | -1, dz: 1 | -1): void {
-  // Diagonal gilt filigree bracket + tiny corner rosette
-  const bar = new THREE.BoxGeometry(0.016, 0.014, 0.14);
-  bar.rotateX(dy * dz * (Math.PI / 4));
-  bar.translate(0, y + dy * 0.055, z + dz * 0.055);
-  p.gilt.push(bar);
-  p.gilt.push(box(-0.012, 0.012, y + dy * 0.022 - 0.012, y + dy * 0.022 + 0.012, z + dz * 0.022 - 0.012, z + dz * 0.022 + 0.012));
+  const r = 0.115;
+  const cy = y + dy * r;
+  const cz = z + dz * r;
+  // In YZ plane, ExtrudeGeometry rotated +PI/2 around Y maps shape angle `a` to (dy, dz) = (+sin a, -cos a).
+  const sStart = dy > 0 ? (dz > 0 ? Math.PI * 1.5 : Math.PI) : (dz > 0 ? 0 : Math.PI * 0.5);
+  p.gilt.push(arcRibbonYZ(-0.011, 0.011, cy, cz, r - 0.014, r, sStart, sStart + Math.PI * 0.5, 4));
+  p.gilt.push(box(-0.013, 0.013, y + dy * 0.028 - 0.011, y + dy * 0.028 + 0.011, z + dz * 0.028 - 0.011, z + dz * 0.028 + 0.011));
 }
 
 function aBay(p: GrandParts, z0: number, z1: number): void {
@@ -498,21 +361,22 @@ function aBay(p: GrandParts, z0: number, z1: number): void {
   if (b - a < 0.08) return;
   const gy0 = A_PLINTH + 0.022;
   const gy1 = A_RAIL_Y - 0.022;
-  // Cream marble plinth + stepped foot + gilt trim + moulded cap
+  // Calm honed cream-marble plinth + stepped bevelled foot + gilt trim + moulded cap
   p.cream.push(railZ(-0.084, 0.084, -0.02, 0.08, a, b));
   p.gilt.push(railZ(-0.09, 0.09, 0.08, 0.10, a, b));
-  p.cream.push(railZ(-0.068, 0.068, 0.10, A_PLINTH - 0.04, a, b));
-  p.cream.push(railZ(-0.082, 0.082, A_PLINTH - 0.04, A_PLINTH, a, b));
+  p.cream.push(railZ(-0.068, 0.068, 0.10, A_PLINTH - 0.045, a, b));
+  p.cream.push(railZ(-0.084, 0.084, A_PLINTH - 0.045, A_PLINTH - 0.01, a, b));
+  p.cream.push(railZ(-0.072, 0.072, A_PLINTH - 0.01, A_PLINTH, a, b));
   p.gilt.push(railZ(-0.086, 0.086, A_PLINTH, A_PLINTH + 0.018, a, b));
   // Warm walnut & gilt moulded top rail
   p.gilt.push(railZ(-0.048, 0.048, A_RAIL_Y - 0.02, A_RAIL_Y + 0.012, a, b));
   p.walnut.push(railZ(-0.056, 0.056, A_RAIL_Y + 0.012, A_H - 0.014, a, b));
   p.gilt.push(railZ(-0.044, 0.044, A_H - 0.014, A_H, a, b));
-  // Clear bevelled glass + centre slim gilt glazing bar + hairline frame + 4 gilt corner spandrel brackets
+  // Clear bevelled glass + centre slim gilt glazing bar + hairline frame + curved gilt corner spandrels
   p.glassClear.push(glassPane(0, gy0, gy1, a, b));
   const zm = (a + b) / 2;
   p.gilt.push(box(-0.012, 0.012, gy0, gy1, zm - 0.01, zm + 0.01));
-  const ins = 0.055;
+  const ins = 0.052;
   const th = 0.009;
   p.gilt.push(railZ(-0.011, 0.011, gy0 + ins, gy0 + ins + th, a + ins, b - ins));
   p.gilt.push(railZ(-0.011, 0.011, gy1 - ins - th, gy1 - ins, a + ins, b - ins));
@@ -560,98 +424,79 @@ function buildRunA(p: GrandParts, a: number, b: number, doors: readonly DoorSpec
 }
 
 // =================================================================================================
-// TIER C: Tall Overnight Sleeper Windbreak Barrier (1.85 m) + Glowing Timetable Indicator Piers
+// TIER C: Tall Overnight Sleeper Windbreak (1.85 m) — Fluted Cast Iron, Arched Transom Scrollwork
+//         and clean 0.64 m bays for `@assets-east`'s sculpted `plat:east_timetable_pier` instances
 // =================================================================================================
 const C_H = TIER_HEIGHT.C; // 1.85
 const C_PLINTH = 0.42;
 const C_TRANSOM_Y = 1.38;
 
+/** Fluted, stepped Beaux-Arts verdigris cast-iron pilaster post. */
 function cPost(p: GrandParts, z: number, jamb: boolean): void {
-  const w = jamb ? 0.068 : 0.056;
-  p.iron.push(box(-w - 0.026, w + 0.026, -0.02, 0.12, z - w - 0.026, z + w + 0.026));
-  p.verde.push(box(-w - 0.015, w + 0.015, 0.12, C_PLINTH - 0.03, z - w - 0.015, z + w + 0.015));
-  p.iron.push(box(-w - 0.024, w + 0.024, C_PLINTH - 0.03, C_PLINTH + 0.03, z - w - 0.024, z + w + 0.024));
-  p.iron.push(box(-w, w, C_PLINTH + 0.03, C_H - 0.04, z - w, z + w));
-  p.iron.push(box(-w - 0.022, w + 0.022, C_TRANSOM_Y - 0.03, C_TRANSOM_Y + 0.03, z - w - 0.022, z + w + 0.022));
-  p.iron.push(box(-w - 0.032, w + 0.032, C_H - 0.04, C_H + 0.025, z - w - 0.032, z + w + 0.032));
-  p.gilt.push(box(-w - 0.02, w + 0.02, C_H + 0.025, C_H + 0.05, z - w - 0.02, z + w + 0.02));
-  if (jamb) p.gilt.push(lathe([[0.001, 0], [0.045, 0], [0.052, 0.03], [0.04, 0.068], [0.012, 0.088], [0.001, 0.098]], 0, C_H + 0.05, z, 10));
+  const w = jamb ? 0.072 : 0.058;
+  // Stepped bevelled iron foot + calm antique verde-marble die
+  p.iron.push(box(-w - 0.032, w + 0.032, -0.02, 0.08, z - w - 0.032, z + w + 0.032));
+  p.iron.push(box(-w - 0.024, w + 0.024, 0.08, 0.13, z - w - 0.024, z + w + 0.024));
+  p.verde.push(box(-w - 0.015, w + 0.015, 0.13, C_PLINTH - 0.04, z - w - 0.015, z + w + 0.015));
+  p.gilt.push(box(-w - 0.02, w + 0.02, C_PLINTH - 0.04, C_PLINTH - 0.022, z - w - 0.02, z + w + 0.02));
+  p.iron.push(box(-w - 0.026, w + 0.026, C_PLINTH - 0.022, C_PLINTH + 0.035, z - w - 0.026, z + w + 0.026));
+  // Fluted pilaster shaft (core + proud chamfered flute ribs on both faces)
+  p.iron.push(box(-w * 0.88, w * 0.88, C_PLINTH + 0.035, C_H - 0.08, z - w * 0.88, z + w * 0.88));
+  for (const s of [-1, 1]) {
+    p.iron.push(box(-w - 0.008, w + 0.008, C_PLINTH + 0.09, C_TRANSOM_Y - 0.07, z + s * (w * 0.44) - 0.012, z + s * (w * 0.44) + 0.012));
+    p.iron.push(box(-w - 0.008, w + 0.008, C_TRANSOM_Y + 0.07, C_H - 0.13, z + s * (w * 0.44) - 0.012, z + s * (w * 0.44) + 0.012));
+  }
+  // Transom collar + carved gilt necking + stepped capital under cornice
+  p.iron.push(box(-w - 0.024, w + 0.024, C_TRANSOM_Y - 0.035, C_TRANSOM_Y + 0.035, z - w - 0.024, z + w + 0.024));
+  p.gilt.push(box(-w - 0.016, w + 0.016, C_H - 0.105, C_H - 0.08, z - w - 0.016, z + w + 0.016));
+  p.iron.push(box(-w - 0.036, w + 0.036, C_H - 0.08, C_H + 0.028, z - w - 0.036, z + w + 0.036));
+  p.gilt.push(box(-w - 0.022, w + 0.022, C_H + 0.028, C_H + 0.052, z - w - 0.022, z + w + 0.022));
+  if (jamb) p.gilt.push(lathe([[0.001, 0], [0.044, 0], [0.052, 0.034], [0.038, 0.072], [0.012, 0.095], [0.001, 0.108]], 0, C_H + 0.052, z, 8));
 }
 
 function cBay(p: GrandParts, z0: number, z1: number, skipStart = false, skipEnd = false): void {
   const a = skipStart ? z0 : z0 + 0.048;
   const b = skipEnd ? z1 : z1 - 0.048;
   if (b - a < 0.08) return;
-  // Riveted cast-iron & deep verde-marble plinth (0.42 m)
-  p.iron.push(railZ(-0.086, 0.086, -0.02, 0.075, a, b));
-  p.verde.push(railZ(-0.070, 0.070, 0.075, C_PLINTH - 0.05, a, b));
-  p.gilt.push(railZ(-0.076, 0.076, C_PLINTH - 0.05, C_PLINTH - 0.035, a, b));
-  p.iron.push(railZ(-0.084, 0.084, C_PLINTH - 0.035, C_PLINTH + 0.008, a, b));
-  // Rivets along cast-iron kickplate
-  for (let rz = a + 0.16; rz < b - 0.12; rz += 0.36) {
-    p.iron.push(box(-0.096, 0.096, 0.032, 0.05, rz - 0.011, rz + 0.011));
+  // Riveted cast-iron & calm antique verde-marble plinth (0.42 m)
+  p.iron.push(railZ(-0.088, 0.088, -0.02, 0.078, a, b));
+  p.verde.push(railZ(-0.070, 0.070, 0.078, C_PLINTH - 0.055, a, b));
+  p.gilt.push(railZ(-0.076, 0.076, C_PLINTH - 0.055, C_PLINTH - 0.038, a, b));
+  p.iron.push(railZ(-0.086, 0.086, C_PLINTH - 0.038, C_PLINTH + 0.004, a, b));
+  p.iron.push(railZ(-0.074, 0.074, C_PLINTH + 0.004, C_PLINTH + 0.018, a, b));
+  // Subtle cast-iron rivets along kickplate (less dense, catches warm rim glint)
+  for (let rz = a + 0.22; rz < b - 0.16; rz += 0.44) {
+    p.iron.push(box(-0.096, 0.096, 0.032, 0.052, rz - 0.012, rz + 0.012));
   }
-  // Horizontal transom rail + warm top cornice with aged-gilt crown bead
-  p.iron.push(railZ(-0.058, 0.058, C_TRANSOM_Y - 0.028, C_TRANSOM_Y + 0.028, a, b));
-  p.iron.push(railZ(-0.062, 0.062, C_H - 0.09, C_H - 0.04, a, b));
-  p.iron.push(railZ(-0.078, 0.078, C_H - 0.04, C_H + 0.02, a, b));
-  p.gilt.push(railZ(-0.068, 0.068, C_H + 0.02, C_H + 0.036, a, b));
-  // Tall lower protective windbreak glass + Beaux-Arts multi-pane upper transom glass
-  p.glassTint.push(glassPane(0, C_PLINTH + 0.008, C_TRANSOM_Y - 0.028, a, b));
-  p.glassTint.push(glassPane(0, C_TRANSOM_Y + 0.028, C_H - 0.09, a, b));
-  // Mullions: centre vertical mullion on lower light, 3 mullions creating 4 transom lights above
+  // Moulded horizontal transom rail + stepped warm gilt-rimmed top cornice
+  p.iron.push(railZ(-0.062, 0.062, C_TRANSOM_Y - 0.03, C_TRANSOM_Y + 0.03, a, b));
+  p.gilt.push(railZ(-0.065, 0.065, C_TRANSOM_Y + 0.03, C_TRANSOM_Y + 0.042, a, b));
+  p.iron.push(railZ(-0.064, 0.064, C_H - 0.096, C_H - 0.046, a, b));
+  p.iron.push(railZ(-0.084, 0.084, C_H - 0.046, C_H + 0.02, a, b));
+  p.gilt.push(railZ(-0.070, 0.070, C_H + 0.02, C_H + 0.038, a, b));
+  // Crystal-clear protective windbreak glass panes
+  p.glassTint.push(glassPane(0, C_PLINTH + 0.018, C_TRANSOM_Y - 0.03, a, b));
+  p.glassTint.push(glassPane(0, C_TRANSOM_Y + 0.042, C_H - 0.096, a, b));
+  // Lower bay: centre bevelled iron mullion + delicate gilt inner glazing bead
   const zm = (a + b) / 2;
-  p.iron.push(box(-0.02, 0.02, C_PLINTH + 0.008, C_TRANSOM_Y - 0.028, zm - 0.016, zm + 0.016));
-  const transCount = Math.max(2, Math.round((b - a) / 0.55));
-  for (let i = 1; i < transCount; i++) {
-    const mz = a + ((b - a) * i) / transCount;
-    p.iron.push(box(-0.018, 0.018, C_TRANSOM_Y + 0.028, C_H - 0.09, mz - 0.014, mz + 0.014));
+  p.iron.push(box(-0.022, 0.022, C_PLINTH + 0.018, C_TRANSOM_Y - 0.03, zm - 0.018, zm + 0.018));
+  p.gilt.push(railZ(-0.012, 0.012, C_PLINTH + 0.056, C_PLINTH + 0.065, a + 0.04, b - 0.04));
+  p.gilt.push(railZ(-0.012, 0.012, C_TRANSOM_Y - 0.068, C_TRANSOM_Y - 0.059, a + 0.04, b - 0.04));
+  // Upper transom frieze: Beaux-Arts arched sub-lights + decorative gilt rosette bosses in spandrels
+  const transCount = Math.max(2, Math.round((b - a) / 0.62));
+  const subW = (b - a) / transCount;
+  const archR = Math.min(subW * 0.48, 0.25);
+  const archBaseY = C_H - 0.105 - archR;
+  for (let i = 0; i < transCount; i++) {
+    const mz0 = a + i * subW;
+    const mzc = mz0 + subW / 2;
+    if (i > 0) p.iron.push(box(-0.02, 0.02, C_TRANSOM_Y + 0.042, C_H - 0.096, mz0 - 0.016, mz0 + 0.016));
+    // Semicircular iron arch ring crowning each transom sub-light
+    p.iron.push(arcRibbonYZ(-0.02, 0.02, Math.max(C_TRANSOM_Y + 0.055, archBaseY), mzc, archR - 0.022, archR, 0, Math.PI, 6));
+    // Crisp octagonal gilt ring accent centred inside the arched frieze light
+    const ry = C_TRANSOM_Y + 0.18;
+    p.gilt.push(arcRibbonYZ(-0.015, 0.015, ry, mzc, 0.045, 0.06, 0, Math.PI * 2, 8));
   }
-}
-
-/** Integrated glowing brass-framed carriage/timetable indicator pier on Island C (track-side clears leaf at 0.115*t). */
-function cTotem(p: GrandParts, t: 1 | -1, zc: number, tileIdx: number): void {
-  const hw = 0.46; // 0.92 m wide along z
-  const xBack = t * 0.072; // 0.043 m clear of sliding leaf plane at t * 0.115
-  const xFront = -t * 0.105;
-  const xLo = Math.min(xBack, xFront);
-  const xHi = Math.max(xBack, xFront);
-  // Base plinth
-  p.iron.push(box(xLo - 0.015, xHi + 0.015, -0.02, 0.10, zc - hw - 0.02, zc + hw + 0.02));
-  p.verde.push(box(xLo, xHi, 0.10, 0.48, zc - hw, zc + hw));
-  p.gilt.push(box(xLo - 0.012, xHi + 0.012, 0.48, 0.515, zc - hw - 0.015, zc + hw + 0.015));
-  p.iron.push(box(xLo - 0.018, xHi + 0.018, 0.515, 0.56, zc - hw - 0.02, zc + hw + 0.02));
-  // Side iron framing columns
-  for (const s of [-1, 1]) {
-    const pz = zc + s * (hw - 0.05);
-    p.iron.push(box(xLo - 0.012, xHi + 0.012, 0.56, 1.90, pz - 0.05, pz + 0.05));
-    p.gilt.push(box(xLo - 0.016, xHi + 0.016, 0.62, 1.84, pz - 0.012, pz + 0.012));
-  }
-  // Solid backing box inside the brass lightbox bezel
-  p.iron.push(box(xLo + 0.014, xHi - 0.014, 0.56, 1.88, zc - hw + 0.09, zc + hw - 0.09));
-  // Brass inner picture bezel framing both backlit plates
-  for (const fx of [xLo, xHi]) {
-    const d = fx === xHi ? 1 : -1;
-    p.gilt.push(sbox(fx - d * 0.014, fx + d * 0.01, 0.70, 0.74, zc - 0.37, zc + 0.37));
-    p.gilt.push(sbox(fx - d * 0.014, fx + d * 0.01, 1.80, 1.84, zc - 0.37, zc + 0.37));
-    p.gilt.push(sbox(fx - d * 0.014, fx + d * 0.01, 0.70, 1.84, zc - 0.38, zc - 0.34));
-    p.gilt.push(sbox(fx - d * 0.014, fx + d * 0.01, 0.70, 1.84, zc + 0.34, zc + 0.38));
-    // Backlit CanvasTexture timetable plate (proud of backing box to prevent z-fighting)
-    p.timetable.push(timetablePlate(fx + d * 0.002, 0.74, 1.80, zc - 0.34, zc + 0.34, d, tileIdx));
-  }
-  // Stepped cornice cap above lightbox
-  p.iron.push(box(xLo - 0.025, xHi + 0.025, 1.88, 1.98, zc - hw - 0.03, zc + hw + 0.03));
-  p.gilt.push(box(xLo - 0.034, xHi + 0.034, 1.98, 2.025, zc - hw - 0.04, zc + hw + 0.04));
-  p.iron.push(box(xLo - 0.01, xHi + 0.01, 2.025, 2.08, zc - hw + 0.06, zc + hw - 0.06));
-  // Glowing opal-glass lantern cap with bronze bars & iron cupola hood (emissive fixture only, zero real lights)
-  const cx = (xLo + xHi) / 2;
-  p.opal.push(lathe([[0.095, 0], [0.11, 0.09], [0.11, 0.22], [0.085, 0.26]], cx, 2.08, zc, 12));
-  for (let k = 0; k < 4; k++) {
-    const a = (k * Math.PI) / 2 + Math.PI / 4;
-    p.gilt.push(box(cx + Math.cos(a) * 0.112 - 0.008, cx + Math.cos(a) * 0.112 + 0.008, 2.08, 2.34, zc + Math.sin(a) * 0.112 - 0.008, zc + Math.sin(a) * 0.112 + 0.008));
-  }
-  p.iron.push(lathe([[0.15, 0], [0.13, 0.04], [0.06, 0.09], [0.018, 0.13], [0.001, 0.15]], cx, 2.33, zc, 12));
-  p.gilt.push(lathe([[0.022, 0], [0.018, 0.05], [0.001, 0.09]], cx, 2.47, zc, 8));
 }
 
 function cSubSegment(p: GrandParts, s0: number, s1: number, skipStart: boolean, skipEnd: boolean, jambStart: boolean, jambEnd: boolean): void {
@@ -665,56 +510,53 @@ function cSubSegment(p: GrandParts, s0: number, s1: number, skipStart: boolean, 
   for (let i = 0; i < n; i++) cBay(p, s0 + (len * i) / n, s0 + (len * (i + 1)) / n, i === 0 && skipStart, i === n - 1 && skipEnd);
 }
 
-function buildRunC(p: GrandParts, a: number, b: number, doors: readonly DoorSpec[], t: 1 | -1, seedOffset: number): void {
+function buildRunC(p: GrandParts, a: number, b: number, doors: readonly DoorSpec[]): void {
   let cursor = a;
   let prevJamb = false;
-  let totemCount = seedOffset;
-  const addFixedWithTotems = (s0: number, s1: number, jStart: boolean, jEnd: boolean): void => {
-    const len = s1 - s0;
-    if (len < 0.3) return;
-    // Place glowing timetable totems roughly every 14-16 m on segments wide enough to stay well clear of door pockets
-    const numTotems = doors.length > 0 && len >= 14 ? Math.max(1, Math.round(len / 15.5)) : 0;
-    if (numTotems === 0) {
+  const addFixedWithPierBays = (s0: number, s1: number, jStart: boolean, jEnd: boolean): void => {
+    const centers = doors.length > 0 ? computeCPierCenters(s0, s1) : [];
+    if (centers.length === 0) {
       cSubSegment(p, s0, s1, false, false, jStart, jEnd);
       return;
     }
-    const centers: number[] = [];
-    for (let k = 0; k < numTotems; k++) centers.push(s0 + (len * (k + 0.5)) / numTotems);
     let cur = s0;
     centers.forEach((tc, idx) => {
-      const zL = tc - 0.46;
-      const zR = tc + 0.46;
-      cSubSegment(p, cur, zL, idx > 0, true, idx === 0 && jStart, false);
-      cTotem(p, t, tc, (totemCount++) % 4);
-      cur = zR;
+      cSubSegment(p, cur, tc - EAST_PIER_HALF_Z, idx > 0, true, idx === 0 && jStart, false);
+      // Clean 0.64 m gap left open for `@assets-east`'s sculpted `plat:east_timetable_pier`
+      cur = tc + EAST_PIER_HALF_Z;
     });
     cSubSegment(p, cur, s1, true, false, false, jEnd);
   };
 
   for (const d of doors) {
-    addFixedWithTotems(cursor, d.z - d.half, prevJamb, true);
+    addFixedWithPierBays(cursor, d.z - d.half, prevJamb, true);
     p.verde.push(box(-0.078, 0.078, -0.02, 0.095, d.z - d.half, d.z + d.half));
     p.iron.push(box(-0.084, 0.084, 0.095, 0.112, d.z - d.half, d.z + d.half));
     cursor = d.z + d.half;
     prevJamb = true;
   }
-  addFixedWithTotems(cursor, b, prevJamb, false);
+  addFixedWithPierBays(cursor, b, prevJamb, false);
 }
 
 /** Public builder for any Restored Grandeur barrier run along +z (cross-platform buffer barriers pass `doors = []`). */
-export function buildGrandRun(tier: BarrierTier, a: number, b: number, doors: readonly DoorSpec[], trackSide: 1 | -1, seedOffset = 0): GrandParts {
+export function buildGrandRun(tier: BarrierTier, a: number, b: number, doors: readonly DoorSpec[], trackSide: 1 | -1, coolCurb = false): GrandParts {
   const p = emptyGrandParts();
-  if (tier === 'F') buildRunF(p, a, b, doors, trackSide);
-  else if (tier === 'A') buildRunA(p, a, b, doors, trackSide);
-  else buildRunC(p, a, b, doors, trackSide, seedOffset);
+  if (tier === 'F') {
+    buildRunF(p, a, b, doors, trackSide);
+    if (coolCurb && p.limestone.length) {
+      p.limestoneFE.push(...p.limestone);
+      p.limestone.length = 0;
+    }
+  } else if (tier === 'A') buildRunA(p, a, b, doors, trackSide);
+  else buildRunC(p, a, b, doors);
   return p;
 }
 
-/** Sliding door leaf geometry matched to its platform tier (`F` low 0.78 m yacht bronze, `A` 1.25 m cream/walnut, `C` 1.85 m verde/iron). */
+/** Sliding door leaf geometry matched to its platform tier (`F` 0.78 m, `A` 1.25 m, `C` 1.85 m). */
 export interface GrandLeafParts {
-  primary: THREE.BufferGeometry[]; // F: bronze, A: cream, C: verde
-  frame: THREE.BufferGeometry[];   // F: gilt,   A: bronze, C: iron
-  accent: THREE.BufferGeometry[];  // F: gilt,   A: walnut, C: gilt
+  primary: THREE.BufferGeometry[];
+  frame: THREE.BufferGeometry[];
+  accent: THREE.BufferGeometry[];
   glass: THREE.BufferGeometry[];
 }
 
@@ -768,7 +610,7 @@ export function buildGrandLeaf(tier: BarrierTier, halfOpen: number): GrandLeafPa
     return { primary, frame, accent, glass };
   }
 
-  // Tier C: tall 1.85 m verde-marble + riveted cast-iron windbreak door leaf
+  // Tier C: tall 1.85 m verde-marble + fluted verdigris iron windbreak door leaf
   const y0 = 0.12;
   const h = C_H;
   frame.push(box(-th, th, y0, h, -hw, -hw + 0.044));
@@ -784,29 +626,18 @@ export function buildGrandLeaf(tier: BarrierTier, halfOpen: number): GrandLeafPa
   return { primary, frame, accent, glass };
 }
 
-/** Merge raw geometries preserving custom UVs (used for timetable plates). */
-export function mergeKeepUVs(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  if (parts.length === 0) return new THREE.BufferGeometry();
-  const merged = mergeGeometries(parts.map(plain), false);
-  if (!merged) throw new Error('grandBarriers: mergeKeepUVs failed');
-  merged.computeBoundingSphere();
-  merged.computeBoundingBox();
-  return merged;
-}
-
-/** World anchor coordinates of the two Atrium portal chandelier bosses (`plat:atrium_chandelier`). */
+/** World anchor coordinates matching `@assets-west`'s freestanding `plat:atrium_portal_arch` & chandelier boss. */
 export function atriumChandelierAnchors(): { island: 'FW' | 'FE'; x: number; y: number; z: number }[] {
   const atrium = FLAGSHIP_DOORS.find((d) => d.id === 'atrium')!;
   const z = FLAGSHIP.noseZ + atrium.offset;
-  const edgeAbs = 3.1 + PS.barrierInset; // 3.45
   return [
-    { island: 'FW', x: -(edgeAbs + ATRIUM_PORTICO.chandelierOffset), y: ATRIUM_PORTICO.bossBottomY, z },
-    { island: 'FE', x: +(edgeAbs + ATRIUM_PORTICO.chandelierOffset), y: ATRIUM_PORTICO.bossBottomY, z },
+    { island: 'FW', x: -FLAGSHIP_PORTAL_METRICS.atriumCenterAbsX, y: FLAGSHIP_PORTAL_METRICS.chandelierBossY, z },
+    { island: 'FE', x: +FLAGSHIP_PORTAL_METRICS.atriumCenterAbsX, y: FLAGSHIP_PORTAL_METRICS.chandelierBossY, z },
   ];
 }
 
 // =================================================================================================
-// Main-thread procedural textures (verde marble + backlit 2x2 timetable/carriage indicator atlas)
+// Main-thread procedural PBR stone textures (calm mineral clouding + subtle roughness breakup)
 // =================================================================================================
 function hash2(x: number, y: number, seed: number): number {
   let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
@@ -834,138 +665,98 @@ function tileNoise(u: number, v: number, p: number, seed: number): number {
   return n00 + (n10 - n00) * a + (n01 - n00) * b + (n00 - n10 - n01 + n11) * a * b;
 }
 
-/** Tileable 256px deep green-black verde marble with sage and gold veins (zero hallEnv coupling). */
-export function makeVerdeMarbleTexture(): THREE.DataTexture {
-  const S = 256;
-  const data = new Uint8Array(S * S * 4);
+export interface StoneTextureSet {
+  map: THREE.DataTexture;
+  roughnessMap: THREE.DataTexture;
+}
+
+/** Calm antique deep verde-marble (512px) — subtle mineral clouds and quiet sage wisps, no neon lightning veins. */
+export function makeVerdeMarbleTexture(): StoneTextureSet {
+  const S = 512;
+  const col = new Uint8Array(S * S * 4);
+  const rgh = new Uint8Array(S * S * 4);
   const band = (t: number, w: number): number => {
     const d = Math.abs(t - Math.floor(t) - 0.5) / w;
-    return d > 6 ? 0 : 1 / (1 + d * d) - 0.027;
+    return d > 5 ? 0 : 1 / (1 + d * d) - 0.038;
   };
-  const A = [16, 36, 28];
-  const B = [34, 62, 50];
-  const V = [79, 118, 99];
-  const G = [198, 174, 118];
+  const A = [19, 31, 26];
+  const B = [31, 47, 40];
+  const V = [52, 76, 65];
+  const G = [132, 121, 96];
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
       const u = (x + 0.5) / S;
       const v = (y + 0.5) / S;
-      const warp = (tileNoise(u, v, 3, 21) - 0.5) * 1.2 + (tileNoise(u, v, 7, 38) - 0.5) * 0.55 + (tileNoise(u, v, 17, 62) - 0.5) * 0.22;
-      const cloud = Math.max(0, Math.min(1, 0.5 + (tileNoise(u, v, 5, 29) - 0.5) * 1.1));
-      const broad = Math.max(0, Math.min(1, band(2 * u + 3 * v + warp, 0.015 + 0.02 * tileNoise(u, v, 7, 11)) * 0.55));
-      const hair = Math.max(0, Math.min(1, band(3 * v - 2 * u + warp * 1.3, 0.008) * Math.max(0, Math.min(1, tileNoise(u, v, 5, 44) * 2 - 0.65)) * 0.6));
+      const warp = (tileNoise(u, v, 3, 21) - 0.5) * 1.1 + (tileNoise(u, v, 7, 38) - 0.5) * 0.48 + (tileNoise(u, v, 17, 62) - 0.5) * 0.2;
+      const cloud = Math.max(0, Math.min(1, 0.5 + (tileNoise(u, v, 5, 29) - 0.5) * 0.9 + (tileNoise(u, v, 13, 83) - 0.5) * 0.35));
+      const grain = (tileNoise(u, v, 64, 91) - 0.5) * 0.08;
+      const broad = Math.max(0, Math.min(1, band(2 * u + 3 * v + warp, 0.04 + 0.03 * tileNoise(u, v, 7, 11)) * 0.26));
+      const hair = Math.max(0, Math.min(1, band(3 * v - 2 * u + warp * 1.2, 0.011) * Math.max(0, Math.min(1, tileNoise(u, v, 5, 44) * 1.8 - 0.72)) * 0.16));
       const idx = (y * S + x) * 4;
       for (let k = 0; k < 3; k++) {
         let c = A[k]! + (B[k]! - A[k]!) * cloud;
         c += (V[k]! - c) * broad;
         c += (G[k]! - c) * hair;
-        data[idx + k] = Math.round(Math.max(0, Math.min(255, c)));
+        col[idx + k] = Math.round(Math.max(0, Math.min(255, c * (1 + grain))));
       }
-      data[idx + 3] = 255;
+      col[idx + 3] = 255;
+      const rv = Math.round(Math.max(0, Math.min(255, (0.22 + (0.5 - cloud) * 0.08 - hair * 0.04 + grain * 0.5) * 255)));
+      rgh[idx] = rgh[idx + 1] = rgh[idx + 2] = rv;
+      rgh[idx + 3] = 255;
     }
   }
-  const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.needsUpdate = true;
-  return tex;
+  const map = new THREE.DataTexture(col, S, S, THREE.RGBAFormat);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.needsUpdate = true;
+
+  const roughnessMap = new THREE.DataTexture(rgh, S, S, THREE.RGBAFormat);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.generateMipmaps = true;
+  roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+  roughnessMap.needsUpdate = true;
+  return { map, roughnessMap };
 }
 
-const TIMETABLE_PANELS = [
-  { tag: 'PLATFORMS 3 & 4', car: 'CAR I–II', time: '21:15', name: 'CONTINENTAL', sub: 'OVERNIGHT SLEEPER', dest: 'GENEVA · MILAN' },
-  { tag: 'SLEEPER EXPRESS', car: 'CAR III–IV', time: '21:40', name: 'WAGON-LITS', sub: 'FIRST CLASS BERTHS', dest: 'VIENNA · PRAGUE' },
-  { tag: 'ROYAL POST', car: 'CAR V–VI', time: '22:05', name: 'MAIL EXPRESS', sub: 'SORTING & PARCELS', dest: 'CALAIS · OSTEND' },
-  { tag: 'MIDNIGHT LIMITED', car: 'CAR VII–VIII', time: '22:30', name: 'PULLMAN SALON', sub: 'THROUGH COACHES', dest: 'MUNICH · ZURICH' },
-] as const;
+/** Calm honed limestone / travertine (512px) — soft sedimentary bedding & micro-grain, zero dark cracks or zebra streaks. */
+export function makeHonedLimestoneTexture(baseHex: number, altHex: number, baseRoughness: number): StoneTextureSet {
+  const S = 512;
+  const col = new Uint8Array(S * S * 4);
+  const rgh = new Uint8Array(S * S * 4);
+  const A = [(baseHex >> 16) & 255, (baseHex >> 8) & 255, baseHex & 255];
+  const B = [(altHex >> 16) & 255, (altHex >> 8) & 255, altHex & 255];
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const u = (x + 0.5) / S;
+      const v = (y + 0.5) / S;
+      const bed = Math.max(0, Math.min(1, 0.5 + (tileNoise(u, v * 0.45, 4, 13) - 0.5) * 0.72 + (tileNoise(u, v, 9, 31) - 0.5) * 0.34));
+      const fleck = (tileNoise(u, v, 64, 57) - 0.5) * 0.065 + (tileNoise(u, v, 32, 79) - 0.5) * 0.045;
+      const idx = (y * S + x) * 4;
+      for (let k = 0; k < 3; k++) {
+        const c = (A[k]! + (B[k]! - A[k]!) * bed) * (1 + fleck);
+        col[idx + k] = Math.round(Math.max(0, Math.min(255, c)));
+      }
+      col[idx + 3] = 255;
+      const rv = Math.round(Math.max(0, Math.min(255, (baseRoughness + (bed - 0.5) * 0.14 + fleck * 0.35) * 255)));
+      rgh[idx] = rgh[idx + 1] = rgh[idx + 2] = rv;
+      rgh[idx + 3] = 255;
+    }
+  }
+  const map = new THREE.DataTexture(col, S, S, THREE.RGBAFormat);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.needsUpdate = true;
 
-/** Crisp 1024x1536 (2x2) backlit vintage timetable & carriage-indicator atlas for Island C piers. */
-export function makeTimetableAtlas(): THREE.CanvasTexture {
-  const W = 1024;
-  const H = 1536;
-  const pw = W / 2;
-  const ph = H / 2;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d');
-  if (!g) throw new Error('2D canvas unavailable for timetable atlas');
-
-  TIMETABLE_PANELS.forEach((info, i) => {
-    const ox = (i % 2) * pw;
-    const oy = Math.floor(i / 2) * ph;
-    // Deep Prussian-verde enamel background with soft incandescent central glow
-    const bg = g.createRadialGradient(ox + pw / 2, oy + ph * 0.45, 20, ox + pw / 2, oy + ph * 0.5, ph * 0.62);
-    bg.addColorStop(0, '#1d362c');
-    bg.addColorStop(0.65, '#12241d');
-    bg.addColorStop(1, '#0b1612');
-    g.fillStyle = bg;
-    g.fillRect(ox, oy, pw, ph);
-
-    // Double brass border rule
-    g.strokeStyle = '#d4b068';
-    g.lineWidth = 6;
-    g.strokeRect(ox + 22, oy + 24, pw - 44, ph - 48);
-    g.lineWidth = 2;
-    g.strokeRect(ox + 34, oy + 36, pw - 68, ph - 72);
-
-    // Arched warm parchment header band
-    g.fillStyle = '#f2e3c2';
-    g.fillRect(ox + 54, oy + 62, pw - 108, 66);
-    g.fillStyle = '#12241d';
-    g.font = 'bold 28px Georgia, "Times New Roman", serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(info.tag, ox + pw / 2, oy + 96);
-
-    // Hero carriage zone badge
-    g.fillStyle = '#e8c474';
-    g.font = 'bold 64px Georgia, "Times New Roman", serif';
-    g.fillText(info.car, ox + pw / 2, oy + 218);
-
-    g.strokeStyle = '#a88a4c';
-    g.lineWidth = 2;
-    g.beginPath();
-    g.moveTo(ox + 76, oy + 276);
-    g.lineTo(ox + pw - 76, oy + 276);
-    g.stroke();
-
-    // Backlit departure time plaque
-    g.fillStyle = '#f6ebd0';
-    g.fillRect(ox + 92, oy + 312, pw - 184, 118);
-    g.strokeStyle = '#c49a4c';
-    g.lineWidth = 4;
-    g.strokeRect(ox + 92, oy + 312, pw - 184, 118);
-    g.fillStyle = '#141917';
-    g.font = 'bold 82px Georgia, "Times New Roman", serif';
-    g.fillText(info.time, ox + pw / 2, oy + 373);
-
-    // Service title & subtitle
-    g.fillStyle = '#f4e8ca';
-    g.font = 'bold 42px Georgia, "Times New Roman", serif';
-    g.fillText(info.name, ox + pw / 2, oy + 506);
-
-    g.fillStyle = '#cfbd96';
-    g.font = '24px Georgia, "Times New Roman", serif';
-    g.fillText(info.sub, ox + pw / 2, oy + 558);
-
-    // Destination footer
-    g.strokeStyle = '#a88a4c';
-    g.lineWidth = 2;
-    g.beginPath();
-    g.moveTo(ox + 76, oy + 612);
-    g.lineTo(ox + pw - 76, oy + 612);
-    g.stroke();
-
-    g.fillStyle = '#e8c474';
-    g.font = 'bold 30px Georgia, "Times New Roman", serif';
-    g.fillText(info.dest, ox + pw / 2, oy + 662);
-  });
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
+  const roughnessMap = new THREE.DataTexture(rgh, S, S, THREE.RGBAFormat);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.generateMipmaps = true;
+  roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+  roughnessMap.needsUpdate = true;
+  return { map, roughnessMap };
 }

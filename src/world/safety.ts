@@ -14,9 +14,8 @@ import {
   buildGrandRun,
   emptyGrandParts,
   GRAND_PART_KEYS,
-  makeTimetableAtlas,
+  makeHonedLimestoneTexture,
   makeVerdeMarbleTexture,
-  mergeKeepUVs,
   type BarrierTier,
   type GrandParts,
 } from './safety/grandBarriers';
@@ -103,7 +102,7 @@ export function safetyShapesGrand(): Record<keyof GrandParts, THREE.BufferGeomet
   const all = emptyGrandParts();
   edges.forEach((e, k) => {
     const trackSide: 1 | -1 = e.side === 'west' ? -1 : 1;
-    placeGrand(buildGrandRun(edgeTier(e), PS.zMin, runZMax(e.track), doors[k]!, trackSide, k % 4), all, new THREE.Matrix4().makeTranslation(edgeAt(e), 0, 0));
+    placeGrand(buildGrandRun(edgeTier(e), PS.zMin, runZMax(e.track), doors[k]!, trackSide, e.island.id === 'FE'), all, new THREE.Matrix4().makeTranslation(edgeAt(e), 0, 0));
   });
   // Cross-platform north buffer spans (z = 107.65): match adjacent platform tier; R_y(+pi/2) maps local -x to world +z (track/buffer side).
   const crossTiers: readonly BarrierTier[] = ['A', 'A', 'F', 'C', 'C'];
@@ -117,14 +116,13 @@ export function safetyShapesGrand(): Record<keyof GrandParts, THREE.BufferGeomet
     bag.length ? finish(ctx, bag, key) : new THREE.BufferGeometry();
   return {
     limestone: f(all.limestone, 'columnMarble'),
+    limestoneFE: f(all.limestoneFE, 'columnMarble'),
     cream: f(all.cream, 'columnMarble'),
     verde: f(all.verde, 'darkMarble'),
     bronze: f(all.bronze, 'brass'),
     gilt: f(all.gilt, 'brass'),
     iron: f(all.iron, 'castIron'),
     walnut: f(all.walnut, 'wood'),
-    opal: f(all.opal, 'glass'),
-    timetable: mergeKeepUVs(all.timetable),
     glassClear: f(all.glassClear, 'glass'),
     glassTint: f(all.glassTint, 'glass'),
   };
@@ -177,83 +175,86 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   if (isGrand) {
     const all = farmed('hall/safety/grand', safetyShapesGrand);
     const brassBase = ctx.materials.get('brass');
+    const aniso = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
+    const tune = <T extends THREE.Texture>(t: T): T => { t.anisotropy = aniso; return t; };
 
-    // Honed matte cream limestone (Flagship pier curb + portals)
-    const limestone = ctx.materials.get('columnMarble').clone();
-    limestone.name = 'barrierLimestone';
-    limestone.color.set(0xf6eedf);
-    limestone.roughness = 0.62;
-    if (limestone.normalScale) limestone.normalScale.set(0.14, 0.14);
-
-    // Polished cream marble (Platforms 1-2 sunlit heritage barrier)
-    const cream = ctx.materials.get('columnMarble').clone();
-    cream.name = 'barrierCreamMarble';
-    cream.color.set(0xfff6e6);
-    cream.roughness = 0.34;
-    if (cream.normalScale) cream.normalScale.set(0.18, 0.18);
-
-    // Procedural deep green-black verde marble (Platforms 3-4 sleeper barrier, zero hallEnv coupling)
-    const verdeTex = makeVerdeMarbleTexture();
-    verdeTex.anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
-    const verde = new THREE.MeshStandardMaterial({
-      name: 'barrierVerdeMarble',
-      map: verdeTex,
-      roughness: 0.24,
+    // Calm honed cream travertine (FW + Flagship cross) — zero fracture veins or driftwood streaks
+    const fwStone = makeHonedLimestoneTexture(0xeae0cc, 0xdccfba, 0.56);
+    const limestone = new THREE.MeshStandardMaterial({
+      name: 'barrierLimestone',
+      map: tune(fwStone.map),
+      roughnessMap: tune(fwStone.roughnessMap),
+      roughness: 1.0,
       metalness: 0,
       envMapIntensity: 0.9,
     });
 
-    // Patinated Beaux-Arts architectural bronze & warm water-gilded brass
+    // Cooler honed greige-limestone (FE dark slate gallery curb)
+    const feStone = makeHonedLimestoneTexture(0xc8c4bc, 0xb5b1a8, 0.50);
+    const limestoneFE = new THREE.MeshStandardMaterial({
+      name: 'barrierLimestoneFE',
+      map: tune(feStone.map),
+      roughnessMap: tune(feStone.roughnessMap),
+      roughness: 1.0,
+      metalness: 0,
+      envMapIntensity: 0.9,
+    });
+
+    // Polished calm ivory-cream limestone (Platforms 1-2 sunlit heritage barrier)
+    const aStone = makeHonedLimestoneTexture(0xf2e8d4, 0xe4d7be, 0.34);
+    const cream = new THREE.MeshStandardMaterial({
+      name: 'barrierCreamMarble',
+      map: tune(aStone.map),
+      roughnessMap: tune(aStone.roughnessMap),
+      roughness: 1.0,
+      metalness: 0,
+      envMapIntensity: 0.95,
+    });
+
+    // Calm antique deep verde-marble (Platforms 3-4 sleeper barrier, zero neon lightning veins)
+    const verdeTex = makeVerdeMarbleTexture();
+    const verde = new THREE.MeshStandardMaterial({
+      name: 'barrierVerdeMarble',
+      map: tune(verdeTex.map),
+      roughnessMap: tune(verdeTex.roughnessMap),
+      roughness: 1.0,
+      metalness: 0,
+      envMapIntensity: 1.05,
+    });
+
+    // Luminous patinated Beaux-Arts architectural bronze & soft water-gilded brass (uses scene-wide shed/sky PMREM)
     const bronze = new THREE.MeshStandardMaterial({
       name: 'barrierBronze',
-      color: 0x8d7148,
-      metalness: 0.92,
-      roughness: 0.35,
+      color: 0xb49460,
+      metalness: 0.88,
+      roughness: 0.28,
       roughnessMap: brassBase.roughnessMap,
-      envMapIntensity: 1.25,
+      envMapIntensity: 1.45,
     });
     const gilt = new THREE.MeshStandardMaterial({
       name: 'barrierGilt',
-      color: 0xe4bd70,
-      metalness: 0.96,
-      roughness: 0.28,
+      color: 0xe2bc72,
+      metalness: 0.92,
+      roughness: 0.24,
       roughnessMap: brassBase.roughnessMap,
-      envMapIntensity: 1.35,
+      envMapIntensity: 1.45,
     });
 
-    // Deep green-black painted cast iron (matches shedIron family)
-    const iron = ctx.materials.get('castIron').clone();
-    iron.name = 'barrierCastIron';
-    iron.color.set(0x1f2e26);
-    iron.metalness = 0.55;
-    iron.roughness = 0.58;
+    // Lifted heritage verdigris cast iron (no dark castIron ARM.B crush so sunset highlights catch every flute & arch!)
+    const iron = new THREE.MeshStandardMaterial({
+      name: 'barrierCastIron',
+      color: 0x34463d,
+      metalness: 0.72,
+      roughness: 0.36,
+      roughnessMap: brassBase.roughnessMap,
+      envMapIntensity: 1.38,
+    });
 
     // Warm satin walnut handrail (Platforms 1-2)
-    const walnut = tinted(ctx, 'wood', 0xc0906a, { roughness: 0.42 });
+    const walnut = tinted(ctx, 'wood', 0xc89870, { roughness: 0.40 });
     walnut.name = 'barrierWalnut';
 
-    // Emissive fixture materials ONLY (zero new real Three.js lights)
-    const opal = new THREE.MeshStandardMaterial({
-      name: 'barrierOpal',
-      color: 0xfff0d4,
-      roughness: 0.3,
-      metalness: 0,
-      emissive: new THREE.Color(0xffbe70),
-      emissiveIntensity: 1.55,
-    });
-    const timetableTex = makeTimetableAtlas();
-    const timetable = new THREE.MeshStandardMaterial({
-      name: 'barrierTimetable',
-      map: timetableTex,
-      emissiveMap: timetableTex,
-      color: 0xffffff,
-      emissive: new THREE.Color(0xffe4b6),
-      emissiveIntensity: 0.72,
-      roughness: 0.28,
-      metalness: 0,
-    });
-
-    // Crystal-clear bevelled safety glass (F & A) and slightly tinted protective windbreak glass (C)
+    // Crystal-clear bevelled safety glass (F & A) and clear whisper-tinted windbreak glass (C)
     const glassClear = ctx.materials.get('glass').clone();
     glassClear.name = 'safetyGlassClear';
     glassClear.side = THREE.DoubleSide;
@@ -265,8 +266,8 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     const glassTint = ctx.materials.get('glass').clone();
     glassTint.name = 'safetyGlassWindbreak';
     glassTint.side = THREE.DoubleSide;
-    glassTint.color.set(0xd8e6e2);
-    glassTint.opacity = 0.14;
+    glassTint.color.set(0xe2eeea);
+    glassTint.opacity = 0.08;
     glassTint.envMapIntensity = 0.85;
     (glassTint as THREE.MeshPhysicalMaterial).specularIntensity = 0.65;
 
@@ -277,14 +278,14 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
       root.add(m);
     };
     addStatic(all.limestone, limestone, true);
+    addStatic(all.limestoneFE, limestoneFE, true);
     addStatic(all.cream, cream, true);
     addStatic(all.verde, verde, true);
     addStatic(all.bronze, bronze, true);
-    addStatic(all.gilt, gilt, true);
+    // Thin decorative gilt beads, studs & filigree skip shadow-map rasterization for faster sun shadows
+    addStatic(all.gilt, gilt, false);
     addStatic(all.iron, iron, true);
     addStatic(all.walnut, walnut, true);
-    addStatic(all.opal, opal, false);
-    addStatic(all.timetable, timetable, false);
     addStatic(all.glassClear, glassClear, false, 2);
     addStatic(all.glassTint, glassTint, false, 2);
 
