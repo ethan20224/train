@@ -4,7 +4,6 @@ import { RAIL } from '../layout';
 import { interlocking, network } from '../tracks/network';
 import { TRACK_START_Z } from '../tracks/topology';
 import { finish, instanced, mesh, tinted } from './shed/common';
-import { ObjectCuller, computeSubtreeBox } from './shed/portalCull';
 import { GeoAcc, stations } from './tracks/sweep';
 import { buildSleepers } from './tracks/sleepers';
 import { buildStructures } from './tracks/structure';
@@ -265,15 +264,7 @@ export async function buildTracks(ctx: BuildContext): Promise<WorldModule> {
     };
   }
 
-  // Entire throat network sits north of CLIP_Z (392 m) and casts zero shadows -> safe frustum/portal cull when looking south!
-  const trackCullers: ObjectCuller[] = [];
-  for (const child of root.children) {
-    const bb = computeSubtreeBox(child);
-    if (!bb.isEmpty()) trackCullers.push(new ObjectCuller(child, bb, 'shed', false));
-  }
-
-  const update = (f: FrameInfo): void => {
-    for (let i = 0; i < trackCullers.length; i++) trackCullers[i]!.update(f.camera, false);
+  const update = (_f: FrameInfo): void => {
     let dirty = false;
     for (let i = 0; i < nT; i++) {
       const pos = interlocking.points[network.turnouts[i]!.id]!.pos;

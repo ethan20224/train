@@ -64,7 +64,7 @@ export function streamlineAO(ao: N8AOPostPass, scene: THREE.Scene, camera: THREE
   const collect = (o: THREE.Object3D): void => {
     if ((o as THREE.Light).isLight) { lights.push(o); return; }
     const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-    if (m?.transparent && !m.userData?.noGlassMask) (m.depthWrite ? depthGlass : glass).push(o);
+    if (m?.transparent) (m.depthWrite ? depthGlass : glass).push(o);
   };
   ao.renderTransparency = (renderer) => {
     lights.length = glass.length = depthGlass.length = 0;

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { BuildContext } from '../../../core/types';
-import { weld } from '../../../core/farm/weld';
 import { CROSS_PLATFORM, ISLANDS } from '../../../layout';
 import { box, finish, mesh } from '../common';
 import { GRAND_THRESHOLD } from './grandData';
@@ -69,31 +68,25 @@ function coursedStoneSet(opts: {
   normalStrength: number;
   pitting?: number;
   size?: number;
-  sharedNormalMap?: THREE.CanvasTexture;
 }): StoneTexSet {
   const S = opts.size ?? 1024;
-  // Roughness & bevel normals at 512px (7.8 mm/texel on 4 m slabs) are visually identical to 1024px
-  // while cutting floor texture VRAM by ~36 MB and main-thread pixel loops by ~4x.
-  const RS = Math.min(512, S);
   const [cc, gc] = makeCanvas(S, S);
-  const [cr, gr] = makeCanvas(RS, RS);
+  const [cr, gr] = makeCanvas(S, S);
+  const [cn, gn] = makeCanvas(S, S);
   const rand = rng(opts.seed);
 
   gc.fillStyle = `rgb(${opts.baseRGB[0]},${opts.baseRGB[1]},${opts.baseRGB[2]})`;
   gc.fillRect(0, 0, S, S);
   const rMid = Math.round(((opts.roughMin + opts.roughMax) / 2) * 255);
   gr.fillStyle = `rgb(${rMid},${rMid},${rMid})`;
-  gr.fillRect(0, 0, RS, RS);
+  gr.fillRect(0, 0, S, S);
 
   const rh = S / opts.rows;
   const bw = S / opts.cols;
-  const rRh = RS / opts.rows;
-  const rBw = RS / opts.cols;
 
   // Deterministic slab heights & subtle value tint (tightened ~60% for monolithic stone read)
   for (let r = 0; r < opts.rows; r++) {
     const off = r % 2 === 0 ? 0 : bw * 0.5;
-    const rOff = r % 2 === 0 ? 0 : rBw * 0.5;
     for (let k = -1; k <= opts.cols; k++) {
       const x = k * bw + off;
       const y = r * rh;
@@ -109,7 +102,7 @@ function coursedStoneSet(opts: {
 
       const rv = Math.round((opts.roughMin + rand() * (opts.roughMax - opts.roughMin)) * 255);
       gr.fillStyle = `rgb(${rv},${rv},${rv})`;
-      gr.fillRect(k * rBw + rOff, r * rRh, rBw, rRh);
+      gr.fillRect(x, y, bw, rh);
 
       // Subtle mineral bedding / sedimentary veining inside each slab
       gc.save();
@@ -152,122 +145,96 @@ function coursedStoneSet(opts: {
     }
   }
 
-  // Fast macro-tone & mineral grain pass on full-res albedo (precomputed 1D sin/cos LUTs avoid 4M trig calls)
+  // Build float heightfield (slab bevel joints + multi-scale periodic mineral relief + fine pitting)
+  const height = new Float32Array(S * S);
   const img = gc.getImageData(0, 0, S, S);
   const d = img.data;
-  const sinX = new Float32Array(S);
-  const cosX = new Float32Array(S);
-  for (let px = 0; px < S; px++) {
-    const a = (px / S) * Math.PI * 2;
-    sinX[px] = Math.sin(a) * 0.018;
-    cosX[px] = Math.cos(a) * 0.015;
-  }
+  const rimg = gr.getImageData(0, 0, S, S);
+  const rd = rimg.data;
+  const pitAmp = opts.pitting ?? 0.22;
+
   for (let py = 0; py < S; py++) {
-    const a = (py / S) * Math.PI * 2;
-    const sy = Math.sin(a);
-    const cy = Math.cos(a);
-    const rowOff = py * S;
+    const v = py / S;
+    const row = Math.floor(v * opts.rows);
+    const fy = (v * opts.rows - row) * rh;
+    const dyEdge = Math.min(fy, rh - fy);
+    const sy = Math.sin(v * Math.PI * 2);
+    const cy = Math.cos(v * Math.PI * 2);
+    const offU = row % 2 === 0 ? 0 : 0.5 / opts.cols;
+
     for (let px = 0; px < S; px++) {
-      const macro = 1 + sinX[px]! * cy + cosX[px]! * sy;
-      const grain = (rand() - 0.5) * 9.0;
-      const i = (rowOff + px) * 4;
+      const u = px / S;
+      const uu = (u + offU) % 1;
+      const col = Math.floor(uu * opts.cols);
+      const fx = (uu * opts.cols - col) * bw;
+      const dxEdge = Math.min(fx, bw - fx);
+      const dEdge = Math.min(dxEdge, dyEdge);
+
+      // Chamfered 6 px bevel dropping cleanly into mortar joint
+      const bevel = Math.min(1, dEdge / 5.5);
+      const sx = Math.sin(u * Math.PI * 2);
+      const cx = Math.cos(u * Math.PI * 2);
+      const w1 = Math.sin(u * Math.PI * 6 + v * Math.PI * 4) * Math.cos(v * Math.PI * 6 - u * Math.PI * 2);
+      const w2 = Math.sin(u * Math.PI * 14 - v * Math.PI * 10) * 0.5;
+      const micro = (rand() - 0.5) * 2.0;
+
+      // Subtle mineral grain + pitting relief
+      height[py * S + px] = bevel * 0.72 + (w1 * 0.08 + w2 * 0.05) + micro * pitAmp * 0.08;
+
+      const macro = 1 + (sx * cy * 0.018 + cx * sy * 0.015);
+      const grain = micro * 4.5;
+      const i = (py * S + px) * 4;
       d[i] = Math.max(0, Math.min(255, d[i]! * macro + grain));
       d[i + 1] = Math.max(0, Math.min(255, d[i + 1]! * macro + grain * 0.96));
       d[i + 2] = Math.max(0, Math.min(255, d[i + 2]! * macro + grain * 0.92));
-    }
-  }
-  gc.putImageData(img, 0, 0);
 
-  // Build 512px heightfield + roughness relief (and normal map unless shared across matching slab layouts)
-  const needNormal = !opts.sharedNormalMap;
-  const height = needNormal ? new Float32Array(RS * RS) : null;
-  const rimg = gr.getImageData(0, 0, RS, RS);
-  const rd = rimg.data;
-  const pitAmp = opts.pitting ?? 0.22;
-  const bevelPx = 5.5 * (RS / 1024);
-
-  for (let py = 0; py < RS; py++) {
-    const v = py / RS;
-    const row = Math.floor(v * opts.rows);
-    const fy = (v * opts.rows - row) * rRh;
-    const dyEdge = Math.min(fy, rRh - fy);
-    const offU = row % 2 === 0 ? 0 : 0.5 / opts.cols;
-
-    for (let px = 0; px < RS; px++) {
-      const u = px / RS;
-      const uu = (u + offU) % 1;
-      const col = Math.floor(uu * opts.cols);
-      const fx = (uu * opts.cols - col) * rBw;
-      const dxEdge = Math.min(fx, rBw - fx);
-      const dEdge = Math.min(dxEdge, dyEdge);
-
-      const bevel = Math.min(1, dEdge / bevelPx);
-      const w1 = Math.sin(u * Math.PI * 6 + v * Math.PI * 4) * Math.cos(v * Math.PI * 6 - u * Math.PI * 2);
-      const micro = (rand() - 0.5) * 2.0;
-
-      if (height) {
-        const w2 = Math.sin(u * Math.PI * 14 - v * Math.PI * 10) * 0.5;
-        height[py * RS + px] = bevel * 0.72 + (w1 * 0.08 + w2 * 0.05) + micro * pitAmp * 0.08;
-      }
-
+      // Roughness increases gently in mortar joints and worn micro-pits
       const dr = (1 - bevel) * 58 + micro * 10 + w1 * 12;
-      const i = (py * RS + px) * 4;
       const nv = Math.max(24, Math.min(248, rd[i]! + dr));
       rd[i] = rd[i + 1] = rd[i + 2] = nv;
     }
   }
+  gc.putImageData(img, 0, 0);
   gr.putImageData(rimg, 0, 0);
 
-  let normalMap: THREE.CanvasTexture;
-  if (opts.sharedNormalMap) {
-    normalMap = opts.sharedNormalMap;
-  } else {
-    const [cn, gn] = makeCanvas(RS, RS);
-    const nimg = gn.createImageData(RS, RS);
-    const nd = nimg.data;
-    const ns = opts.normalStrength;
-    for (let py = 0; py < RS; py++) {
-      const py0 = (py - 1 + RS) % RS;
-      const py1 = (py + 1) % RS;
-      for (let px = 0; px < RS; px++) {
-        const px0 = (px - 1 + RS) % RS;
-        const px1 = (px + 1) % RS;
-        const dhx = (height![py * RS + px0]! - height![py * RS + px1]!) * ns;
-        const dhy = (height![py0 * RS + px]! - height![py1 * RS + px]!) * ns;
-        const inv = 1 / Math.hypot(dhx, dhy, 1);
-        const i = (py * RS + px) * 4;
-        nd[i] = Math.round((dhx * inv * 0.5 + 0.5) * 255);
-        nd[i + 1] = Math.round((dhy * inv * 0.5 + 0.5) * 255);
-        nd[i + 2] = Math.round((inv * 0.5 + 0.5) * 255);
-        nd[i + 3] = 255;
-      }
+  // Derive seamless OpenGL tangent-space normal map from heightfield
+  const nimg = gn.createImageData(S, S);
+  const nd = nimg.data;
+  const ns = opts.normalStrength;
+  for (let py = 0; py < S; py++) {
+    const py0 = (py - 1 + S) % S;
+    const py1 = (py + 1) % S;
+    for (let px = 0; px < S; px++) {
+      const px0 = (px - 1 + S) % S;
+      const px1 = (px + 1) % S;
+      const dhx = (height[py * S + px0]! - height[py * S + px1]!) * ns;
+      const dhy = (height[py0 * S + px]! - height[py1 * S + px]!) * ns;
+      const inv = 1 / Math.hypot(dhx, dhy, 1);
+      const i = (py * S + px) * 4;
+      nd[i] = Math.round((dhx * inv * 0.5 + 0.5) * 255);
+      nd[i + 1] = Math.round((dhy * inv * 0.5 + 0.5) * 255);
+      nd[i + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      nd[i + 3] = 255;
     }
-    gn.putImageData(nimg, 0, 0);
-    normalMap = toTex(cn, false, opts.aniso);
   }
+  gn.putImageData(nimg, 0, 0);
 
   return {
     map: toTex(cc, true, opts.aniso),
     roughnessMap: toTex(cr, false, opts.aniso),
-    normalMap,
+    normalMap: toTex(cn, false, opts.aniso),
   };
 }
 
 /** Add anti-tiling macro modulation (two incommensurate noise frequencies) so 400 m runs read naturally. */
 function applyMacroBreakup(mat: THREE.MeshStandardMaterial, tintAmp = 0.06, roughAmp = 0.18): void {
-  const uTintAmp = { value: tintAmp };
-  const uRoughAmp = { value: roughAmp };
   const prev = mat.onBeforeCompile.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prev(shader, renderer);
-    shader.uniforms.uGpTintAmp = uTintAmp;
-    shader.uniforms.uGpRoughAmp = uRoughAmp;
     shader.fragmentShader = shader.fragmentShader
       .replace(
         'void main() {',
-        `uniform float uGpTintAmp;
-uniform float uGpRoughAmp;
-float gpHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        `float gpHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gpNoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gpHash(i), gpHash(i + vec2(1.0, 0.0)), f.x), mix(gpHash(i + vec2(0.0, 1.0)), gpHash(i + vec2(1.0, 1.0)), f.x), f.y);
@@ -280,18 +247,18 @@ void main() {`,
   {
     float n1 = gpNoise(vMapUv * 0.21 + vec2(1.7, 4.3));
     float n2 = gpNoise(vMapUv * 0.67 + vec2(8.1, 2.5));
-    float k = ((n1 * 0.62 + n2 * 0.38) - 0.5) * uGpTintAmp;
+    float k = ((n1 * 0.62 + n2 * 0.38) - 0.5) * ${tintAmp.toFixed(3)};
     diffuseColor.rgb *= vec3(1.0 + k, 1.0 + k * 0.94, 1.0 + k * 0.85);
   }`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-  roughnessFactor = clamp(roughnessFactor * (1.0 + (gpNoise(vMapUv * 0.59 + vec2(3.3, 9.1)) - 0.5) * uGpRoughAmp), 0.14, 0.94);`,
+  roughnessFactor = clamp(roughnessFactor * (1.0 + (gpNoise(vMapUv * 0.59 + vec2(3.3, 9.1)) - 0.5) * ${roughAmp.toFixed(3)}), 0.14, 0.94);`,
       );
   };
   const key = mat.customProgramCacheKey.bind(mat);
-  mat.customProgramCacheKey = () => `${key()}|gpBreakup2`;
+  mat.customProgramCacheKey = () => `${key()}|gpBreakup2${tintAmp}`;
 }
 
 function worldBox(ctx: BuildContext, gs: THREE.BufferGeometry[], tile: number): THREE.BufferGeometry {
@@ -382,14 +349,13 @@ export function buildGrandFloors(ctx: BuildContext, shedXMin: number, shedXMax: 
     roughMax: 0.38,
     normalStrength: 3.1,
     pitting: 0.34,
-    sharedNormalMap: travertineSet.normalMap,
   });
   const feSlateMat = new THREE.MeshStandardMaterial({
     name: 'grandCharcoalSlate',
     map: slateDarkSet.map,
     roughnessMap: slateDarkSet.roughnessMap,
     normalMap: slateDarkSet.normalMap,
-    normalScale: new THREE.Vector2(0.84, 0.84),
+    normalScale: new THREE.Vector2(0.68, 0.68),
     roughness: 1.0,
     metalness: 0.0,
     envMapIntensity: 1.18,
@@ -411,14 +377,13 @@ export function buildGrandFloors(ctx: BuildContext, shedXMin: number, shedXMax: 
     roughMax: 0.48,
     normalStrength: 2.9,
     pitting: 0.34,
-    sharedNormalMap: honeySet.normalMap,
   });
   const cSlateMat = new THREE.MeshStandardMaterial({
     name: 'grandHeritageSlate',
     map: slateGreySet.map,
     roughnessMap: slateGreySet.roughnessMap,
     normalMap: slateGreySet.normalMap,
-    normalScale: new THREE.Vector2(0.72, 0.72),
+    normalScale: new THREE.Vector2(0.65, 0.65),
     roughness: 1.0,
     metalness: 0.0,
     envMapIntensity: 1.0,
@@ -619,9 +584,8 @@ export function buildGrandFloors(ctx: BuildContext, shedXMin: number, shedXMax: 
 
   const emit = (gs: THREE.BufferGeometry[], mat: THREE.Material, tile: number, name: string): void => {
     if (gs.length === 0) return;
-    const m = mesh(weld(worldBox(ctx, gs, tile)), mat, false, true);
+    const m = mesh(worldBox(ctx, gs, tile), mat, false, true);
     m.name = name;
-    m.userData.noShadow = true;
     root.add(m);
   };
   emit(travertineG, travertineMat, 4.2, 'grandFloorTravertine');

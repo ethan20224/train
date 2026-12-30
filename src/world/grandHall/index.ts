@@ -1,20 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BuildContext, FrameInfo } from '../../core/types';
 import { hallKit } from '../../materials/hallKit';
 import { NO_HALL_CAPTURE, tagHallEnv } from '../../lighting/hallEnv';
 import { makeLeatherTexture } from '../hotel/textures';
-import {
-  ObjectCuller,
-  RangeCuller,
-  ShedInstanceCuller,
-  computeSubtreeBox,
-  hallVisible,
-  subtreeCastsShadow,
-  type CulledInstancedEntry,
-  type PackedSpan,
-} from '../shed/portalCull';
 import { GRAND_PLACEMENTS, type GrandAssetId, type GrandPlacement } from './layoutData';
 import { buildGrandMurals } from './murals';
 import { applyPalmDraftSway, buildCafeSteam } from './motion';
@@ -778,47 +767,6 @@ function localToWorld(p: GrandPlacement, local: readonly [number, number, number
   ];
 }
 
-/** Prepares an indexed clone with uniform Float32 position/normal/uv attributes for static batch merging. */
-function prepHallMerge(src: THREE.BufferGeometry, worldMat: THREE.Matrix4): THREE.BufferGeometry {
-  const g = src.clone();
-  for (const k of Object.keys(g.attributes)) {
-    if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
-  }
-  const ensureF32 = (name: 'position' | 'normal' | 'uv', itemSize: number): void => {
-    const a = g.getAttribute(name);
-    if (!a) return;
-    if (!(a instanceof THREE.BufferAttribute) || !(a.array instanceof Float32Array) || a.normalized) {
-      const out = new Float32Array(a.count * itemSize);
-      for (let i = 0; i < a.count; i++) {
-        out[i * itemSize] = a.getX(i);
-        out[i * itemSize + 1] = a.getY(i);
-        if (itemSize === 3) out[i * itemSize + 2] = a.getZ(i);
-      }
-      g.setAttribute(name, new THREE.BufferAttribute(out, itemSize));
-    }
-  };
-  ensureF32('position', 3);
-  const vCount = g.getAttribute('position').count;
-  if (!g.getAttribute('normal')) g.computeVertexNormals();
-  else ensureF32('normal', 3);
-  if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(vCount * 2), 2));
-  else ensureF32('uv', 2);
-  if (!g.index) {
-    const idx = vCount < 65536 ? new Uint16Array(vCount) : new Uint32Array(vCount);
-    for (let i = 0; i < vCount; i++) idx[i] = i;
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
-  }
-  g.applyMatrix4(worldMat);
-  g.computeBoundingBox();
-  return g;
-}
-
-const HALL_Z_BANDS = [16, 36, 56, 76, 92] as const;
-const hallBandOfZ = (z: number): number => {
-  for (let i = 0; i < HALL_Z_BANDS.length; i++) if (z <= HALL_Z_BANDS[i]!) return i;
-  return HALL_Z_BANDS.length;
-};
-
 /** Collects every Mesh descendant of a GLB node along with its transform relative to `root`. */
 function collectMeshes(root: THREE.Object3D): Array<{ mesh: THREE.Mesh; relMatrix: THREE.Matrix4 }> {
   root.updateMatrixWorld(true);
@@ -839,14 +787,11 @@ export async function buildGrandHallDressing(ctx: BuildContext): Promise<GrandHa
   root.userData[NO_HALL_CAPTURE] = true;
 
   const updaters: Array<(f: FrameInfo) => void> = [];
-  const hallCullers: Array<{ update(camera: THREE.PerspectiveCamera, shadowRefresh: boolean): void }> = [];
 
   // 1. Monumental gilded murals & south balcony sconces (independent of GLB loading)
   try {
     const murals = buildGrandMurals(ctx);
     root.add(murals);
-    const mb = computeSubtreeBox(murals);
-    if (!mb.isEmpty()) hallCullers.push(new ObjectCuller(murals, mb, 'hall', subtreeCastsShadow(murals)));
   } catch (e) {
     console.error('[grandHall] murals failed', e);
   }
@@ -883,6 +828,9 @@ export async function buildGrandHallDressing(ctx: BuildContext): Promise<GrandHa
   loungeFoyerGroup.name = 'loungeFoyerDressing';
   loungeFoyerGroup.userData[NO_HALL_CAPTURE] = true;
   root.add(loungeFoyerGroup);
+  updaters.push((f) => {
+    loungeFoyerGroup.visible = f.camera.position.z < 40;
+  });
 
   const byBucket = new Map<string, { asset: GrandAssetId; interior: boolean; list: GrandPlacement[] }>();
   for (const p of GRAND_PLACEMENTS) {
@@ -900,10 +848,6 @@ export async function buildGrandHallDressing(ctx: BuildContext): Promise<GrandHa
   const scale = new THREE.Vector3(1, 1, 1);
   const yAxis = new THREE.Vector3(0, 1, 0);
 
-  // Merge all non-swaying static Grand Hall dressing by material (~134 instanced calls -> ~25 Z-banded RangeCuller calls!).
-  // Keep `hallPalmFrond` instanced so per-instance vertex sway keeps its exact local-space pivot and phase.
-  const mergedBuckets = new Map<string, THREE.BufferGeometry[]>();
-
   for (const { asset: assetId, interior, list } of byBucket.values()) {
     const src = nodes.get(assetId);
     if (!src) {
@@ -914,33 +858,9 @@ export async function buildGrandHallDressing(ctx: BuildContext): Promise<GrandHa
     const assetGroup = new THREE.Group();
     assetGroup.name = assetId;
     assetGroup.userData[NO_HALL_CAPTURE] = true;
-    const instEntries: CulledInstancedEntry[] = [];
 
     for (const { mesh, relMatrix } of parts) {
       const matName = String(mesh.userData.mat ?? (mesh.material as THREE.Material)?.name ?? '');
-      const keepInstanced = interior || matName === 'hallPalmFrond';
-
-      if (!keepInstanced) {
-        const key = mats[matName] ? matName : 'hallWalnut';
-        if (!mats[matName]) {
-          console.warn(`[grandHall] unknown mat "${matName}" on ${assetId}/${mesh.userData.name ?? mesh.name}; using hallWalnut`);
-        }
-        let arr = mergedBuckets.get(key);
-        if (!arr) {
-          arr = [];
-          mergedBuckets.set(key, arr);
-        }
-        for (let i = 0; i < list.length; i++) {
-          const p = list[i]!;
-          pos.set(p.x, p.y ?? p.level, p.z);
-          quat.setFromAxisAngle(yAxis, p.yaw);
-          dummy.compose(pos, quat, scale);
-          instMat.multiplyMatrices(dummy, relMatrix);
-          arr.push(prepHallMerge(mesh.geometry, instMat));
-        }
-        continue;
-      }
-
       const resolvedMat = interior && matName === 'hallCream' ? mats.hallCreamInterior! : (mats[matName] ?? mats.hallWalnut!);
       if (!mats[matName]) {
         console.warn(`[grandHall] unknown mat "${matName}" on ${assetId}/${mesh.userData.name ?? mesh.name}; using hallWalnut`);
@@ -951,87 +871,23 @@ export async function buildGrandHallDressing(ctx: BuildContext): Promise<GrandHa
       inst.userData[NO_HALL_CAPTURE] = true;
       const casts = !NO_SHADOW_MATS.has(matName);
       inst.castShadow = casts;
-      if (!casts) inst.userData.noShadow = true;
       inst.receiveShadow = matName !== 'hallBulb' && matName !== 'hallOpal';
 
-      const matrices: THREE.Matrix4[] = [];
       for (let i = 0; i < list.length; i++) {
         const p = list[i]!;
         pos.set(p.x, p.y ?? p.level, p.z);
         quat.setFromAxisAngle(yAxis, p.yaw);
         dummy.compose(pos, quat, scale);
-        const mWorld = new THREE.Matrix4().multiplyMatrices(dummy, relMatrix);
-        inst.setMatrixAt(i, mWorld);
-        matrices.push(mWorld);
+        instMat.multiplyMatrices(dummy, relMatrix);
+        inst.setMatrixAt(i, instMat);
       }
       inst.instanceMatrix.needsUpdate = true;
       inst.computeBoundingSphere();
-      inst.computeBoundingBox();
       assetGroup.add(inst);
-      if (!interior) instEntries.push({ mesh: inst, matrices });
     }
 
-    if (assetGroup.children.length > 0) {
-      (interior ? loungeFoyerGroup : root).add(assetGroup);
-    }
-    if (!interior && instEntries.length > 0) {
-      hallCullers.push(new ShedInstanceCuller(instEntries, { pad: 0.4, mode: 'hall' }));
-    }
+    (interior ? loungeFoyerGroup : root).add(assetGroup);
   }
-
-  for (const [matName, geos] of mergedBuckets.entries()) {
-    if (geos.length === 0) continue;
-    const buckets: Array<{ geos: THREE.BufferGeometry[]; box: THREE.Box3 }> = Array.from(
-      { length: HALL_Z_BANDS.length + 1 },
-      () => ({ geos: [], box: new THREE.Box3() }),
-    );
-    for (const g of geos) {
-      const bb = g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox!);
-      const b = buckets[hallBandOfZ((bb.min.z + bb.max.z) * 0.5)]!;
-      b.geos.push(g);
-      b.box.union(bb);
-    }
-    const ordered: THREE.BufferGeometry[] = [];
-    const spans: PackedSpan[] = [];
-    let cursor = 0;
-    for (const b of buckets) {
-      if (b.geos.length === 0) continue;
-      const start = cursor;
-      for (const g of b.geos) {
-        ordered.push(g);
-        cursor += g.index ? g.index.count : g.getAttribute('position').count;
-      }
-      spans.push({
-        s: start,
-        e: cursor,
-        b: [b.box.min.x, b.box.min.y, b.box.min.z, b.box.max.x, b.box.max.y, b.box.max.z],
-      });
-    }
-    const merged = mergeGeometries(ordered, false);
-    if (!merged) {
-      console.warn(`[grandHall] mergeGeometries failed for ${matName}`);
-      continue;
-    }
-    merged.computeBoundingSphere();
-    merged.computeBoundingBox();
-    const casts = !NO_SHADOW_MATS.has(matName);
-    const m = new THREE.Mesh(merged, mats[matName]!);
-    m.name = `hallMerged:${matName}`;
-    m.userData[NO_HALL_CAPTURE] = true;
-    m.castShadow = casts;
-    if (!casts) m.userData.noShadow = true;
-    m.receiveShadow = matName !== 'hallBulb' && matName !== 'hallOpal';
-    m.matrixAutoUpdate = false;
-    root.add(m);
-    hallCullers.push(new RangeCuller(m, spans, casts, 'hall'));
-  }
-
-  const foyerBox = computeSubtreeBox(loungeFoyerGroup).expandByScalar(0.5);
-  const foyerCasts = subtreeCastsShadow(loungeFoyerGroup);
-  updaters.push((f) => {
-    const sr = ctx.renderer.shadowMap.needsUpdate;
-    loungeFoyerGroup.visible = (sr && foyerCasts) || (f.camera.position.z < 40 && (foyerBox.isEmpty() || hallVisible(f.camera, foyerBox)));
-  });
 
   // 5. Rising sunlit coffee steam wisps above café terrace cups + Coffee & Pastries espresso machine
   try {
@@ -1050,8 +906,6 @@ export async function buildGrandHallDressing(ctx: BuildContext): Promise<GrandHa
   return {
     object: root,
     update(f: FrameInfo): void {
-      const shadowRefresh = ctx.renderer.shadowMap.needsUpdate;
-      for (let i = 0; i < hallCullers.length; i++) hallCullers[i]!.update(f.camera, shadowRefresh);
       for (const u of updaters) u(f);
     },
   };

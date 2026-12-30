@@ -6,7 +6,6 @@ import { finish, instanced, mesh, tinted } from './shed/common';
 import { buildGateParts, SIGN } from './gates/static';
 import { PADDLE_LEN, PADDLE_Y, paddleGeometry } from './gates/paddles';
 import { makeSignAtlas } from './gates/sign';
-import { ObjectCuller, computeSubtreeBox } from './shed/portalCull';
 
 const SWING_S = 0.35;
 const HOLD_S = 1.0;
@@ -142,7 +141,6 @@ export async function buildGates(ctx: BuildContext): Promise<WorldModule> {
   };
   for (let i = 0; i < n; i++) setPaddles(i);
   void PADDLE_LEN;
-  const gateCuller = new ObjectCuller(root, computeSubtreeBox(root).expandByScalar(0.6), 'hall', true);
 
   const demo = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gatesdemo') === '1';
   const colRed = new THREE.Color();
@@ -156,7 +154,6 @@ export async function buildGates(ctx: BuildContext): Promise<WorldModule> {
   };
 
   const update = (f: FrameInfo): void => {
-    gateCuller.update(f.camera, ctx.renderer.shadowMap.needsUpdate);
     const cam = f.camera.position;
     const held = demo || !GATES.requireTicket || tickets.held !== null;
     const grounded = cam.y < 3.5 && Math.abs(cam.z - GATES.lineZ) < 12;

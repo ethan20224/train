@@ -12,7 +12,6 @@ import { buildFlagshipModel, poseFlagship, type VehicleDef } from '../flagship/e
 import { buildFlagshipDoors, type FlagshipDoorId } from '../flagship/exterior/doors';
 import { buildFlagshipNameplate } from '../flagship/exterior/nameplate';
 import { requestStaticShadowRefresh } from '../lighting/lighting';
-import { shedVisible } from '../world/shed/portalCull';
 import { SHADOW_LAYER, SectionManager } from '../flagship/interior/sectionManager';
 import { flagshipDockedOffset } from '../flagship/interior/section';
 import { boardingRegions, isAboard } from '../flagship/boarding';
@@ -437,7 +436,6 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     for (const [tid, slot] of classicByOwner) {
       const ct = traffic.trains[tid];
       if (!ct || !ct.active || !ct.route) continue;
-      poseClassic(ct, slot);
       slot.holder.updateMatrixWorld(true);
       const bones = slot.model.userData.bones as THREE.Bone[];
       for (let k = 0; k < STREAMLINER_VEHICLES.length; k++) {
@@ -485,9 +483,9 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
   // ----------------------------------------------------------------------------------------- frame
   const pose = { x: 0, z: 0, h: 0 };
   const midPose = { x: 0, z: 0, h: 0 };
-  const endPose = { x: 0, z: 0, h: 0 };
-  const trainBox = new THREE.Box3();
-  const trainPt = new THREE.Vector3();
+  const frustum = new THREE.Frustum();
+  const projScreen = new THREE.Matrix4();
+  const cullSphere = new THREE.Sphere(new THREE.Vector3(), STREAMLINER_LENGTH / 2 + 8);
   const poseOne = (t: Train, defs: readonly VehicleDef[]): void => {
     const route = t.route!;
     const orient = t.orient;
@@ -524,24 +522,20 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
 
   const update = (f: FrameInfo): void => {
     traffic.update(f.dt);
-    // Conservative frustum + North-Wall portal culling for all classic streamliners (zero shadows -> always safe to cull).
+    // Update classic streamliners (frustum-culled beyond 250 m while moving; docked trains stay visible).
+    f.camera.updateMatrixWorld();
+    projScreen.multiplyMatrices(f.camera.projectionMatrix, f.camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(projScreen);
     for (const [tid, slot] of classicByOwner) {
       const ct = traffic.trains[tid];
       if (!ct || !ct.active || !ct.route) {
         slot.holder.visible = false;
         continue;
       }
-      const uHead = ct.u;
-      const uMid = Math.max(0, ct.u - ct.length * 0.5);
-      const uTail = Math.max(0, ct.u - ct.length);
-      trainBox.makeEmpty();
-      for (const ud of [uHead, uMid, uTail]) {
-        ct.route.outwardPose(ud, endPose);
-        const y = ct.route.yAt(ud);
-        trainBox.expandByPoint(trainPt.set(endPose.x - 3.2, y - 0.5, endPose.z - 3.2));
-        trainBox.expandByPoint(trainPt.set(endPose.x + 3.2, y + 5.2, endPose.z + 3.2));
-      }
-      const vis = shedVisible(f.camera, trainBox);
+      const udMid = Math.max(0, ct.u - ct.length / 2);
+      ct.route.outwardPose(udMid, midPose);
+      cullSphere.center.set(midPose.x, ct.route.yAt(udMid) + 2, midPose.z);
+      const vis = ct.kind === 'dwell' || f.camera.position.distanceTo(cullSphere.center) < 250 || frustum.intersectsSphere(cullSphere);
       slot.holder.visible = vis;
       if (vis) poseClassic(ct, slot);
       slot.voice?.setSpeed(ct.v);
@@ -636,18 +630,13 @@ export async function buildTrains(ctx: BuildContext): Promise<WorldModule> {
     uploadBuffers(c.renderer, model, c.camera);
     for (const l of lods) l.autoUpdate = true;
     model.visible = shown;
-    // Warm up every streamliner livery (textures + standard & brushed normalMap shaders) so mid-session spawns never hitch.
+    // Warm up one classic streamliner so the first frame showing a streamliner never hitches compiling shaders.
     const s0 = classicSlots[0];
     if (s0) {
       const was = s0.holder.visible;
-      const origLiv = s0.livery;
       s0.holder.visible = true;
-      for (let liv = 0; liv < STREAMLINER_LIVERY_COUNT; liv++) {
-        setStreamlinerLivery(s0.model, liv);
-        if (liv === 0 || liv === STREAMLINER_LIVERY_COUNT - 1) startPrograms(c.renderer, s0.model, c.camera, c.scene);
-        uploadBuffers(c.renderer, s0.model, c.camera);
-      }
-      setStreamlinerLivery(s0.model, origLiv);
+      startPrograms(c.renderer, s0.model, c.camera, c.scene);
+      uploadBuffers(c.renderer, s0.model, c.camera);
       s0.holder.visible = was;
     }
   };

@@ -158,10 +158,7 @@ export function createSplitFlapCanvas(
   initialRows: readonly SplitFlapEntry[],
 ): SplitFlapCanvas {
   const theme = BOARD_THEMES[tier];
-  // 1024x512 backing store with 0.5x logical transform keeps the exact 2048x1024 layout & typography
-  // at >730 px/m (>1.4x supersampled even at half-screen width) while saving 33.5 MB VRAM & 4x upload cost.
-  const [c, g] = makeCanvas(BOARD_W >> 1, BOARD_H >> 1);
-  g.scale(0.5, 0.5);
+  const [c, g] = makeCanvas(BOARD_W, BOARD_H);
 
   const marginX = 92;
   const colGap = 32;
@@ -599,9 +596,15 @@ export function makeVitrineMapTexture(renderer: THREE.WebGLRenderer): THREE.Canv
 
 export const CARRIAGE_LABELS = ['CAR I', 'CAR II', 'CAR III', 'CAR IV', 'CAR V', 'CAR VI'] as const;
 
-function drawCarriageSignCell(g: CanvasRenderingContext2D, x0: number, y0: number, W: number, H: number, label: string): void {
-  g.save();
-  g.translate(x0, y0);
+export function makeCarriageSignTexture(
+  renderer: THREE.WebGLRenderer,
+  label: string,
+): THREE.CanvasTexture {
+  const W = 512;
+  const H = 256;
+  const [c, g] = makeCanvas(W, H);
+
+  // Heritage deep green-black cast enamel
   const bg = g.createLinearGradient(0, 0, 0, H);
   bg.addColorStop(0, '#162922');
   bg.addColorStop(0.5, '#0c1813');
@@ -623,28 +626,7 @@ function drawCarriageSignCell(g: CanvasRenderingContext2D, x0: number, y0: numbe
 
   g.fillStyle = '#cfa652';
   g.fillRect(116, 206, W - 232, 2.5);
-  g.restore();
-}
 
-export function makeCarriageSignTexture(
-  renderer: THREE.WebGLRenderer,
-  label: string,
-): THREE.CanvasTexture {
-  const W = 512;
-  const H = 256;
-  const [c, g] = makeCanvas(W, H);
-  drawCarriageSignCell(g, 0, 0, W, H, label);
-  return finishTexture(c, renderer);
-}
-
-/** Single 1024x768 atlas (2 cols x 3 rows of 512x256) packing all 6 sleeper carriage plaques into 1 material/draw call. */
-export function makeCarriageSignAtlas(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
-  const CW = 512;
-  const CH = 256;
-  const [c, g] = makeCanvas(CW * 2, CH * 3);
-  CARRIAGE_LABELS.forEach((label, idx) => {
-    drawCarriageSignCell(g, (idx % 2) * CW, Math.floor(idx / 2) * CH, CW, CH, label);
-  });
   return finishTexture(c, renderer);
 }
 
@@ -852,10 +834,14 @@ const EAST_TIMETABLE_VARIANTS: ReadonlyArray<{
   { cars: 'CAR V–VI', title: 'ROYAL MAIL & PARCEL', time: '23:05', dest: 'PAPER HARBOUR · DUSKHAVEN', note: 'SORTING VAN' },
 ];
 
-function drawEastTimetableCell(g: CanvasRenderingContext2D, variant: number): void {
+export function makeEastTimetableTexture(
+  renderer: THREE.WebGLRenderer,
+  variant: number,
+): THREE.CanvasTexture {
   const info = EAST_TIMETABLE_VARIANTS[Math.abs(variant) % EAST_TIMETABLE_VARIANTS.length]!;
   const W = 768;
   const H = 1152;
+  const [c, g] = makeCanvas(W, H);
 
   const bg = g.createLinearGradient(0, 0, 0, H);
   bg.addColorStop(0, '#132822');
@@ -923,30 +909,7 @@ function drawEastTimetableCell(g: CanvasRenderingContext2D, variant: number): vo
     g.font = `500 26px ${SERIF}`;
     g.fillText(nm, W - 118, ry);
   });
-}
 
-export function makeEastTimetableTexture(
-  renderer: THREE.WebGLRenderer,
-  variant: number,
-): THREE.CanvasTexture {
-  const [c, g] = makeCanvas(768, 1152);
-  drawEastTimetableCell(g, variant);
-  return finishTexture(c, renderer);
-}
-
-/** Single 1536x768 atlas (3 side-by-side 512x768 panels) merging all 30 Island C timetable faces into 1 draw call. */
-export function makeEastTimetableAtlas(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
-  const CW = 512;
-  const CH = 768;
-  const [c, g] = makeCanvas(CW * 3, CH);
-  const scale = CW / 768;
-  for (let v = 0; v < 3; v++) {
-    g.save();
-    g.translate(v * CW, 0);
-    g.scale(scale, scale);
-    drawEastTimetableCell(g, v);
-    g.restore();
-  }
   return finishTexture(c, renderer);
 }
 

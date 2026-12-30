@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { hallVersion } from '../core/hallVersion';
-import { weld } from '../core/farm/weld';
 import type { BuildContext, PBRMaterial } from '../core/types';
 import { RAIL } from '../layout';
 import {
@@ -1278,8 +1277,6 @@ const _b = new THREE.Vector3();
 const _off = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
-const _pa: RigPoint = { x: 0, y: 0, z: 0 };
-const _pb: RigPoint = { x: 0, y: 0, z: 0 };
 
 /**
  * Pose every vehicle from its two bogie points on the track. `sample(d, out)` writes the rail-top point of the track at
@@ -1287,12 +1284,14 @@ const _pb: RigPoint = { x: 0, y: 0, z: 0 };
  */
 export function poseStreamliner(g: THREE.Group, sample: (d: number, out: RigPoint) => void): void {
   const bones = g.userData.bones as THREE.Bone[];
+  const pa: RigPoint = { x: 0, y: 0, z: 0 };
+  const pb: RigPoint = { x: 0, y: 0, z: 0 };
   for (let k = 0; k < NBONES; k++) {
     const v = STREAMLINER_VEHICLES[k]!;
-    sample(v.bogieA, _pa);
-    sample(v.bogieB, _pb);
-    _a.set(_pa.x, _pa.y, _pa.z);
-    _b.set(_pb.x, _pb.y, _pb.z);
+    sample(v.bogieA, pa);
+    sample(v.bogieB, pb);
+    _a.set(pa.x, pa.y, pa.z);
+    _b.set(pb.x, pb.y, pb.z);
     _b.sub(_a);
     const len = _b.length();
     if (len < 1e-6) continue;
@@ -1303,7 +1302,7 @@ export function poseStreamliner(g: THREE.Group, sample: (d: number, out: RigPoin
     _q.setFromEuler(_e);
     _off.set(0, RAIL.topY, v.bogieA - v.centre).applyQuaternion(_q);
     const bone = bones[k]!;
-    bone.position.set(_pa.x - _off.x, _pa.y - _off.y, _pa.z - _off.z);
+    bone.position.set(pa.x - _off.x, pa.y - _off.y, pa.z - _off.z);
     bone.quaternion.copy(_q);
   }
 }
@@ -1339,13 +1338,13 @@ function getClassicKit(ctx: BuildContext): StreamlinerKit {
   shadowQuad.translate(0, RAIL.topY + 0.05, STREAMLINER_LENGTH / 2);
 
   const geos: Record<string, THREE.BufferGeometry> = {
-    paint: weld(merge(p.paint)),
-    gold: weld(merge(p.gold)),
-    iron: weld(merge(p.iron)),
-    bellows: weld(merge(p.bellows)),
-    windows: weld(merge(p.windows)),
-    letters: weld(merge(p.letters)),
-    glow: weld(merge(p.glow)),
+    paint: merge(p.paint),
+    gold: merge(p.gold),
+    iron: merge(p.iron),
+    bellows: merge(p.bellows),
+    windows: merge(p.windows),
+    letters: merge(p.letters),
+    glow: merge(p.glow),
     shadow: shadowQuad,
   };
   for (const g of Object.values(geos)) addSkin(g);
@@ -1392,30 +1391,24 @@ function getClassicKit(ctx: BuildContext): StreamlinerKit {
         emissiveMap: classicGlowAtlas(),
         emissiveIntensity: 2.6,
       }),
-      letters: Object.assign(
-        new THREE.MeshStandardMaterial({
-          name: 'trainLetters',
-          map: classicLettersTexture('GRAND MERIDIAN LIMITED'),
-          transparent: true,
-          depthWrite: false,
-          metalness: 0.6,
-          roughness: 0.35,
-          ...decal,
-          polygonOffsetFactor: -4,
-        }),
-        { userData: { noGlassMask: true } },
-      ),
-      shadow: Object.assign(
-        new THREE.MeshBasicMaterial({
-          name: 'trainContactShadow',
-          map: contactShadowTexture(),
-          color: 0x000000,
-          transparent: true,
-          depthWrite: false,
-          opacity: 1,
-        }),
-        { userData: { noGlassMask: true } },
-      ),
+      letters: new THREE.MeshStandardMaterial({
+        name: 'trainLetters',
+        map: classicLettersTexture('GRAND MERIDIAN LIMITED'),
+        transparent: true,
+        depthWrite: false,
+        metalness: 0.6,
+        roughness: 0.35,
+        ...decal,
+        polygonOffsetFactor: -4,
+      }),
+      shadow: new THREE.MeshBasicMaterial({
+        name: 'trainContactShadow',
+        map: contactShadowTexture(),
+        color: 0x000000,
+        transparent: true,
+        depthWrite: false,
+        opacity: 1,
+      }),
     },
     drawOrder: [
       { key: 'paint', order: 0 },
@@ -1444,15 +1437,15 @@ function getGrandKit(ctx: BuildContext): StreamlinerKit {
   shadowQuad.translate(0, RAIL.topY + 0.05, STREAMLINER_LENGTH / 2);
 
   const geos: Record<string, THREE.BufferGeometry> = {
-    paint: weld(merge(p.paint)),
-    fluted: weld(merge(p.fluted)),
-    gold: weld(merge(p.gold)),
-    iron: weld(merge(p.iron)),
-    bellows: weld(merge(p.bellows)),
-    windows: weld(mergeWindows(p.windows)),
-    lens: weld(merge(p.lens)),
-    glow: weld(merge(p.glow)),
-    letters: weld(merge(p.letters)),
+    paint: merge(p.paint),
+    fluted: merge(p.fluted),
+    gold: merge(p.gold),
+    iron: merge(p.iron),
+    bellows: merge(p.bellows),
+    windows: mergeWindows(p.windows),
+    lens: merge(p.lens),
+    glow: merge(p.glow),
+    letters: merge(p.letters),
     shadow: shadowQuad,
   };
   for (const g of Object.values(geos)) addSkin(g);
@@ -1555,7 +1548,6 @@ function getGrandKit(ctx: BuildContext): StreamlinerKit {
     envMapIntensity: 1.15,
     ...decal,
   });
-  letters.userData.noGlassMask = true;
 
   const shadow = new THREE.MeshBasicMaterial({
     name: 'streamlinerContactShadow',
@@ -1565,7 +1557,6 @@ function getGrandKit(ctx: BuildContext): StreamlinerKit {
     depthWrite: false,
     opacity: 1,
   });
-  shadow.userData.noGlassMask = true;
 
   return {
     geos,

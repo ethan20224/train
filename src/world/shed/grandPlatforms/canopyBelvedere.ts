@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BuildContext } from '../../../core/types';
-import { weld } from '../../../core/farm/weld';
 import { beam, box, finish, mesh, plain, T, zCylinder } from '../common';
 import { GRAND_BELVEDERES, GRAND_CANOPY, type GrandBelvedereDef } from './grandData';
 
@@ -78,33 +77,11 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
   const C = GRAND_CANOPY;
   const aniso = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
 
-  const bronzeMat = new THREE.MeshStandardMaterial({
-    name: 'grandCanopyBronze',
-    color: new THREE.Color(0x9e7d4a),
-    metalness: 0.88,
-    roughness: 0.30,
-    envMapIntensity: 1.32,
-  });
-  const ironMat = new THREE.MeshStandardMaterial({
-    name: 'grandCanopyIron',
-    color: new THREE.Color(0x35443c),
-    metalness: 0.72,
-    roughness: 0.36,
-    envMapIntensity: 1.24,
-  });
-  const stoneMat = new THREE.MeshStandardMaterial({
-    name: 'grandCanopyStone',
-    map: makeHonedStoneTex(aniso),
-    roughness: 0.48,
-    metalness: 0.0,
-    envMapIntensity: 0.78,
-  });
-  const glassMat = ctx.materials.get('glass').clone();
-  glassMat.name = 'grandCanopyGlass';
-  glassMat.side = THREE.DoubleSide;
-  glassMat.color.set(0xf6ecd2);
-  glassMat.opacity = 0.22;
-  glassMat.roughness = 0.09;
+  const bronzeG: THREE.BufferGeometry[] = [];
+  const louvreG: THREE.BufferGeometry[] = [];
+  const ironG: THREE.BufferGeometry[] = [];
+  const stoneG: THREE.BufferGeometry[] = [];
+  const glassG: THREE.BufferGeometry[] = [];
 
   const tipAtZ = (z: number): number => {
     if (z <= C.glassEndZ) return C.tipAbsX;
@@ -113,11 +90,6 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
   };
 
   for (const side of [-1, 1] as const) {
-    const bronzeG: THREE.BufferGeometry[] = [];
-    const louvreG: THREE.BufferGeometry[] = [];
-    const ironG: THREE.BufferGeometry[] = [];
-    const stoneG: THREE.BufferGeometry[] = [];
-    const glassG: THREE.BufferGeometry[] = [];
     const colX = side * C.colAbsX;
 
     for (const z of C.colZs) {
@@ -250,23 +222,43 @@ export function buildGrandCanopy(ctx: BuildContext): THREE.Group {
         louvreG.push(beam(p0, p1, 0.085, 0.055, z, 0.01));
       }
     }
-
-    // Separate FW/FE wings so each side culls independently by frustum & North-Wall portals.
-    // Note: canopy starts at z = 360 (sun shadow map ends at z = 362), so only structural bronze/iron/stone cast.
-    const wing = new THREE.Group();
-    wing.name = side < 0 ? 'canopyFW' : 'canopyFE';
-    wing.add(mesh(weld(finish(ctx, bronzeG, 'brass')), bronzeMat, true, true));
-    const lv = mesh(weld(finish(ctx, louvreG, 'brass')), bronzeMat, false, true);
-    lv.userData.noShadow = true;
-    wing.add(lv);
-    wing.add(mesh(weld(finish(ctx, ironG, 'castIron')), ironMat, true, true));
-    wing.add(mesh(weld(finish(ctx, stoneG, 'wallStone')), stoneMat, true, true));
-    const gm = mesh(weld(mergeSimple(glassG)), glassMat, false, false);
-    gm.userData.noShadow = true;
-    gm.renderOrder = 2;
-    wing.add(gm);
-    root.add(wing);
   }
+
+  const bronzeMat = new THREE.MeshStandardMaterial({
+    name: 'grandCanopyBronze',
+    color: new THREE.Color(0x9e7d4a),
+    metalness: 0.88,
+    roughness: 0.30,
+    envMapIntensity: 1.32,
+  });
+  const ironMat = new THREE.MeshStandardMaterial({
+    name: 'grandCanopyIron',
+    color: new THREE.Color(0x35443c),
+    metalness: 0.72,
+    roughness: 0.36,
+    envMapIntensity: 1.24,
+  });
+  const stoneMat = new THREE.MeshStandardMaterial({
+    name: 'grandCanopyStone',
+    map: makeHonedStoneTex(aniso),
+    roughness: 0.48,
+    metalness: 0.0,
+    envMapIntensity: 0.78,
+  });
+  const glassMat = ctx.materials.get('glass').clone();
+  glassMat.name = 'grandCanopyGlass';
+  glassMat.side = THREE.DoubleSide;
+  glassMat.color.set(0xf6ecd2);
+  glassMat.opacity = 0.22;
+  glassMat.roughness = 0.09;
+
+  root.add(mesh(finish(ctx, bronzeG, 'brass'), bronzeMat, true, true));
+  root.add(mesh(finish(ctx, louvreG, 'brass'), bronzeMat, false, true)); // thin upper slats skip shadow pass for FPS
+  root.add(mesh(finish(ctx, ironG, 'castIron'), ironMat, true, true));
+  root.add(mesh(finish(ctx, stoneG, 'wallStone'), stoneMat, true, true));
+  const gm = mesh(mergeSimple(glassG), glassMat, false, false);
+  gm.renderOrder = 2;
+  root.add(gm);
 
   return root;
 }
@@ -497,6 +489,16 @@ function buildOneBelvedere(
 export function buildGrandBelvederes(ctx: BuildContext): THREE.Group {
   const root = new THREE.Group();
   root.name = 'grandBelvederes';
+  const stoneG: THREE.BufferGeometry[] = [];
+  const brassG: THREE.BufferGeometry[] = [];
+  const ironG: THREE.BufferGeometry[] = [];
+  const woodG: THREE.BufferGeometry[] = [];
+  const opalG: THREE.BufferGeometry[] = [];
+  const medallionG: THREE.BufferGeometry[] = [];
+
+  for (const b of GRAND_BELVEDERES) {
+    buildOneBelvedere(b, stoneG, brassG, ironG, woodG, opalG, medallionG);
+  }
 
   const aniso = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
   const roseTex = makeCompassRoseTexture(aniso);
@@ -546,32 +548,12 @@ export function buildGrandBelvederes(ctx: BuildContext): THREE.Group {
     roughness: 0.32,
   });
 
-  // Belvederes sit at z 526..545 (164 m outside the static sun shadow frustum z <= 362),
-  // so every mesh sets userData.noShadow = true and splits into FW/FE wings for independent culling.
-  for (const b of GRAND_BELVEDERES) {
-    const stoneG: THREE.BufferGeometry[] = [];
-    const brassG: THREE.BufferGeometry[] = [];
-    const ironG: THREE.BufferGeometry[] = [];
-    const woodG: THREE.BufferGeometry[] = [];
-    const opalG: THREE.BufferGeometry[] = [];
-    const medallionG: THREE.BufferGeometry[] = [];
-    buildOneBelvedere(b, stoneG, brassG, ironG, woodG, opalG, medallionG);
-
-    const wing = new THREE.Group();
-    wing.name = `belvedere${b.island}`;
-    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, receive: boolean): void => {
-      const m = mesh(weld(geo), mat, false, receive);
-      m.userData.noShadow = true;
-      wing.add(m);
-    };
-    add(finish(ctx, stoneG, 'wallStone'), stoneMat, true);
-    add(finish(ctx, brassG, 'brass'), brassMat, true);
-    add(finish(ctx, ironG, 'castIron'), ironMat, true);
-    add(finish(ctx, woodG, 'wood'), woodMat, true);
-    add(mergeSimple(opalG), opalMat, false);
-    add(mergeSimple(medallionG), medallionMat, true);
-    root.add(wing);
-  }
+  root.add(mesh(finish(ctx, stoneG, 'wallStone'), stoneMat, true, true));
+  root.add(mesh(finish(ctx, brassG, 'brass'), brassMat, false, true));
+  root.add(mesh(finish(ctx, ironG, 'castIron'), ironMat, true, true));
+  root.add(mesh(finish(ctx, woodG, 'wood'), woodMat, false, true));
+  root.add(mesh(mergeSimple(opalG), opalMat, false, false));
+  root.add(mesh(mergeSimple(medallionG), medallionMat, false, true));
 
   return root;
 }

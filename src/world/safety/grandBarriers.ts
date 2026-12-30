@@ -670,31 +670,8 @@ export interface StoneTextureSet {
   roughnessMap: THREE.DataTexture;
 }
 
-export interface StonePixelPair {
-  col: Uint8Array;
-  rgh: Uint8Array;
-  size: number;
-}
-
-export function stoneSetFromPixels(p: StonePixelPair): StoneTextureSet {
-  const map = new THREE.DataTexture(p.col, p.size, p.size, THREE.RGBAFormat);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.generateMipmaps = true;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.needsUpdate = true;
-
-  const roughnessMap = new THREE.DataTexture(p.rgh, p.size, p.size, THREE.RGBAFormat);
-  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.colorSpace = THREE.NoColorSpace;
-  roughnessMap.generateMipmaps = true;
-  roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
-  roughnessMap.needsUpdate = true;
-  return { map, roughnessMap };
-}
-
-/** Pure-math worker-safe pixel generator for calm antique deep verde-marble (512px). */
-export function verdeMarblePixels(): StonePixelPair {
+/** Calm antique deep verde-marble (512px) — subtle mineral clouds and quiet sage wisps, no neon lightning veins. */
+export function makeVerdeMarbleTexture(): StoneTextureSet {
   const S = 512;
   const col = new Uint8Array(S * S * 4);
   const rgh = new Uint8Array(S * S * 4);
@@ -728,16 +705,24 @@ export function verdeMarblePixels(): StonePixelPair {
       rgh[idx + 3] = 255;
     }
   }
-  return { col, rgh, size: S };
+  const map = new THREE.DataTexture(col, S, S, THREE.RGBAFormat);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.needsUpdate = true;
+
+  const roughnessMap = new THREE.DataTexture(rgh, S, S, THREE.RGBAFormat);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.generateMipmaps = true;
+  roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+  roughnessMap.needsUpdate = true;
+  return { map, roughnessMap };
 }
 
-/** Calm antique deep verde-marble (512px) — subtle mineral clouds and quiet sage wisps, no neon lightning veins. */
-export function makeVerdeMarbleTexture(): StoneTextureSet {
-  return stoneSetFromPixels(verdeMarblePixels());
-}
-
-/** Pure-math worker-safe pixel generator for calm honed limestone / travertine (512px). */
-export function honedLimestonePixels(baseHex: number, altHex: number, baseRoughness: number): StonePixelPair {
+/** Calm honed limestone / travertine (512px) — soft sedimentary bedding & micro-grain, zero dark cracks or zebra streaks. */
+export function makeHonedLimestoneTexture(baseHex: number, altHex: number, baseRoughness: number): StoneTextureSet {
   const S = 512;
   const col = new Uint8Array(S * S * 4);
   const rgh = new Uint8Array(S * S * 4);
@@ -760,18 +745,18 @@ export function honedLimestonePixels(baseHex: number, altHex: number, baseRoughn
       rgh[idx + 3] = 255;
     }
   }
-  return { col, rgh, size: S };
-}
+  const map = new THREE.DataTexture(col, S, S, THREE.RGBAFormat);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.needsUpdate = true;
 
-/** Calm honed limestone / travertine (512px) — soft sedimentary bedding & micro-grain, zero dark cracks or zebra streaks. */
-export function makeHonedLimestoneTexture(baseHex: number, altHex: number, baseRoughness: number): StoneTextureSet {
-  return stoneSetFromPixels(honedLimestonePixels(baseHex, altHex, baseRoughness));
+  const roughnessMap = new THREE.DataTexture(rgh, S, S, THREE.RGBAFormat);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.generateMipmaps = true;
+  roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+  roughnessMap.needsUpdate = true;
+  return { map, roughnessMap };
 }
-
-/** Worker farm jobs for Restored Grandeur barrier stones (cached in IndexedDB across visits). */
-export const BARRIER_STONE_JOBS = {
-  'hall/barrierFW': () => honedLimestonePixels(0xeae0cc, 0xdccfba, 0.56),
-  'hall/barrierFE': () => honedLimestonePixels(0xc8c4bc, 0xb5b1a8, 0.50),
-  'hall/barrierA': () => honedLimestonePixels(0xf2e8d4, 0xe4d7be, 0.34),
-  'hall/barrierVerde': () => verdeMarblePixels(),
-};

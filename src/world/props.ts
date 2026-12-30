@@ -11,7 +11,6 @@ import { buildBoard } from './props/board';
 import { buildBenches } from './props/benches';
 import { buildBoardFrame, buildSigns, buildStanchions, makeSignAtlas } from './props/details';
 import { buildGrandHallDressing } from './grandHall';
-import { ObjectCuller, computeSubtreeBox, subtreeCastsShadow } from './shed/portalCull';
 
 /**
  * Props: information kiosk with the four-faced clock, split-flap departures board, waiting-room benches, hanging
@@ -48,10 +47,7 @@ export async function buildProps(ctx: BuildContext): Promise<WorldModule> {
   woodMat.name = 'hallWalnut';
   woodMat.roughness = 0.42;
 
-  const baseGroup = new THREE.Group();
-  baseGroup.name = 'hallBaseProps';
-  root.add(baseGroup);
-  const add = (m: THREE.Object3D): void => void baseGroup.add(m);
+  const add = (m: THREE.Object3D): void => void root.add(m);
 
   guard('kiosk', () => {
     buildKioskStatic({ dark, col, wood, brass, bronze, opal });
@@ -123,15 +119,9 @@ export async function buildProps(ctx: BuildContext): Promise<WorldModule> {
   emit(opal, kit.opal, 'propsOpal');
   emit(rope, ropeMat, 'propsRope');
 
-  const baseBox = computeSubtreeBox(baseGroup).expandByScalar(0.5);
-  if (!baseBox.isEmpty()) {
-    const baseCuller = new ObjectCuller(baseGroup, baseBox, 'hall', subtreeCastsShadow(baseGroup));
-    updaters.push((f) => baseCuller.update(f.camera, ctx.renderer.shadowMap.needsUpdate));
-  }
-
   try {
     const dressing = await buildGrandHallDressing(ctx);
-    root.add(dressing.object);
+    add(dressing.object);
     updaters.push((f) => dressing.update(f));
   } catch (e) {
     console.error('[props] grandHallDressing failed', e);

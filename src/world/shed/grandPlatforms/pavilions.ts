@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BuildContext } from '../../../core/types';
-import { weld } from '../../../core/farm/weld';
 import { arcSheet, beam, box, finish, mesh, plain, zCylinder } from '../common';
 import { GRAND_PAVILIONS, type GrandPavilionDef } from './grandData';
 
@@ -708,22 +707,18 @@ function buildOnePavilion(ctx: BuildContext, p: GrandPavilionDef, aniso: number)
     roughness: 0.36,
   });
 
-  const addPart = (geo: THREE.BufferGeometry, mat: THREE.Material, cast: boolean, receive: boolean, renderOrder = 0): void => {
-    const m = mesh(weld(geo), mat, cast, receive);
-    if (!cast) m.userData.noShadow = true;
-    if (renderOrder) m.renderOrder = renderOrder;
-    grp.add(m);
-  };
-  addPart(finish(ctx, frameG, 'castIron'), frameMat, true, true);
-  addPart(finish(ctx, brassG, 'brass'), brassMat, false, true);
-  addPart(finish(ctx, wainscotG, 'wallStone'), wainscotMat, true, true);
-  addPart(finish(ctx, woodG, 'wood'), woodMat, false, true);
-  addPart(mergeSimple(glassG), glassMat, false, false, 2);
-  addPart(mergeSimple(opalG), opalMat, false, false);
-  if (shadeG.length > 0) addPart(mergeSimple(shadeG), shadeMat, false, false);
-  addPart(mergeSimple(headerG), headerMat, false, true);
-  addPart(mergeSimple(mapG), mapMat, false, true);
-  addPart(mergeSimple(clockG), clockMat, false, false);
+  grp.add(mesh(finish(ctx, frameG, 'castIron'), frameMat, true, true));
+  grp.add(mesh(finish(ctx, brassG, 'brass'), brassMat, false, true));
+  grp.add(mesh(finish(ctx, wainscotG, 'wallStone'), wainscotMat, true, true));
+  grp.add(mesh(finish(ctx, woodG, 'wood'), woodMat, false, true));
+  const glMesh = mesh(mergeSimple(glassG), glassMat, false, false);
+  glMesh.renderOrder = 2;
+  grp.add(glMesh);
+  grp.add(mesh(mergeSimple(opalG), opalMat, false, false));
+  if (shadeG.length > 0) grp.add(mesh(mergeSimple(shadeG), shadeMat, false, false));
+  grp.add(mesh(mergeSimple(headerG), headerMat, false, true));
+  grp.add(mesh(mergeSimple(mapG), mapMat, false, true));
+  grp.add(mesh(mergeSimple(clockG), clockMat, false, false));
 
   return grp;
 }

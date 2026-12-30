@@ -6,17 +6,16 @@ import type { BuildContext, FrameInfo, WorldModule } from '../core/types';
 import { FLAGSHIP, FLAGSHIP_DOORS, FLAGSHIP_DOOR_MOTION as DM, FLAGSHIP_TRACK, ISLANDS, PLATFORM_SAFETY as PS, RAIL, SHED, TRACKS, platformEdges } from '../layout';
 import { buildFlagshipTicket, buildTicket, tickets } from '../core/ticket';
 import { trainControl } from '../trains/scheduler';
-import { finish, mesh, plain, tinted } from './shed/common';
-import { ObjectCuller, RangeCuller, type PackedSpan } from './shed/portalCull';
+import { finish, mesh, tinted } from './shed/common';
 import { buildLeaf, buildRun, emptyParts, STANDARD_HALF_OPEN, type DoorSpec, type RunParts } from './safety/parts';
 import { buildEdgeLight } from './safety/edgeLight';
 import {
-  BARRIER_STONE_JOBS,
   buildGrandLeaf,
   buildGrandRun,
   emptyGrandParts,
   GRAND_PART_KEYS,
-  stoneSetFromPixels,
+  makeHonedLimestoneTexture,
+  makeVerdeMarbleTexture,
   type BarrierTier,
   type GrandParts,
 } from './safety/grandBarriers';
@@ -97,66 +96,8 @@ export function safetyShapesClassic(): Record<keyof RunParts, THREE.BufferGeomet
   return { dark: finish(ctx, all.dark, 'darkMarble'), wood: finish(ctx, all.wood, 'wood'), brass: finish(ctx, all.brass, 'brass'), glass: finish(ctx, all.glass, 'glass') };
 }
 
-export interface ChunkedBarrierShape {
-  geo: THREE.BufferGeometry;
-  spans: PackedSpan[];
-}
-
-const BARRIER_Z_BANDS = [125, 185, 245, 305, 365, 430, 490] as const;
-const bandOfZ = (z: number): number => {
-  for (let i = 0; i < BARRIER_Z_BANDS.length; i++) if (z <= BARRIER_Z_BANDS[i]!) return i;
-  return BARRIER_Z_BANDS.length;
-};
-
-/**
- * Sorts a barrier material bag into spatial Z-bands before merging so `RangeCuller` can clip
- * behind-camera and North-Wall-occluded barrier runs in a single draw call (compatible with `weld`).
- */
-function finishChunked(
-  ctx: BuildContext,
-  bag: THREE.BufferGeometry[],
-  key: Parameters<BuildContext['materials']['tileSize']>[0],
-): ChunkedBarrierShape {
-  if (bag.length === 0) return { geo: new THREE.BufferGeometry(), spans: [] };
-  const buckets: Array<{ geos: THREE.BufferGeometry[]; box: THREE.Box3 }> = Array.from(
-    { length: BARRIER_Z_BANDS.length + 1 },
-    () => ({ geos: [], box: new THREE.Box3() }),
-  );
-  for (const raw of bag) {
-    const g = plain(raw);
-    g.computeBoundingBox();
-    const bb = g.boundingBox!;
-    const cz = (bb.min.z + bb.max.z) * 0.5;
-    const b = buckets[bandOfZ(cz)]!;
-    b.geos.push(g);
-    b.box.union(bb);
-  }
-  const ordered: THREE.BufferGeometry[] = [];
-  const spans: PackedSpan[] = [];
-  let cursor = 0;
-  for (const b of buckets) {
-    if (b.geos.length === 0) continue;
-    const start = cursor;
-    for (const g of b.geos) {
-      ordered.push(g);
-      cursor += g.getAttribute('position').count;
-    }
-    spans.push({
-      s: start,
-      e: cursor,
-      b: [b.box.min.x, b.box.min.y, b.box.min.z, b.box.max.x, b.box.max.y, b.box.max.z],
-    });
-  }
-  return { geo: finish(ctx, ordered, key), spans };
-}
-
-type GrandBarrierShapes = Record<Exclude<keyof GrandParts, 'gilt'>, ChunkedBarrierShape> & {
-  giltW: ChunkedBarrierShape;
-  giltE: ChunkedBarrierShape;
-};
-
-/** Everything of the Restored Grandeur barriers that stands still, spatially Z-ordered per material (gilt split West/East). */
-export function safetyShapesGrand(): GrandBarrierShapes {
+/** Everything of the Restored Grandeur barriers that stands still, one geometry per material. */
+export function safetyShapesGrand(): Record<keyof GrandParts, THREE.BufferGeometry> {
   const { edges, doors } = faces();
   const all = emptyGrandParts();
   edges.forEach((e, k) => {
@@ -170,44 +111,32 @@ export function safetyShapesGrand(): GrandBarrierShapes {
     const m = new THREE.Matrix4().makeTranslation(0, 0, PS.zMin).multiply(crossM);
     placeGrand(buildGrandRun(crossTiers[i]!, x0, x1, [], -1), all, m);
   });
-  const giltW: THREE.BufferGeometry[] = [];
-  const giltE: THREE.BufferGeometry[] = [];
-  for (const g of all.gilt) {
-    g.computeBoundingBox();
-    const bb = g.boundingBox!;
-    if ((bb.min.x + bb.max.x) * 0.5 < 0) giltW.push(g);
-    else giltE.push(g);
-  }
   const ctx = { materials: shapeLibrary } as BuildContext;
+  const f = (bag: THREE.BufferGeometry[], key: Parameters<BuildContext['materials']['tileSize']>[0]): THREE.BufferGeometry =>
+    bag.length ? finish(ctx, bag, key) : new THREE.BufferGeometry();
   return {
-    limestone: finishChunked(ctx, all.limestone, 'columnMarble'),
-    limestoneFE: finishChunked(ctx, all.limestoneFE, 'columnMarble'),
-    cream: finishChunked(ctx, all.cream, 'columnMarble'),
-    verde: finishChunked(ctx, all.verde, 'darkMarble'),
-    bronze: finishChunked(ctx, all.bronze, 'brass'),
-    giltW: finishChunked(ctx, giltW, 'brass'),
-    giltE: finishChunked(ctx, giltE, 'brass'),
-    iron: finishChunked(ctx, all.iron, 'castIron'),
-    walnut: finishChunked(ctx, all.walnut, 'wood'),
-    glassClear: finishChunked(ctx, all.glassClear, 'glass'),
-    glassTint: finishChunked(ctx, all.glassTint, 'glass'),
+    limestone: f(all.limestone, 'columnMarble'),
+    limestoneFE: f(all.limestoneFE, 'columnMarble'),
+    cream: f(all.cream, 'columnMarble'),
+    verde: f(all.verde, 'darkMarble'),
+    bronze: f(all.bronze, 'brass'),
+    gilt: f(all.gilt, 'brass'),
+    iron: f(all.iron, 'castIron'),
+    walnut: f(all.walnut, 'wood'),
+    glassClear: f(all.glassClear, 'glass'),
+    glassTint: f(all.glassTint, 'glass'),
   };
 }
 
 /** Backwards-compatible wrapper keyed to the active `hallVersion`. */
-export const safetyShapes = (): Record<keyof RunParts, THREE.BufferGeometry> | GrandBarrierShapes =>
+export const safetyShapes = (): Record<keyof RunParts, THREE.BufferGeometry> | Record<keyof GrandParts, THREE.BufferGeometry> =>
   hallVersion === 'grand' ? safetyShapesGrand() : safetyShapesClassic();
 
 export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
   const isGrand = hallVersion === 'grand';
-  await ripe(
-    isGrand
-      ? ['hall/safety/grand', 'hall/barrierFW', 'hall/barrierFE', 'hall/barrierA', 'hall/barrierVerde']
-      : ['hall/safety/classic'],
-  );
+  await ripe([isGrand ? 'hall/safety/grand' : 'hall/safety/classic']);
   const root = new THREE.Group();
   root.name = 'safety';
-  const cullers: Array<{ update(camera: THREE.PerspectiveCamera, shadowRefresh: boolean): void }> = [];
 
   const { edges, doors } = faces();
   const edgeX = edges.map(edgeAt), edgeDir = edges.map((e) => (e.side === 'west' ? -1 : 1));
@@ -217,7 +146,6 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     const m = new THREE.InstancedMesh(geo, mat, count);
     if (shared) m.instanceMatrix = shared.instanceMatrix;
     m.castShadow = cast;
-    if (!cast) m.userData.noShadow = true;
     m.receiveShadow = true;
     m.frustumCulled = false;
     m.matrixAutoUpdate = false;
@@ -230,18 +158,14 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     half: number;
     count: number;
     primary?: THREE.InstancedMesh;
-    box: THREE.Box3;
   }
   const groups: LeafGroup[] = [];
   const slot: [LeafGroup, number][][] = doors.map((list, ei) => {
     const tier: BarrierTier | 'classic' = isGrand ? edgeTier(edges[ei]!) : 'classic';
-    const ex = edgeX[ei]!;
     return list.map((d) => {
       const key = `${tier}:${d.half}`;
       let gr = groups.find((g) => g.key === key);
-      if (!gr) groups.push((gr = { key, tier, half: d.half, count: 0, box: new THREE.Box3() }));
-      gr.box.expandByPoint(new THREE.Vector3(ex - 0.5, -0.1, d.z - d.half * 2.1));
-      gr.box.expandByPoint(new THREE.Vector3(ex + 0.5, 2.0, d.z + d.half * 2.1));
+      if (!gr) groups.push((gr = { key, tier, half: d.half, count: 0 }));
       const at = gr.count;
       gr.count += 2;
       return [gr, at];
@@ -254,8 +178,8 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     const aniso = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
     const tune = <T extends THREE.Texture>(t: T): T => { t.anisotropy = aniso; return t; };
 
-    // Calm honed cream travertine (FW + Flagship cross) — built in farm worker, cached in IndexedDB
-    const fwStone = stoneSetFromPixels(farmed('hall/barrierFW', BARRIER_STONE_JOBS['hall/barrierFW']));
+    // Calm honed cream travertine (FW + Flagship cross) — zero fracture veins or driftwood streaks
+    const fwStone = makeHonedLimestoneTexture(0xeae0cc, 0xdccfba, 0.56);
     const limestone = new THREE.MeshStandardMaterial({
       name: 'barrierLimestone',
       map: tune(fwStone.map),
@@ -266,7 +190,7 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     });
 
     // Cooler honed greige-limestone (FE dark slate gallery curb)
-    const feStone = stoneSetFromPixels(farmed('hall/barrierFE', BARRIER_STONE_JOBS['hall/barrierFE']));
+    const feStone = makeHonedLimestoneTexture(0xc8c4bc, 0xb5b1a8, 0.50);
     const limestoneFE = new THREE.MeshStandardMaterial({
       name: 'barrierLimestoneFE',
       map: tune(feStone.map),
@@ -277,7 +201,7 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     });
 
     // Polished calm ivory-cream limestone (Platforms 1-2 sunlit heritage barrier)
-    const aStone = stoneSetFromPixels(farmed('hall/barrierA', BARRIER_STONE_JOBS['hall/barrierA']));
+    const aStone = makeHonedLimestoneTexture(0xf2e8d4, 0xe4d7be, 0.34);
     const cream = new THREE.MeshStandardMaterial({
       name: 'barrierCreamMarble',
       map: tune(aStone.map),
@@ -288,7 +212,7 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     });
 
     // Calm antique deep verde-marble (Platforms 3-4 sleeper barrier, zero neon lightning veins)
-    const verdeTex = stoneSetFromPixels(farmed('hall/barrierVerde', BARRIER_STONE_JOBS['hall/barrierVerde']));
+    const verdeTex = makeVerdeMarbleTexture();
     const verde = new THREE.MeshStandardMaterial({
       name: 'barrierVerdeMarble',
       map: tune(verdeTex.map),
@@ -347,14 +271,11 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     glassTint.envMapIntensity = 0.85;
     (glassTint as THREE.MeshPhysicalMaterial).specularIntensity = 0.65;
 
-    const addStatic = (part: ChunkedBarrierShape, mat: THREE.Material, cast: boolean, renderOrder = 0): void => {
-      const { geo, spans } = part;
+    const addStatic = (geo: THREE.BufferGeometry, mat: THREE.Material, cast: boolean, renderOrder = 0): void => {
       if (!geo.getAttribute('position') || geo.getAttribute('position').count === 0) return;
       const m = mesh(geo, mat, cast);
-      if (!cast) m.userData.noShadow = true;
       if (renderOrder) m.renderOrder = renderOrder;
       root.add(m);
-      if (spans.length > 0) cullers.push(new RangeCuller(m, spans, cast));
     };
     addStatic(all.limestone, limestone, true);
     addStatic(all.limestoneFE, limestoneFE, true);
@@ -362,14 +283,13 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     addStatic(all.verde, verde, true);
     addStatic(all.bronze, bronze, true);
     // Thin decorative gilt beads, studs & filigree skip shadow-map rasterization for faster sun shadows
-    addStatic(all.giltW, gilt, false);
-    addStatic(all.giltE, gilt, false);
+    addStatic(all.gilt, gilt, false);
     addStatic(all.iron, iron, true);
     addStatic(all.walnut, walnut, true);
     addStatic(all.glassClear, glassClear, false, 2);
     addStatic(all.glassTint, glassTint, false, 2);
 
-    // Tier-matched instanced sliding door leaves (each tier culled by frustum + North-Wall arches)
+    // Tier-matched instanced sliding door leaves
     for (const gr of groups) {
       const tier = gr.tier as BarrierTier;
       const leaf = buildGrandLeaf(tier, gr.half);
@@ -381,17 +301,13 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
       const accentKey = tier === 'A' ? 'wood' : 'brass';
       const glassMat = tier === 'C' ? glassTint : glassClear;
 
-      const leafGroup = new THREE.Group();
-      leafGroup.name = `safetyLeaves:${gr.key}`;
       const lFrame = mk(finish(ctx, leaf.frame, frameKey), frameMat, true, gr.count);
-      const lAccent = mk(finish(ctx, leaf.accent, accentKey), accentMat, tier === 'A', gr.count, lFrame);
+      const lAccent = mk(finish(ctx, leaf.accent, accentKey), accentMat, true, gr.count, lFrame);
       const lGlass = mk(finish(ctx, leaf.glass, 'glass'), glassMat, false, gr.count, lFrame);
       lGlass.renderOrder = 2;
-      leafGroup.add(lFrame, lAccent, lGlass);
-      if (leaf.primary.length > 0) leafGroup.add(mk(finish(ctx, leaf.primary, primaryKey), primaryMat, true, gr.count, lFrame));
-      root.add(leafGroup);
+      root.add(lFrame, lAccent, lGlass);
+      if (leaf.primary.length > 0) root.add(mk(finish(ctx, leaf.primary, primaryKey), primaryMat, true, gr.count, lFrame));
       gr.primary = lFrame;
-      if (!gr.box.isEmpty()) cullers.push(new ObjectCuller(leafGroup, gr.box, 'shed', true));
     }
   } else {
     const all = farmed('hall/safety/classic', safetyShapesClassic);
@@ -604,10 +520,6 @@ export async function buildSafety(ctx: BuildContext): Promise<WorldModule> {
     }
     if (leavesDirty) markLeaves();
     if (soundDist < 1e9) ctx.audio.gate(soundPos, soundOpen);
-    if (cullers.length > 0) {
-      const shadowRefresh = ctx.renderer.shadowMap.needsUpdate;
-      for (let i = 0; i < cullers.length; i++) cullers[i]!.update(f.camera, shadowRefresh);
-    }
   };
 
   // Debug / test hooks: read-only snapshot; hand the player a ticket for track k (null clears it), as the desk would.

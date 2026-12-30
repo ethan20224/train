@@ -493,12 +493,9 @@ export function grandLettersTexture(text: string): THREE.CanvasTexture {
  * - Bottom-right right (u 0.75..1.0, v 0..0.5): soft warm vestibule threshold lamp glow
  */
 export function grandGlowAtlas(): THREE.CanvasTexture {
-  // 1024x512 backing store with 0.5x logical transform keeps the exact 2048x1024 emblem/reflector art
-  // at >520 px/m on the 0.98 m drumhead while saving 8.4 MB VRAM.
-  const [c, g] = canvas(1024, 512);
-  g.scale(0.5, 0.5);
+  const [c, g] = canvas(2048, 1024);
   g.fillStyle = '#050403';
-  g.fillRect(0, 0, 2048, 1024);
+  g.fillRect(0, 0, c.width, c.height);
 
   // --- Left half: drumhead emblem (1024x1024) ---
   g.save();

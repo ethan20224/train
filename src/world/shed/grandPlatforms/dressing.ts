@@ -15,11 +15,10 @@ import {
   type SteamAnchor,
 } from './motion';
 import {
-  CARRIAGE_LABELS,
   createSplitFlapCanvas,
   makeBoothSignTexture,
-  makeCarriageSignAtlas,
-  makeEastTimetableAtlas,
+  makeCarriageSignTexture,
+  makeEastTimetableTexture,
   makeMenuBoardTexture,
   makePaperNewsTexture,
   makePlatformLedgerTexture,
@@ -27,14 +26,6 @@ import {
   type PlatformBoardTier,
   type SplitFlapCanvas,
 } from './textures';
-import {
-  ObjectCuller,
-  RangeCuller,
-  ShedInstanceCuller,
-  computeSubtreeBox,
-  type CulledInstancedEntry,
-  type PackedSpan,
-} from '../portalCull';
 
 /**
  * Restored Grandeur upstairs platforms hero dressing (Round 2):
@@ -55,21 +46,16 @@ const FILES = [
   'platforms/portal_arch_hero.glb',
 ] as const;
 
-/** Swaying botanical materials stay instanced so per-instance GPU sway keeps exact local pivots. */
-const SWAY_MAT_NAMES = new Set([
-  'hallPalmFrond',
-  'platOliveLeaf',
-  'platCypressLeaf',
-  'platFernFrond',
-]);
-
-/** Keep heavy high-copy timetable piers instanced (30 copies across Island C, culled per-pier). */
-const KEEP_ALL_INSTANCED = new Set<PlatformAssetId>([
+/** Keep heavy repeated botanical/fixture assets instanced (compact VRAM + GPU sway origin per instance). */
+const INSTANCED_ASSETS = new Set<PlatformAssetId>([
+  'plat:palm_urn',
+  'plat:olive_urn',
+  'plat:cypress_urn',
+  'plat:floral_planter',
+  'plat:planter_island',
+  'plat:bollard_lantern',
   'plat:east_timetable_pier',
 ]);
-
-/** Heavy dressing buckets worth splitting West (x < 0) vs East (x >= 0) so single-side platform views halve triangles. */
-const SPLIT_WEST_EAST_MATS = new Set(['hallBrass', 'hallGilt']);
 
 /** Exact glTF-local steam nozzle offsets [lx, ly, lz]; west_hero @assets-west (#16), east_hero @assets-east (#14). */
 const STEAM_LOCALS: Partial<Record<PlatformAssetId, { offset: readonly [number, number, number]; scale: number }>> = {
@@ -145,128 +131,18 @@ function collectMeshes(root: THREE.Object3D): Array<{ mesh: THREE.Mesh; relMatri
   return out;
 }
 
-/**
- * Strips a geometry to position/normal/uv while PRESERVING Blender's indexed vertex sharing
- * (keeps ~3x fewer GPU vertices than un-indexing!) and applies optional atlas UV remapping.
- */
-function prepForMerge(
-  src: THREE.BufferGeometry,
-  worldMat: THREE.Matrix4,
-  uvRemap?: readonly [u0: number, uScale: number, v0: number, vScale: number],
-): THREE.BufferGeometry {
-  const g = src.clone();
+/** Strips a geometry to position/normal/uv, non-indexed, safe for `mergeGeometries`. */
+function prepForMerge(src: THREE.BufferGeometry, worldMat: THREE.Matrix4): THREE.BufferGeometry {
+  const g = src.index ? src.toNonIndexed() : src.clone();
   for (const k of Object.keys(g.attributes)) {
     if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
   }
-  const ensureF32 = (name: 'position' | 'normal' | 'uv', itemSize: number): void => {
-    const a = g.getAttribute(name);
-    if (!a) return;
-    if (!(a instanceof THREE.BufferAttribute) || !(a.array instanceof Float32Array) || a.normalized) {
-      const out = new Float32Array(a.count * itemSize);
-      for (let i = 0; i < a.count; i++) {
-        out[i * itemSize] = a.getX(i);
-        out[i * itemSize + 1] = a.getY(i);
-        if (itemSize === 3) out[i * itemSize + 2] = a.getZ(i);
-      }
-      g.setAttribute(name, new THREE.BufferAttribute(out, itemSize));
-    }
-  };
-  ensureF32('position', 3);
-  const vCount = g.getAttribute('position').count;
   if (!g.getAttribute('uv')) {
-    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(vCount * 2), 2));
-  } else {
-    ensureF32('uv', 2);
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
   }
   if (!g.getAttribute('normal')) g.computeVertexNormals();
-  else ensureF32('normal', 3);
-  if (!g.index) {
-    const idx = vCount < 65536 ? new Uint16Array(vCount) : new Uint32Array(vCount);
-    for (let i = 0; i < vCount; i++) idx[i] = i;
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
-  }
-  if (uvRemap) {
-    const [u0, uScale, v0, vScale] = uvRemap;
-    const uv = g.getAttribute('uv');
-    const next = new Float32Array(uv.count * 2);
-    for (let i = 0; i < uv.count; i++) {
-      next[i * 2] = u0 + uv.getX(i) * uScale;
-      next[i * 2 + 1] = v0 + uv.getY(i) * vScale;
-    }
-    g.setAttribute('uv', new THREE.BufferAttribute(next, 2));
-  }
   g.applyMatrix4(worldMat);
-  g.computeBoundingBox();
   return g;
-}
-
-const DRESSING_Z_BANDS = [145, 205, 285, 355, 430, 505] as const;
-const bandOfZ = (z: number): number => {
-  for (let i = 0; i < DRESSING_Z_BANDS.length; i++) if (z <= DRESSING_Z_BANDS[i]!) return i;
-  return DRESSING_Z_BANDS.length;
-};
-
-/**
- * Merges a collection of world-space indexed geometries in spatial Z-band order into a single
- * indexed mesh with exact `RangeCuller` spans (zero extra draw calls, massive off-frustum/portal skip).
- */
-function emitChunkedMesh(
-  root: THREE.Group,
-  cullers: Array<{ update(camera: THREE.PerspectiveCamera, shadowRefresh: boolean): void }>,
-  geos: THREE.BufferGeometry[],
-  mat: THREE.Material,
-  name: string,
-  cast: boolean,
-  receive: boolean,
-): void {
-  if (geos.length === 0) return;
-  const buckets: Array<{ geos: THREE.BufferGeometry[]; box: THREE.Box3 }> = Array.from(
-    { length: DRESSING_Z_BANDS.length + 1 },
-    () => ({ geos: [], box: new THREE.Box3() }),
-  );
-  let minZ = Infinity;
-  for (const g of geos) {
-    const bb = g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox!);
-    const cz = (bb.min.z + bb.max.z) * 0.5;
-    if (bb.min.z < minZ) minZ = bb.min.z;
-    const b = buckets[bandOfZ(cz)]!;
-    b.geos.push(g);
-    b.box.union(bb);
-  }
-  const ordered: THREE.BufferGeometry[] = [];
-  const spans: PackedSpan[] = [];
-  let cursor = 0;
-  for (const b of buckets) {
-    if (b.geos.length === 0) continue;
-    const start = cursor;
-    for (const g of b.geos) {
-      ordered.push(g);
-      cursor += g.index ? g.index.count : g.getAttribute('position').count;
-    }
-    spans.push({
-      s: start,
-      e: cursor,
-      b: [b.box.min.x, b.box.min.y, b.box.min.z, b.box.max.x, b.box.max.y, b.box.max.z],
-    });
-  }
-  const merged = mergeGeometries(ordered, false);
-  if (!merged) {
-    console.warn(`[grandPlatforms] mergeGeometries failed for ${name}`);
-    return;
-  }
-  merged.computeBoundingSphere();
-  merged.computeBoundingBox();
-  // Anything wholly north of z = 362 lies outside the static sun shadow frustum (SHED.zMax + 2).
-  const realCast = cast && minZ <= 362;
-  const m = new THREE.Mesh(merged, mat);
-  m.name = name;
-  m.userData[NO_HALL_CAPTURE] = true;
-  m.castShadow = realCast;
-  if (!realCast) m.userData.noShadow = true;
-  m.receiveShadow = receive;
-  m.matrixAutoUpdate = false;
-  root.add(m);
-  cullers.push(new RangeCuller(m, spans, realCast));
 }
 
 function makeCanvasStripeTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
@@ -499,7 +375,6 @@ export async function buildGrandPlatformDressing(ctx: BuildContext): Promise<Gra
   root.userData[NO_HALL_CAPTURE] = true;
 
   const updaters: Array<(f: FrameInfo) => void> = [];
-  const cullers: Array<{ update(camera: THREE.PerspectiveCamera, shadowRefresh: boolean): void }> = [];
 
   // 1. Materials + botanical draft sway (intensifies outdoors past z = 360)
   const { mats, swayMats } = makePlatformMaterialMap(ctx);
@@ -576,45 +451,58 @@ export async function buildGrandPlatformDressing(ctx: BuildContext): Promise<Gra
     return mat;
   };
 
-  const carriageAtlasTex = makeCarriageSignAtlas(ctx.renderer);
-  const carriageAtlasMat = new THREE.MeshStandardMaterial({
-    name: 'platCarriageSignAtlas',
-    map: carriageAtlasTex,
-    emissiveMap: carriageAtlasTex,
-    emissive: new THREE.Color(0xffe2aa),
-    emissiveIntensity: 0.28,
-    roughness: 0.36,
-    metalness: 0.12,
-  });
+  const carriageTexCache = new Map<string, THREE.MeshStandardMaterial>();
+  const getCarriageMat = (label: string): THREE.MeshStandardMaterial => {
+    const cached = carriageTexCache.get(label);
+    if (cached) return cached;
+    const tex = makeCarriageSignTexture(ctx.renderer, label);
+    const mat = new THREE.MeshStandardMaterial({
+      name: `platCarriageSign:${label}`,
+      map: tex,
+      emissiveMap: tex,
+      emissive: new THREE.Color(0xffe2aa),
+      emissiveIntensity: 0.28,
+      roughness: 0.36,
+      metalness: 0.12,
+    });
+    carriageTexCache.set(label, mat);
+    return mat;
+  };
 
-  const timetableAtlasTex = makeEastTimetableAtlas(ctx.renderer);
-  const timetableAtlasMat = new THREE.MeshStandardMaterial({
-    name: 'platEastTimetableAtlas',
-    map: timetableAtlasTex,
-    emissiveMap: timetableAtlasTex,
-    emissive: new THREE.Color(0xffe4ae),
-    emissiveIntensity: 0.56,
-    roughness: 0.38,
-    metalness: 0.05,
-  });
+  const timetableTexCache = new Map<number, THREE.MeshStandardMaterial>();
+  const getTimetableMat = (variant: number): THREE.MeshStandardMaterial => {
+    const key = Math.abs(variant) % 3;
+    const cached = timetableTexCache.get(key);
+    if (cached) return cached;
+    const tex = makeEastTimetableTexture(ctx.renderer, key);
+    const mat = new THREE.MeshStandardMaterial({
+      name: `platEastTimetable:${key}`,
+      map: tex,
+      emissiveMap: tex,
+      emissive: new THREE.Color(0xffe4ae),
+      emissiveIntensity: 0.56,
+      roughness: 0.38,
+      metalness: 0.05,
+    });
+    timetableTexCache.set(key, mat);
+    return mat;
+  };
 
-  // Static merged geometry buckets keyed by matKey (1 draw call per material + RangeCuller; heavy brass/gilt split West/East).
+  // Static merged geometry buckets keyed by `${matKey}|${cast ? 1 : 0}` (massive draw-call reduction!)
   const mergedBuckets = new Map<string, { matKey: string; cast: boolean; geos: THREE.BufferGeometry[] }>();
-  const pushMerged = (matKey: string, cast: boolean, geo: THREE.BufferGeometry, worldMat: THREE.Matrix4, side?: 'W' | 'E'): void => {
-    const key = side ? `${matKey}:${side}` : matKey;
+  const pushMerged = (matKey: string, cast: boolean, geo: THREE.BufferGeometry, worldMat: THREE.Matrix4): void => {
+    const key = `${matKey}|${cast ? 1 : 0}`;
     let b = mergedBuckets.get(key);
     if (!b) {
       b = { matKey, cast, geos: [] };
       mergedBuckets.set(key, b);
-    } else if (cast) {
-      b.cast = true;
     }
     b.geos.push(prepForMerge(geo, worldMat));
   };
 
-  // Single atlas geometry arrays (30 timetable screens -> 1 draw call, 24 carriage quads -> 1 draw call, 4 totems -> 4!)
-  const timetableGeos: THREE.BufferGeometry[] = [];
-  const carriageGeos: THREE.BufferGeometry[] = [];
+  // Per-label/variant screen merge buckets (30 timetable screens -> 3 draw calls, 24 carriage quads -> 6, 8 totem faces -> 4!)
+  const timetableBuckets = new Map<number, THREE.BufferGeometry[]>();
+  const carriageBuckets = new Map<string, THREE.BufferGeometry[]>();
   const totemBuckets = new Map<PlatformPlacement, THREE.BufferGeometry[]>();
 
   for (const [assetId, list] of byAsset.entries()) {
@@ -624,27 +512,62 @@ export async function buildGrandPlatformDressing(ctx: BuildContext): Promise<Gra
       continue;
     }
     const parts = collectMeshes(src);
-    const keepWholeAssetInstanced = KEEP_ALL_INSTANCED.has(assetId);
-    const assetGroup = new THREE.Group();
-    assetGroup.name = assetId;
-    assetGroup.userData[NO_HALL_CAPTURE] = true;
-    const allPastShadow = list.every((p) => p.z > 362);
-    const instEntries: CulledInstancedEntry[] = [];
 
-    for (const { mesh, relMatrix } of parts) {
-      const rawMatName = String(mesh.userData.mat ?? (mesh.material as THREE.Material)?.name ?? '');
+    // High-poly repeated botanical / island / fixture assets stay instanced
+    if (INSTANCED_ASSETS.has(assetId)) {
+      const assetGroup = new THREE.Group();
+      assetGroup.name = assetId;
+      assetGroup.userData[NO_HALL_CAPTURE] = true;
 
-      if (assetId === 'plat:east_timetable_pier' && rawMatName === 'platEastTimetable') {
-        for (const p of list) {
-          const col = Math.abs(p.timetableVariant ?? 0) % 3;
+      for (const { mesh, relMatrix } of parts) {
+        const matName = String(mesh.userData.mat ?? (mesh.material as THREE.Material)?.name ?? '');
+
+        if (assetId === 'plat:east_timetable_pier' && matName === 'platEastTimetable') {
+          for (const p of list) {
+            const key = Math.abs(p.timetableVariant ?? 0) % 3;
+            pos.set(p.x, p.y ?? 0, p.z);
+            quat.setFromAxisAngle(yAxis, p.yaw);
+            dummy.compose(pos, quat, scale);
+            instMat.multiplyMatrices(dummy, relMatrix);
+            const arr = timetableBuckets.get(key) ?? [];
+            arr.push(prepForMerge(mesh.geometry, instMat));
+            timetableBuckets.set(key, arr);
+          }
+          continue;
+        }
+
+        const resolvedMat = mats[matName] ?? mats.hallWalnut!;
+        if (!mats[matName]) {
+          console.warn(`[grandPlatforms] unknown mat "${matName}" on ${assetId}/${mesh.userData.name ?? mesh.name}; using hallWalnut`);
+        }
+
+        const inst = new THREE.InstancedMesh(mesh.geometry, resolvedMat, list.length);
+        inst.name = `${assetId}:${mesh.userData.name ?? mesh.name}`;
+        inst.userData[NO_HALL_CAPTURE] = true;
+        inst.castShadow = CAST_SHADOW_MATS.has(matName);
+        inst.receiveShadow = !UNLIT_MATS.has(matName);
+        inst.frustumCulled = true;
+
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i]!;
           pos.set(p.x, p.y ?? 0, p.z);
           quat.setFromAxisAngle(yAxis, p.yaw);
           dummy.compose(pos, quat, scale);
           instMat.multiplyMatrices(dummy, relMatrix);
-          timetableGeos.push(prepForMerge(mesh.geometry, instMat, [col / 3, 1 / 3, 0, 1]));
+          inst.setMatrixAt(i, instMat);
         }
-        continue;
+        inst.instanceMatrix.needsUpdate = true;
+        inst.computeBoundingSphere();
+        assetGroup.add(inst);
       }
+
+      root.add(assetGroup);
+      continue;
+    }
+
+    // All other static assets: per-item screens merge by variant/label/totem, structural geometry merges by material!
+    for (const { mesh, relMatrix } of parts) {
+      const rawMatName = String(mesh.userData.mat ?? (mesh.material as THREE.Material)?.name ?? '');
 
       if (assetId === 'plat:splitflap_totem' && rawMatName === 'platSplitFlap') {
         for (const p of list) {
@@ -662,48 +585,14 @@ export async function buildGrandPlatformDressing(ctx: BuildContext): Promise<Gra
       if (assetId === 'plat:carriage_marker' && rawMatName === 'platCarriageSign') {
         for (const p of list) {
           const label = p.carriageLabel ?? 'CAR I';
-          const idx = Math.max(0, CARRIAGE_LABELS.indexOf(label as (typeof CARRIAGE_LABELS)[number]));
-          const col = idx % 2;
-          const row = Math.floor(idx / 2);
           pos.set(p.x, p.y ?? 0, p.z);
           quat.setFromAxisAngle(yAxis, p.yaw);
           dummy.compose(pos, quat, scale);
           instMat.multiplyMatrices(dummy, relMatrix);
-          carriageGeos.push(prepForMerge(mesh.geometry, instMat, [col / 2, 1 / 2, row / 3, 1 / 3]));
+          const arr = carriageBuckets.get(label) ?? [];
+          arr.push(prepForMerge(mesh.geometry, instMat));
+          carriageBuckets.set(label, arr);
         }
-        continue;
-      }
-
-      // Keep ONLY swaying botanical foliage and high-copy timetable pier hardware instanced;
-      // merge all other rigid urn/planter/lantern/island parts into shared material buckets!
-      if (keepWholeAssetInstanced || SWAY_MAT_NAMES.has(rawMatName)) {
-        const resolvedMat = mats[rawMatName] ?? mats.hallWalnut!;
-        if (!mats[rawMatName]) {
-          console.warn(`[grandPlatforms] unknown mat "${rawMatName}" on ${assetId}/${mesh.userData.name ?? mesh.name}; using hallWalnut`);
-        }
-        const casts = !allPastShadow && CAST_SHADOW_MATS.has(rawMatName);
-        const inst = new THREE.InstancedMesh(mesh.geometry, resolvedMat, list.length);
-        inst.name = `${assetId}:${mesh.userData.name ?? mesh.name}`;
-        inst.userData[NO_HALL_CAPTURE] = true;
-        inst.castShadow = casts;
-        if (!casts) inst.userData.noShadow = true;
-        inst.receiveShadow = !UNLIT_MATS.has(rawMatName);
-        inst.frustumCulled = false;
-
-        const matrices: THREE.Matrix4[] = [];
-        for (let i = 0; i < list.length; i++) {
-          const p = list[i]!;
-          pos.set(p.x, p.y ?? 0, p.z);
-          quat.setFromAxisAngle(yAxis, p.yaw);
-          dummy.compose(pos, quat, scale);
-          const mWorld = new THREE.Matrix4().multiplyMatrices(dummy, relMatrix);
-          inst.setMatrixAt(i, mWorld);
-          matrices.push(mWorld);
-        }
-        inst.instanceMatrix.needsUpdate = true;
-        inst.computeBoundingSphere();
-        assetGroup.add(inst);
-        instEntries.push({ mesh: inst, matrices });
         continue;
       }
 
@@ -721,48 +610,65 @@ export async function buildGrandPlatformDressing(ctx: BuildContext): Promise<Gra
         quat.setFromAxisAngle(yAxis, p.yaw);
         dummy.compose(pos, quat, scale);
         instMat.multiplyMatrices(dummy, relMatrix);
-        const casts = CAST_SHADOW_MATS.has(matKey);
-        const side = SPLIT_WEST_EAST_MATS.has(matKey) ? (p.x < 0 ? 'W' : 'E') : undefined;
-        pushMerged(matKey, casts, mesh.geometry, instMat, side);
+        pushMerged(matKey, CAST_SHADOW_MATS.has(matKey), mesh.geometry, instMat);
       }
-    }
-
-    if (instEntries.length > 0) {
-      cullers.push(new ShedInstanceCuller(instEntries, { pad: 0.6 }));
-      root.add(assetGroup);
     }
   }
 
-  // Emit merged per-item screen meshes (4 totems + 1 carriage atlas + 1 timetable atlas = 6 draw calls total!)
+  // Emit merged per-item screen meshes (4 totem + 6 carriage + 3 timetable = 13 draw calls total!)
   for (const [p, geos] of totemBuckets.entries()) {
     const merged = mergeGeometries(geos, false);
     if (!merged) continue;
     merged.computeBoundingSphere();
-    merged.computeBoundingBox();
     const scr = new THREE.Mesh(merged, getTotemScreen(p));
     scr.name = `plat:splitflap_screen:${p.boardTier ?? 'A'}`;
     scr.userData[NO_HALL_CAPTURE] = true;
-    scr.userData.noShadow = true;
     scr.castShadow = false;
     scr.receiveShadow = false;
     scr.matrixAutoUpdate = false;
     root.add(scr);
-    cullers.push(new ObjectCuller(scr, merged.boundingBox!.clone(), 'shed', false));
   }
-  emitChunkedMesh(root, cullers, carriageGeos, carriageAtlasMat, 'plat:carriage_signs', false, true);
-  emitChunkedMesh(root, cullers, timetableGeos, timetableAtlasMat, 'plat:east_timetables', false, false);
+  for (const [label, geos] of carriageBuckets.entries()) {
+    const merged = mergeGeometries(geos, false);
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    const m = new THREE.Mesh(merged, getCarriageMat(label));
+    m.name = `plat:carriage_sign:${label}`;
+    m.userData[NO_HALL_CAPTURE] = true;
+    m.castShadow = false;
+    m.receiveShadow = true;
+    m.matrixAutoUpdate = false;
+    root.add(m);
+  }
+  for (const [variant, geos] of timetableBuckets.entries()) {
+    const merged = mergeGeometries(geos, false);
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    const m = new THREE.Mesh(merged, getTimetableMat(variant));
+    m.name = `plat:east_timetable:${variant}`;
+    m.userData[NO_HALL_CAPTURE] = true;
+    m.castShadow = false;
+    m.receiveShadow = false;
+    m.matrixAutoUpdate = false;
+    root.add(m);
+  }
 
-  // Emit merged static meshes (1 indexed draw call per material bucket + spatial RangeCuller!)
-  for (const [bucketKey, b] of mergedBuckets.entries()) {
-    emitChunkedMesh(
-      root,
-      cullers,
-      b.geos,
-      mats[b.matKey]!,
-      `platMerged:${bucketKey}`,
-      b.cast,
-      !UNLIT_MATS.has(b.matKey),
-    );
+  // Emit merged static meshes (1 draw call per material/shadow bucket!)
+  for (const b of mergedBuckets.values()) {
+    if (b.geos.length === 0) continue;
+    const merged = mergeGeometries(b.geos, false);
+    if (!merged) {
+      console.warn(`[grandPlatforms] mergeGeometries failed for bucket ${b.matKey}`);
+      continue;
+    }
+    merged.computeBoundingSphere();
+    const m = new THREE.Mesh(merged, mats[b.matKey]!);
+    m.name = `platMerged:${b.matKey}${b.cast ? ':shadow' : ''}`;
+    m.userData[NO_HALL_CAPTURE] = true;
+    m.castShadow = b.cast;
+    m.receiveShadow = !UNLIT_MATS.has(b.matKey);
+    m.matrixAutoUpdate = false;
+    root.add(m);
   }
 
   // 4. Live Flagship-synced split-flap controller + optional positional audio click
@@ -784,15 +690,12 @@ export async function buildGrandPlatformDressing(ctx: BuildContext): Promise<Gra
   if (steamAnchors.length > 0) {
     const steam = buildPlatformSteam(steamAnchors);
     root.add(steam.object);
-    cullers.push(new ObjectCuller(steam.object, computeSubtreeBox(steam.object).expandByScalar(0.8), 'shed', false));
     updaters.push((f) => steam.update(f));
   }
 
   return {
     object: root,
     update(f: FrameInfo): void {
-      const shadowRefresh = ctx.renderer.shadowMap.needsUpdate;
-      for (let i = 0; i < cullers.length; i++) cullers[i]!.update(f.camera, shadowRefresh);
       for (const u of updaters) u(f);
     },
   };
