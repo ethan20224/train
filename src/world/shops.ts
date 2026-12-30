@@ -13,12 +13,17 @@ import { stockCoffee, stockConveniences } from './shops/stockB';
 import { stockEnds } from './shops/stockEnds';
 import { buildKiosk } from './shops/kiosk';
 import type { ShopId } from './shops/layoutData';
+import { ObjectCuller, computeSubtreeBox } from './shed/portalCull';
 
 type ShopShapes = { [K in keyof Buckets]: THREE.BufferGeometry | null };
-/** Everything the shops and the kiosk are made of, one geometry per material. */
-export function shopShapes(): ShopShapes {
+export interface SplitShopShapes {
+  hall: ShopShapes;
+  kiosk: ShopShapes;
+}
+/** Everything the concourse shops and cross-platform kiosk are made of, split so shed views skip behind-wall hall shops. */
+export function shopShapes(): SplitShopShapes {
   const lib = shapeLibrary, marbles = frontageTiles(lib), atlas = { cell: shopCells() } as ShopAtlas;
-  const b: Buckets = {
+  const makeBuckets = (): Buckets => ({
     wood: new Bucket(lib, lib.tileSize('wood')),
     brass: new Bucket(lib, lib.tileSize('brass')),
     dark: new Bucket(lib, marbles.darkTile),
@@ -30,7 +35,9 @@ export function shopShapes(): ShopShapes {
     goods: new Bucket(null, 1, true),
     paint: new Bucket(null, 1, true),
     atlas: new Bucket(null),
-  };
+  });
+  const bh = makeBuckets();
+  const bk = makeBuckets();
 
   const guard = (name: string, fn: () => void): void => {
     try {
@@ -44,7 +51,7 @@ export function shopShapes(): ShopShapes {
     const m = new THREE.Matrix4();
     if (side === 'west') m.makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0)).setPosition(-30, 0, bayZ);
     else m.makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-1, 0, 0)).setPosition(30, 0, bayZ);
-    return new Frame(b, m);
+    return new Frame(bh, m);
   };
   const stock: Record<ShopId, (f: Frame, a: ShopAtlas) => void> = {
     newsstand: stockNewsstand,
@@ -60,9 +67,11 @@ export function shopShapes(): ShopShapes {
   }
   guard('kiosk', () => {
     const k = SHOPS.kiosk;
-    buildKiosk(new Frame(b, new THREE.Matrix4().makeTranslation((k.xMin + k.xMax) / 2, 0, (k.zMin + k.zMax) / 2)), atlas);
+    buildKiosk(new Frame(bk, new THREE.Matrix4().makeTranslation((k.xMin + k.xMax) / 2, 0, (k.zMin + k.zMax) / 2)), atlas);
   });
-  return Object.fromEntries(Object.entries(b).map(([k, v]: [string, Bucket]) => [k, v.merge()])) as ShopShapes;
+  const pack = (b: Buckets): ShopShapes =>
+    Object.fromEntries(Object.entries(b).map(([k, v]: [string, Bucket]) => [k, v.merge()])) as ShopShapes;
+  return { hall: pack(bh), kiosk: pack(bk) };
 }
 
 /**
@@ -101,29 +110,51 @@ export async function buildShops(ctx: BuildContext): Promise<WorldModule> {
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
 
-  const shapes = farmed('hall/shops', shopShapes);
-  const emit = (g: THREE.BufferGeometry | null, mat: THREE.Material, name: string, shadow: boolean): void => {
-    if (!g) return;
-    const m = new THREE.Mesh(g, mat);
-    m.name = name;
-    m.castShadow = shadow;
-    m.receiveShadow = true;
-    root.add(m);
+  const split = farmed('hall/shops', shopShapes);
+  const hallGroup = new THREE.Group();
+  hallGroup.name = 'hallShops';
+  const kioskGroup = new THREE.Group();
+  kioskGroup.name = 'shedKiosk';
+  root.add(hallGroup, kioskGroup);
+
+  const emitGroup = (target: THREE.Group, shapes: ShopShapes, suffix: string): void => {
+    const emit = (g: THREE.BufferGeometry | null, mat: THREE.Material, name: string, shadow: boolean): void => {
+      if (!g) return;
+      const m = new THREE.Mesh(g, mat);
+      m.name = suffix ? `${name}${suffix}` : name;
+      m.castShadow = shadow;
+      if (!shadow) m.userData.noShadow = true;
+      m.receiveShadow = true;
+      target.add(m);
+    };
+    emit(shapes.wood, woodMat, 'shopWalnut', true);
+    emit(shapes.brass, brassMat, 'shopBrass', true);
+    emit(shapes.dark, darkMat, 'shopDarkMarble', true);
+    emit(shapes.marble, marbleMat, 'shopMarble', true);
+    emit(shapes.silver, silverMat, 'shopSilver', true);
+    emit(shapes.goods, goodsMat, 'shopGoods', true);
+    emit(shapes.paint, paintMat, 'shopPaint', true);
+    emit(shapes.warm, warmMat, 'shopWarm', true);
+    emit(shapes.atlas, atlasMat, 'shopSigns', false);
+    emit(shapes.glow, glowMat, 'shopGlow', false);
+    emit(shapes.glass, glassMat, 'shopGlass', false);
   };
-  emit(shapes.wood, woodMat, 'shopWalnut', true);
-  emit(shapes.brass, brassMat, 'shopBrass', true);
-  emit(shapes.dark, darkMat, 'shopDarkMarble', true);
-  emit(shapes.marble, marbleMat, 'shopMarble', true);
-  emit(shapes.silver, silverMat, 'shopSilver', true);
-  emit(shapes.goods, goodsMat, 'shopGoods', true);
-  emit(shapes.paint, paintMat, 'shopPaint', true);
-  emit(shapes.warm, warmMat, 'shopWarm', true);
-  emit(shapes.atlas, atlasMat, 'shopSigns', false);
-  emit(shapes.glow, glowMat, 'shopGlow', false);
-  emit(shapes.glass, glassMat, 'shopGlass', false);
+  emitGroup(hallGroup, split.hall, '');
+  emitGroup(kioskGroup, split.kiosk, 'Kiosk');
+
+  const hallCuller = new ObjectCuller(hallGroup, computeSubtreeBox(hallGroup), 'hall', true);
+  const kioskCuller = new ObjectCuller(kioskGroup, computeSubtreeBox(kioskGroup), 'shed', true);
 
   const stats = countStats(root);
   root.userData.stats = stats;
   console.info(`[shops] ${stats.calls} draw calls, ${stats.tris} triangles`);
-  return { name: 'shops', object: root };
+  return {
+    name: 'shops',
+    object: root,
+    update: (f) => {
+      const sr = renderer.shadowMap.needsUpdate;
+      hallCuller.update(f.camera, sr);
+      kioskCuller.update(f.camera, sr);
+    },
+  };
 }

@@ -53,6 +53,12 @@ import { SD as WING_SIDING, VD as WING_VAULT, WR as WING_ROOMS } from './metro/s
 import { wingDoors } from './metro/shelter/wings/state';
 import { CX as TOWER_X, CZ as TOWER_Z, floorY as towerFloor } from './metro/shelter/tower/plan';
 import { installWorkLight } from './metro/shelter/seal/lamps';
+import {
+  ObjectCuller,
+  computeSubtreeBox,
+  subtreeCastsShadow,
+  voidVisible,
+} from './shed/portalCull';
 import type { DrillPhase } from '../metro/drill';
 import { cullStaticMesh, type InstanceCuller } from './metro/instanceCull';
 import { mergeStaticMeshes } from './metro/mergeStatic';
@@ -237,6 +243,45 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
   voidGroup.add(threshold.group, newels.voidGroup, centrepieces.group);
   deepGroup.add(newels.deepGroup);
 
+  // Exact conservative floor-opening + North-Wall portal culling for underground voidGroup when viewed from surface:
+  // hides below-floor Threshold / lower void / centrepiece assemblies occluded by the solid 1.5 m marble concourse floor.
+  const voidCullers: Array<{ update(camera: THREE.PerspectiveCamera, shadowRefresh: boolean): void }> = [];
+  const addVoidObj = (obj: THREE.Object3D, mode: 'void' | 'hall' = 'void', pad = 0.5): void => {
+    const b = computeSubtreeBox(obj);
+    if (!b.isEmpty()) voidCullers.push(new ObjectCuller(obj, b.expandByScalar(pad), mode, subtreeCastsShadow(obj)));
+  };
+  const addVoidStaticMeshes = (group: THREE.Object3D, pad = 0.5): void => {
+    group.updateMatrixWorld(true);
+    const tmp = new THREE.Box3();
+    group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.geometry || (m as THREE.InstancedMesh).isInstancedMesh) return;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      if (m.geometry.boundingBox && !m.geometry.boundingBox.isEmpty()) {
+        tmp.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld).expandByScalar(pad);
+        voidCullers.push(new ObjectCuller(m, tmp.clone(), 'void', m.castShadow && !m.userData.noShadow));
+      }
+    });
+  };
+  addVoidObj(oculus.group, 'hall', 0.6);
+  addVoidObj(esc.voidGroup, 'hall', 0.6);
+  addVoidObj(newels.voidGroup, 'hall', 0.6);
+  addVoidObj(megaLift.voidGroup, 'hall', 0.6);
+  addVoidStaticMeshes(voidShell.group, 0.5);
+  addVoidObj(liftsView.voidGroup, 'void', 0.6);
+  addVoidObj(funicularView.voidGroup, 'void', 0.6);
+  addVoidObj(fixtures.group, 'void', 0.6);
+  addVoidObj(threshold.group, 'void', 0.6);
+  // Exact Threshold architectural bounds for centrepieces (pendulum pivot y=-7.05, board/city y=-30..-22); avoids identity-matrix train instances at y=0.
+  const centreBox = new THREE.Box3(new THREE.Vector3(-21, -30.5, 52), new THREE.Vector3(21, -6.5, 96));
+  voidCullers.push(new ObjectCuller(centrepieces.group, centreBox, 'void', subtreeCastsShadow(centrepieces.group)));
+  const sinkingLocalBox = computeSubtreeBox(sinking.group);
+  sinkingLocalBox.min.y -= sinking.group.position.y;
+  sinkingLocalBox.max.y -= sinking.group.position.y;
+  sinkingLocalBox.expandByScalar(0.6);
+  const sinkingWorldBox = new THREE.Box3();
+  const sinkingCasts = subtreeCastsShadow(sinking.group);
+
   // Real-time visuals: they follow the runtime every displayed frame, also at ?timescale=0 (the module update below only runs with simulation time).
   const towerDoorAt = new THREE.Vector3(), wingDoorAt = new THREE.Vector3();
   let realClock = 0, cavernOff = false, towerDoor = false, vaultHeard = false, sidingHeard = false;
@@ -316,6 +361,19 @@ export async function buildMetro(ctx: BuildContext): Promise<WorldModule> {
     // shut in by rock, nothing of the cavern or the shaft can be seen: they are not drawn (the cavern's shadows are asked for again on the way out)
     if (shelter.enclosed && deepGroup.visible) { deepGroup.visible = voidGroup.visible = false; cavernOff = true; }
     else if (cavernOff && !shelter.enclosed) { cavernOff = false; voidGroup.visible = true; if (ctx.camera.position.y < ZONES.switchY) { deepGroup.visible = true; ctx.renderer.shadowMap.needsUpdate = true; } }
+    if (voidGroup.visible) {
+      const shadowRefresh = ctx.renderer.shadowMap.needsUpdate;
+      for (let i = 0; i < voidCullers.length; i++) voidCullers[i]!.update(ctx.camera, shadowRefresh);
+      if (!sinkingLocalBox.isEmpty()) {
+        if (shadowRefresh && sinkingCasts) sinking.group.visible = true;
+        else {
+          sinkingWorldBox.copy(sinkingLocalBox);
+          sinkingWorldBox.min.y += discY;
+          sinkingWorldBox.max.y += discY;
+          sinking.group.visible = voidVisible(ctx.camera, sinkingWorldBox);
+        }
+      }
+    }
     baths.update(dt, ctx.camera, timetable.trains());
   });
 

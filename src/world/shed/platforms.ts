@@ -81,6 +81,7 @@ export function buildPlatforms(ctx: BuildContext): THREE.Object3D {
   // Ground under everything (gravel to the horizon) so no void shows through the arcade or past the beds.
   bed.push(box(-1600, 1600, -1.9, -1.62, CROSS_PLATFORM.zMax, RAIL.endZ + 160));
   const ballast = mesh(finish(ctx, bed, 'trackBallast'), ctx.materials.get('trackBallast'), false);
+  ballast.userData.noShadow = true;
   root.add(ballast);
 
   // Rails: extruded real profile.
@@ -97,7 +98,10 @@ export function buildPlatforms(ctx: BuildContext): THREE.Object3D {
   const railMat = tinted(ctx, 'railSteel', 0x7a7e86, { roughness: 0.75 });
   const railMats: THREE.Matrix4[] = [];
   for (const t of TRACKS) for (const s of [-1, 1]) railMats.push(T(t.centerX + (s * t.gauge) / 2, RAIL_BASE, TRACK_START));
-  root.add(instanced(railG, railMat, railMats, false));
+  const railsIm = instanced(railG, railMat, railMats, false);
+  railsIm.name = 'shedRails';
+  railsIm.userData.noShadow = true;
+  root.add(railsIm);
 
   // Sleepers (instanced) out to z = 900; beyond that the haze swallows them.
   // Standard 2.6 m timbers on the sister tracks; 4.2 m on the Flagship's F (separate geometry, not stretched,
@@ -108,7 +112,10 @@ export function buildPlatforms(ctx: BuildContext): THREE.Object3D {
     const sleeperGeo = finish(ctx, [box(-half, half, -0.15, 0, -0.13, 0.13)], 'sleeperWood');
     const sMats: THREE.Matrix4[] = [];
     for (const t of list) for (let z = TRACK_START + 0.3; z < TRACK_END; z += 0.65) sMats.push(T(t.centerX, RAIL_BASE, z));
-    root.add(instanced(sleeperGeo, ctx.materials.get('sleeperWood'), sMats, false));
+    const slIm = instanced(sleeperGeo, ctx.materials.get('sleeperWood'), sMats, false);
+    slIm.name = half === WIDE_SLEEPER_HALF ? 'shedSleepersWide' : 'shedSleepersStd';
+    slIm.userData.noShadow = true;
+    root.add(slIm);
   }
 
   return root;

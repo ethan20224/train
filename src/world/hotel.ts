@@ -10,6 +10,7 @@ import { addPiece, type Buckets } from './hotel/furniture';
 import { buildBooking } from './hotel/booking';
 import { buildConcierge } from './hotel/concierge';
 import { rugGeometry, runnerGeometry } from './hotel/carpets';
+import { ObjectCuller, computeSubtreeBox, hallVisible } from './shed/portalCull';
 import { BALCONY_PIECES, BALCONY_RUGS, HALL_PIECES, HALL_RUGS, LOUNGE_RUGS } from './hotel/layoutData';
 import { buildLounge, loungeShapes, type LoungeShapes } from './hotel/lounge';
 import { buildHallDado } from './hotel/hallDado';
@@ -237,13 +238,19 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
     }
   });
   // --- emit meshes ---------------------------------------------------------------------------
+  const hotelCullers: ObjectCuller[] = [];
   const emit = (g: THREE.BufferGeometry | null, mat: THREE.Material, name: string, shadow: boolean): void => {
     if (!g) return;
+    if (!g.boundingBox) g.computeBoundingBox();
     const m = new THREE.Mesh(g, mat);
     m.name = name;
     m.castShadow = shadow;
+    if (!shadow) m.userData.noShadow = true;
     m.receiveShadow = true;
     root.add(m);
+    if (g.boundingBox && !g.boundingBox.isEmpty()) {
+      hotelCullers.push(new ObjectCuller(m, g.boundingBox.clone(), 'hall', shadow));
+    }
   };
   emit(shapes.hall.leather, leatherMat, 'hotelLeather', true);
   emit(shapes.hall.wood, lib.get('wood'), 'hotelWalnut', true);
@@ -262,14 +269,22 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
   emit(shapes.hall.mirror, mirrorMat, 'hotelMirrors', false);
 
   guard('carpets', () => {
-    const rugs = new THREE.Mesh(rugGeometry([...BALCONY_RUGS, ...HALL_RUGS, ...LOUNGE_RUGS], rugAtlas), rugMat);
+    const rugGeo = rugGeometry([...BALCONY_RUGS, ...HALL_RUGS, ...LOUNGE_RUGS], rugAtlas);
+    rugGeo.computeBoundingBox();
+    const rugs = new THREE.Mesh(rugGeo, rugMat);
     rugs.name = 'hotelRugs';
+    rugs.userData.noShadow = true;
     rugs.receiveShadow = true;
     root.add(rugs);
-    const run = new THREE.Mesh(runnerGeometry(), runnerMat);
+    if (rugGeo.boundingBox) hotelCullers.push(new ObjectCuller(rugs, rugGeo.boundingBox.clone(), 'hall', false));
+    const runGeo = runnerGeometry();
+    runGeo.computeBoundingBox();
+    const run = new THREE.Mesh(runGeo, runnerMat);
     run.name = 'hotelRunners';
+    run.userData.noShadow = true;
     run.receiveShadow = true;
     root.add(run);
+    if (runGeo.boundingBox) hotelCullers.push(new ObjectCuller(run, runGeo.boundingBox.clone(), 'hall', false));
   });
 
   // --- light: warm non-shadow points so the shaded frontages glow (the lounge is lit by sun + emissive lamps) ---
@@ -305,12 +320,21 @@ export async function buildHotel(ctx: BuildContext): Promise<WorldModule> {
     const s = countStats(root);
     console.log(`[hotel] draw calls ${s.calls} (x2 with shadow pass), triangles ${s.tris}`);
   }
+  const loungeBox = lounge ? computeSubtreeBox((lounge as ReturnType<typeof buildLounge>).group).expandByScalar(0.5) : null;
+  const loungeDoorObj = root.getObjectByName('loungeDoors');
+  if (loungeDoorObj) {
+    const db = computeSubtreeBox(loungeDoorObj).expandByScalar(0.4);
+    if (!db.isEmpty()) hotelCullers.push(new ObjectCuller(loungeDoorObj, db, 'hall', true));
+  }
+  const backdropBox = loungeBackdrop ? computeSubtreeBox(loungeBackdrop).expandByScalar(0.4) : null;
   return { name: 'hotel', object: root, update: (f) => {
+      const shadowRefresh = ctx.renderer.shadowMap.needsUpdate;
+      for (let i = 0; i < hotelCullers.length; i++) hotelCullers[i]!.update(f.camera, shadowRefresh);
       if (!lounge) return;
-      // the lounge is sealed and sits behind the hall's south wall: skip it (main + shadow pass) once the camera is far away
+      // the lounge sits behind the hall's south wall: skip it once far away OR behind camera/North Wall (keep on shadow refresh)
       const near = f.camera.position.z < 40;
-      lounge.group.visible = near;
-      if (loungeBackdrop) loungeBackdrop.visible = !near;
+      lounge.group.visible = shadowRefresh || (near && (!loungeBox || hallVisible(f.camera, loungeBox)));
+      if (loungeBackdrop) loungeBackdrop.visible = !near && (!backdropBox || hallVisible(f.camera, backdropBox));
       lounge.update(f);
     },
   };

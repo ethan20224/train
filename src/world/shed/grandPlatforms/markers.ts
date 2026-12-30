@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BuildContext } from '../../../core/types';
+import { weld } from '../../../core/farm/weld';
 import { finish, mesh, plain, T } from '../common';
+import { RangeCuller, type PackedSpan } from '../portalCull';
 import { GRAND_CARRIAGE_MARKERS, GRAND_MARKER_GEOM } from './grandData';
 
 /**
@@ -16,11 +18,13 @@ const CELL_W = 1024;
 const CELL_H = 256;
 
 function makeMarkerAtlas(aniso: number): THREE.CanvasTexture {
+  // 1024x768 (512x128 per plaque, >260 px/m at 3 m height) via 0.5x scale saves 12.6 MB VRAM with identical layout.
   const c = document.createElement('canvas');
-  c.width = COLS * CELL_W;
-  c.height = ROWS * CELL_H;
+  c.width = (COLS * CELL_W) >> 1;
+  c.height = (ROWS * CELL_H) >> 1;
   const g = c.getContext('2d');
   if (!g) throw new Error('grandPlatforms/markers: 2d canvas unavailable');
+  g.scale(0.5, 0.5);
 
   GRAND_CARRIAGE_MARKERS.forEach((m, idx) => {
     const col = idx % COLS;
@@ -231,19 +235,51 @@ export function buildCarriageMarkers(ctx: BuildContext): THREE.Group {
   const signMidLocalX = G.postAbsX - G.signAbsX;
   const signCy = G.signBottomY + G.signHeight / 2;
 
-  for (const side of [-1, 1] as const) {
-    const ry = side < 0 ? 0 : Math.PI;
-    const x = side * G.postAbsX;
-    GRAND_CARRIAGE_MARKERS.forEach((m, idx) => {
+  // Order placements strictly by ascending postZ so RangeCuller can clip behind-camera / wall-occluded markers!
+  const ironSpans: PackedSpan[] = [];
+  const brassSpans: PackedSpan[] = [];
+  const enamelSpans: PackedSpan[] = [];
+  let ironCur = 0;
+  let brassCur = 0;
+  let enamelCur = 0;
+  const pushSpan = (
+    geos: THREE.BufferGeometry[],
+    spans: PackedSpan[],
+    cursor: number,
+    added: THREE.BufferGeometry[],
+  ): number => {
+    const start = cursor;
+    const bb = new THREE.Box3();
+    for (const g of added) {
+      g.computeBoundingBox();
+      bb.union(g.boundingBox!);
+      geos.push(g);
+      cursor += g.getAttribute('position').count;
+    }
+    spans.push({ s: start, e: cursor, b: [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z] });
+    return cursor;
+  };
+
+  const ordered = GRAND_CARRIAGE_MARKERS.map((m, idx) => ({ m, idx })).sort((a, b) => a.m.postZ - b.m.postZ);
+  for (const { m, idx } of ordered) {
+    const iAdd: THREE.BufferGeometry[] = [];
+    const bAdd: THREE.BufferGeometry[] = [];
+    const eAdd: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1] as const) {
+      const ry = side < 0 ? 0 : Math.PI;
+      const x = side * G.postAbsX;
       const mat = T(x, 0, m.postZ, ry);
-      for (const g of proto.iron) ironG.push(plain(g.clone()).applyMatrix4(mat));
-      for (const g of proto.brass) brassG.push(plain(g.clone()).applyMatrix4(mat));
+      for (const g of proto.iron) iAdd.push(plain(g.clone()).applyMatrix4(mat));
+      for (const g of proto.brass) bAdd.push(plain(g.clone()).applyMatrix4(mat));
 
       const signX = x + (side < 0 ? signMidLocalX : -signMidLocalX);
       const sm = T(signX, signCy, m.postZ, 0);
-      enamelG.push(plaqueFace(G.signWidth, G.signHeight, idx, 1).applyMatrix4(sm));
-      enamelG.push(plaqueFace(G.signWidth, G.signHeight, idx, -1).applyMatrix4(sm));
-    });
+      eAdd.push(plaqueFace(G.signWidth, G.signHeight, idx, 1).applyMatrix4(sm));
+      eAdd.push(plaqueFace(G.signWidth, G.signHeight, idx, -1).applyMatrix4(sm));
+    }
+    ironCur = pushSpan(ironG, ironSpans, ironCur, iAdd);
+    brassCur = pushSpan(brassG, brassSpans, brassCur, bAdd);
+    enamelCur = pushSpan(enamelG, enamelSpans, enamelCur, eAdd);
   }
 
   const aniso = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
@@ -273,15 +309,22 @@ export function buildCarriageMarkers(ctx: BuildContext): THREE.Group {
     envMapIntensity: 1.40,
   });
 
-  // 3 draw calls total for ALL 24 overhead markers (dropped stone draw call too!)
-  root.add(mesh(finish(ctx, ironG, 'castIron'), ironMat, true, true));
-  root.add(mesh(finish(ctx, brassG, 'brass'), brassMat, false, true));
+  // 3 welded draw calls total with exact Z-range + North-Wall culling
+  const ironMesh = mesh(weld(finish(ctx, ironG, 'castIron')), ironMat, true, true);
+  const brassMesh = mesh(weld(finish(ctx, brassG, 'brass')), brassMat, false, true);
+  brassMesh.userData.noShadow = true;
   const eGeo = mergeGeometries(enamelG, false);
   if (!eGeo) throw new Error('grandPlatforms/markers: enamel merge failed');
   eGeo.computeBoundingSphere();
-  const eMesh = mesh(eGeo, enamelMat, false, true);
+  const eMesh = mesh(weld(eGeo), enamelMat, false, true);
   eMesh.name = 'carriageMarkerPlaques';
-  root.add(eMesh);
+  eMesh.userData.noShadow = true;
+  root.add(ironMesh, brassMesh, eMesh);
+  root.userData.cullers = [
+    new RangeCuller(ironMesh, ironSpans, true),
+    new RangeCuller(brassMesh, brassSpans, false),
+    new RangeCuller(eMesh, enamelSpans, false),
+  ];
 
   return root;
 }

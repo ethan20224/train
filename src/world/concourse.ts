@@ -13,6 +13,7 @@ import { buildChandeliers, buildCorniceLamps, buildSconces, buildTorcheres, type
 import { buildInscription, buildInscriptionFrieze } from './concourse/inscription';
 import { ASHLAR_TILE, CARVED_TILE, MARBLE_TILE, hallKit } from '../materials/hallKit';
 import { shapeLibrary } from '../materials/shapeLibrary';
+import { ObjectCuller, ShedInstanceCuller, computeSubtreeBox, cullStaticInstanced } from './shed/portalCull';
 
 type Repeat = 'coffers' | 'rosettes' | 'columns' | 'capitals' | 'balusters';
 type ConcourseShapes = Record<keyof Bags | 'opal' | 'bulb' | 'crystal', THREE.BufferGeometry | null> & { repeats: Partial<Record<Repeat, InstancedShape>> };
@@ -86,16 +87,32 @@ export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
 
   const kit = hallKit(ctx.renderer, materials.get('brass'));
   const shapes = farmed('hall/concourse', concourseShapes), extra: THREE.Object3D[] = [];
-  for (const [k, m] of [['coffers', kit.vault], ['rosettes', kit.gilt], ['columns', kit.cream], ['capitals', kit.gilt], ['balusters', kit.cream]] as const) { const q = shapes.repeats[k]; if (q) extra.push(instancedMesh(q, m, k)); }
+  const repeatMeshes: Partial<Record<Repeat, THREE.InstancedMesh>> = {};
+  for (const [k, m] of [['coffers', kit.vault], ['rosettes', kit.gilt], ['columns', kit.cream], ['capitals', kit.gilt], ['balusters', kit.cream]] as const) {
+    const q = shapes.repeats[k];
+    if (q) {
+      const im = instancedMesh(q, m, k);
+      if (k === 'rosettes') im.userData.noShadow = true;
+      repeatMeshes[k] = im;
+      extra.push(im);
+    }
+  }
   guard('inscription', () => { extra.push(buildInscription(ctx.renderer, kit.gilt)); });
+
+  const cullers: Array<{ update(camera: THREE.PerspectiveCamera, shadowRefresh: boolean): void }> = [];
 
   const emit = (g: THREE.BufferGeometry | null, mat: THREE.Material, name: string, shadow: boolean): void => {
     if (!g) return;
+    if (!g.boundingBox) g.computeBoundingBox();
     const mesh = new THREE.Mesh(g, mat);
     mesh.name = name;
     mesh.castShadow = shadow;
+    if (!shadow) mesh.userData.noShadow = true;
     mesh.receiveShadow = true;
     root.add(mesh);
+    if (g.boundingBox && !g.boundingBox.isEmpty()) {
+      cullers.push(new ObjectCuller(mesh, g.boundingBox.clone(), 'hall', shadow));
+    }
   };
   emit(shapes.stone, kit.ashlar, 'stone', true);
   emit(shapes.carved, kit.carved, 'carvedStone', true);
@@ -111,6 +128,34 @@ export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
   emit(shapes.bulb, kit.bulb, 'lampBulb', false);
   emit(shapes.crystal, kit.crystal, 'crystal', false);
   for (const o of extra) root.add(o);
+  for (const o of extra) {
+    if ((o as THREE.InstancedMesh).isInstancedMesh) continue;
+    const b = computeSubtreeBox(o);
+    if (!b.isEmpty()) cullers.push(new ObjectCuller(o, b, 'hall', false));
+  }
+
+  // Per-cluster frustum + reverse 3-arch portal culling for Grand Hall instanced repeats (coffers & rosettes alone = 1200 instances!).
+  if (repeatMeshes.coffers && repeatMeshes.rosettes) {
+    const mats = Array.from({ length: repeatMeshes.coffers.count }, (_, i) => {
+      const mx = new THREE.Matrix4();
+      repeatMeshes.coffers!.getMatrixAt(i, mx);
+      return mx;
+    });
+    cullers.push(new ShedInstanceCuller([{ mesh: repeatMeshes.coffers, matrices: mats }, { mesh: repeatMeshes.rosettes, matrices: mats }], { cluster: 5, mode: 'hall' }));
+  } else if (repeatMeshes.coffers) {
+    cullers.push(cullStaticInstanced(repeatMeshes.coffers, 5, 0, 'hall'));
+  }
+  if (repeatMeshes.columns && repeatMeshes.capitals) {
+    const cMats = Array.from({ length: repeatMeshes.columns.count }, (_, i) => { const mx = new THREE.Matrix4(); repeatMeshes.columns!.getMatrixAt(i, mx); return mx; });
+    const kMats = Array.from({ length: repeatMeshes.capitals.count }, (_, i) => { const mx = new THREE.Matrix4(); repeatMeshes.capitals!.getMatrixAt(i, mx); return mx; });
+    if (cMats.length === kMats.length) {
+      cullers.push(new ShedInstanceCuller([{ mesh: repeatMeshes.columns, matrices: cMats }, { mesh: repeatMeshes.capitals, matrices: kMats }], { cluster: 1, mode: 'hall' }));
+    } else {
+      cullers.push(cullStaticInstanced(repeatMeshes.columns, 1, 0, 'hall'));
+      cullers.push(cullStaticInstanced(repeatMeshes.capitals, 1, 0, 'hall'));
+    }
+  }
+  if (repeatMeshes.balusters) cullers.push(cullStaticInstanced(repeatMeshes.balusters, 12, 0, 'hall'));
 
   if (new URLSearchParams(window.location.search).get('debug') === '1') {
     let tris = 0;
@@ -128,5 +173,12 @@ export async function buildConcourse(ctx: BuildContext): Promise<WorldModule> {
     });
     console.log(`[concourse] draw calls ${calls} (x2 with shadow pass), triangles ${Math.round(tris)} :: ${lines.join(' ')}`);
   }
-  return { name: 'concourse', object: root };
+  return {
+    name: 'concourse',
+    object: root,
+    update: (f) => {
+      const shadowRefresh = ctx.renderer.shadowMap.needsUpdate;
+      for (let i = 0; i < cullers.length; i++) cullers[i]!.update(f.camera, shadowRefresh);
+    },
+  };
 }
